@@ -48,7 +48,7 @@ func (w *walker) driftTables(root *sitter.Node) {
 		if kindOf(n) != "class_definition" {
 			continue
 		}
-		supers := supertypeNames(n, w.src)
+		supers := dartBareTypeNames(supertypeNames(n, w.src))
 		if !containsAny(supers, "Table") {
 			continue
 		}

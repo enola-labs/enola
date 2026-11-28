@@ -180,28 +180,35 @@ func annotationName(n *sitter.Node, src []byte) string {
 //
 // All three collapse into one `implements` edge, which is enola's model: the graph has
 // a single conformance relation and does not distinguish inheritance from mixin
-// application from interface implementation.
+// application from interface implementation. A type written through an import prefix
+// keeps it (`common.Verifier`), so resolution binds it through that prefix's imports
+// rather than taking the prefix for a type.
 func supertypeNames(n *sitter.Node, src []byte) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(node *sitter.Node) {
 		var visit func(*sitter.Node)
 		visit = func(x *sitter.Node) {
-			if kindOf(x) == "type_identifier" {
-				name := x.Utf8Text(src)
-				// A type argument is not a supertype: `extends State<HomePage>`
-				// conforms to State, not to HomePage.
-				if name != "" && !seen[name] {
-					seen[name] = true
-					out = append(out, name)
-				}
-				return
-			}
-			if kindOf(x) == "type_arguments" {
-				return
-			}
+			var end uint
+			last := -1
 			for _, c := range namedChildren(x) {
-				visit(c)
+				switch kindOf(c) {
+				case "type_identifier":
+					name := c.Utf8Text(src)
+					if last >= 0 && strings.TrimSpace(string(src[end:c.StartByte()])) == "." {
+						out[last] += "." + name
+					} else if name != "" {
+						out = append(out, name)
+						last = len(out) - 1
+					}
+					end = c.EndByte()
+				case "type_arguments":
+					// A type argument is not a supertype: `extends State<HomePage>`
+					// conforms to State, not to HomePage.
+				default:
+					last = -1
+					visit(c)
+				}
 			}
 		}
 		visit(node)
@@ -211,6 +218,23 @@ func supertypeNames(n *sitter.Node, src []byte) []string {
 		case "superclass", "interfaces", "mixins", "enum_interfaces":
 			add(c)
 		}
+	}
+	var unique []string
+	for _, name := range out {
+		if !seen[name] {
+			seen[name] = true
+			unique = append(unique, name)
+		}
+	}
+	return unique
+}
+
+// dartBareTypeNames drops the import prefix of each name, for the checks that match a
+// supertype by its own name (a Flutter base class, drift's Table).
+func dartBareTypeNames(names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = name[strings.LastIndexByte(name, '.')+1:]
 	}
 	return out
 }

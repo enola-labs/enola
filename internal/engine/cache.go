@@ -4226,7 +4226,13 @@ import (
 // not declare (`JSONSerialization.data(...)`, not a generic parameter or associated
 // type) binds no member of a protocol the repository declares unless the repository
 // makes that type conform to it.
-const cacheVersion = "v755"
+// v756: Dart: a supertype written through an import prefix (`implements
+// common.Verifier`) keeps it and binds through that prefix's imports; an unresolved
+// one keeps the bare type name, never the prefix. A top-level function in a file
+// that is one alternative of a conditional import or export, whose name another file
+// of its directory also declares, is named for its file, so each alternative is its
+// own node and the library dispatching to them under that name is a third.
+const cacheVersion = "v756"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

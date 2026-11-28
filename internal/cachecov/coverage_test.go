@@ -348,6 +348,7 @@ var versionCoverage = map[int][]string{
 	753: {"TestEloquentRelationReadOnAParameterTypedByEveryCaller", "TestReceiverCalls_OnARelationReadInPlace", "TestReceiverCalls_MemberCallOnUntypedPropertyIsKept", "TestReceiverCalls_ChainAsDeepAsAnEloquentResult"},
 	754: {"TestCppInternalLinkageIsNotExported", "TestCCallThroughAFunctionPointerParameterBindsNoFunction", "TestCLocalUnderAConditionalHidesNoFunction", "TestCStaticPrototypeFusesThroughATransitiveInclude", "TestCTestRefBindsAHeaderStaticProductionFolds", "TestCLoopCallsNameTheStaticTheEdgeBindsTo", "TestCppEmplaceOnAMapInstantiatesTheMappedType", "TestGolden"},
 	755: {"TestSwiftConstrainedExtensionLoopCallsNameTheRenamedMember", "TestSwiftCallOnAForeignTypedReceiverDoesNotBindToItself", "TestSwiftStaticCallOnAForeignTypeSkipsUnconformedProtocols", "TestGolden"},
+	756: {"TestDartPrefixedSupertypeBindsThroughPrefix", "TestDartConditionalAlternativeFunctionsKeepFileNames", "TestDartConditionalImportCreditsEachAlternative"},
 	507: {"TestRustImportAliasesBindOnlyTheAlias", "TestRustImportedTypeThroughAFileModuleWithADirectory", "TestRustMethodsInAFileModulesSubdirectoryResolve", "TestRustTypeImportedThroughAReExportResolves", "TestRustTypeAliasIsFollowedToItsType", "TestRustAliasedExternalImportDoesNotHideTheLocalName"},
 	440: {"TestStoreMethodsRunWhenCalled"},
 	439: {"TestClientTriggers"},
