@@ -154,3 +154,9 @@ func TestAssignedIdentsReadsWholeAssignedValues(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// expandCall expands one function-like macro invocation with a fresh expander, as a
+// test's single call needs; the walker keeps one expander per file instead.
+func expandCall(name string, argTexts []string, table macroTable) []token {
+	return (&expander{table: table}).call(name, argTexts)
+}

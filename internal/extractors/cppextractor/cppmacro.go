@@ -268,13 +268,6 @@ func parseDefine(line string) (string, macroDef, bool) {
 	return name, def, true
 }
 
-// expandCall expands the function-like macro `name(argTexts...)` and returns the
-// expanded token stream. Returns nil if name is unknown or object-like. The args
-// are the already-split invocation arguments (from the AST), each lexed as-is.
-func expandCall(name string, argTexts []string, table macroTable) []token {
-	return (&expander{table: table}).call(name, argTexts)
-}
-
 // expander expands macro invocations against one table. bodies caches each
 // macro's lexed replacement list for as long as the expander lives (one file's
 // walk), so a macro used many times in a file is lexed once there; the table
@@ -301,6 +294,9 @@ func (h *hideSet) has(name string) bool {
 	return false
 }
 
+// call expands the function-like macro `name(argTexts...)` and returns the expanded
+// token stream. Returns nil if name is unknown or object-like. The args are the
+// already-split invocation arguments (from the AST), each lexed as-is.
 func (e *expander) call(name string, argTexts []string) []token {
 	def, ok := e.table[name]
 	if !ok || def.params == nil {
