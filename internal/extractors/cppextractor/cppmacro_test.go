@@ -2,6 +2,7 @@ package cppextractor
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -141,5 +142,15 @@ static struct kobj_attribute attrs[] = { __ATTR_RW(mode) };
 		if !hasRelation(attrs, facts.RelCalls, want) {
 			t.Errorf("attrs uses %s, got %+v", want, attrs.Relations)
 		}
+	}
+}
+
+// Only a name an expansion assigns as a whole value is a callback: not one in a
+// string, a callee, or an operand.
+func TestAssignedIdentsReadsWholeAssignedValues(t *testing.T) {
+	got := assignedIdents(lex(`{ .show = a_show, .store = &a_store } x = b; y == c; Message::Error("v = s", n); z = f(1); w = g + 1;`))
+	want := []string{"a_show", "a_store", "b"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

@@ -4247,10 +4247,10 @@ import (
 // function (`usort`, `array_map`, `set_error_handler`, ...), calls the declared
 // method or function it names, unless that is a route or hook handler.
 // v759: C/C++: a name passed as an argument is no function value when the calling
-// function declares it as a parameter or local, in C as in C++, with the exceptions
-// a bare call has (a block-scope prototype or extern, a declaration under #if, a
-// misread declaration). A function-like macro initializing a variable
-// (`= __ATTR_RO(role)`) is expanded for the callbacks it pastes (`role_show`). A
+// function declares it as a parameter or local, in C as in C++, unless a
+// block-scope prototype declares it. A function-like macro initializing a
+// variable (`= __ATTR_RO(role)`) is expanded, and the names it assigns as whole
+// values are its callbacks (`.show = role_show`). A
 // file in the repository root, whose names start with "..", resolves its types
 // (an emplace's element type) and qualified names as a directory's do.
 const cacheVersion = "v759"

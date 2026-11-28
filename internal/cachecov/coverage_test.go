@@ -352,6 +352,7 @@ var versionCoverage = map[int][]string{
 	757: {"TestBarrelExports_ImportThenExportFollowed", "TestBarrelExports_EveryEdgeKindRewritten", "TestExtractTestRefs_BarrelRewriteNeedsADeclaration", "TestGolden"},
 	758: {"TestDocblockParamTypesAnUntypedParameter", "TestPropertyTypedByDocblockOrItsOnlyAssignment", "TestStringCallablesAreCalls"},
 	759: {"TestCArgumentNamingAParameterOrLocalIsNoFunctionValue", "TestCInitializerMacroExpandsPastedCallbacks", "TestCppEmplaceOnAMemberInTheRepositoryRoot", "TestGolden"},
+	759: {"TestCArgumentNamingAParameterOrLocalIsNoFunctionValue", "TestCInitializerMacroExpandsPastedCallbacks", "TestAssignedIdentsReadsWholeAssignedValues", "TestCppEmplaceOnAMemberInTheRepositoryRoot", "TestGolden"},
 	507: {"TestRustImportAliasesBindOnlyTheAlias", "TestRustImportedTypeThroughAFileModuleWithADirectory", "TestRustMethodsInAFileModulesSubdirectoryResolve", "TestRustTypeImportedThroughAReExportResolves", "TestRustTypeAliasIsFollowedToItsType", "TestRustAliasedExternalImportDoesNotHideTheLocalName"},
 	440: {"TestStoreMethodsRunWhenCalled"},
 	439: {"TestClientTriggers"},

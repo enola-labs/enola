@@ -413,8 +413,8 @@ long direct(void *buf) { return flush(buf, 3); }
 }
 
 // A parameter or local passed on as an argument is that value, not a function
-// that shares its name; the function itself, or one a block-scope prototype
-// declares, is still a function value.
+// that shares its name, even under #if; the function itself, or one a
+// block-scope prototype declares, is still a function value.
 func TestCArgumentNamingAParameterOrLocalIsNoFunctionValue(t *testing.T) {
 	ff := extractProject(t, map[string]string{
 		"lib/a.c": `
@@ -424,9 +424,15 @@ long gunzip(void *buf, long (*flush)(void *, unsigned long)) { return run(buf, f
 long viaLocal(void *buf) { long (*flush)(void *, unsigned long) = 0; return run(buf, flush); }
 long direct(void *buf) { return run(buf, flush); }
 long proto(void *buf) { long flush(void *, unsigned long); return run(buf, flush); }
+long guarded(void *buf) {
+#ifdef CONFIG_X
+	long (*flush)(void *, unsigned long) = 0;
+#endif
+	return run(buf, flush);
+}
 `,
 	})
-	for _, name := range []string{"lib.gunzip", "lib.viaLocal"} {
+	for _, name := range []string{"lib.gunzip", "lib.viaLocal", "lib.guarded"} {
 		if hasRelation(mustFact(t, ff, name), facts.RelCalls, "lib.flush") {
 			t.Errorf("%s passes its own flush, not lib.flush", name)
 		}
