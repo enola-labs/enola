@@ -4324,7 +4324,8 @@ import (
 // sharing a directory-based name gain a file qualifier so exported target IDs
 // identify one declaration, and a name re-exported from a child module keeps its
 // directory target. A redirected module file owns its directory, so a call through
-// it reaches the child module files beside it. cfg_attr disables module-path binding
+// it reaches the child module files beside it, for each child the file declares with
+// `mod child;` (an inline child, or an unrelated child.rs, is not one). cfg_attr disables module-path binding
 // only for an actual path assignment, and a module redirected only by cfg_attr also
 // keeps its conventional file. Invalid free-call owners are discarded before
 // rebasing indices.
@@ -4332,7 +4333,7 @@ import (
 // one name and so one id, as in the other extractors (the store's decl_hash tells
 // them apart), and no signature or occurrence enters a name. A prototype joins a
 // definition only when their parameter types can agree (an alias, a struct tag, a
-// macro), not merely their number. Bare inherited calls resolve through simple
+// macro the project defines and no type shares its name), not merely their number. Bare inherited calls resolve through simple
 // template wrappers, and conflicting bases select no target for an overloaded member
 // either. Includes in initializer errors and conditional class members are
 // recovered; fluent return types, smart-pointer arrows and outer static fields are

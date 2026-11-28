@@ -161,7 +161,10 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	}
 
 	resolveFuncPtrRefs(joint, funcNames)
-	joint = dedupeSymbols(joint)
+	joint = dedupeSymbols(joint, func(name string) bool {
+		_, defined := tp.macros[name]
+		return defined && len(types.dirs[name]) == 0
+	})
 	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), buildHeaderDirIndex(tp.joint))
 	canonicalizeTargets(joint, types, indexFunctionNames(joint), visibility)
 	resolveConstructions(joint, types, visibility)

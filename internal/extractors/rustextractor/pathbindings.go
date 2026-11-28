@@ -12,6 +12,11 @@ type rustPathOverride struct {
 	conventional bool
 }
 
+// rustModDecl is a `mod name;` a file declares: its module is another file.
+type rustModDecl struct {
+	file, name string
+}
+
 type rustDeclarationKey struct {
 	file, name string
 }
@@ -67,7 +72,7 @@ func (w *astWalker) notePathOverrides(p rustImportPath, paths []string, conditio
 // loaded by #[path] resolves its own `mod child;` beside it, so `platform/mod.rs` and
 // `platform/child.rs` are siblings). conventional reports that a cfg_attr alone
 // redirects the module, so the conventional lookup stays a candidate too.
-func rustOverrideDeclarations(binding string, overrides []rustPathOverride) (declarations []rustDeclarationKey, overridden, conventional bool) {
+func rustOverrideDeclarations(binding string, overrides []rustPathOverride, declared map[string]map[string]bool) (declarations []rustDeclarationKey, overridden, conventional bool) {
 	if binding == "" {
 		return nil, false, false
 	}
@@ -92,13 +97,24 @@ func rustOverrideDeclarations(binding string, overrides []rustPathOverride) (dec
 		dir := path.Dir(override.file)
 		// The whole remainder inside the redirected file.
 		declarations = append(declarations, rustDeclarationKey{override.file, dir + "." + strings.Join(remaining, ".")})
-		// Its first k segments as child modules of the directory it owns.
-		for k := 1; k < len(remaining); k++ {
-			child := path.Join(append([]string{dir}, remaining[:k]...)...)
-			rest := strings.Join(remaining[k:], ".")
-			for _, file := range []string{child + ".rs", child + "/mod.rs"} {
-				declarations = append(declarations, rustDeclarationKey{file, path.Dir(file) + "." + rest})
+		// Its leading segments as child modules of the directory it owns, each
+		// one only where its parent file declares `mod child;`: a child written
+		// inline there is no file, and an unrelated child.rs is not its module.
+		type owner struct{ file, dir string }
+		frontier := []owner{{override.file, dir}}
+		for k := 0; k < len(remaining)-1; k++ {
+			var next []owner
+			for _, o := range frontier {
+				if !declared[o.file][remaining[k]] {
+					continue
+				}
+				childDir := path.Join(o.dir, remaining[k])
+				for _, file := range []string{childDir + ".rs", childDir + "/mod.rs"} {
+					next = append(next, owner{file, childDir})
+					declarations = append(declarations, rustDeclarationKey{file, path.Dir(file) + "." + strings.Join(remaining[k+1:], ".")})
+				}
 			}
+			frontier = next
 		}
 	}
 	return declarations, true, conventional

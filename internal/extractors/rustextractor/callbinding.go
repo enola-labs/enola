@@ -188,7 +188,7 @@ func rustCallShadows(node *sitter.Node, src []byte) map[string]bool {
 	return scope.vars
 }
 
-func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, pathOverrides []rustPathOverride) {
+func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, pathOverrides []rustPathOverride, declaredMods map[string]map[string]bool) {
 	type key = rustDeclarationKey
 	byDeclaration := map[key][]int{}
 	byName := map[string][]int{}
@@ -238,7 +238,7 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, pathOverri
 			target = path.Dir(c.file) + "." + path.Base(c.file) + "." + strings.TrimPrefix(c.name, path.Dir(c.file)+".")
 		}
 		targets := map[string]bool{target: true}
-		if declarations, overridden, conventional := rustOverrideDeclarations(c.binding, pathOverrides); c.module && overridden {
+		if declarations, overridden, conventional := rustOverrideDeclarations(c.binding, pathOverrides, declaredMods); c.module && overridden {
 			// An explicit module path displaces the conventional filename. Keep
 			// all declared platform alternatives, without selecting a host cfg;
 			// where only a cfg_attr redirects, the conventional file is one of them.

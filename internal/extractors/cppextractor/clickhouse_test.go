@@ -517,3 +517,22 @@ func TestCppNestedClassMethodCallsFileLocalFunction(t *testing.T) {
 	})
 	cppExactCall(t, ff, "src/merge.cpp", 7, "src/merge.cpp", 2)
 }
+
+// An all-caps parameter type is a macro only on evidence: the project defines the
+// name and declares no type of it. ID is a struct here, and EXTERN is defined
+// nowhere, so neither prototype is the declaration of the double definition.
+func TestCppUppercaseParameterTypeIsNoMacroWithoutEvidence(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"src/f.hpp": "struct ID { int v; };\nvoid choose(ID id);\nvoid pick(EXTERN e);\n",
+		"src/f.cpp": "#include \"f.hpp\"\nvoid choose(double d) {}\nvoid pick(double d) {}\n",
+	})
+	count := map[string]int{}
+	for _, f := range ff {
+		if cppCallable(f) {
+			count[f.Name]++
+		}
+	}
+	if count["src.choose"] != 2 || count["src.pick"] != 2 {
+		t.Errorf("choose has %d facts and pick %d, want 2 each: ID is a struct and EXTERN no macro", count["src.choose"], count["src.pick"])
+	}
+}

@@ -312,7 +312,12 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// Merge header method declarations with source definitions.
 	foldHeaderAlternatives(allFacts)
 	fuseStaticPrototypes(allFacts)
-	allFacts = dedupeSymbols(allFacts)
+	// A name is a macro where the project defines it and no type bears it.
+	isMacro := func(name string) bool {
+		_, defined := macros[name]
+		return defined && len(types.dirs[name]) == 0
+	}
+	allFacts = dedupeSymbols(allFacts, isMacro)
 
 	// Canonicalise edge targets. A bare call is initially scoped to its caller's
 	// directory; when that name is not declared there but exactly one function in
@@ -382,7 +387,7 @@ func resolveFuncPtrRefs(allFacts []facts.Fact, funcNames map[string]bool) {
 	}
 }
 
-func dedupeSymbols(in []facts.Fact) []facts.Fact {
+func dedupeSymbols(in []facts.Fact, isMacro func(string) bool) []facts.Fact {
 	// A name any free `static` declaration bears is one declaration across the files
 	// that hold it: a header's static stub stands in for the definition a
 	// configuration builds instead. Those names fold by name alone, as do the
@@ -431,7 +436,7 @@ func dedupeSymbols(in []facts.Fact) []facts.Fact {
 		}
 		var match []string
 		for _, d := range definitions[f.Name] {
-			if !declaredExactly[d.key] && cppSignaturesCompatible(f.PropString("signature"), d.signature) {
+			if !declaredExactly[d.key] && cppSignaturesCompatible(f.PropString("signature"), d.signature, isMacro) {
 				match = append(match, d.key)
 			}
 		}

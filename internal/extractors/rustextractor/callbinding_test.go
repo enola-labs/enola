@@ -27,7 +27,7 @@ func TestRustFreeCallResolverIgnoresInvalidOwners(t *testing.T) {
 			all := []facts.Fact{{Kind: facts.KindFileRef, Name: "src/lib.rs", File: "src/lib.rs",
 				Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "src.load"}}}}
 			before := append([]facts.Relation(nil), all[0].Relations...)
-			resolveRustFunctionCalls(all, []rustFreeCall{{owner: owner, target: "src.load", file: "src/a.rs", name: "src.load"}}, nil)
+			resolveRustFunctionCalls(all, []rustFreeCall{{owner: owner, target: "src.load", file: "src/a.rs", name: "src.load"}}, nil, nil)
 			if !reflect.DeepEqual(all[0].Relations, before) {
 				t.Fatalf("invalid owner changed an unrelated fact: %+v", all[0])
 			}

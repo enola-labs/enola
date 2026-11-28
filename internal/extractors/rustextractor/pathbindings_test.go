@@ -85,3 +85,17 @@ func TestRustRedirectedModuleFileOwnsItsDirectory(t *testing.T) {
 		"src/lib.rs:run": {"src/os/sys/mod.rs:load"},
 	})
 }
+
+// A child module written inline in the redirected file is no file: an unrelated
+// child.rs beside it is not that module, and its function takes no call.
+func TestRustRedirectedModuleWithInlineChildIgnoresAnUnrelatedFile(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml":            "[package]\nname = \"sample\"\n",
+		"src/lib.rs":            "#[path = \"platform/mod.rs\"]\nmod imp;\npub fn run() { imp::child::load(); }",
+		"src/platform/mod.rs":   "pub mod child { pub fn load() {} }",
+		"src/platform/child.rs": "pub fn load() {}",
+	})
+	assertRustExportCallFiles(t, ff, map[string][]string{
+		"src/lib.rs:run": {"src/platform/mod.rs:load"},
+	})
+}

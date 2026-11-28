@@ -26,6 +26,7 @@ type rustFileOut struct {
 	builders      []axumBuilder
 	freeCalls     []rustFreeCall
 	pathOverrides []rustPathOverride
+	declaredMods  []rustModDecl
 	doc           string
 	// testSubmods names the body-less modules the file declares under
 	// #[cfg(test)] (`#[cfg(test)] mod tests;`), and, for a file walked as test
@@ -99,6 +100,7 @@ func extractRustFile(src []byte, relFile string, crates []crateInfo, moduleDirs,
 		builders:      collectAxumBuilders(root, src, relFile, bytes.Contains(src, []byte("nest"))),
 		freeCalls:     w.freeCalls,
 		pathOverrides: w.pathOverrides,
+		declaredMods:  w.declaredMods,
 		doc:           rustFileDoc(root, src),
 		testSubmods:   w.testSubmods,
 	}
@@ -197,6 +199,9 @@ type astWalker struct {
 	freeCalls     []rustFreeCall
 	callShadowed  map[string]bool
 	pathOverrides []rustPathOverride
+	// declaredMods lists the file-level `mod name;` declarations of this file: the
+	// modules it declares as files, not inline.
+	declaredMods []rustModDecl
 	// importOtherFile holds the imported names whose path leaves this file.
 	importOtherFile map[string]bool
 
@@ -650,7 +655,11 @@ func (w *astWalker) walkItem(c *sitter.Node, attrs rustItemAttrs) {
 func (w *astWalker) handleMod(node *sitter.Node) {
 	body := node.ChildByFieldName("body")
 	if body == nil {
-		return // `mod foo;` declares another file, parsed independently.
+		// `mod foo;` declares another file, parsed independently.
+		if n := node.ChildByFieldName("name"); n != nil && len(w.modStack) == 0 {
+			w.declaredMods = append(w.declaredMods, rustModDecl{file: w.relFile, name: nodeText(n, w.src)})
+		}
+		return
 	}
 	name := ""
 	if n := node.ChildByFieldName("name"); n != nil {

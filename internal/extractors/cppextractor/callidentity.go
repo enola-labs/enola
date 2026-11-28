@@ -138,7 +138,10 @@ func cppInternalName(name string) bool {
 	return ok
 }
 
-var cppMacroName = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
+// cppMacroShape is what a macro written as a parameter looks like. The spelling is
+// no evidence of one: ID may be a struct, so a name counts as a macro only where the
+// caller knows the project defines it and declares no type of that name (isMacro).
+var cppMacroShape = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
 
 // cppSignatureParts splits "(a,b<c,d>)const" into its parameters and what follows.
 func cppSignatureParts(signature string) (params []string, rest string) {
@@ -173,12 +176,14 @@ func cppSignatureParts(signature string) (params []string, rest string) {
 // cppSignaturesCompatible reports whether a prototype and a definition can be one
 // declaration though their parameters are spelled differently: an alias, a tag
 // (`struct Element` for `Element`), or a macro that stands for the parameter list or
-// one parameter. Two builtin or otherwise distinct types never are: f(int) and
-// f(double) are overloads whatever else they share.
-func cppSignaturesCompatible(a, b string) bool {
+// one parameter, on evidence that it is one (isMacro). Two builtin or otherwise
+// distinct types never are: f(int) and f(double) are overloads whatever else they
+// share, and so are f(ID) and f(double) where ID is a declared struct.
+func cppSignaturesCompatible(a, b string, isMacro func(string) bool) bool {
+	macro := func(p string) bool { return cppMacroShape.MatchString(p) && isMacro(p) }
 	pa, ra := cppSignatureParts(a)
 	pb, rb := cppSignatureParts(b)
-	if len(pa) == 1 && cppMacroName.MatchString(pa[0]) || len(pb) == 1 && cppMacroName.MatchString(pb[0]) {
+	if len(pa) == 1 && macro(pa[0]) || len(pb) == 1 && macro(pb[0]) {
 		return true // a macro expands to the whole list, and to any number of parameters
 	}
 	if len(pa) != len(pb) || ra != rb {
@@ -191,7 +196,7 @@ func cppSignaturesCompatible(a, b string) bool {
 		return p
 	}
 	for i := range pa {
-		if canon(pa[i]) == canon(pb[i]) || cppMacroName.MatchString(pa[i]) || cppMacroName.MatchString(pb[i]) {
+		if canon(pa[i]) == canon(pb[i]) || macro(pa[i]) || macro(pb[i]) {
 			continue
 		}
 		return false

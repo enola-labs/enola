@@ -144,9 +144,16 @@ func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []st
 	var allBuilders []axumBuilder
 	var allFreeCalls []rustFreeCall
 	var pathOverrides []rustPathOverride
+	declaredMods := map[string]map[string]bool{}
 	fileDocs := make(map[string]string)
 	for i, r := range perFileFacts {
 		pathOverrides = append(pathOverrides, r.pathOverrides...)
+		for _, d := range r.declaredMods {
+			if declaredMods[d.file] == nil {
+				declaredMods[d.file] = map[string]bool{}
+			}
+			declaredMods[d.file][d.name] = true
+		}
 		if r.doc != "" {
 			fileDocs[rustFiles[i]] = r.doc
 		}
@@ -164,7 +171,7 @@ func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []st
 	dropUndeclaredPreludeNames(allFacts)
 	applyImplements(allFacts, allImpls)
 	resolveTypedCalls(allFacts)
-	resolveRustFunctionCalls(allFacts, allFreeCalls, pathOverrides)
+	resolveRustFunctionCalls(allFacts, allFreeCalls, pathOverrides, declaredMods)
 	ioclosure.Propagate(allFacts)
 	// Compose `.nest(prefix, module::router())` mount prefixes onto Axum route
 	// facts interprocedurally, so a route registered on a sub-router is stored at
