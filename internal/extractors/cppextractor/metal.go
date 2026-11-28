@@ -7,6 +7,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/extractors/spmmanifest"
+	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -45,6 +46,16 @@ func metalUnits(files []string, headers metalHeaderSet, read readFile) unitSet {
 // extractMetal is the Metal pass. cFacts is what the C pass emitted: its modules, and
 // its declarations in the headers the two share, are not emitted again.
 func extractMetal(ctx context.Context, repoPath string, files []string, units unitSet, headers metalHeaderSet, cFacts []facts.Fact) []facts.Fact {
+	targets := spmCTargets(repoPath, units.files)
+	units.qualify = func(perFile [][]facts.Fact) {
+		qualifyMetalNames(perFile, units.files, func(relFile string) string {
+			dir := factpath.Dir(relFile)
+			if t := enclosingTarget(dir, targets); t != "" {
+				return t
+			}
+			return dir
+		}, headers.inc)
+	}
 	all := extractUnits(ctx, repoPath, units, nil, nil)
 	for i := range all {
 		if all[i].PropString("language") == langCpp {
@@ -52,7 +63,6 @@ func extractMetal(ctx context.Context, repoPath string, files []string, units un
 		}
 	}
 	dropUnknownTargets(all)
-	targets := spmCTargets(repoPath, units.files)
 	all = foldSPMTargets(all, targets)
 
 	cModules := map[string]bool{}

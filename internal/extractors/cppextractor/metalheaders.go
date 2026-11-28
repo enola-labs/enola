@@ -20,6 +20,7 @@ import (
 type metalHeaderSet struct {
 	own    map[string]bool // Metal: no C reader
 	shared map[string]bool // read by the host too
+	inc    *includeGraph
 }
 
 // readFile reads one repo-relative file.
@@ -58,6 +59,7 @@ func classifyMetalHeaders(files []string, read readFile) metalHeaderSet {
 		return set
 	}
 	inc := newIncludeGraph(files, read)
+	set.inc = inc
 	byHost := inc.closure(hosts)
 	roots := shaders
 	for _, f := range files {

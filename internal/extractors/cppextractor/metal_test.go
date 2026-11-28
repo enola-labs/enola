@@ -240,3 +240,43 @@ func TestMetalHeaders(t *testing.T) {
 		t.Errorf("host calls %v", got)
 	}
 }
+
+// Two shaders of a module that declare one name are two symbols, each called by its
+// own file; a file that declares neither calls the one it includes, or none.
+func TestMetalSameNameInTwoFiles(t *testing.T) {
+	const shade = "struct Out { float4 p; };\nfloat tone(float x) { return x; }\nfragment half4 shade(float4 in [[stage_in]]) { return half4(tone(1.0)); }\n"
+	for dir, files := range map[string]map[string]string{
+		"Sources/Lib": {
+			"Package.swift":                 "import PackageDescription\nlet package = Package(name: \"K\", targets: [.target(name: \"Lib\")])\n",
+			"Sources/Lib/Lib.swift":         "func f() {}\n",
+			"Sources/Lib/A/Shaders.metal":   shade,
+			"Sources/Lib/B/Shaders.metal":   shade,
+			"Sources/Lib/C/Includes.metal":  "#include \"../A/Shaders.metal\"\nkernel void inc(uint i [[thread_position_in_grid]]) { tone(1.0); }\n",
+			"Sources/Lib/C/Unrelated.metal": "kernel void alone(uint i [[thread_position_in_grid]]) { tone(1.0); }\n",
+		},
+	} {
+		syms := metalSymbols(extractProject(t, files))
+		for _, d := range []string{"A", "B"} {
+			q := "@" + d + "_Shaders_metal"
+			f, ok := syms[dir+".shade"+q]
+			if !ok {
+				t.Fatalf("no %s.shade%s", dir, q)
+			}
+			if f.PropString(propMetalStage) != "fragment" {
+				t.Errorf("shade%s = %v", q, f.Props)
+			}
+			if got := callTargets(f); !slices.Equal(got, []string{dir + ".tone" + q}) {
+				t.Errorf("shade%s calls %v", q, got)
+			}
+			if _, ok := syms[dir+".Out"+q]; !ok {
+				t.Errorf("no %s.Out%s", dir, q)
+			}
+		}
+		if got := callTargets(syms[dir+".inc"]); !slices.Equal(got, []string{dir + ".tone@A_Shaders_metal"}) {
+			t.Errorf("inc calls %v", got)
+		}
+		if got := callTargets(syms[dir+".alone"]); len(got) != 0 {
+			t.Errorf("alone calls %v, want none", got)
+		}
+	}
+}

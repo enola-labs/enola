@@ -4298,7 +4298,9 @@ import (
 // with their stage and host names, in a pass of their own.
 // v772: C/C++: a header only Metal compiles or only shaders reach is Metal; one the
 // host includes too stays C, and a shader's call into it resolves.
-const cacheVersion = "v772"
+// v773: C/C++: a name several .metal files of one module declare is qualified with its
+// file, and a reference binds to the one its file declares or includes.
+const cacheVersion = "v773"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

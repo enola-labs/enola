@@ -181,6 +181,8 @@ type unitSet struct {
 	langByFile map[string]string // rel path -> "c"/"cpp"
 	read       readFile
 	parse      func(src []byte, relFile, lang string, macros macroTable) []facts.Fact
+	// qualify, when set, renames what the files declare alike before they are merged.
+	qualify func(perFile [][]facts.Fact)
 }
 
 // extractUnits parses a set of units and resolves them against one another, and the
@@ -231,6 +233,9 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 		return units.parse(src, relFile, langByFile[relFile], macros)
 	})
 	qualifyMains(perFileFacts, cppFiles)
+	if units.qualify != nil {
+		units.qualify(perFileFacts)
+	}
 
 	for i, fileFacts := range perFileFacts {
 		relFile := cppFiles[i]
