@@ -4265,7 +4265,13 @@ import (
 // when the file's module sees that target through its imports (re-exports
 // included), and only when one visible target declares the name; calls_in_loop
 // follows.
-const cacheVersion = "v762"
+// v763: Swift: a protocol's function requirement is a method symbol
+// (requirement=true, receiver the protocol) unless a protocol extension implements
+// it by default; a call on a value typed by the protocol (plain, some, any,
+// optional) binds to the one production conformer's method as before, and to the
+// requirement when none or several qualify. Requirements are no candidates for a
+// bare call by name, and dead-code analysis judges them as overrides.
+const cacheVersion = "v763"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

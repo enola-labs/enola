@@ -123,9 +123,9 @@ class Loader {
 
 // A type's stored property states its type for the calls the type's methods make on
 // it, bare or through self, inside a closure as well; a local of no stated type
-// shadows it. A property typed as a protocol, whose requirements are no facts, binds
-// to the one type outside the tests that conforms and declares the method, whatever
-// mocks the tests add.
+// shadows it. A property typed as a protocol binds to the one type outside the tests
+// that conforms and declares the method, whatever mocks the tests add, rather than
+// to the protocol's requirement.
 func TestSwiftCallOnAStoredPropertyResolves(t *testing.T) {
 	ff := extractRepo(t, map[string]string{
 		"Sources/App/UseCases.swift": `

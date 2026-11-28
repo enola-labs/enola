@@ -849,6 +849,52 @@ func (w *astWalker) handleProtocol(node *sitter.Node) {
 	w.pushOwner(len(w.out) - 1)
 	w.noteTypeUsesIn(node)
 	w.popOwner()
+	w.emitRequirements(body, f.Name, name, f.PropBool("exported"))
+}
+
+// emitRequirements emits a method symbol for each function a protocol requires,
+// receiver the protocol and requirement=true, so a call through the protocol
+// (`store.flush()` on a value typed `Store`, `some Store` or `any Store`) has a
+// declaration to bind to, and the graph's interface dispatch carries it to every
+// conforming type's implementation. A protocol extension's default implementation
+// of the same name is the same symbol (dropRequirementsWithDefaults).
+func (w *astWalker) emitRequirements(body *sitter.Node, protocol, simple string, exported bool) {
+	if body == nil {
+		return
+	}
+	for i := uint(0); i < body.ChildCount(); i++ {
+		decl := body.Child(i)
+		if kindOf(decl) != "protocol_function_declaration" {
+			continue
+		}
+		nameNode := decl.ChildByFieldName("name")
+		if nameNode == nil {
+			continue
+		}
+		name := swiftIdentifier(nameNode, w.src)
+		if name == "" || isOperatorToken(name) {
+			continue
+		}
+		f := facts.Fact{
+			Kind:    facts.KindSymbol,
+			Name:    protocol + "." + name,
+			File:    w.relFile,
+			Line:    int(decl.StartPosition().Row) + 1,
+			EndLine: tsutil.EndLine(decl),
+			Props: map[string]any{
+				"symbol_kind":   facts.SymbolMethod,
+				"exported":      exported,
+				"language":      "swift",
+				"receiver":      simple,
+				propRequirement: true,
+			},
+			Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
+		}
+		if doc := swiftDoc(decl, w.src); doc != "" {
+			facts.SetDoc(&f, doc)
+		}
+		w.out = append(w.out, f)
+	}
 }
 
 // handleExtension emits one symbol fact per adopted protocol, named
@@ -1792,7 +1838,7 @@ func firstTypeNode(node *sitter.Node) *sitter.Node {
 		c := node.Child(i)
 		switch kindOf(c) {
 		case "user_type", "type_identifier", "optional_type", "array_type",
-			"dictionary_type", "opaque_type":
+			"dictionary_type", "opaque_type", "existential_type":
 			return c
 		}
 	}
@@ -1810,7 +1856,8 @@ func parameterTypeNode(param *sitter.Node) *sitter.Node {
 	for i := uint(0); i < uint(param.ChildCount()); i++ {
 		c := param.Child(i)
 		switch kindOf(c) {
-		case "user_type", "optional_type", "array_type", "dictionary_type", "type_identifier":
+		case "user_type", "optional_type", "array_type", "dictionary_type", "type_identifier",
+			"opaque_type", "existential_type":
 			last = c
 		}
 	}

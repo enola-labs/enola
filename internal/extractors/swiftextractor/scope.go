@@ -115,7 +115,11 @@ func (ix *swiftNameIndex) add(fact *facts.Fact, dir string) {
 		// concrete method, or drop them when no project method matches. An
 		// extension's init (memberbodies.go) is no candidate for any call: the
 		// resolvers bind `init` as they did before it was a fact.
-		if short != "" && short != "init" {
+		// A protocol's requirement is no candidate either: a call binds to it through
+		// the stated type of its receiver (the hierarchy), and by name alone it would
+		// only make the one implementation of the name ambiguous. The index is built
+		// per file, before a default implementation takes the requirement's mark.
+		if short != "" && short != "init" && !fact.PropBool(propRequirement) {
 			ix.methods[short] = append(ix.methods[short], fact.Name)
 		}
 	case facts.SymbolFunc:

@@ -52,6 +52,11 @@ const (
 	// recall is partial by design: a supertype-name match would decide dead-code output
 	// on a bare name match, which is not the same kind of fact.
 	propOverride = "override"
+	// propRequirement: a Swift protocol's requirement, a method with no body. It is
+	// a contract its conforming types implement, reached through generics and
+	// conformances the graph does not all record, and not deletable on its own, so
+	// it is judged as an override is.
+	propRequirement = "requirement"
 	// propDIProvider: symbol fact (Kotlin) → a Dagger/Hilt @Provides/@Binds method,
 	// invoked reflectively by the DI container, never by name.
 	propDIProvider = "di_provider"
@@ -1345,7 +1350,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if exp, ok := f.PropAny(propExported).(bool); ok && exp {
 			si.Exported = true
 		}
-		if ov, ok := f.PropAny(propOverride).(bool); ok && ov {
+		if ov, ok := f.PropAny(propOverride).(bool); ok && ov || f.PropBool(propRequirement) {
 			si.Override = true
 		}
 		if di, ok := f.PropAny(propDIProvider).(bool); ok && di {

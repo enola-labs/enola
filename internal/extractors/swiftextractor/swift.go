@@ -179,6 +179,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		// and methods and functions so member calls bind.
 		index.add(relFile, dir, fileFacts)
 	}
+	allFacts = dropRequirementsWithDefaults(allFacts)
 
 	// Some endpoint idioms supply part of the request (verb, or the path itself) at
 	// each instantiation site, so the per-file walk cannot resolve them. Index them
@@ -926,6 +927,8 @@ type swiftHierarchy struct {
 	// conformers lists, per protocol or class, the types outside test sources that
 	// name it as a supertype.
 	conformers map[string][]string
+	// requirements holds the qualified names of protocol requirements (requirements.go).
+	requirements map[string]bool
 }
 
 // newSwiftHierarchy indexes allFacts, or with prodOnly the facts outside test
@@ -937,6 +940,7 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 		methodByType: make(map[string]map[string][]string),
 		typeNames:    make(map[string][]string),
 		conformers:   make(map[string][]string),
+		requirements: make(map[string]bool),
 	}
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -964,6 +968,9 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 			if recv == "" || lastDotComponent(f.Name) == "init" { // an extension's init (memberbodies.go)
 				continue
 			}
+			if f.PropBool(propRequirement) {
+				h.requirements[f.Name] = true
+			}
 			t := lastDotComponent(recv)
 			if h.methodByType[t] == nil {
 				h.methodByType[t] = make(map[string][]string)
@@ -989,19 +996,26 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 // `apiService: EntitlementAPIServiceInterface` a repository holds is the one
 // EntitlementAPIService, whatever mocks the tests add.
 func (h *swiftHierarchy) resolve(typ, short, from string) string {
-	if q := h.resolveUp(typ, short, from); q != "" {
-		return q
+	up := h.resolveUp(typ, short, from)
+	if up != "" && !h.requirements[up] {
+		return up
 	}
+	// A protocol's requirement runs its conforming type's implementation: the one
+	// type outside the tests that conforms and declares the method is what the call
+	// reaches. Several, or none that declares it, leave the requirement itself.
 	found := ""
 	for _, c := range h.conformers[typ] {
-		if q := h.resolveUp(c, short, from); q != "" && q != found {
+		if q := h.resolveUp(c, short, from); q != "" && q != found && !h.requirements[q] {
 			if found != "" {
-				return ""
+				return up
 			}
 			found = q
 		}
 	}
-	return found
+	if found != "" {
+		return found
+	}
+	return up
 }
 
 // inheritedSpelling returns a call of short on typ spelled through typ's own
