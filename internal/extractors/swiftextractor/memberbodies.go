@@ -50,6 +50,7 @@ func (w *astWalker) pushExtensionInit(node *sitter.Node, labels []string) func()
 			{Kind: facts.RelDeclares, Target: w.dir},
 		},
 	})
+	applyAttributes(&w.out[len(w.out)-1], modifiers, w.src)
 	w.pushOwner(len(w.out) - 1)
 	w.typedReceiversOnly = true
 	savedLocals := w.localTypes

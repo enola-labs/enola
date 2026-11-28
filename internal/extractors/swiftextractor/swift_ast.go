@@ -787,6 +787,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		addIOSProps(&f, name, attrs, strings.Join(supertypes, ", "))
 	}
 	iosComponent, _ := f.PropAny("ios_component").(string)
+	applyAttributes(&f, modifiers, w.src)
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
@@ -1129,6 +1130,7 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 	if strings.Contains(header, "@MainActor") || containsAnnotation(attrs, "MainActor") {
 		f.SetProp("main_actor", true)
 	}
+	applyAttributes(&f, modifiers, w.src)
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
@@ -1209,6 +1211,7 @@ func (w *astWalker) handleProperty(node *sitter.Node) {
 		},
 	})
 	propIdx := len(w.out) - 1
+	applyAttributes(&w.out[propIdx], modifiers, w.src)
 	if doc := swiftDoc(node, w.src); doc != "" {
 		facts.SetDoc(&w.out[propIdx], doc)
 	}
@@ -1353,6 +1356,7 @@ func (w *astWalker) typeInitFact(node *sitter.Node, labels []string) int {
 		return -1
 	}
 	modifiers := findChildByKind(node, "modifiers")
+	defer func() { applyAttributes(&w.out[len(w.out)-1], modifiers, w.src) }()
 	w.out = append(w.out, facts.Fact{
 		Kind:    facts.KindSymbol,
 		Name:    w.dir + "." + w.qualify(initName(labels)),

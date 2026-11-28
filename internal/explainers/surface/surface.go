@@ -122,7 +122,9 @@ func (e *SurfaceExplainer) Explain(ctx context.Context, store *facts.Store) ([]f
 		if s.PropBool("generated") {
 			ms.generated++
 		}
-		if exported {
+		// A Swift @usableFromInline declaration is internal in source and part of the
+		// module's binary interface: inlinable code in clients references it.
+		if exported || s.PropBool("abi_public") {
 			ms.exported = append(ms.exported, s.Name)
 		}
 	}

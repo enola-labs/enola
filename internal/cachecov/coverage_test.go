@@ -358,6 +358,7 @@ var versionCoverage = map[int][]string{
 	763: {"TestSwiftCallThroughAProtocolBindsToTheRequirement", "TestSwiftRequirementWithADefaultAndBareCalls", "TestSwiftRequirementIsNotAnOrphan", "TestSwiftCallOnAStoredPropertyResolves"},
 	764: {"TestSwiftConformanceNamesTheDeclaredProtocol"},
 	765: {"TestSwiftConstructionCallsTheInitItsLabelsName", "TestSwiftLabeledInitMatchesOnlyItsType", "TestSwiftExtensionInitSubscriptAndDeinitRecordCalls"},
+	766: {"TestSwiftInliningAndABIAttributesAreRecorded"},
 	507: {"TestRustImportAliasesBindOnlyTheAlias", "TestRustImportedTypeThroughAFileModuleWithADirectory", "TestRustMethodsInAFileModulesSubdirectoryResolve", "TestRustTypeImportedThroughAReExportResolves", "TestRustTypeAliasIsFollowedToItsType", "TestRustAliasedExternalImportDoesNotHideTheLocalName"},
 	440: {"TestStoreMethodsRunWhenCalled"},
 	439: {"TestClientTriggers"},

@@ -386,3 +386,24 @@ func TestExplain_GeneratedModuleExcluded(t *testing.T) {
 		t.Errorf("a generated module was reported: %+v", insights)
 	}
 }
+
+// A Swift @usableFromInline declaration (abi_public) is internal in source and part
+// of the module's binary interface, so it counts toward the surface.
+func TestExplain_ABIPublicCountsAsSurface(t *testing.T) {
+	s := facts.NewStore()
+	addModuleSymbols(s, "Sources/Lib", 20, 15) // 75%: below the ratio alone
+	for i := 15; i < 20; i++ {
+		s.UpdateWhere(func(f *facts.Fact) {
+			if f.Name == fmt.Sprintf("Sources/Lib.Sym%d", i) && i < 18 {
+				f.SetProp("abi_public", true)
+			}
+		})
+	}
+	insights, err := New().Explain(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(insights) != 1 || !strings.Contains(insights[0].Title, "exports 18 of 20") {
+		t.Fatalf("insights = %+v, want 18 of 20 counted", insights)
+	}
+}

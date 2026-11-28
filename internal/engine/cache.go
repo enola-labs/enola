@@ -4278,7 +4278,10 @@ import (
 // Type.init(value:) (an extension's included, which was Type.init), owning its
 // body's calls; a construction calls the init its labels name, or the type's only
 // init. Dead-code analysis matches such an init by its full name only.
-const cacheVersion = "v765"
+// v766: Swift: @inlinable, @usableFromInline (with abi_public), @inline(__always|
+// never), @_alwaysEmitIntoClient, @frozen and @_specialize's where clauses are
+// props of the declaration they are written on.
+const cacheVersion = "v766"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
