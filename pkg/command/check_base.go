@@ -48,7 +48,15 @@ func (r *Runner) baseAtRef(ctx context.Context, cfgPath, repo, ref string) (*fac
 		return nil, "", err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	dir := filepath.Join(tmp, filepath.Base(repo))
+	// The export has no .git, so its facts are labelled by its directory name, while the
+	// current snapshot's are labelled from the remote (facts.RepoLabel). A checkout under
+	// another name, such as a worktree, would label the two sides differently and match
+	// nothing, so the export is named for the label the checkout itself gets.
+	var remote string
+	if state := engine.GitState(repo, ""); state != nil {
+		remote = state.Remote
+	}
+	dir := filepath.Join(tmp, facts.RepoLabel(remote, repo))
 	if err := exportCommit(repo, mb, dir); err != nil {
 		return nil, "", err
 	}
@@ -69,11 +77,7 @@ func (r *Runner) baseAtRef(ctx context.Context, cfgPath, repo, ref string) (*fac
 	// The export has no .git of its own. It is this repository at this commit, so it
 	// says so: the commit lets the changed-files list come from git, and the remote
 	// lets the identity check compare remotes rather than directory names.
-	git := &facts.GitInfo{Commit: mb}
-	if state := engine.GitState(repo, ""); state != nil {
-		git.Remote = state.Remote
-	}
-	base.Meta.Git = git
+	base.Meta.Git = &facts.GitInfo{Commit: mb, Remote: remote}
 	return base, mb, nil
 }
 
