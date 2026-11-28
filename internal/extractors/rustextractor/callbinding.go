@@ -244,7 +244,7 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, pathOverri
 			// where only a cfg_attr redirects, the conventional file is one of them.
 			found := map[string]bool{}
 			for _, declaration := range declarations {
-				if matches := byDeclaration[key{declaration.file, declaration.name}]; len(matches) == 1 {
+				if matches := byDeclaration[key(declaration)]; len(matches) == 1 {
 					found[all[matches[0]].Name] = true
 				}
 			}
