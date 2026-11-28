@@ -208,8 +208,9 @@ type astWalker struct {
 		// beside `yymsg(...)`), and declarations the parser misread (a statement
 		// macro read as a type).
 		protos map[string]bool
-		// funcs holds the names the body declares by block-scope prototype, which
-		// name the function itself wherever they are used.
+		// funcs holds the names a C body declares by block-scope prototype, which
+		// name the function itself wherever they are used. In C++ the same shape
+		// is mostly a local object built with arguments (`SPoint3 p(x, y, z);`).
 		funcs map[string]bool
 	}
 	// templateParams holds the enclosing templates' parameter names, and
@@ -2002,7 +2003,7 @@ func (w *astWalker) valueLocal(name string) bool {
 				decl := referencedDeclarator(w.kinds, d.Child(i))
 				if n := declaratorLeafName(w.kinds, decl, w.src); n != "" {
 					sc.locals[n] = true
-					if di >= params && isBlockPrototype(w.kinds, decl) {
+					if di >= params && w.lang == langC && isBlockPrototype(w.kinds, decl) {
 						if sc.funcs == nil {
 							sc.funcs = map[string]bool{}
 						}
@@ -2053,7 +2054,7 @@ func (w *astWalker) callsThroughValue(name string) bool {
 
 // passesValue reports whether name, passed as an argument or used as a value, is
 // a parameter or local of the function being walked rather than a function of
-// that name. Only a block-scope prototype names the function: a local under #if
+// that name. Only a C block-scope prototype names the function: a local under #if
 // or one the parser misread is still far likelier the value than the function,
 // unlike a bare call of the name.
 func (w *astWalker) passesValue(name string) bool {

@@ -4247,7 +4247,7 @@ import (
 // function (`usort`, `array_map`, `set_error_handler`, ...), calls the declared
 // method or function it names, unless that is a route or hook handler.
 // v759: C/C++: a name passed as an argument is no function value when the calling
-// function declares it as a parameter or local, in C as in C++, unless a
+// function declares it as a parameter or local, in C as in C++, unless a C
 // block-scope prototype declares it. A function-like macro initializing a
 // variable (`= __ATTR_RO(role)`) is expanded, and the names it assigns as whole
 // values are its callbacks (`.show = role_show`). A

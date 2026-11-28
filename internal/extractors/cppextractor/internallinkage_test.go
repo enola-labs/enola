@@ -532,3 +532,19 @@ func TestCLoopCallsNameTheStaticTheEdgeBindsTo(t *testing.T) {
 		}
 	}
 }
+
+// In C++ a local built with arguments reads like a block prototype, and passing
+// it on passes the object, not a function of its name.
+func TestCppArgumentNamingAConstructedLocalIsNoFunctionValue(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"src/a.cpp": `
+struct P { P(double, double); };
+double z(double a) { return a; }
+void use(P p);
+void run(double a, double b) { P z(a, b); use(z); }
+`,
+	})
+	if hasRelation(mustFact(t, ff, "src.run"), facts.RelCalls, "src.z") {
+		t.Errorf("run passes its local z, got %+v", mustFact(t, ff, "src.run").Relations)
+	}
+}
