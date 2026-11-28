@@ -4294,7 +4294,9 @@ import (
 // v770: C/C++: a directory a SwiftPM target's sources: or exclude: leaves out is not
 // folded into the target's module. Swift: an Objective-C SwiftPM target the C/C++
 // extractor reads nothing of keeps its module.
-const cacheVersion = "v770"
+// v771: C/C++: Metal (.metal) functions, types, includes and the calls between them,
+// with their stage and host names, in a pass of their own.
+const cacheVersion = "v771"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

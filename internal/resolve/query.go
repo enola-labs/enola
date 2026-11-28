@@ -192,7 +192,7 @@ var codeExtensions = map[string]bool{
 	"go": true, "ts": true, "tsx": true, "js": true, "jsx": true, "mjs": true, "cjs": true,
 	"py": true, "rb": true, "kt": true, "kts": true, "java": true, "swift": true,
 	"c": true, "cc": true, "cpp": true, "h": true, "hpp": true, "cs": true, "rs": true,
-	"php": true, "scala": true, "m": true, "mm": true,
+	"php": true, "scala": true, "m": true, "mm": true, "metal": true,
 }
 
 // shortNames returns the natural "short name" forms a term may match as a

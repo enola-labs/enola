@@ -1,0 +1,170 @@
+package cppextractor
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
+	"github.com/enola-labs/enola/internal/facts"
+)
+
+// Metal Shading Language is C++ with address-space qualifiers, function-stage
+// keywords and attributes, so the C++ grammar reads it once those are blanked out
+// (maskMetal). It is a pass of its own: a shader calls no C++ function that is not in
+// a header both include, and no C++ code calls a shader, so resolving the two
+// together could only bind a call across that line or make a name ambiguous.
+
+const langMetal = "metal"
+
+// Props of a Metal function.
+const (
+	// propMetalStage is how the GPU runs the function (kernel, vertex, fragment,
+	// mesh, object, intersection), or how the host composes it into one
+	// (stitchable, visible).
+	propMetalStage = "metal_stage"
+	// propHostNames are the names a template's explicit instantiations give it with
+	// [[host_name("...")]]: what the host asks the library for.
+	propHostNames = "metal_host_names"
+)
+
+// metalUnits are the files the Metal pass extracts.
+func metalUnits(repoPath string, files []string) unitSet {
+	u := unitSet{
+		langByFile: map[string]string{},
+		read: func(relFile string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(relFile)))
+		},
+		parse: parseMetal,
+	}
+	for _, f := range files {
+		if cfamily.IsMetal(f) {
+			u.files = append(u.files, f)
+			u.langByFile[f] = langCpp // the grammar and lookup rules; relabelled below
+		}
+	}
+	return u
+}
+
+// extractMetal is the Metal pass. cFacts is what the C pass emitted, whose modules
+// are not emitted again.
+func extractMetal(ctx context.Context, repoPath string, units unitSet, cFacts []facts.Fact) []facts.Fact {
+	all := extractUnits(ctx, repoPath, units, nil, nil)
+	for i := range all {
+		if all[i].PropString("language") == langCpp {
+			all[i].SetProp("language", langMetal)
+		}
+	}
+	dropUnknownTargets(all)
+	targets := spmCTargets(repoPath, units.files)
+	all = foldSPMTargets(all, targets)
+
+	// Every SwiftPM target's module comes from its manifest, and a directory with C
+	// sources has the C pass's.
+	owned := map[string]bool{}
+	for i := range cFacts {
+		if cFacts[i].Kind == facts.KindModule {
+			owned[cFacts[i].Name] = true
+		}
+	}
+	for dir := range targets {
+		owned[dir] = true
+	}
+	out := all[:0]
+	for _, f := range all {
+		if f.Kind != facts.KindModule || !owned[f.Name] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// parseMetal extracts one Metal file.
+func parseMetal(src []byte, relFile, lang string, macros macroTable) []facts.Fact {
+	masked, marks := maskMetal(src)
+	out := extractFileAST(masked, relFile, lang, macros)
+	for i := range out {
+		f := &out[i]
+		if f.Kind != facts.KindSymbol {
+			continue
+		}
+		// read and write are texture members in Metal, and nothing in a shader does I/O.
+		delete(f.Props, "io_direct")
+		if k := f.PropString("symbol_kind"); k != facts.SymbolFunc && k != facts.SymbolMethod {
+			continue
+		}
+		for _, m := range marks {
+			if m.name != lastScopeComponent(f.Name) {
+				continue
+			}
+			switch {
+			case m.hostName != "":
+				f.AddPropStrings(propHostNames, m.hostName)
+				f.SetProp(propMetalStage, m.stage)
+			case m.line >= f.Line && m.line <= f.EndLine:
+				f.SetProp(propMetalStage, m.stage)
+			}
+		}
+	}
+	return out
+}
+
+// dropUnknownTargets removes the calls and constructions that name no Metal symbol:
+// the standard library's. Written as calls into the caller's own module, one would
+// otherwise bind to the host-language function of that name a module shared with
+// Swift or C happens to declare.
+func dropUnknownTargets(all []facts.Fact) {
+	known := symbolNames(all)
+	for i := range all {
+		f := &all[i]
+		rels := f.Relations[:0]
+		for _, r := range f.Relations {
+			if (r.Kind != facts.RelCalls && r.Kind != facts.RelInstantiates) || known[r.Target] {
+				rels = append(rels, r)
+			}
+		}
+		f.Relations = rels
+		if names, ok := f.PropAny("calls_in_loop").([]string); ok {
+			f.SetProp("calls_in_loop", slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !known[n] }))
+		}
+		if names, ok := f.PropAny("calls_in_scaling_loop").([]string); ok {
+			depths, _ := f.PropAny("calls_in_scaling_loop_depth").([]int)
+			keptNames, keptDepths := []string{}, []int{}
+			for i, n := range names {
+				if known[n] && i < len(depths) {
+					keptNames, keptDepths = append(keptNames, n), append(keptDepths, depths[i])
+				}
+			}
+			f.SetProp("calls_in_scaling_loop", keptNames)
+			f.SetProp("calls_in_scaling_loop_depth", keptDepths)
+		}
+	}
+}
+
+// dropCallsOf removes the calls that name one of the Metal symbols: C code cannot call
+// a shader, so such a call is one to a function the repository does not declare.
+func dropCallsOf(cFacts, metal []facts.Fact) {
+	known := symbolNames(metal)
+	declared := symbolNames(cFacts)
+	for i := range cFacts {
+		f := &cFacts[i]
+		rels := f.Relations[:0]
+		for _, r := range f.Relations {
+			if r.Kind != facts.RelCalls || !known[r.Target] || declared[r.Target] {
+				rels = append(rels, r)
+			}
+		}
+		f.Relations = rels
+	}
+}
+
+func symbolNames(all []facts.Fact) map[string]bool {
+	names := map[string]bool{}
+	for i := range all {
+		if all[i].Kind == facts.KindSymbol {
+			names[all[i].Name] = true
+		}
+	}
+	return names
+}

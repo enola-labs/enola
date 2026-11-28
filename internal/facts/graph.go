@@ -2957,6 +2957,9 @@ var languageFamily = map[string]uint16{
 	"swift": 1 << 7, "objc": 1 << 7, "objective-c": 1 << 7,
 	"elixir": 1 << 8,
 	"rust":   1 << 9,
+	// A shader is loaded by a string, never called by the host's code. C and C++
+	// have no family, so a header both include is in reach of either.
+	"metal": 1 << 10,
 }
 
 // codeFamily is the language family of a module, symbol or dependency fact, or 0

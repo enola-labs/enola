@@ -102,7 +102,7 @@ func (e *CppExtractor) Detect(repoPath string) (bool, error) {
 // receipt said so all along — "claimed by cpp, which did not run this snapshot" —
 // which is how the miss was sized rather than guessed at.
 func (e *CppExtractor) DetectFiles(_ string, files []string) (bool, error) {
-	return cfamily.Detect(files), nil
+	return cfamily.Detect(files) || slices.ContainsFunc(files, cfamily.IsMetal), nil
 }
 
 // Extract parses C++ files with tree-sitter and emits architectural facts.
@@ -127,14 +127,64 @@ func (e *CppExtractor) ExtractWithTests(ctx context.Context, repoPath string, fi
 	return e.extract(ctx, repoPath, files, testFiles)
 }
 
+// extract runs the C and C++ pass and, when the repository has shaders, the Metal
+// pass over its own units (see metal.go), so neither resolves names in the other's.
 func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, testFiles []string) ([]facts.Fact, error) {
-	var allFacts []facts.Fact
+	metal := metalUnits(repoPath, files)
+	var out []facts.Fact
+	// A repository whose only C-family files are shaders and bare headers is no C
+	// project: its headers are the host language's, as they were before shaders.
+	if len(metal.files) == 0 || cfamily.Detect(files) {
+		out = extractC(ctx, repoPath, files, testFiles)
+	}
+	if len(metal.files) > 0 {
+		m := extractMetal(ctx, repoPath, metal, out)
+		dropCallsOf(out, m)
+		out = append(out, m...)
+	}
+	return out, nil
+}
 
+// extractC is the C and C++ pass.
+func extractC(ctx context.Context, repoPath string, files, testFiles []string) []facts.Fact {
 	// Per-directory grammar attribution for bare .h headers: a header is C++ only
 	// when its own directory subtree contains C++ sources. This localises a handful
 	// of stray .cpp files (e.g. tools/ in a kernel tree) instead of flipping every
 	// .h in the repo to the C++ grammar.
 	hdrLang := buildHeaderLangIndex(withTests(files, testFiles))
+
+	units := unitSet{
+		langByFile: make(map[string]string),
+		read: func(relFile string) ([]byte, error) {
+			return os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(relFile)))
+		},
+		parse: extractFileAST,
+	}
+	for _, relFile := range files {
+		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
+			units.files = append(units.files, relFile)
+			units.langByFile[relFile] = lang
+		}
+	}
+	all := extractUnits(ctx, repoPath, units, testFiles, hdrLang)
+
+	// A SwiftPM C target is one module, its include/ directory included.
+	return foldSPMTargets(all, spmCTargets(repoPath, units.files))
+}
+
+// unitSet is the files one pass extracts and resolves together.
+type unitSet struct {
+	files      []string
+	langByFile map[string]string // rel path -> "c"/"cpp"
+	read       func(relFile string) ([]byte, error)
+	parse      func(src []byte, relFile, lang string, macros macroTable) []facts.Fact
+}
+
+// extractUnits parses a set of units and resolves them against one another, and the
+// test files against them.
+func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles []string, hdrLang map[string]string) []facts.Fact {
+	var allFacts []facts.Fact
+	cppFiles, langByFile := units.files, units.langByFile
 
 	modules := make(map[string]bool)
 	dirLang := make(map[string]string)              // dir -> module language ("c"/"cpp")
@@ -142,15 +192,6 @@ func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, test
 	funcNames := make(map[string]bool)              // short names of all functions/methods
 	moduleRefs := make(map[string][]facts.Relation) // dir -> file-scope macro-call refs
 
-	// Pass 1: AST extraction (parallel) + indices (rebuilt in file order).
-	var cppFiles []string
-	langByFile := make(map[string]string) // rel path -> "c"/"cpp"
-	for _, relFile := range files {
-		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
-			cppFiles = append(cppFiles, relFile)
-			langByFile[relFile] = lang
-		}
-	}
 	headerIndex := buildHeaderPathIndex(cppFiles)
 	headerDirs := buildHeaderDirIndex(cppFiles)
 
@@ -159,7 +200,7 @@ func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, test
 	// definition that lives in a header, recovering the token-pasted callbacks it
 	// references. Merged in file order for deterministic last-write-wins.
 	perFileMacros := parallel.MapFiles(ctx, cppFiles, func(relFile string) macroTable {
-		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
+		src, err := units.read(relFile)
 		if err != nil {
 			return nil
 		}
@@ -179,12 +220,12 @@ func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, test
 	// rebuilt by iterating the per-file results in file order, so it (and the order
 	// of the directories declaring a duplicated name) is identical to a serial run.
 	perFileFacts := parallel.MapFiles(ctx, cppFiles, func(relFile string) []facts.Fact {
-		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
+		src, err := units.read(relFile)
 		if err != nil {
 			log.Printf("[cpp-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
-		return extractFileAST(src, relFile, langByFile[relFile], macros)
+		return units.parse(src, relFile, langByFile[relFile], macros)
 	})
 	qualifyMains(perFileFacts, cppFiles)
 
@@ -280,9 +321,7 @@ func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, test
 
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
-
-	// A SwiftPM C target is one module, its include/ directory included.
-	return foldSPMTargets(append(allFacts, testRefs...), spmCTargets(repoPath, cppFiles)), nil
+	return append(allFacts, testRefs...)
 }
 
 // dedupeSymbols merges duplicate symbol facts that share a canonical name — most
@@ -1263,7 +1302,7 @@ func buildHeaderLangIndex(files []string) map[string]string {
 // always claimed). Over-claiming only narrows what counts as shared config and
 // never under-invalidates the cache.
 func (e *CppExtractor) OwnsFile(relFile string) bool {
-	if cfamily.IsCpp(relFile) || cfamily.IsC(relFile) {
+	if cfamily.IsCpp(relFile) || cfamily.IsC(relFile) || cfamily.IsMetal(relFile) {
 		return true
 	}
 	return strings.ToLower(filepath.Ext(relFile)) == ".h"

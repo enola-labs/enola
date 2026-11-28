@@ -521,7 +521,7 @@ var langNames = map[string]string{
 	"go": "Go", "c": "C", "cpp": "C++", "typescript": "TypeScript", "javascript": "JavaScript",
 	"ruby": "Ruby", "python": "Python", "java": "Java", "kotlin": "Kotlin", "scala": "Scala",
 	"dart": "Dart", "php": "PHP", "swift": "Swift", "rust": "Rust", "csharp": "C#",
-	"vbnet": "VB.NET", "fsharp": "F#", "hcl": "Terraform", "proto": "Protobuf", "graphql": "GraphQL",
+	"vbnet": "VB.NET", "fsharp": "F#", "hcl": "Terraform", "metal": "Metal", "proto": "Protobuf", "graphql": "GraphQL",
 }
 
 func langName(key string) string {
