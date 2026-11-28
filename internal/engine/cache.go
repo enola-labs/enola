@@ -4274,7 +4274,11 @@ import (
 // v764: Swift: an implements edge to a protocol or class the repository declares
 // names its declaration (the one the file sees), so the graph crosses from a
 // protocol to its conforming types; a framework supertype stays as written.
-const cacheVersion = "v764"
+// v765: Swift: every init is a method symbol named by its argument labels,
+// Type.init(value:) (an extension's included, which was Type.init), owning its
+// body's calls; a construction calls the init its labels name, or the type's only
+// init. Dead-code analysis matches such an init by its full name only.
+const cacheVersion = "v765"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

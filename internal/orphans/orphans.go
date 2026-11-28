@@ -824,7 +824,7 @@ func isExcluded(sym symInput, opts options) bool {
 		}
 	}
 	if !opts.IncludeEntrypoints {
-		if bn == "main" || bn == "init" || sym.MainHolder {
+		if bn == "main" || bn == "init" || strings.HasPrefix(bn, "init(") || sym.MainHolder {
 			return true
 		}
 		// Framework/DI entry points (Kotlin `override` callbacks — Android lifecycle,
@@ -1468,6 +1468,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 
 	for name := range swiftNested {
 		if si := byName[name]; si != nil {
+			si.QualifiedOnly = true
+		}
+	}
+	// A Swift init named by its labels, Type.init(from:), is called through its
+	// type, and every call the extractor binds names it in full: by its bare name it
+	// would take another type's init(from:) for its own.
+	for name, si := range byName {
+		if si.Language == "swift" && strings.HasPrefix(bareName(name), "init(") {
 			si.QualifiedOnly = true
 		}
 	}

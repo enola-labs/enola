@@ -175,3 +175,34 @@ func TestSwiftRequirementIsNotAnOrphan(t *testing.T) {
 		t.Errorf("an ordinary unused method is no longer reported: %v", names)
 	}
 }
+
+// A Swift init named by its labels is used only through its own type: a call to
+// another type's init(from:) keeps neither that init's namesake nor its type alive.
+func TestSwiftLabeledInitMatchesOnlyItsType(t *testing.T) {
+	sym := func(name, kind string, rels ...facts.Relation) facts.Fact {
+		return facts.Fact{Kind: facts.KindSymbol, Name: name, File: "Sources/App/a.swift",
+			Props: map[string]any{"symbol_kind": kind, "language": "swift"}, Relations: rels}
+	}
+	store := facts.NewStore()
+	store.Add(
+		sym("Sources/App.Used", facts.SymbolStruct),
+		sym("Sources/App.Used.init(from:)", facts.SymbolMethod),
+		sym("Sources/App.Unused", facts.SymbolStruct),
+		sym("Sources/App.Unused.init(from:)", facts.SymbolMethod),
+		sym("Sources/App.load", facts.SymbolFunc,
+			facts.Relation{Kind: facts.RelCalls, Target: "Sources/App.Used.init(from:)"},
+			facts.Relation{Kind: facts.RelInstantiates, Target: "Sources/App.Used"}),
+		sym("Sources/App.main", facts.SymbolFunc, facts.Relation{Kind: facts.RelCalls, Target: "Sources/App.load"}),
+	)
+	syms, refs := collect(store)
+	var names []string
+	for _, o := range classify(syms, refs, options{Mode: "both", Visibility: "all", deadOnly: true}) {
+		names = append(names, o.Name)
+	}
+	if !slices.Contains(names, "Sources/App.Unused") {
+		t.Errorf("Unused is kept alive by another type's init(from:): %v", names)
+	}
+	if slices.Contains(names, "Sources/App.Used") {
+		t.Errorf("Used is reported dead: %v", names)
+	}
+}

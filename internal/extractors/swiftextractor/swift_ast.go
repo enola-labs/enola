@@ -1290,7 +1290,10 @@ func (w *astWalker) handlePropertyInjection(node *sitter.Node, iosComponent stri
 // RelInjects edge on the enclosing type (Swift constructor injection needs no
 // annotation), and the body is walked for construction calls.
 func (w *astWalker) handleInit(node *sitter.Node) {
-	if restore := w.pushExtensionInit(node); restore != nil {
+	labels := parameterLabels(node, w.src)
+	inExtension := false
+	if restore := w.pushExtensionInit(node, labels); restore != nil {
+		inExtension = true
 		defer restore()
 	}
 	w.noteTypeUsesIn(node)
@@ -1308,12 +1311,65 @@ func (w *astWalker) handleInit(node *sitter.Node) {
 		}
 	}
 	if body := findChildByKind(node, "function_body"); body != nil {
+		// The init is a member of its own, Type.init(labels:), and owns the calls its
+		// body makes; the type keeps the types its parameters inject.
+		if !inExtension {
+			if idx := w.typeInitFact(node, labels); idx >= 0 {
+				w.pushOwner(idx)
+				defer w.popOwner()
+			}
+		}
 		// A call on a parameter binds through its stated type, as in a method.
 		savedLocals := w.localTypes
 		w.bindParameters(node)
 		w.walkForCalls(body)
 		w.localTypes = savedLocals
 	}
+}
+
+// initName is an initializer's name by its argument labels, as Swift writes it:
+// init(), init(value:), init(_:count:).
+func initName(labels []string) string {
+	var b strings.Builder
+	b.WriteString("init(")
+	for _, l := range labels {
+		b.WriteString(l)
+		b.WriteByte(':')
+	}
+	b.WriteByte(')')
+	return b.String()
+}
+
+// isInitName reports an initializer's short name, with or without its labels.
+func isInitName(short string) bool {
+	return short == "init" || strings.HasPrefix(short, "init(")
+}
+
+// typeInitFact emits the method fact of an init declared in a type's body and
+// returns its index, or -1 when no type owns node.
+func (w *astWalker) typeInitFact(node *sitter.Node, labels []string) int {
+	enclosing := w.enclosingType()
+	if w.currentOwner() < 0 || enclosing == "" {
+		return -1
+	}
+	modifiers := findChildByKind(node, "modifiers")
+	w.out = append(w.out, facts.Fact{
+		Kind:    facts.KindSymbol,
+		Name:    w.dir + "." + w.qualify(initName(labels)),
+		File:    w.relFile,
+		Line:    int(node.StartPosition().Row) + 1,
+		EndLine: tsutil.EndLine(node),
+		Props: map[string]any{
+			"symbol_kind": facts.SymbolMethod,
+			"exported":    w.exportedFor(modifiers),
+			"language":    "swift",
+			"receiver":    enclosing,
+		},
+		Relations: []facts.Relation{
+			{Kind: facts.RelDeclares, Target: w.dir},
+		},
+	})
+	return len(w.out) - 1
 }
 
 func (w *astWalker) handleTypeAlias(node *sitter.Node) {
@@ -1484,6 +1540,9 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 				if isCapitalized(name) {
 					if !isSystemType(name) {
 						w.addOwnerEdge(facts.RelInstantiates, name)
+						// The init the construction runs, bound once the type is
+						// (resolveInitCalls).
+						w.addOwnerEdge(facts.RelCalls, name+"."+initName(callArgumentLabels(node, w.src)))
 					} else {
 						// `State()`, `Error(code:)`: a project type of a framework
 						// type's name is bound only where the file sees it (typeuses.go).

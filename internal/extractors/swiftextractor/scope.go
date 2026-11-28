@@ -119,7 +119,7 @@ func (ix *swiftNameIndex) add(fact *facts.Fact, dir string) {
 		// the stated type of its receiver (the hierarchy), and by name alone it would
 		// only make the one implementation of the name ambiguous. The index is built
 		// per file, before a default implementation takes the requirement's mark.
-		if short != "" && short != "init" && !fact.PropBool(propRequirement) {
+		if short != "" && !isInitName(short) && !fact.PropBool(propRequirement) {
 			ix.methods[short] = append(ix.methods[short], fact.Name)
 		}
 	case facts.SymbolFunc:

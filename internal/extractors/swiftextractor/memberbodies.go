@@ -28,7 +28,7 @@ import (
 // pushExtensionInit pushes, when no type owns node, the init method fact it is,
 // with its parameters bound as typed locals, and returns what undoes that; nil
 // when a type owns node.
-func (w *astWalker) pushExtensionInit(node *sitter.Node) func() {
+func (w *astWalker) pushExtensionInit(node *sitter.Node, labels []string) func() {
 	enclosing := w.enclosingType()
 	if w.currentOwner() >= 0 || enclosing == "" {
 		return nil
@@ -36,7 +36,7 @@ func (w *astWalker) pushExtensionInit(node *sitter.Node) func() {
 	modifiers := findChildByKind(node, "modifiers")
 	w.out = append(w.out, facts.Fact{
 		Kind:    facts.KindSymbol,
-		Name:    w.dir + "." + w.qualify("init"),
+		Name:    w.dir + "." + w.qualify(initName(labels)),
 		File:    w.relFile,
 		Line:    int(node.StartPosition().Row) + 1,
 		EndLine: tsutil.EndLine(node),

@@ -216,6 +216,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	vis := newSwiftTypeVisibility(allFacts, resolver.targetIdentity, moduleForFile)
 	named := newSwiftNamedTypes(allFacts, moduleForFile)
 	canonicalizeTargets(allFacts, index, vis, named)
+	resolveInitCalls(allFacts)
 	nameAssociatedTypeWitnesses(allFacts, vis, named)
 	markSynthesizedCodingKeys(allFacts)
 
@@ -966,7 +967,7 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 			}
 		case facts.SymbolMethod:
 			recv, _ := f.PropAny("receiver").(string)
-			if recv == "" || lastDotComponent(f.Name) == "init" { // an extension's init (memberbodies.go)
+			if recv == "" || isInitName(lastDotComponent(f.Name)) { // an init (memberbodies.go)
 				continue
 			}
 			if f.PropBool(propRequirement) {

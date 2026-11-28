@@ -333,8 +333,8 @@ extension Keyed {
 }
 `,
 	})
-	// A type's own init records its calls on the type.
-	calls := swCalls(t, ff, "Sources/App.Address")
+	// A type's own init is a member of its own and records its calls.
+	calls := swCalls(t, ff, "Sources/App.Address.init(from:)")
 	for _, bad := range []string{"Sources/App.Strategy.int", "Sources/App.Strategy.render", "int", "render"} {
 		if slices.Contains(calls, bad) {
 			t.Errorf("Address calls %v, must not call %s", calls, bad)
