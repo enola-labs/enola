@@ -4306,7 +4306,11 @@ import (
 // ShaderFunction or ShaderLibrary are recorded, in a repository with shaders.
 // v776: Swift: a Metal function name given to a parameter that is passed on to Metal's
 // API is recorded where it is written.
-const cacheVersion = "v776"
+// v777: Python imports with a unique exact module or package origin land on a
+// source-file endpoint, including empty __init__.py files. File references relay
+// imports so reverse impact crosses import chains; missing and ambiguous origins
+// retain their unresolved physical targets.
+const cacheVersion = "v777"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

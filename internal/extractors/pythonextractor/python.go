@@ -249,7 +249,7 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, pyFiles, refsFromNotebook)...)
 		allFacts = append(allFacts, notebookTableReads(ctx, repoPath, notebooks)...)
 	}
-	return allFacts, nil
+	return bindPythonImportFiles(allFacts), nil
 }
 
 // --- Regex patterns used by the AST walker ---

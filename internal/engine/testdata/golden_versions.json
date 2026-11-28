@@ -1,5 +1,5 @@
 {
-  "cache_version": "v776",
+  "cache_version": "v777",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -131,7 +131,7 @@
     },
     "py_fastapi_multirepo": {
       "input": "3c6bce43d1ddb43710db912b5fb216282bf2ee3a369e3ba1814ce00389456291",
-      "facts": "d9510db3803f23e7bd9c02750fd8827326693f9494f5a6fb8cd58f2af5ece1b2"
+      "facts": "7a66ea3c2cc3b1c2a88e6cc8f63d75eb3e1608bda93bfbfb4b7cb0e10fdc809b"
     },
     "py_grpc_multirepo": {
       "input": "52b6172ecedf0aa5a3e6d1c9a51fb3c31ae68c02da8ee581a5b6c515175ec1ea",
@@ -139,11 +139,11 @@
     },
     "python_flask_sample": {
       "input": "b7a412228af7f1fbabbec67c3813653fd06b875bbc6177f3133b9898bb7de10c",
-      "facts": "b8e590e7d817ac54156a02192d1f54bc1c18490b7a062415b6a9b741724c31d7"
+      "facts": "40628d0222235dd5c43de187569c5d4fd2308d5420240cfc7700e5565c9df649"
     },
     "python_sample": {
       "input": "59a3a0548b9dee6c20a2a5260efa779aa6a2bf0b169f054e5aa41f01ec0d05a7",
-      "facts": "33fbd8399ac73d8494e38b2029e71257ab757e977f8ea4271f0a83db6988b581"
+      "facts": "861105726c95ed4b34c126424298722049ef1fef49c0351c6906fe9023686a82"
     },
     "ruby_sample": {
       "input": "46d845a45707b736368b7eb4703833c5827a4a2e75018828f7e2f8bc6bd7b67d",

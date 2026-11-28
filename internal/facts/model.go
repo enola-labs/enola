@@ -83,10 +83,10 @@ const (
 	// KindFileRef is a reference-only fact holding call edges made in file-scope
 	// (top-level) code — fixtures, initializers, and plugin registration blocks —
 	// that have no enclosing symbol to attach to. Like KindTestRef it carries only
-	// reference relations — RelCalls and RelInstantiates — (Name/File are the source
-	// file path) and is consumed only by the dead-code detector, so top-level
-	// references mark a production symbol used without perturbing the coupling graph
-	// or any other explainer.
+	// reference relations (Name/File are the source file path), so top-level
+	// references mark a production symbol used without perturbing module coupling.
+	// Python also uses these as physical import endpoints and relays RelImports
+	// between them for file traversal and impact, including empty package initializers.
 	KindFileRef = "file_ref"
 
 	// KindLint is a finding an external linter reported, brought in through the
