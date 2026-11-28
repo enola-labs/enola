@@ -4300,7 +4300,9 @@ import (
 // host includes too stays C, and a shader's call into it resolves.
 // v773: C/C++: a name several .metal files of one module declare is qualified with its
 // file, and a reference binds to the one its file declares or includes.
-const cacheVersion = "v773"
+// v774: C/C++: a Metal function with a stage is a framework root; a function given to a
+// kernel's instantiation is called by it, and functions and types name the types used.
+const cacheVersion = "v774"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

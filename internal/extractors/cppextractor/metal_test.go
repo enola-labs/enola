@@ -280,3 +280,51 @@ func TestMetalSameNameInTwoFiles(t *testing.T) {
 		}
 	}
 }
+
+// A function with a stage is entered from the host; a helper is not. A function given
+// to a kernel's instantiation is one it calls, and a type a function's lines name is
+// one it uses.
+func TestMetalEntryPointsAndTypeUses(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"s/types.metal": "struct Varying { float4 p; };\nstruct Unused { float x; };\n",
+		"s/draw.metal": "#include \"types.metal\"\n// Unused in a comment\nstruct Light { float4 c; };\n" +
+			"struct Scene { Light light; };\n" +
+			"vertex Varying vert(constant Scene &scene [[buffer(0)]]) { Varying out; return out; }\n" +
+			"float unpack(float x) { return x; }\nfloat helper(float x) { return x; }\n" +
+			"template <float (*fn)(float)> kernel void apply(device float *x [[buffer(0)]]) { x[0] = fn(x[0]); }\n" +
+			"template [[host_name(\"apply_unpack\")]] kernel void apply<unpack>(device float *x);\n",
+	})
+	syms := metalSymbols(ff)
+	names := func(sym string) []string {
+		var out []string
+		for _, r := range syms[sym].Relations {
+			// A declaration without arguments default-constructs, as in C++.
+			if r.Kind == facts.RelNames || r.Kind == facts.RelInstantiates {
+				out = append(out, r.Target)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := names("s.vert"); !slices.Equal(got, []string{"s.Scene", "s.Varying"}) {
+		t.Errorf("vert names %v", got)
+	}
+	if got := names("s.Scene"); !slices.Equal(got, []string{"s.Light"}) {
+		t.Errorf("Scene names %v", got)
+	}
+	for sym, root := range map[string]string{"s.vert": rootMetal, "s.apply": rootMetal, "s.helper": "", "s.unpack": ""} {
+		if got := syms[sym].PropString(facts.PropFrameworkRoot); got != root {
+			t.Errorf("%s root = %q, want %q", sym, got, root)
+		}
+	}
+	if got := callTargets(syms["s.apply"]); !slices.Equal(got, []string{"s.unpack"}) {
+		t.Errorf("apply calls %v", got)
+	}
+	for _, f := range ff {
+		for _, r := range f.Relations {
+			if r.Target == "s.Unused" && r.Kind == facts.RelNames {
+				t.Errorf("%s names Unused", f.Name)
+			}
+		}
+	}
+}

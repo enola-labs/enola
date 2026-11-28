@@ -30,6 +30,10 @@ const (
 	propHostNames = "metal_host_names"
 )
 
+// rootMetal marks a function the host loads from a library by its name
+// (facts.PropFrameworkRoot): what it runs starts there, and nothing need call it.
+const rootMetal = "metal"
+
 // metalUnits are the files the Metal pass parses: the shaders, the headers that are
 // theirs, and the ones they share with the host.
 func metalUnits(files []string, headers metalHeaderSet, read readFile) unitSet {
@@ -62,6 +66,7 @@ func extractMetal(ctx context.Context, repoPath string, files []string, units un
 			all[i].SetProp("language", langMetal)
 		}
 	}
+	nameMetalTypes(all, headers.inc)
 	dropUnknownTargets(all)
 	all = foldSPMTargets(all, targets)
 
@@ -125,9 +130,16 @@ func parseMetal(src []byte, relFile, lang string, macros macroTable) []facts.Fac
 			switch {
 			case m.hostName != "":
 				f.AddPropStrings(propHostNames, m.hostName)
+				// A function among the template arguments is one the kernel calls.
+				for _, arg := range m.args {
+					f.Relations = append(f.Relations, facts.Relation{Kind: relFuncPtrCandidate, Target: factpath.Dir(relFile) + "." + arg})
+				}
+			case m.line < f.Line || m.line > f.EndLine:
+				continue
+			}
+			if m.stage != "" {
 				f.SetProp(propMetalStage, m.stage)
-			case m.line >= f.Line && m.line <= f.EndLine:
-				f.SetProp(propMetalStage, m.stage)
+				f.SetProp(facts.PropFrameworkRoot, rootMetal)
 			}
 		}
 	}

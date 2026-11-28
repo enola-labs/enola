@@ -12,6 +12,7 @@ type metalMark struct {
 	line     int    // 1-based line of the name
 	stage    string
 	hostName string // set on an explicit instantiation of a template
+	args     []string
 }
 
 // metalAddressSpaces qualify a type or a method and mean nothing to the call graph.
@@ -181,6 +182,9 @@ func (m *metalScanner) word() {
 		m.blank(m.pos, end)
 		m.advance(end)
 		return
+	}
+	if m.want != nil && m.want.hostName != "" && m.named != nil {
+		m.want.args = append(m.want.args, w)
 	}
 	if m.canName(w, follows) {
 		m.named = &metalNameWord{text: w, line: m.line}
