@@ -21,10 +21,12 @@ func extractFileASTFull(src []byte, relFile string, crates []crateInfo, moduleDi
 
 // rustFileOut is one file's extraction.
 type rustFileOut struct {
-	facts    []facts.Fact
-	impls    []implPair
-	builders []axumBuilder
-	doc      string
+	facts         []facts.Fact
+	impls         []implPair
+	builders      []axumBuilder
+	freeCalls     []rustFreeCall
+	pathOverrides []rustPathOverride
+	doc           string
 	// testSubmods names the body-less modules the file declares under
 	// #[cfg(test)] (`#[cfg(test)] mod tests;`), and, for a file walked as test
 	// code, every body-less module it declares: their files are test code too.
@@ -65,6 +67,11 @@ func extractRustFile(src []byte, relFile string, crates []crateInfo, moduleDirs,
 	// rather than one per test function, matching the KindTestRef convention
 	// used by the Ruby extractor's spec-file handling.
 	if len(w.testRefRels) > 0 {
+		for i := range w.freeCalls {
+			if w.freeCalls[i].owner == -1 {
+				w.freeCalls[i].owner = len(w.out)
+			}
+		}
 		w.out = append(w.out, facts.Fact{
 			Kind:      facts.KindTestRef,
 			Name:      relFile,
@@ -77,7 +84,7 @@ func extractRustFile(src []byte, relFile string, crates []crateInfo, moduleDirs,
 	facts.AttachNested(w.out, relFile, nestedFunctions(root, src))
 
 	if testFile {
-		return rustFileOut{facts: w.out, testSubmods: w.testSubmods}
+		return rustFileOut{facts: w.out, freeCalls: w.freeCalls, testSubmods: w.testSubmods}
 	}
 	if bytes.Contains(src, []byte("route")) {
 		w.out = append(w.out, extractAxumRoutes(root, src, relFile, dir)...)
@@ -87,11 +94,13 @@ func extractRustFile(src []byte, relFile string, crates []crateInfo, moduleDirs,
 	}
 
 	return rustFileOut{
-		facts:       w.out,
-		impls:       w.impls,
-		builders:    collectAxumBuilders(root, src, relFile, bytes.Contains(src, []byte("nest"))),
-		doc:         rustFileDoc(root, src),
-		testSubmods: w.testSubmods,
+		facts:         w.out,
+		impls:         w.impls,
+		builders:      collectAxumBuilders(root, src, relFile, bytes.Contains(src, []byte("nest"))),
+		freeCalls:     w.freeCalls,
+		pathOverrides: w.pathOverrides,
+		doc:           rustFileDoc(root, src),
+		testSubmods:   w.testSubmods,
 	}
 }
 
@@ -183,7 +192,11 @@ type astWalker struct {
 	// internal directory, or to "" when it resolved to an external/stdlib crate
 	// (imported, but no local fact — a bare call to it must not be resolved).
 	// Populated by emitDependency; consulted by resolveCall.
-	importMap map[string]string
+	importMap     map[string]string
+	importPaths   map[string]rustImportPath
+	freeCalls     []rustFreeCall
+	callShadowed  map[string]bool
+	pathOverrides []rustPathOverride
 	// importOtherFile holds the imported names whose path leaves this file.
 	importOtherFile map[string]bool
 
@@ -323,6 +336,9 @@ func (w *astWalker) isKnownSubmodule(name string) bool {
 // attached to a Rust item. Keeping this typed summary avoids rescanning raw
 // attribute text in each consumer and makes attribute ownership explicit.
 type rustItemAttrs struct {
+	pathOverride        bool
+	plainPath           bool // an unconditional #[path]: no cfg_attr can leave the module at its conventional file
+	paths               []string
 	cfgTest             bool
 	test                bool
 	runtimeEntrypoint   bool
@@ -336,6 +352,9 @@ func (a *rustItemAttrs) add(item *sitter.Node, src []byte) {
 		return
 	}
 	a.cfgTest = a.cfgTest || attr.isCfgTest(src)
+	a.pathOverride = a.pathOverride || attr.path == "path" || rustConditionalPathOverride(attr, src)
+	a.plainPath = a.plainPath || attr.path == "path"
+	a.paths = append(a.paths, rustPathAttributeValues(attr, src)...)
 	a.test = a.test || isTestAttribute(attr.path)
 	a.runtimeEntrypoint = a.runtimeEntrypoint || rustRuntimeEntrypoint(attr, src)
 	a.registersNested = a.registersNested || attr.path == "starlark_module"
@@ -351,8 +370,16 @@ func (a *rustItemAttrs) add(item *sitter.Node, src []byte) {
 // string literals, so documentation such as `#[doc = "#[pymodule]"]` cannot
 // masquerade as an entrypoint attribute.
 type rustAttribute struct {
-	path string
-	args *sitter.Node
+	path  string
+	args  *sitter.Node
+	value *sitter.Node
+}
+
+func rustConditionalPathOverride(attr rustAttribute, src []byte) bool {
+	if attr.path == "cfg_attr" {
+		return cfgAttrApplies(attr.args, src, rustConditionalPathOverride)
+	}
+	return attr.path == "path" && attr.value != nil
 }
 
 func parseRustAttribute(item *sitter.Node, src []byte) (rustAttribute, bool) {
@@ -367,8 +394,9 @@ func parseRustAttribute(item *sitter.Node, src []byte) (rustAttribute, bool) {
 		return rustAttribute{}, false
 	}
 	return rustAttribute{
-		path: strings.Join(strings.Fields(nodeText(name, src)), ""),
-		args: findChildByKind(attr, "token_tree"),
+		path:  strings.Join(strings.Fields(nodeText(name, src)), ""),
+		args:  findChildByKind(attr, "token_tree"),
+		value: attr.ChildByFieldName("value"),
 	}, true
 }
 
@@ -387,6 +415,13 @@ func (w *astWalker) walkItems(parent *sitter.Node) {
 		}
 		if kindOf(c) == "line_comment" || kindOf(c) == "block_comment" {
 			continue
+		}
+		if kindOf(c) == "mod_item" && attrs.pathOverride {
+			if name := c.ChildByFieldName("name"); name != nil {
+				if p, ok := w.absoluteCallPath([]string{"self", nodeText(name, w.src)}); ok {
+					w.notePathOverrides(p, attrs.paths, !attrs.plainPath)
+				}
+			}
 		}
 		switch {
 		case kindOf(c) == "mod_item" && attrs.cfgTest:
@@ -622,6 +657,9 @@ func (w *astWalker) handleMod(node *sitter.Node) {
 		name = nodeText(n, w.src)
 	}
 	w.modStack = append(w.modStack, name)
+	outerPaths := w.importPaths
+	w.importPaths = map[string]rustImportPath{}
+	defer func() { w.importPaths = outerPaths }()
 	w.modFnStack = append(w.modFnStack, collectFnNames(body, w.src))
 	w.modSubmoduleStack = append(w.modSubmoduleStack, collectSubmoduleNames(body, w.src))
 	outerExternal, outerDeclared, outerImports := w.externalImports, w.scopeDeclared, w.scopeImports
@@ -797,6 +835,9 @@ func (w *astWalker) handleImpl(node *sitter.Node) {
 }
 
 func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
+	savedShadows := w.callShadowed
+	w.callShadowed = rustCallShadows(node, w.src)
+	defer func() { w.callShadowed = savedShadows }()
 	nameNode := node.ChildByFieldName("name")
 	if nameNode == nil {
 		return
@@ -993,8 +1034,20 @@ func cfgAttrApplies(tree *sitter.Node, src []byte, match func(rustAttribute, []b
 				i += 2
 			}
 			attr := rustAttribute{path: path}
-			if next := tree.Child(i + 1); next != nil && kindOf(next) == "token_tree" {
+			j := i + 1
+			for next := tree.Child(j); next != nil && (kindOf(next) == "line_comment" || kindOf(next) == "block_comment"); next = tree.Child(j) {
+				j++
+			}
+			if next := tree.Child(j); next != nil && kindOf(next) == "token_tree" {
 				attr.args = next
+			} else if next != nil && kindOf(next) == "=" {
+				j++
+				for value := tree.Child(j); value != nil && (kindOf(value) == "line_comment" || kindOf(value) == "block_comment"); value = tree.Child(j) {
+					j++
+				}
+				if value := tree.Child(j); value != nil && value.IsNamed() {
+					attr.value = value
+				}
 			}
 			if match(attr, src) {
 				return true
@@ -1159,6 +1212,19 @@ func (w *astWalker) handleUse(node *sitter.Node) {
 	}
 	line := int(node.StartPosition().Row) + 1
 	for _, leaf := range collectUseLeaves(argNode, w.src, nil) {
+		boundName := leafBoundName(leaf)
+		segments := leaf.segs
+		if len(segments) > 1 && segments[len(segments)-1] == "self" {
+			segments = segments[:len(segments)-1]
+		}
+		p, boundPath := w.absoluteCallPath(segments)
+		delete(w.importPaths, boundName)
+		if boundPath && boundName != "" && boundName != "*" {
+			if w.importPaths == nil {
+				w.importPaths = map[string]rustImportPath{}
+			}
+			w.importPaths[boundName] = p
+		}
 		if len(leaf.segs) > 0 {
 			bound := leaf.segs[len(leaf.segs)-1]
 			if leaf.alias != "" {
@@ -1563,8 +1629,12 @@ func (w *astWalker) enterTypeParams(node *sitter.Node) func() {
 // known up front, and the imports it adds are dropped when it ends.
 func (w *astWalker) enterImportScope(block *sitter.Node) func() {
 	saved := maps.Clone(w.externalImports)
+	savedPaths := maps.Clone(w.importPaths)
 	w.preloadImports(block)
-	return func() { w.externalImports = saved }
+	return func() {
+		w.externalImports = saved
+		w.importPaths = savedPaths
+	}
 }
 
 // preloadImports records the names the `use` declarations directly under container
@@ -1967,6 +2037,7 @@ func (w *astWalker) emitValueReferenceWithFallback(v *sitter.Node, allowUnresolv
 		}
 		if target := w.resolveValueReference(name); target != "" {
 			w.emitEdge(facts.RelCalls, target)
+			w.noteFreeCall(v, target, name)
 		} else if allowUnresolved {
 			w.emitEdge(facts.RelCalls, name)
 		}
@@ -1975,6 +2046,7 @@ func (w *astWalker) emitValueReferenceWithFallback(v *sitter.Node, allowUnresolv
 	case "scoped_identifier":
 		if nameNode := v.ChildByFieldName("name"); nameNode != nil {
 			w.emitEdge(facts.RelCalls, nodeText(nameNode, w.src))
+			w.noteFreeCall(v, nodeText(nameNode, w.src), nodeText(nameNode, w.src))
 		}
 	}
 }
@@ -2014,6 +2086,7 @@ func (w *astWalker) handleCallExpression(node *sitter.Node) {
 	case calleeBare:
 		if target := w.resolveCall(name); target != "" {
 			w.emitEdge(facts.RelCalls, target)
+			w.noteFreeCall(fn, target, name)
 			// A bare `f()` never reaches a method, whatever resolveCall bound the
 			// edge to: inside `impl Drop`, `drop(x)` is the free function.
 			if !w.importOtherFile[name] && !w.currentMethods()[name] {
@@ -2042,12 +2115,14 @@ func (w *astWalker) handleCallExpression(node *sitter.Node) {
 		// keep the bare name, as does every `recv.method()`.
 		if target := w.resolveModulePathCall(fn, name); target != "" {
 			w.emitEdge(facts.RelCalls, target)
+			w.noteFreeCall(fn, target, name)
 			break
 		}
 		// The bare member name lets short-name dead-code matching mark the
 		// target used. Where the receiver's or path's type is stated,
 		// resolveTypedCalls replaces it with the method (receivers.go).
 		w.emitEdge(facts.RelCalls, name)
+		w.noteFreeCall(fn, name, name)
 		if recv, ok := w.calleeReceiverType(fn); ok {
 			w.noteTypedCall(recv, name)
 		}
@@ -2067,6 +2142,11 @@ func (w *astWalker) resolveModulePathCall(fn *sitter.Node, name string) string {
 	if pathNode == nil {
 		return ""
 	}
+	// The edge keeps the directory-based target. noteFreeCall records the file
+	// the path names, and resolveRustFunctionCalls rebinds the edge only when
+	// that file declares the function; a name re-exported from a child module
+	// (`context::enter_runtime`, declared in context/runtime.rs) must not
+	// become a target nothing declares.
 	dir := w.modulePathDir(strings.Split(nodeText(pathNode, w.src), "::"))
 	if dir == "" {
 		return ""

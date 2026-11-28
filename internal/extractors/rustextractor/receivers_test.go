@@ -407,7 +407,7 @@ impl<T: OnlyImpl> Holder<T> {
 		}
 		return out
 	}
-	for _, sym := range []string{"src.assoc", "src.qualified"} {
+	for _, sym := range []string{"src.assoc", "src.lib.rs.qualified"} {
 		if got := names(sym); slices.Contains(got, "Item") {
 			t.Errorf("%s names %v: an associated type is not a declaration called Item", sym, got)
 		}
@@ -418,7 +418,7 @@ impl<T: OnlyImpl> Holder<T> {
 	if got := names("src.std_vec"); slices.Contains(got, "Vec") {
 		t.Errorf("std::vec::Vec must not name the repository's Vec, got %v", got)
 	}
-	if got := names("src.qualified"); !slices.Contains(got, "Vec") {
+	if got := names("src.imp.rs.qualified"); !slices.Contains(got, "Vec") {
 		t.Errorf("a module-qualified local Vec must be named despite an import of std's Vec, got %v", got)
 	}
 	if got := names("src.right.uses"); !slices.Contains(got, "Vec") {
@@ -550,7 +550,7 @@ pub fn run() {
 	if rustSym(t, ff, "src/foo.recurse").Props["recursive_self"] != true {
 		t.Error("an alias of the function itself inside mod.rs is recursion")
 	}
-	if rustSym(t, ff, "src.run").Props["recursive_self"] == true {
+	if rustSym(t, ff, "src.user.rs.run").Props["recursive_self"] == true {
 		t.Error("a call through an alias of a same-named function in another file is not recursion")
 	}
 }

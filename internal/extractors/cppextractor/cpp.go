@@ -38,6 +38,8 @@ const relFuncPtrCandidate = "func_ptr_candidate"
 // the repository, or to the one declaration the caller can see (typeIndex.resolve).
 const relReceiverCallCandidate = "receiver_call_candidate"
 
+const relLexicalFieldCall = "lexical_field_call_candidate"
+
 // relCapitalizedCallCandidate is emitted for a bare capitalized C++ callee that is
 // not a method of the enclosing class. canonicalizeTargets makes it an
 // instantiation when the name is a type the caller can see, a call when it is a
@@ -270,6 +272,9 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 			switch sk {
 			case facts.SymbolClass, facts.SymbolStruct, facts.SymbolEnum, facts.SymbolInterface:
 				if simple := lastScopeComponent(fact.Name); simple != "" {
+					if fact.PropBool("nested_type") {
+						simple = strings.TrimPrefix(fact.Name, dir+".")
+					}
 					types.add(simple, dir, fact.Name)
 				}
 			case facts.SymbolFunc, facts.SymbolMethod:
@@ -329,6 +334,8 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
+	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile)
+
 	return append(allFacts, testRefs...)
 }
 
@@ -376,6 +383,63 @@ func resolveFuncPtrRefs(allFacts []facts.Fact, funcNames map[string]bool) {
 }
 
 func dedupeSymbols(in []facts.Fact) []facts.Fact {
+	// A name any free `static` declaration bears is one declaration across the files
+	// that hold it: a header's static stub stands in for the definition a
+	// configuration builds instead. Those names fold by name alone, as do the
+	// file-qualified names of internal linkage (internallinkage.go).
+	foldByName := map[string]bool{}
+	for _, f := range in {
+		if f.PropString("symbol_kind") == facts.SymbolFunc && f.PropBool("static") {
+			foldByName[f.Name] = true
+		}
+	}
+	folds := func(f facts.Fact) bool { return cppInternalName(f.Name) || foldByName[f.Name] }
+	// Otherwise overloads are facts of one name that differ by signature: a
+	// prototype joins the definition of its own signature, and only that one.
+	keyFor := func(f facts.Fact) string {
+		if cppCallable(f) && !folds(f) {
+			return f.Name + "\x00" + f.PropString("signature")
+		}
+		return f.Name
+	}
+	bodies := map[string]int{}
+	type definition struct{ key, signature string }
+	definitions := map[string][]definition{} // by name, one per distinct definition key
+	declaredExactly := map[string]bool{}
+	for _, f := range in {
+		if !cppCallable(f) || folds(f) {
+			continue
+		}
+		key := keyFor(f)
+		if !f.PropBool("has_body") {
+			declaredExactly[key] = true
+			continue
+		}
+		if bodies[key]++; bodies[key] == 1 {
+			definitions[f.Name] = append(definitions[f.Name], definition{key, f.PropString("signature")})
+		}
+	}
+	// A prototype spells its parameters as its header does (a macro, an alias, a
+	// `struct` tag) where the definition spells them as its source does. With no
+	// definition of its exact signature it joins the one definition it can be
+	// the same declaration as (cppSignaturesCompatible), unless that definition
+	// already has a prototype of its own. Otherwise it stays a declaration of its own.
+	declaredBy := func(f facts.Fact) string {
+		key := keyFor(f)
+		if !cppCallable(f) || f.PropBool("has_body") || bodies[key] > 0 || folds(f) {
+			return key
+		}
+		var match []string
+		for _, d := range definitions[f.Name] {
+			if !declaredExactly[d.key] && cppSignaturesCompatible(f.PropString("signature"), d.signature) {
+				match = append(match, d.key)
+			}
+		}
+		if len(match) == 1 {
+			return match[0]
+		}
+		return key
+	}
 	byName := make(map[string]int)
 	out := make([]facts.Fact, 0, len(in))
 	for _, f := range in {
@@ -383,11 +447,16 @@ func dedupeSymbols(in []facts.Fact) []facts.Fact {
 			out = append(out, f)
 			continue
 		}
-		if j, ok := byName[f.Name]; ok {
+		key := declaredBy(f)
+		if bodies[key] > 1 {
+			out = append(out, f)
+			continue
+		}
+		if j, ok := byName[key]; ok {
 			mergeSymbol(&out[j], f)
 			continue
 		}
-		byName[f.Name] = len(out)
+		byName[key] = len(out)
 		out = append(out, f)
 	}
 	return out
@@ -483,6 +552,7 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 	}
 	returns := newReturnIndex(allFacts, known, functions, types, visibility)
 	bases := classBases(allFacts, types, visibility)
+	fields := newCppFieldIndex(allFacts)
 	enclosing := newEnclosingLookup(allFacts, types, bases, known, visibility)
 	for i := range allFacts {
 		if allFacts[i].Kind == facts.KindSymbol {
@@ -492,6 +562,28 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 		kept := rels[:0]
 		source := sourceDir(&allFacts[i])
 		for _, r := range rels {
+			if r.Kind == relLexicalFieldCall {
+				field, method, ok := strings.Cut(r.Target, ".")
+				if !ok {
+					continue
+				}
+				typ := fields.receiver(&allFacts[i], field, bases, types, visibility)
+				if typ == "" {
+					continue
+				}
+				r.Kind, r.Target = relReceiverCallCandidate, typ+"::"+method
+			}
+			// A type written by its simple name inside a method means the nearest
+			// enclosing scope that declares one: a nested class of the method's own
+			// class, then of its namespaces. Outside them it stays the simple name.
+			switch r.Kind {
+			case relCapitalizedCallCandidate, facts.RelInstantiates:
+				r.Target = scopedTypeName(&allFacts[i], r.Target, types)
+			case relReceiverCallCandidate:
+				if typ, rest, ok := strings.Cut(r.Target, "::"); ok {
+					r.Target = scopedTypeName(&allFacts[i], typ, types) + "::" + rest
+				}
+			}
 			// A capitalized callee is a type when the caller can see one by that
 			// name; otherwise it must resolve as a call below, or it is dropped.
 			callOnly := false
@@ -524,13 +616,15 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 			}
 			// declaresMember narrows a duplicated type name to the directories whose
 			// copy has the member this edge names.
-			member := r.Target
 			declaresMember := func(dir string) bool {
-				_, scoped := functions.scoped[dir+"."+member]
-				return scoped || known[dir+"."+member]
+				_, scoped := functions.scoped[dir+"."+r.Target]
+				return scoped || known[dir+"."+r.Target]
 			}
 			switch r.Kind {
 			case facts.RelImplements, facts.RelDependsOn:
+				if slices.Contains(allFacts[i].PropStrings("type_parameters"), r.Target) {
+					break
+				}
 				if !strings.Contains(r.Target, ".") {
 					if dir := types.resolve(r.Target, source, visibility, nil); dir != "" {
 						r.Target = types.canonical(dir, r.Target)
@@ -555,13 +649,13 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 					stats.receiverRejected++
 					continue
 				}
-				typ, _, ok := strings.Cut(r.Target, "::")
+				typ, method, ok := cutLast(r.Target, "::")
 				if !ok || len(types.dirs[typ]) == 0 {
 					stats.receiverRejected++
 					continue
 				}
 				if dir := types.resolve(typ, source, visibility, declaresMember); dir != "" {
-					candidate := dir + "." + r.Target
+					candidate := types.canonical(dir, typ) + "::" + method
 					if !known[candidate] {
 						candidate = functions.scoped[candidate]
 					}
@@ -595,6 +689,36 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 				stats.receiverResolved++
 			case facts.RelCalls:
 				stats.total++
+				if prefix := source + "."; strings.HasPrefix(r.Target, prefix) {
+					name := strings.TrimPrefix(r.Target, prefix)
+					if !strings.Contains(name, "::") && allFacts[i].PropString("receiver") != "" {
+						if end := strings.LastIndex(allFacts[i].Name, "::"); end >= 0 {
+							// The caller's own class: as named beside the caller, then
+							// as the type index finds it. An out-of-line definition
+							// sits in a different directory than its class.
+							classes := []string{allFacts[i].Name[:end]}
+							if scope, ok := strings.CutPrefix(allFacts[i].Name[:end], prefix); ok {
+								for _, c := range []string{scope, lastScopeComponent(scope)} {
+									if dir := types.resolve(templateBase(c), source, visibility, nil); dir != "" {
+										classes = append(classes, types.canonical(dir, templateBase(c)))
+									}
+								}
+							}
+							for _, class := range classes {
+								if member := class + "::" + name; known[member] {
+									r.Target = member
+								} else if member := bases.lookup(class, name, known); member != "" {
+									r.Target = member
+								} else if bases.hasMember(class, name, known) {
+									r.Target = class + "::" + name
+								} else {
+									continue
+								}
+								break
+							}
+						}
+					}
+				}
 				if known[r.Target] {
 					stats.exact++
 					break
@@ -806,6 +930,18 @@ func (t typeIndex) add(name, dir, factName string) {
 		t.dirs[name] = append(t.dirs[name], dir)
 	}
 	indexUniqueName(t.names, dir+"."+name, factName)
+	if name != factName {
+		if !slices.Contains(t.dirs[factName], dir) {
+			t.dirs[factName] = append(t.dirs[factName], dir)
+		}
+		indexUniqueName(t.names, dir+"."+factName, factName)
+	}
+	if qualified, ok := strings.CutPrefix(factName, dir+"."); ok && qualified != name {
+		if !slices.Contains(t.dirs[qualified], dir) {
+			t.dirs[qualified] = append(t.dirs[qualified], dir)
+		}
+		indexUniqueName(t.names, dir+"."+qualified, factName)
+	}
 }
 
 // canonical names the declaration of name in dir.
@@ -891,6 +1027,9 @@ func classBases(allFacts []facts.Fact, types typeIndex, visibility *includeVisib
 				continue
 			}
 			base := r.Target
+			if slices.Contains(f.PropStrings("type_parameters"), base) {
+				continue
+			}
 			if !strings.Contains(base, ".") {
 				dir := types.resolve(base, sourceDir(f), visibility, nil)
 				if dir == "" {
@@ -903,18 +1042,48 @@ func classBases(allFacts []facts.Fact, types typeIndex, visibility *includeVisib
 			}
 		}
 	}
-	return out
+	return instantiateBaseParameters(out, allFacts, types, visibility)
 }
 
 // lookup returns the member a class inherits under name: the nearest base, breadth
 // first, that declares it. "" when none does.
 func (b baseIndex) lookup(class, name string, known map[string]bool) string {
-	for _, t := range b.ancestors(class) {
-		if decl := t + "::" + name; known[decl] {
-			return decl
+	queue := append([]string{}, b[class]...)
+	seen := map[string]bool{class: true}
+	found := ""
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		owner := t
+		if i := strings.IndexByte(owner, '<'); i >= 0 {
+			owner = owner[:i]
+		}
+		if decl := owner + "::" + name; known[decl] {
+			if found != "" && found != decl {
+				return ""
+			}
+			found = decl
+		} else {
+			queue = append(queue, b[t]...)
 		}
 	}
-	return ""
+	return found
+}
+
+func (b baseIndex) hasMember(class, name string, known map[string]bool) bool {
+	for _, base := range b.ancestors(class) {
+		if i := strings.IndexByte(base, '<'); i >= 0 {
+			base = base[:i]
+		}
+		if known[base+"::"+name] {
+			return true
+		}
+	}
+	return false
 }
 
 // ancestors lists a class's bases, nearest first (breadth first), each once.
@@ -1314,4 +1483,24 @@ func (e *CppExtractor) OwnsFile(relFile string) bool {
 		return true
 	}
 	return strings.ToLower(filepath.Ext(relFile)) == ".h"
+}
+
+// scopedTypeName qualifies a simple type name written inside caller with the
+// nearest enclosing scope that declares a type of that name, or returns it as
+// written. The scopes are the caller's own, innermost first.
+func scopedTypeName(caller *facts.Fact, name string, types typeIndex) string {
+	if name == "" || strings.ContainsAny(name, ":.<") {
+		return name
+	}
+	qualified, ok := strings.CutPrefix(caller.Name, sourceDir(caller)+".")
+	if !ok {
+		return name
+	}
+	scopes := strings.Split(qualified, "::")
+	for n := len(scopes) - 1; n > 0; n-- {
+		if candidate := strings.Join(scopes[:n], "::") + "::" + name; len(types.dirs[candidate]) > 0 {
+			return candidate
+		}
+	}
+	return name
 }

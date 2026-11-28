@@ -53,6 +53,22 @@ dependency src -> crate::db::get_user  src/api.rs:3   props: source=internal
 `static=true` distinguishes an associated function (`User::new`) from a method taking
 `self` — they have different call sites and different impact when changed.
 
+Free functions with the same directory-based name in different files receive a
+file qualifier: `src/a.rs` and `src/b.rs` each declaring `load` become
+`src.a.rs.load` and `src.b.rs.load`. Local calls and explicit module paths,
+including imported aliases, retain the declaration file so their exported
+`target_id` points to the appropriate function. A file module such as `payload.rs`
+keeps its declarations even when it also has children under `payload/`.
+Ambiguous declarations and calls through unknown receivers stay unresolved.
+A literal `#[path]` module alias binds calls to its declared implementation file,
+including imported aliases, and not to the conventional file. A file loaded this way
+owns its directory, so `imp::child::load()` through `#[path = "platform/mod.rs"] mod imp;`
+reaches `platform/child.rs` or `platform/child/mod.rs`, as the `mod child;` inside it
+would. A `cfg_attr(..., path = ...)` alias is conditional: extraction does not
+evaluate cfg, so the graph keeps both the redirected file and the conventional one
+(`imp.rs`), and every alternative of several platforms. A missing or nonliteral
+`#[path]` stays unresolved rather than binding a same-named sibling file.
+
 ## Routes — Axum `.nest()` composed across files
 
 An Axum application assembles its router from sub-routers, and the mount prefix lives in

@@ -1,6 +1,7 @@
 package cppextractor
 
 import (
+	"bytes"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"strings"
 	"unicode"
@@ -62,6 +63,46 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 	// Recover callbacks from macro-opened struct initializers (machine_desc), which
 	// tree-sitter can't parse and scatters as `.field = fn` assignment debris.
 	w.salvageMacroStructAssigns(tree.RootNode())
+	// Includes can occur inside an initializer, outside the declaration walk.
+	seenIncludes := map[int]bool{}
+	for _, f := range w.out {
+		if f.Kind == facts.KindDependency && f.PropString("include") != "" {
+			seenIncludes[f.Line] = true
+		}
+	}
+	// The queries run only for a file with more #include lines than the walk saw.
+	missing := countIncludeDirectives(src) > len(seenIncludes)
+	if missing {
+		for _, include := range tsutil.QueryNodes(lang, sitter.NewLanguage(grammar), "(preproc_include) @include", tree.RootNode()) {
+			line := int(include.StartPosition().Row) + 1
+			if !seenIncludes[line] {
+				w.handleInclude(include)
+				seenIncludes[line] = true
+			}
+		}
+	}
+	var errorFragments []*sitter.Node
+	if missing && tree.RootNode().HasError() {
+		errorFragments = tsutil.QueryNodes(lang, sitter.NewLanguage(grammar), "(ERROR) @error", tree.RootNode())
+	}
+	for _, fragment := range errorFragments {
+		if strings.Join(strings.Fields(nodeText(fragment, src)), "") != "#include" {
+			continue
+		}
+		literal := fragment.NextNamedSibling()
+		if literal == nil || kindOf(kinds, literal) != "string_literal" || literal.StartPosition().Row != fragment.StartPosition().Row {
+			continue
+		}
+		line := int(fragment.StartPosition().Row) + 1
+		prefix := src[:fragment.StartByte()]
+		if i := bytes.LastIndexByte(prefix, '\n'); i >= 0 {
+			prefix = prefix[i+1:]
+		}
+		if len(strings.TrimSpace(string(prefix))) == 0 && !seenIncludes[line] {
+			w.emitInclude(strings.Trim(nodeText(literal, src), `"`), "quoted", line)
+			seenIncludes[line] = true
+		}
+	}
 	qualifyInternals(w.out, w.internal, relFile, w.dir, true)
 	return w.out
 }
@@ -820,10 +861,23 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	if name == "" {
 		return
 	}
+	var outerScopes []string
+	if kindOf(w.kinds, nameNode) == "qualified_identifier" {
+		outerScopes, _ = splitQualified(w.kinds, nameNode, w.src)
+	}
+	for _, scope := range outerScopes {
+		w.pushType(scope, nil)
+	}
+	defer func() {
+		for range outerScopes {
+			w.popType()
+		}
+	}()
 	body := node.ChildByFieldName("body")
 	if body == nil {
 		return // forward declaration (class Foo;) — emit nothing
 	}
+	bodyEnd := w.classBodyEnd(body)
 
 	f := facts.Fact{
 		Kind:    facts.KindSymbol,
@@ -838,6 +892,12 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 		},
 		Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
 	}
+	if bodyEnd < body.EndByte() {
+		f.EndLine = bytes.Count(w.src[:bodyEnd], []byte("\n")) + 1
+	}
+	if len(w.typeStack) > 0 {
+		f.SetProp("nested_type", true)
+	}
 	if doc := cppDoc(w.kinds, node, w.src); doc != "" {
 		facts.SetDoc(&f, doc)
 	}
@@ -850,6 +910,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	for _, base := range baseClassNames(w.kinds, node, w.src) {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImplements, Target: base})
 	}
+	w.recordBaseParameters(&f, node)
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
@@ -863,8 +924,15 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 
 // walkClassBody iterates the direct members of a field_declaration_list.
 func (w *astWalker) walkClassBody(body *sitter.Node) {
+	w.walkClassBodyUntil(body, w.classBodyEnd(body))
+}
+
+func (w *astWalker) walkClassBodyUntil(body *sitter.Node, end uint) {
 	for i := uint(0); i < body.ChildCount(); i++ {
 		c := body.Child(i)
+		if c.StartByte() >= end {
+			continue
+		}
 		switch kindOf(w.kinds, c) {
 		case "field_declaration":
 			w.handleFieldDeclaration(c)
@@ -890,6 +958,8 @@ func (w *astWalker) walkClassBody(body *sitter.Node) {
 			for j := uint(0); j < c.ChildCount(); j++ {
 				w.walkDecl(c.Child(j))
 			}
+		case "preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef", "ERROR":
+			w.walkClassBodyUntil(c, end)
 		}
 	}
 }
@@ -1007,6 +1077,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	}
 	w.applyFuncQualifiers(&f, node, fdecl)
 	w.noteInternal(&f, receiver)
+	w.callableSignature(&f, node, fdecl)
 	if t := returnTypeName(node, w.src); t != "" {
 		f.SetProp(propReturnType, t)
 	}
@@ -1105,6 +1176,16 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 // handleFieldDeclaration handles a member of a class body: either a member
 // function declaration (prototype) or one-or-more data members.
 func (w *astWalker) handleFieldDeclaration(node *sitter.Node) {
+	if w.lang == langCpp {
+		if typ := node.ChildByFieldName("type"); typ != nil {
+			switch kindOf(w.kinds, typ) {
+			case "class_specifier":
+				w.handleClassLike(typ, facts.SymbolClass)
+			case "struct_specifier", "union_specifier":
+				w.handleClassLike(typ, facts.SymbolStruct)
+			}
+		}
+	}
 	if fdecl := findFunctionDeclarator(w.kinds, node.ChildByFieldName("declarator")); fdecl != nil {
 		// Member function prototype (no body) — e.g. "virtual void clear();".
 		nameNode := fdecl.ChildByFieldName("declarator")
@@ -1130,6 +1211,7 @@ func (w *astWalker) handleFieldDeclaration(node *sitter.Node) {
 			facts.SetDoc(&f, doc)
 		}
 		w.applyFuncQualifiers(&f, node, fdecl)
+		w.callableSignature(&f, node, fdecl)
 		w.out = append(w.out, f)
 		return
 	}
@@ -1176,6 +1258,12 @@ func (w *astWalker) handleFieldDeclaration(node *sitter.Node) {
 			}
 			types[leaf] = fieldType
 			w.out[idx].SetProp(facts.PropFieldTypes, types)
+			for j := range node.NamedChildCount() {
+				c := node.NamedChild(j)
+				if kindOf(w.kinds, c) == "storage_class_specifier" && nodeText(c, w.src) == "static" {
+					w.out[idx].AddPropStrings("cpp_static_fields", leaf)
+				}
+			}
 		}
 	}
 }
@@ -1380,6 +1468,7 @@ func (w *astWalker) handleDeclaration(node *sitter.Node) {
 	}
 	w.applyFuncQualifiers(&f, node, fdecl)
 	w.noteInternal(&f, receiver)
+	w.callableSignature(&f, node, fdecl)
 	w.out = append(w.out, f)
 }
 
@@ -2144,6 +2233,11 @@ func (w *astWalker) emitTypeAlias(name string, node *sitter.Node) {
 		Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
 	})
 	w.setDoc(node)
+	if typ := node.ChildByFieldName("type"); typ != nil {
+		if target := cppSmartPointee(nodeText(typ, w.src)); target != "" {
+			w.out[len(w.out)-1].SetProp("pointee_type", target)
+		}
+	}
 }
 
 func (w *astWalker) handleInclude(node *sitter.Node) {
@@ -2167,11 +2261,15 @@ func (w *astWalker) handleInclude(node *sitter.Node) {
 	if inc == "" {
 		return
 	}
+	w.emitInclude(inc, style, int(node.StartPosition().Row)+1)
+}
+
+func (w *astWalker) emitInclude(inc, style string, line int) {
 	w.out = append(w.out, facts.Fact{
 		Kind: facts.KindDependency,
 		Name: w.dir + " -> " + inc,
 		File: w.relFile,
-		Line: int(node.StartPosition().Row) + 1,
+		Line: line,
 		Props: map[string]any{
 			"language":      w.lang,
 			"include":       inc,
@@ -2561,6 +2659,7 @@ func (w *astWalker) emitAssignFuncPtrRef(node *sitter.Node) {
 // handleCall emits the call-graph edge for a call_expression and feeds the current
 // function's complexity metrics (recursion + calls_in_loop).
 func (w *astWalker) handleCall(node *sitter.Node) {
+	emitCall := func(kind, target string) { w.addOwnerEdge(kind, target) }
 	// Functions passed as arguments (callbacks) are references too:
 	// register(foo), request_irq(irq, &handler, ...). Resolved against the
 	// project function index in Extract so non-function args are dropped.
@@ -2584,7 +2683,7 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 	case kind == calleeQualified:
 		if !systemNamespaces[root] {
 			target := root + "::" + name
-			w.addOwnerEdge(facts.RelCalls, target)
+			emitCall(facts.RelCalls, target)
 			w.recordCallMetrics(target)
 		}
 	case kind == calleePlain:
@@ -2602,7 +2701,7 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 				w.handleCapitalizedCall(name)
 			}
 		} else if target := w.resolveCall(name); target != "" {
-			w.addOwnerEdge(facts.RelCalls, target)
+			emitCall(facts.RelCalls, target)
 			w.recordCallMetrics(target)
 			if !w.currentMethods()[name] {
 				w.noteMemberCall(name)
@@ -2611,7 +2710,7 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 	case kind == calleeField && root == "this":
 		if w.currentMethods()[name] {
 			target := w.factName(name)
-			w.addOwnerEdge(facts.RelCalls, target)
+			emitCall(facts.RelCalls, target)
 			w.recordCallMetrics(target)
 		} else {
 			w.noteMemberCall(name)
@@ -2623,11 +2722,11 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 		// Resolve only a simple receiver with one explicit, unambiguous parameter or
 		// local type. Project-wide canonicalization later verifies that the type and
 		// method actually exist; auto, templates, fields and expressions stay unknown.
-		if typ := w.receiverTypes[root]; typ != "" {
-			target := typ + "::" + name
-			w.addOwnerEdge(relReceiverCallCandidate, target)
+		if typ := w.receiverExpressionType(callee.ChildByFieldName("argument")); typ != "" {
+			target := typ + cppReceiverSeparator(callee, w.src) + name
+			emitCall(relReceiverCallCandidate, target)
 			if !strings.HasSuffix(typ, callMark) {
-				w.recordCallMetrics(target)
+				w.recordCallMetrics(typ + "::" + name)
 				break
 			}
 			// An `auto` typed by a call (factoryreturns.go): the loop metrics read
@@ -2638,6 +2737,9 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 			// (facts.PropMemberCalls; the binder reads the field types).
 			if field := fieldRoot(root); field != "" {
 				w.noteMemberCall(field + "." + name)
+				if !w.valueLocal(field) {
+					emitCall(relLexicalFieldCall, field+"."+name)
+				}
 			}
 		}
 		// Unknown receiver calls still feed the in-loop metric. Skip obviously cheap
@@ -3255,4 +3357,27 @@ func (w *astWalker) setDoc(node *sitter.Node) {
 	if doc := cppDoc(w.kinds, node, w.src); doc != "" {
 		facts.SetDoc(&w.out[len(w.out)-1], doc)
 	}
+}
+
+// countIncludeDirectives counts the lines that open with `#include`, allowing
+// blanks around the `#`. A directive inside a comment or string counts too, which
+// only makes the caller look closer.
+func countIncludeDirectives(src []byte) int {
+	n := 0
+	for len(src) > 0 {
+		line := src
+		if i := bytes.IndexByte(src, '\n'); i >= 0 {
+			line, src = src[:i], src[i+1:]
+		} else {
+			src = nil
+		}
+		line = bytes.TrimLeft(line, " \t")
+		if len(line) == 0 || line[0] != '#' {
+			continue
+		}
+		if bytes.HasPrefix(bytes.TrimLeft(line[1:], " \t"), []byte("include")) {
+			n++
+		}
+	}
+	return n
 }

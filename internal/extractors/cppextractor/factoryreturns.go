@@ -83,13 +83,18 @@ type returnIndex struct {
 	functions functionNames
 	types     typeIndex
 	vis       *includeVisibility
+	pointees  map[string][]facts.Fact
 }
 
 func newReturnIndex(allFacts []facts.Fact, known map[string]bool, functions functionNames, types typeIndex, vis *includeVisibility) returnIndex {
-	r := returnIndex{returns: map[string]string{}, known: known, functions: functions, types: types, vis: vis}
+	r := returnIndex{returns: map[string]string{}, known: known, functions: functions, types: types, vis: vis, pointees: map[string][]facts.Fact{}}
 	for i := range allFacts {
+		if allFacts[i].PropString("pointee_type") != "" {
+			name := lastScopeComponent(allFacts[i].Name)
+			r.pointees[name] = append(r.pointees[name], allFacts[i])
+		}
 		if t, ok := allFacts[i].PropAny(propReturnType).(string); ok {
-			r.returns[allFacts[i].Name] = t
+			indexUniqueName(r.returns, allFacts[i].Name, t)
 			allFacts[i].DelProp(propReturnType)
 		}
 	}
@@ -102,14 +107,23 @@ func newReturnIndex(allFacts []facts.Fact, known map[string]bool, functions func
 // once and the caller can see.
 func (r returnIndex) typeOf(mark, source string) string {
 	callee := strings.TrimSuffix(mark, callMark)
+	if i, sep := cppLastReceiver(callee); i >= 0 {
+		typ := r.receiverType(callee[:i], source, sep == "->::")
+		if typ == "" {
+			return ""
+		}
+		callee = typ + "::" + callee[i+len(sep):]
+	}
 	var fn string
 	switch {
+	case r.known[callee]:
+		fn = callee
 	case r.known[source+"."+callee]:
 		fn = source + "." + callee
 	case strings.Contains(callee, "::"):
 		scope := callee[:strings.LastIndex(callee, "::")]
-		if dir := r.types.resolve(scope, source, r.vis, nil); dir != "" && r.known[dir+"."+callee] {
-			fn = dir + "." + callee
+		if dir := r.types.resolve(scope, source, r.vis, nil); dir != "" && r.known[r.types.canonical(dir, scope)+callee[len(scope):]] {
+			fn = r.types.canonical(dir, scope) + callee[len(scope):]
 		} else if c := r.functions.qualified[callee]; c != "" && r.vis.allows(source, c) {
 			fn = c
 		}
@@ -124,13 +138,54 @@ func (r returnIndex) typeOf(mark, source string) string {
 // resolveMarkedCandidate rewrites a receiver call candidate whose receiver is a
 // mark (`makeEngine()::run`) to the returned type's (`Engine::run`).
 func (r returnIndex) resolveMarkedCandidate(target, source string) (string, bool) {
-	i := strings.LastIndex(target, callMark+"::")
+	i, sep := cppLastReceiver(target)
 	if i < 0 {
 		return target, true
 	}
-	t := r.typeOf(target[:i+len(callMark)], source)
+	t := r.receiverType(target[:i], source, sep == "->::")
 	if t == "" {
 		return "", false
 	}
-	return t + "::" + target[i+len(callMark)+2:], true
+	return t + "::" + target[i+len(sep):], true
+}
+
+func cppLastReceiver(target string) (int, string) {
+	arrow := strings.LastIndex(target, "->::")
+	dot := strings.LastIndex(target, callMark+"::")
+	if arrow >= 0 && arrow >= dot {
+		return arrow, "->::"
+	}
+	if dot >= 0 {
+		return dot + len(callMark), "::"
+	}
+	return -1, ""
+}
+
+func (r returnIndex) receiverType(mark, source string, arrow bool) string {
+	typ := mark
+	if strings.HasSuffix(mark, callMark) {
+		typ = r.typeOf(mark, source)
+	}
+	if typ == "" || !arrow {
+		return typ
+	}
+	var found string
+	for _, alias := range r.pointees[typ] {
+		if !r.vis.allows(source, alias.Name) {
+			continue
+		}
+		if dir := r.types.resolve(alias.PropString("pointee_type"), sourceDir(&alias), r.vis, nil); dir != "" {
+			canonical := r.types.canonical(dir, alias.PropString("pointee_type"))
+			if found != "" && found != canonical {
+				return ""
+			}
+			found = canonical
+		} else {
+			return ""
+		}
+	}
+	if found != "" {
+		return found
+	}
+	return typ
 }
