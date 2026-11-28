@@ -362,6 +362,7 @@ var versionCoverage = map[int][]string{
 	767: {"TestPBXProjTargetsAreRead", "TestPBXProjSynchronizedFolder", "TestXcodeProjectTargetsBecomeModules", "TestXcodeProjectModuleNamesAndPackageOverlap", "TestXcodeProjectBesideAPackageIsOneModule"},
 	768: {"TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	769: {"TestSwiftInitDelegationCallsTheInit"},
+	776: {"TestSwiftMetalFunctionNamesThroughParameters"},
 	775: {"TestSwiftMetalFunctionNames"},
 	774: {"TestMetalEntryPointsAndTypeUses"},
 	773: {"TestMetalSameNameInTwoFiles"},

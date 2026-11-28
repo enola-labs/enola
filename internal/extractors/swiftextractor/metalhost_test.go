@@ -60,3 +60,48 @@ func TestSwiftMetalFunctionNames(t *testing.T) {
 		t.Errorf("without shaders compute names %v", got)
 	}
 }
+
+// A parameter handed on to Metal's API names a function where its argument is written:
+// through a free function, an init, a superclass's init and a library of one's own.
+// A parameter's default value counts, and one that goes nowhere does not.
+func TestSwiftMetalFunctionNamesThroughParameters(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"App/Shaders.metal": "fragment half4 sepia() { return 0; }\n",
+		"App/Pipeline.swift": `func makeState(_ library: MTLLibrary, vertexName: String, fragmentName f: String, label: String) -> Any? {
+  _ = library.makeFunction(name: vertexName)
+  return library.makeFunction(name: f)
+}
+class Operation {
+  init(fragmentFunctionName: String, vertexFunctionName: String = "quad", operationName: String) {
+    state = makeState(lib, vertexName: vertexFunctionName, fragmentName: fragmentFunctionName, label: operationName)
+  }
+}
+`,
+		"App/Filters.swift": `class Sepia: Operation {
+  init() { super.init(fragmentFunctionName: "sepia", operationName: "Sepia Filter") }
+}
+struct Host {
+  func blur() -> Any { Operation(fragmentFunctionName: "blur", operationName: "Blur") }
+  func wrapped() -> Any { EffectsLibrary.glow(.float(1)) }
+  func subscripted() -> Any { EffectsLibrary[dynamicMember: "spin"] }
+  func elsewhere() -> Any { OtherLibrary.glow(.float(1)) }
+}
+enum EffectsLibrary {
+  static subscript(dynamicMember name: String) -> ShaderFunction { ShaderLibrary.bundle(.module)[dynamicMember: name] }
+}
+`,
+	})
+	for name, want := range map[string][]string{
+		"App.Sepia.init()":     {"sepia"},
+		"App.Host.blur":        {"blur"},
+		"App.Host.wrapped":     {"glow"},
+		"App.Host.subscripted": {"spin"},
+		"App.Host.elsewhere":   nil,
+		"App.makeState":        nil,
+		"App.Operation.init(fragmentFunctionName:vertexFunctionName:operationName:)": {"quad"},
+	} {
+		if got := metalFunctionsOf(ff, name); !slices.Equal(got, want) {
+			t.Errorf("%s names %v, want %v", name, got, want)
+		}
+	}
+}

@@ -4304,7 +4304,9 @@ import (
 // kernel's instantiation is called by it, and functions and types name the types used.
 // v775: Swift: the Metal function names a symbol gives to makeFunction(name:),
 // ShaderFunction or ShaderLibrary are recorded, in a repository with shaders.
-const cacheVersion = "v775"
+// v776: Swift: a Metal function name given to a parameter that is passed on to Metal's
+// API is recorded where it is written.
+const cacheVersion = "v776"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
