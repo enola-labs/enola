@@ -37,6 +37,9 @@ type xcodeTarget struct {
 	Type    string        `yaml:"type"`
 	Sources []xcodeSource `yaml:"sources"`
 	Deps    []xcodeDep    `yaml:"dependencies"`
+	// identity is the target's module directory when its sources do not start with
+	// one: a target read from project.pbxproj lists files (pbxproj.go).
+	identity string
 }
 
 // xcodeSource is one entry under a target's `sources:`. XcodeGen allows either a
@@ -312,6 +315,9 @@ func moduleRoleForXcodeType(targetType string) string {
 // entry's path, resolved repo-relative. Returns "" when the target has no usable
 // source root.
 func primarySourceRoot(t xcodeTarget, projectDir string) string {
+	if t.identity != "" {
+		return path.Join(projectDir, t.identity)
+	}
 	for _, s := range t.Sources {
 		if s.resource || s.path == "" {
 			continue

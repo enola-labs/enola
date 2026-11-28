@@ -4281,7 +4281,12 @@ import (
 // v766: Swift: @inlinable, @usableFromInline (with abi_public), @inline(__always|
 // never), @_alwaysEmitIntoClient, @frozen and @_specialize's where clauses are
 // props of the declaration they are written on.
-const cacheVersion = "v766"
+// v767: Swift: without a project.yml, the targets of the repository's Xcode
+// projects (project.pbxproj, and those a workspace names) are read: product type,
+// source files and synchronized folders, target and package dependencies, module
+// name. A target on a SwiftPM target's folder, and a test bundle with no indexed
+// source, are left to what they were.
+const cacheVersion = "v767"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

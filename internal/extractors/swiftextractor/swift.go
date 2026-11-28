@@ -106,6 +106,12 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	if xerr != nil {
 		log.Printf("[swift-extractor] project.yml parse error: %v", xerr)
 	}
+	fromPBXProj := false
+	if xp == nil {
+		// No XcodeGen spec: the targets of the Xcode projects themselves (pbxproj.go).
+		xp = parseXcodeProjects(repoPath)
+		fromPBXProj = xp != nil
+	}
 	spmRoots := map[string]string{}
 	for _, relFile := range manifestFiles {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
@@ -115,6 +121,9 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		for name, dir := range manifestTargetRoots(src, relFile) {
 			spmRoots[name] = dir
 		}
+	}
+	if fromPBXProj {
+		dropSPMTargets(xp, spmRoots)
 	}
 	resolver := buildModuleResolver(xp, spmRoots)
 	// One read of every Swift source, for what the per-file walk needs from the whole
@@ -250,6 +259,9 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	computePerformsIO(allFacts, index.all.methods, index.all.funcs)
 
 	// Emit XcodeGen target module facts + declared inter-target dependency edges.
+	if fromPBXProj {
+		dropUnindexedTestTargets(xp, resolver, dirToFile)
+	}
 	allFacts = append(allFacts, emitXcodeGenFacts(resolver, xp, spmRoots, dirToFile)...)
 	allFacts = append(allFacts, conventionTargetFacts(layoutTargets, declaredTargets)...)
 
