@@ -4232,7 +4232,14 @@ import (
 // that is one alternative of a conditional import or export, whose name another file
 // of its directory also declares, is named for its file, so each alternative is its
 // own node and the library dispatching to them under that name is a third.
-const cacheVersion = "v756"
+// v757: TS/JS: a name a module imports and exports again in another statement
+// (`import { X } from './x'; export { X }`) is followed to its declaration from any
+// module, and every re-export is followed through the modules that pass the name on
+// again. Every edge to a symbol through a barrel binds to the declaration, not only
+// calls and names: instantiates, injects, depends_on, handled_by. A test ref moves
+// through a barrel only to a name a file of the new folder declares (test support
+// folders included); declarations with Unicode names (`ɵɵdefineComponent`) count.
+const cacheVersion = "v757"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
