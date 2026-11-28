@@ -4253,7 +4253,10 @@ import (
 // values are its callbacks (`.show = role_show`). A
 // file in the repository root, whose names start with "..", resolves its types
 // (an emplace's element type) and qualified names as a directory's do.
-const cacheVersion = "v759"
+// v760: Swift: a call on a value of a type the repository does not declare binds
+// no member of a protocol the repository declares unless the repository makes that
+// type conform to it, as a call on the type itself does since v755.
+const cacheVersion = "v760"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

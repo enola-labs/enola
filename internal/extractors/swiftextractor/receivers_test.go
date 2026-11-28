@@ -218,7 +218,9 @@ final class Loader {
 // A call on a parameter, local or stored property whose type the repository does
 // not declare (an imported ConfigReader) is the framework's, so the one in-repo
 // method of that name a struct owns does not capture it. A method the repository
-// adds to the type or a protocol still binds; where an extension of another type
+// adds to the type still binds, and so does a member of a protocol the repository
+// declares only when it makes the type conform (`extension ConfigReader: Polished`,
+// directly or through a protocol inheriting it); where an extension of another type
 // declares the name too, the call keeps its bare name. A receiver typed by a generic
 // parameter, an associated type, AnyObject or a type the repository declares
 // binds by name as before. A name an if or guard condition binds by a cast has the
@@ -259,6 +261,16 @@ protocol Shiny {}
 extension Shiny {
     func gleam() {}
 }
+
+protocol Polished {}
+
+extension Polished {
+    func polish() {}
+}
+
+protocol Lacquered: Polished {}
+
+extension ConfigReader: Lacquered {}
 `,
 		"Sources/App/Address.swift": `
 import Configuration
@@ -271,6 +283,7 @@ struct Address {
         let other: ConfigReader = config
         other.render()
         reader.gleam()
+        reader.polish()
         config.run()
     }
     func generic<T>(_ value: T) {
@@ -330,7 +343,12 @@ extension Keyed {
 	if slices.Contains(calls, "Sources/App.TaskRunner.run") {
 		t.Errorf("Address calls %v, must not bind run to an extension of another type", calls)
 	}
-	for _, want := range []string{"Sources/App.ConfigReader.port", "Sources/App.Shiny.gleam", "run"} {
+	for _, bad := range []string{"Sources/App.Shiny.gleam", "gleam"} {
+		if slices.Contains(calls, bad) {
+			t.Errorf("Address calls %v, must not call %s (ConfigReader does not conform to Shiny)", calls, bad)
+		}
+	}
+	for _, want := range []string{"Sources/App.ConfigReader.port", "Sources/App.Polished.polish", "run"} {
 		if !slices.Contains(calls, want) {
 			t.Errorf("Address calls %v, want %s", calls, want)
 		}

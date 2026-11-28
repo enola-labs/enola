@@ -296,7 +296,9 @@ func (w *astWalker) noteStatedReceiverCall(typ, method string) {
 // its own type's values resolve to it above, and the call of its own name on a
 // value of another framework type is that type's method (`self.publisher.assign(to:)`
 // inside `extension Signal { func assign(toCombine:) }` is Combine's assign), not a
-// call to itself.
+// call to itself. Nor does a member of a protocol the repository declares, unless
+// the repository makes the type conform to it (`extension ConfigReader: Shiny {}`),
+// as for a call on the type itself (staticCandidates).
 func resolveTypedCalls(allFacts []facts.Fact, hier *swiftHierarchies, index *swiftIndexes, declared map[string]bool) {
 	assoc := associatedTypeSet(allFacts)
 	for i := range allFacts {
@@ -315,7 +317,7 @@ func resolveTypedCalls(allFacts []facts.Fact, hier *swiftHierarchies, index *swi
 				// type is foreign and only classes and structs of the repository
 				// declare the name.
 				foreign := len(ix.owners[n.typ]) == 0 && !declared[n.typ] && !assoc[n.typ] && !anyType[n.typ]
-				if target == "" && foreign && !slices.ContainsFunc(ix.openMethods(n.method), func(m string) bool { return m != f.Name }) {
+				if target == "" && foreign && !slices.ContainsFunc(ix.openMethods(n.method), func(m string) bool { return m != f.Name && ix.reachableFrom(n.typ, m) }) {
 					continue
 				}
 				if !f.HasRelation(facts.RelCalls, n.method) {
