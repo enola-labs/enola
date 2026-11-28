@@ -15,8 +15,9 @@ const propReceiverCalls = "receiver_calls"
 
 // classPropertyTypes reads the declared type of each property of a class body: a
 // typed property, a promoted constructor parameter, and a property the constructor
-// assigns a typed parameter to.
-func (w *phpWalker) classPropertyTypes(body *sitter.Node) map[string]string {
+// assigns a typed parameter to; then a property's `@var`, and for a class what it
+// assigns a private property (doctypes.go).
+func (w *phpWalker) classPropertyTypes(body *sitter.Node, isClass bool) map[string]string {
 	props := map[string]string{}
 	if body == nil {
 		return props
@@ -44,6 +45,7 @@ func (w *phpWalker) classPropertyTypes(body *sitter.Node) map[string]string {
 			w.assignedPropertyTypes(member.ChildByFieldName("body"), params, props)
 		}
 	}
+	w.writtenTypes(body, props, isClass)
 	return props
 }
 

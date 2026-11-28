@@ -111,3 +111,38 @@ func TestUntarRefusesEscapes(t *testing.T) {
 		}
 	}
 }
+
+// A checkout whose directory is not named like its remote, such as a worktree, is still
+// graded: the base export is labelled as the checkout is, not by the directory name.
+func TestCheckBaseGradesACheckoutNamedUnlikeItsRemote(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	bin := buildEnola(t)
+	repo, home := filepath.Join(t.TempDir(), "review"), t.TempDir()
+	writeFiles(t, repo, map[string]string{
+		"go.mod":            "module example.com/shop\n\ngo 1.22\n",
+		"web/w.go":          "package web\n\nimport \"example.com/shop/storage\"\n\nfunc Serve() int { return storage.Read() }\n",
+		"storage/s.go":      "package storage\n\nfunc Read() int { return 1 }\n",
+		"enola-intent.yaml": "layers:\n  - {name: web, paths: [\"web/**\"]}\n  - {name: storage, paths: [\"storage/**\"]}\n",
+		".gitignore":        ".enola/\n",
+	})
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "remote", "add", "origin", "git@github.com:example/shop.git")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "base")
+	gitIn(t, repo, "checkout", "-q", "-b", "pr")
+	writeFiles(t, repo, map[string]string{
+		"storage/leak.go": "package storage\n\nimport \"example.com/shop/web\"\n\nfunc Leak() int { return web.Serve() }\n",
+	})
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "storage reaches up")
+
+	res := runEnola(t, bin, repo, home, "check", "--base", "main", "--fail-on=layers", repo)
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1 for the layer the branch crossed\n%s", res.code, res.stdout+res.stderr)
+	}
+	if strings.Contains(res.stdout, "DECLINED") {
+		t.Errorf("the merge-base was labelled unlike the checkout:\n%s", res.stdout)
+	}
+}

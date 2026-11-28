@@ -245,13 +245,13 @@ bool check3() => ops.isTest;
 	})
 	for name, rels := range map[string][]facts.Relation{
 		"lib.check": {{Kind: facts.RelCalls, Target: "lib/io/stub.isTest"}, {Kind: facts.RelCalls, Target: "lib/io/real.isTest"}},
-		// Functions of one name in one directory share it, so one edge reaches both.
-		"lib.store":  {{Kind: facts.RelCalls, Target: "lib/io.save"}},
-		"lib.pick":   {{Kind: facts.RelNames, Target: "lib/io.load"}},
+		// Alternatives that are functions of one directory keep their files' names.
+		"lib.store":  {{Kind: facts.RelCalls, Target: "lib/io/stub.save"}, {Kind: facts.RelCalls, Target: "lib/io/real.save"}},
+		"lib.pick":   {{Kind: facts.RelNames, Target: "lib/io/stub.load"}, {Kind: facts.RelNames, Target: "lib/io/real.load"}},
 		"lib.set":    {{Kind: facts.RelCalls, Target: "lib/io/stub.mode"}, {Kind: facts.RelCalls, Target: "lib/io/real.mode"}},
 		"lib.check3": {{Kind: facts.RelCalls, Target: "lib/io/stub.isTest"}, {Kind: facts.RelCalls, Target: "lib/io/real.isTest"}},
 		"lib.check2": {{Kind: facts.RelCalls, Target: "lib/io/stub.isTest"}, {Kind: facts.RelCalls, Target: "lib/io/real.isTest"}},
-		"lib.store2": {{Kind: facts.RelCalls, Target: "lib/io.save"}},
+		"lib.store2": {{Kind: facts.RelCalls, Target: "lib/io/stub.save"}, {Kind: facts.RelCalls, Target: "lib/io/real.save"}},
 	} {
 		f := findFact(all, facts.KindSymbol, name)
 		for _, rel := range rels {
@@ -278,6 +278,75 @@ void store() { p.save('x'); }
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelCalls && (r.Target == "lib/io/stub.isTest" || r.Target == "lib/io/real.isTest" || r.Target == "lib/io.save") {
 				t.Errorf("%s: two plain imports declaring one name bound %s", name, r.Target)
+			}
+		}
+	}
+}
+
+func TestDartConditionalAlternativeFunctionsKeepFileNames(t *testing.T) {
+	all := dartReviewFacts(t, map[string]string{
+		"lib/ops/stub.dart": "import 'ops.dart';\nvoid init(String p) {}\n",
+		"lib/ops/ffi.dart":  "import 'ops.dart';\nvoid init(String p) {}\nvoid boot() { init('x'); }\nvoid Function(String) tear() => init;\n",
+		"lib/ops/ops.dart": `import 'stub.dart' if (dart.library.ffi) 'ffi.dart' as impl;
+export 'stub.dart' if (dart.library.ffi) 'ffi.dart';
+void init(String p) => impl.init(p);
+`,
+		"lib/use.dart": "import 'ops/ops.dart';\nvoid go() { init('x'); }\n",
+		// Same-named functions in one directory that no conditional import selects
+		// between keep the directory name.
+		"lib/plain/a.dart": "void helper() {}\n",
+		"lib/plain/b.dart": "void helper() {}\n",
+	})
+	for name, rels := range map[string][]facts.Relation{
+		"lib/ops.init": {{Kind: facts.RelCalls, Target: "lib/ops/stub.init"}, {Kind: facts.RelCalls, Target: "lib/ops/ffi.init"}},
+		"lib/ops.boot": {{Kind: facts.RelCalls, Target: "lib/ops/ffi.init"}},
+		"lib/ops.tear": {{Kind: facts.RelNames, Target: "lib/ops/ffi.init"}},
+		"lib.go":       {{Kind: facts.RelCalls, Target: "lib/ops.init"}},
+	} {
+		f := findFact(all, facts.KindSymbol, name)
+		for _, rel := range rels {
+			if !hasRelation(f, rel.Kind, rel.Target) {
+				t.Errorf("%s: no %s edge to %s: %+v", name, rel.Kind, rel.Target, f)
+			}
+		}
+	}
+	if f := findFact(all, facts.KindSymbol, "lib/ops.init"); hasRelation(f, facts.RelCalls, "lib/ops.init") {
+		t.Errorf("the dispatching function calls itself: %+v", f)
+	}
+	n := 0
+	for i := range all {
+		if all[i].Kind == facts.KindSymbol && all[i].Name == "lib/plain.helper" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("functions outside a conditional import were renamed: %d keep the directory name", n)
+	}
+}
+
+func TestDartPrefixedSupertypeBindsThroughPrefix(t *testing.T) {
+	all := dartReviewFacts(t, map[string]string{
+		"lib/src/a.dart": "abstract class Verifier {}\nmixin Logs {}\nclass Base {}\n",
+		"lib/x/a.dart":   "class Thing {}\n",
+		"lib/b.dart": `import 'src/a.dart' as common;
+import 'package:other/other.dart' as ext;
+abstract class V implements common.Verifier {}
+class W extends common.Base with common.Logs implements ext.Thing {}
+`,
+	})
+	if f := findFact(all, facts.KindSymbol, "lib.V"); !hasRelation(f, facts.RelImplements, "lib/src.Verifier") {
+		t.Errorf("a prefixed interface did not bind through its prefix: %+v", f)
+	}
+	w := findFact(all, facts.KindSymbol, "lib.W")
+	for _, target := range []string{"lib/src.Base", "lib/src.Logs", "Thing"} {
+		if !hasRelation(w, facts.RelImplements, target) {
+			t.Errorf("W: no implements %s: %+v", target, w)
+		}
+	}
+	for i := range all {
+		for _, r := range all[i].Relations {
+			if r.Kind == facts.RelImplements && (r.Target == "common" || r.Target == "ext" || r.Target == "lib/x.Thing") {
+				t.Errorf("%s: implements %s", all[i].Name, r.Target)
 			}
 		}
 	}

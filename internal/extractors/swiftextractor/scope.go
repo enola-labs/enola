@@ -242,11 +242,19 @@ func (ix *swiftNameIndex) staticCandidates(root, method string) []string {
 	}
 	out := open[:0:0]
 	for _, c := range open {
-		if owner := lastDotComponent(ownerOf(c)); !ix.protocols[owner] || ix.conformsTo(root, owner) {
+		if ix.reachableFrom(root, c) {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// reachableFrom reports whether a value of the type typ, which the repository does
+// not declare, can have the open method m: m's owner is no protocol the repository
+// declares, or one it makes typ conform to.
+func (ix *swiftNameIndex) reachableFrom(typ, m string) bool {
+	owner := lastDotComponent(ownerOf(m))
+	return !ix.protocols[owner] || ix.conformsTo(lastDotComponent(typ), owner)
 }
 
 // conformsTo reports whether the repository names proto as a supertype of typ,

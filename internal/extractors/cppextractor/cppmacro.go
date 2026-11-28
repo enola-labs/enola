@@ -268,11 +268,37 @@ func parseDefine(line string) (string, macroDef, bool) {
 	return name, def, true
 }
 
-// expandCall expands the function-like macro `name(argTexts...)` and returns the
-// expanded token stream. Returns nil if name is unknown or object-like. The args
-// are the already-split invocation arguments (from the AST), each lexed as-is.
-func expandCall(name string, argTexts []string, table macroTable) []token {
-	def, ok := table[name]
+// expander expands macro invocations against one table. bodies caches each
+// macro's lexed replacement list for as long as the expander lives (one file's
+// walk), so a macro used many times in a file is lexed once there; the table
+// itself keeps bodies unlexed (macroDef.body says why).
+type expander struct {
+	table  macroTable
+	bodies map[string][]token
+}
+
+// hideSet is the chain of macros an expansion is inside of: a macro is not
+// re-expanded within its own expansion. A chain rather than a map, since each
+// level adds one name and the depth is capped.
+type hideSet struct {
+	name   string
+	parent *hideSet
+}
+
+func (h *hideSet) has(name string) bool {
+	for ; h != nil; h = h.parent {
+		if h.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// call expands the function-like macro `name(argTexts...)` and returns the expanded
+// token stream. Returns nil if name is unknown or object-like. The args are the
+// already-split invocation arguments (from the AST), each lexed as-is.
+func (e *expander) call(name string, argTexts []string) []token {
+	def, ok := e.table[name]
 	if !ok || def.params == nil {
 		return nil
 	}
@@ -280,18 +306,31 @@ func expandCall(name string, argTexts []string, table macroTable) []token {
 	for i, a := range argTexts {
 		args[i] = lex(a)
 	}
-	sub := substitute(def, args)
-	return expandTokens(sub, table, map[string]bool{name: true}, 1)
+	sub := e.substitute(name, def, args)
+	return e.expandTokens(sub, &hideSet{name: name}, 1)
+}
+
+// body returns name's lexed replacement list. Callers only read it.
+func (e *expander) body(name string, def macroDef) []token {
+	if bt, ok := e.bodies[name]; ok {
+		return bt
+	}
+	bt := lex(def.body)
+	if e.bodies == nil {
+		e.bodies = map[string][]token{}
+	}
+	e.bodies[name] = bt
+	return bt
 }
 
 // expandTokens rescans toks for macro invocations and expands them recursively,
 // blocking a macro from re-expanding within its own expansion (hideset) and
 // capping depth.
-func expandTokens(toks []token, table macroTable, hide map[string]bool, depth int) []token {
+func (e *expander) expandTokens(toks []token, hide *hideSet, depth int) []token {
 	if depth > maxExpandDepth {
 		return toks
 	}
-	var out []token
+	out := make([]token, 0, len(toks))
 	i := 0
 	for i < len(toks) {
 		if len(out) > maxExpandTokens {
@@ -303,15 +342,14 @@ func expandTokens(toks []token, table macroTable, hide map[string]bool, depth in
 			i++
 			continue
 		}
-		def, ok := table[t.text]
-		if !ok || hide[t.text] {
+		def, ok := e.table[t.text]
+		if !ok || hide.has(t.text) {
 			out = append(out, t)
 			i++
 			continue
 		}
-		newHide := cloneHide(hide, t.text)
 		if def.params == nil { // object-like
-			out = append(out, expandTokens(substitute(def, nil), table, newHide, depth+1)...)
+			out = append(out, e.expandTokens(e.substitute(t.text, def, nil), &hideSet{t.text, hide}, depth+1)...)
 			i++
 			continue
 		}
@@ -326,19 +364,10 @@ func expandTokens(toks []token, table macroTable, hide map[string]bool, depth in
 			continue
 		}
 		args, end := parseArgs(toks, j)
-		out = append(out, expandTokens(substitute(def, args), table, newHide, depth+1)...)
+		out = append(out, e.expandTokens(e.substitute(t.text, def, args), &hideSet{t.text, hide}, depth+1)...)
 		i = end + 1
 	}
 	return out
-}
-
-func cloneHide(hide map[string]bool, add string) map[string]bool {
-	n := make(map[string]bool, len(hide)+1)
-	for k := range hide {
-		n[k] = true
-	}
-	n[add] = true
-	return n
 }
 
 // parseArgs parses a balanced-parenthesis argument list starting at the '(' at
@@ -389,31 +418,38 @@ func trimSpaceTokens(toks []token) []token {
 	return toks[a:b]
 }
 
-// substitute replaces parameters in def.bodyTokens with the call args, applies #
+// substitute replaces parameters in name's body with the call args, applies #
 // (stringize) and ## (token paste), and returns the resulting tokens. Arguments
 // are substituted raw; further macro expansion happens on the rescan.
-func substitute(def macroDef, args [][]token) []token {
-	argOf := make(map[string][]token, len(def.params)+1)
-	for i, p := range def.params {
-		if i < len(args) {
-			argOf[p] = args[i]
-		} else {
-			argOf[p] = nil
-		}
-	}
+func (e *expander) substitute(name string, def macroDef, args [][]token) []token {
+	var va []token
 	if def.variadic {
-		var va []token
 		for i := len(def.params); i < len(args); i++ {
 			if i > len(def.params) {
 				va = append(va, token{tkPunct, ","})
 			}
 			va = append(va, args[i]...)
 		}
-		argOf[def.variadicName] = va
+	}
+	// argOf is the argument a body identifier stands for, if it names a parameter.
+	argOf := func(ident string) ([]token, bool) {
+		if def.variadic && ident == def.variadicName {
+			return va, true
+		}
+		for i, p := range def.params {
+			if p == ident {
+				if i < len(args) {
+					return args[i], true
+				}
+				return nil, true
+			}
+		}
+		return nil, false
 	}
 
-	var out []token
-	bt := lex(def.body)
+	bt := e.body(name, def)
+	out := make([]token, 0, len(bt))
+	pastes := false
 	for j := 0; j < len(bt); j++ {
 		t := bt[j]
 		if t.kind == tkPunct && t.text == "#" { // stringize next param
@@ -422,7 +458,7 @@ func substitute(def macroDef, args [][]token) []token {
 				k++
 			}
 			if k < len(bt) && bt[k].kind == tkIdent {
-				if a, ok := argOf[bt[k].text]; ok {
+				if a, ok := argOf(bt[k].text); ok {
 					out = append(out, token{tkString, "\"" + tokensText(a) + "\""})
 					j = k
 					continue
@@ -432,7 +468,7 @@ func substitute(def macroDef, args [][]token) []token {
 			continue
 		}
 		if t.kind == tkIdent {
-			if a, ok := argOf[t.text]; ok {
+			if a, ok := argOf(t.text); ok {
 				if len(a) == 0 {
 					out = append(out, token{tkOther, ""}) // placeholder so adjacent ## still pastes
 				} else {
@@ -442,6 +478,15 @@ func substitute(def macroDef, args [][]token) []token {
 			}
 		}
 		out = append(out, t)
+	}
+	for _, t := range out {
+		if t.kind == tkPunct && t.text == "##" {
+			pastes = true
+			break
+		}
+	}
+	if !pastes {
+		return out
 	}
 	return pasteTokens(out)
 }

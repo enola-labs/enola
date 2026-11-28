@@ -280,7 +280,8 @@ func (w *phpWalker) declareClassLike(node *sitter.Node, kind, fqn string) {
 		}
 	}
 	outer := w.propTypes
-	w.propTypes = w.classPropertyTypes(node.ChildByFieldName("body"))
+	w.propTypes = w.classPropertyTypes(node.ChildByFieldName("body"),
+		kindOf(node) == "class_declaration" || kindOf(node) == "anonymous_class")
 	if len(w.propTypes) > 0 {
 		// For subclasses in other files, which call through these properties
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
@@ -411,6 +412,7 @@ func (w *phpWalker) handleCallable(node *sitter.Node, isMethod bool) {
 	w.selfName = fullName
 	w.selfShort = name
 	w.paramTypes = w.parameterTypes(node.ChildByFieldName("parameters"), nil)
+	w.docParamTypes(node)
 	if isMethod {
 		w.markUntypedParams(fullName, node.ChildByFieldName("parameters"), node.ChildByFieldName("body"))
 	}
@@ -469,6 +471,7 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 
 	if kindOf(node) == "array_creation_expression" {
 		w.noteCallableArray(node)
+		w.noteClassCallable(node, ownerIdx)
 	}
 	switch kindOf(node) {
 	case "function_definition", "method_declaration", "class_declaration",
@@ -545,6 +548,9 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 		return
 	case "function_call_expression":
 		fn := node.ChildByFieldName("function")
+		if fn != nil && kindOf(fn) == "name" {
+			w.noteStringCallable(node, fn, ownerIdx)
+		}
 		if fn != nil && (kindOf(fn) == "name" || kindOf(fn) == "qualified_name") && w.fileScope {
 			// Bound once every file's functions are known (bindFileScopeCalls): a
 			// helper the framework declares has no symbol here, and its name would

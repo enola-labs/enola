@@ -464,7 +464,7 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 		rels = append(rels, facts.Relation{Kind: facts.RelImplements, Target: super})
 	}
 	if w.isFlutterFile() {
-		if role := flutterRole(supers); role != "" {
+		if role := flutterRole(dartBareTypeNames(supers)); role != "" {
 			props["flutter_role"] = role
 			props["framework"] = "flutter"
 		}

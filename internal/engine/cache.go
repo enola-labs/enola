@@ -4226,7 +4226,37 @@ import (
 // not declare (`JSONSerialization.data(...)`, not a generic parameter or associated
 // type) binds no member of a protocol the repository declares unless the repository
 // makes that type conform to it.
-const cacheVersion = "v755"
+// v756: Dart: a supertype written through an import prefix (`implements
+// common.Verifier`) keeps it and binds through that prefix's imports; an unresolved
+// one keeps the bare type name, never the prefix. A top-level function in a file
+// that is one alternative of a conditional import or export, whose name another file
+// of its directory also declares, is named for its file, so each alternative is its
+// own node and the library dispatching to them under that name is a third.
+// v757: TS/JS: a name a module imports and exports again in another statement
+// (`import { X } from './x'; export { X }`) is followed to its declaration from any
+// module, and every re-export is followed through the modules that pass the name on
+// again. Every edge to a symbol through a barrel binds to the declaration, not only
+// calls and names: instantiates, injects, depends_on, handled_by. A test ref moves
+// through a barrel only to a name a file of the new folder declares (test support
+// folders included); declarations with Unicode names (`ɵɵdefineComponent`) count.
+// v758: PHP: an untyped parameter is the one class its docblock `@param` names, and
+// an untyped property the one class its `@var` names or, private to a class, the
+// one class every write in the class assigns (an object created or a typed
+// parameter); a call or relation read on it binds. A callable written as a value,
+// `[Foo::class, 'bar']` anywhere or a string as the callable argument of a PHP
+// function (`usort`, `array_map`, `set_error_handler`, ...), calls the declared
+// method or function it names, unless that is a route or hook handler.
+// v759: C/C++: a name passed as an argument is no function value when the calling
+// function declares it as a parameter or local, in C as in C++, unless a C
+// block-scope prototype declares it. A function-like macro initializing a
+// variable (`= __ATTR_RO(role)`) is expanded, and the names it assigns as whole
+// values are its callbacks (`.show = role_show`). A
+// file in the repository root, whose names start with "..", resolves its types
+// (an emplace's element type) and qualified names as a directory's do.
+// v760: Swift: a call on a value of a type the repository does not declare binds
+// no member of a protocol the repository declares unless the repository makes that
+// type conform to it, as a call on the type itself does since v755.
+const cacheVersion = "v760"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

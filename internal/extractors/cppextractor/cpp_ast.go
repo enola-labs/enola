@@ -155,6 +155,8 @@ type astWalker struct {
 	// invocations (CONFIGFS_ATTR, DEVICE_ATTR_RO, …) and recover the token-pasted
 	// callbacks they reference.
 	macros macroTable
+	// macroExpander expands against macros, caching lexed bodies for this file.
+	macroExpander *expander
 
 	// Per-function complexity state, set up by handleFunctionDefinition around
 	// walkForCalls and saved/restored across the re-entrant body walk. metrics is
@@ -208,6 +210,10 @@ type astWalker struct {
 		// beside `yymsg(...)`), and declarations the parser misread (a statement
 		// macro read as a type).
 		protos map[string]bool
+		// funcs holds the names a C body declares by block-scope prototype, which
+		// name the function itself wherever they are used. In C++ the same shape
+		// is mostly a local object built with arguments (`SPoint3 p(x, y, z);`).
+		funcs map[string]bool
 	}
 	// templateParams holds the enclosing templates' parameter names, and
 	// factoryParams the current function template's own (construct.go).
@@ -1039,7 +1045,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	w.factoryParams, w.pendingFactoryParams = w.pendingFactoryParams, nil
 	if body := node.ChildByFieldName("body"); body != nil {
 		w.receiverTypes, w.receiverTemplates, w.receiverChains = collectExplicitReceiverTypes(w.kinds, w.lang, fdecl, body, w.src)
-		w.valueScope.fdecl, w.valueScope.body, w.valueScope.locals, w.valueScope.protos = fdecl, body, nil, nil
+		w.valueScope.fdecl, w.valueScope.body, w.valueScope.locals, w.valueScope.protos, w.valueScope.funcs = fdecl, body, nil, nil, nil
 		// A constructor's member initializer list (S() : m(helper(x)) {}) runs as
 		// part of the constructor, before its body.
 		if inits := findChildByKind(w.kinds, node, "field_initializer_list"); inits != nil {
@@ -1460,6 +1466,19 @@ func (w *astWalker) walkInitializerRefs(node *sitter.Node) {
 	case "field_designator", "subscript_designator", "field_identifier",
 		"number_literal", "char_literal", "string_literal", "concatenated_string":
 		return // not a function reference
+	case "call_expression":
+		// A function-like macro building the value (`= __ATTR_RO(role)`) may paste
+		// the callbacks it wires from its arguments (`role##_show`); a call of
+		// anything else expands to nothing.
+		if fn := node.ChildByFieldName("function"); fn != nil && kindOf(w.kinds, fn) == "identifier" {
+			if def, ok := w.macros[nodeText(fn, w.src)]; ok && def.params != nil {
+				if args := node.ChildByFieldName("arguments"); args != nil {
+					for _, ref := range assignedIdents(w.expander().call(nodeText(fn, w.src), argTexts(args, w.src))) {
+						w.emitFuncPtrRef(ref)
+					}
+				}
+			}
+		}
 	}
 	for i := uint(0); i < node.ChildCount(); i++ {
 		w.walkInitializerRefs(node.Child(i))
@@ -1759,6 +1778,14 @@ func argTexts(args *sitter.Node, src []byte) []string {
 	return out
 }
 
+// expander returns the file's macro expander, made on first use.
+func (w *astWalker) expander() *expander {
+	if w.macroExpander == nil {
+		w.macroExpander = &expander{table: w.macros}
+	}
+	return w.macroExpander
+}
+
 // emitExpandedMacroRefs expands the macro invocation name(argTexts...) using the
 // project #define table and records the function references in its expansion —
 // recovering token-pasted callbacks like CONFIGFS_ATTR(pfx, name) -> .show =
@@ -1768,7 +1795,7 @@ func (w *astWalker) emitExpandedMacroRefs(name string, args []string) {
 	if w.macros == nil {
 		return
 	}
-	toks := expandCall(name, args, w.macros)
+	toks := w.expander().call(name, args)
 	if toks == nil {
 		return
 	}
@@ -1779,6 +1806,43 @@ func (w *astWalker) emitExpandedMacroRefs(name string, args []string) {
 	for _, ref := range allIdents([]byte(tokensText(toks))) {
 		w.emitFuncPtrRef(ref)
 	}
+}
+
+// assignedIdents returns the identifiers an expansion assigns as a whole value,
+// `.show = role_show,` or `= &fn;`: the callbacks a designated initializer wires.
+// A name in a string, a callee, an operand or an argument is not one.
+func assignedIdents(toks []token) []string {
+	var out []string
+	next := func(i int) int {
+		for i++; i < len(toks) && toks[i].kind == tkSpace; i++ {
+		}
+		return i
+	}
+	prev := func(i int) int {
+		for i--; i >= 0 && toks[i].kind == tkSpace; i-- {
+		}
+		return i
+	}
+	for i, t := range toks {
+		if t.kind != tkIdent {
+			continue
+		}
+		p := prev(i)
+		if p >= 0 && toks[p].text == "&" {
+			p = prev(p)
+		}
+		if p < 0 || toks[p].text != "=" {
+			continue
+		}
+		if pp := prev(p); pp >= 0 && toks[pp].kind == tkPunct && strings.ContainsAny(toks[pp].text, "=!<>+-*/%&|^~") {
+			continue // ==, !=, <=, +=, ...
+		}
+		if n := next(i); n < len(toks) && toks[n].text != "," && toks[n].text != "}" && toks[n].text != ";" {
+			continue
+		}
+		out = append(out, t.text)
+	}
+	return out
 }
 
 // emitArgRefs scans the DIRECT arguments of a call for bare function names used as
@@ -1951,6 +2015,12 @@ func (w *astWalker) valueLocal(name string) bool {
 				decl := referencedDeclarator(w.kinds, d.Child(i))
 				if n := declaratorLeafName(w.kinds, decl, w.src); n != "" {
 					sc.locals[n] = true
+					if di >= params && w.lang == langC && isBlockPrototype(w.kinds, decl) {
+						if sc.funcs == nil {
+							sc.funcs = map[string]bool{}
+						}
+						sc.funcs[n] = true
+					}
 					if di >= params && (isBlockPrototype(w.kinds, decl) || d.HasError() || w.hasStorageClassText(d, "extern") || underPreprocessorConditional(w.kinds, d, sc.body)) {
 						if sc.protos == nil {
 							sc.protos = map[string]bool{}
@@ -1994,6 +2064,15 @@ func (w *astWalker) callsThroughValue(name string) bool {
 	return w.valueLocal(name) && !w.valueScope.protos[name]
 }
 
+// passesValue reports whether name, passed as an argument or used as a value, is
+// a parameter or local of the function being walked rather than a function of
+// that name. Only a C block-scope prototype names the function: a local under #if
+// or one the parser misread is still far likelier the value than the function,
+// unlike a bare call of the name.
+func (w *astWalker) passesValue(name string) bool {
+	return w.valueLocal(name) && !w.valueScope.funcs[name]
+}
+
 // emitFuncPtrRef attaches a PROVISIONAL func-pointer reference (relFuncPtrCandidate)
 // for an identifier used as a function pointer — in an initializer value or a call
 // argument. It suppresses builtins (via resolveCall) and UPPER_SNAKE macro/constant
@@ -2004,9 +2083,9 @@ func (w *astWalker) emitFuncPtrRef(name string) {
 	if name == "" || isAllCapsConst(name) || w.paramNames[name] {
 		return
 	}
-	// In C++ a parameter or local of the enclosing function hides a function of
-	// that name: `SetListSize(result, offset)` passes the variable.
-	if w.lang == langCpp && w.valueLocal(name) {
+	// A parameter or local of the enclosing function hides a function of that
+	// name: `SetListSize(result, offset)` and `gunzip(..., flush)` pass the variable.
+	if w.passesValue(name) {
 		return
 	}
 	if target := w.resolveCall(name); target != "" {

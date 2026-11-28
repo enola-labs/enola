@@ -16,6 +16,7 @@ func boundCalls(t *testing.T, name string, sources ...string) []string {
 		all = append(all, extractFileAST([]byte(src), "app/f"+string(rune('a'+i))+".php")...)
 	}
 	bindReceiverCalls(all, bindRelationReads(all))
+	bindStringCallables(all)
 	for _, f := range all {
 		if f.Kind != facts.KindSymbol || f.Name != name {
 			continue

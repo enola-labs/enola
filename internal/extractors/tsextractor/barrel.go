@@ -12,17 +12,22 @@ import (
 var (
 	barrelExportFromRe = regexp.MustCompile(`export\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
 	barrelExportRe     = regexp.MustCompile(`export\s*\{([^}]*)\}\s*;?\s*(?:\n|$)`)
-	barrelDefaultImpRe = regexp.MustCompile(`import\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]`)
-	barrelNamedImpRe   = regexp.MustCompile(`import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
+	barrelDefaultImpRe = regexp.MustCompile(`import\s+(` + jsIdent + `)\s+from\s*['"]([^'"]+)['"]`)
+	barrelNamedImpRe   = regexp.MustCompile(`import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
 	barrelStarRe       = regexp.MustCompile(`export\s*\*\s*from\s*['"]([^'"]+)['"]`)
 	// barrelDeclRe reads a top-level declaration: group 1 is its export keyword,
 	// group 2 its default keyword, group 3 its name.
-	barrelDeclRe = regexp.MustCompile(`(?m)^(export\s+)?(?:declare\s+)?(default\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\s*\*?|class|const\s+enum|enum|interface|type|const|let|var|namespace)\s+([A-Za-z_$][\w$]*)`)
+	barrelDeclRe = regexp.MustCompile(`(?m)^(export\s+)?(?:declare\s+)?(default\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\s*\*?|class|const\s+enum|enum|interface|type|const|let|var|namespace)\s+(` + jsIdent + `)`)
 )
 
-// barrelExports maps "<folder>.<Name>" to the symbol a module re-exports under that
-// name. A folder's index file passes names on with `export { A } from './a'`, or a
-// binding imported and then exported (`import V from './v.vue'; export { V }`). An
+// jsIdent is an identifier as JavaScript spells it, Unicode letters included
+// (`ɵɵdefineComponent`).
+const jsIdent = `[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}_$]*`
+
+// barrels maps "<folder>.<Name>" to the symbol a module re-exports under that name. A
+// folder's index file passes names on with `export { A } from './a'`, or a binding
+// imported and then exported (`import V from './v.vue'; export { V }`), followed
+// through every module that passes the name on again to its declaration. An
 // import of the folder binds to "<folder>.<Name>", which no fact declares, so without
 // this a barrel leaves every import through it dangling.
 //
@@ -35,10 +40,6 @@ var (
 // same way. Its names move under the same rule, an index's entry wins over it, and a
 // name two such modules of one folder pass on from different declarations moves for
 // neither.
-func barrelExports(tsFiles []string, read func(string) []byte, knownFiles map[string]bool) map[string]string {
-	return newStarExports(tsFiles, read, knownFiles).barrels(tsFiles)
-}
-
 func (s *starExports) barrels(tsFiles []string) map[string]string {
 	out := map[string]string{}
 	side := map[string]string{} // entries of modules other than an index
@@ -53,7 +54,7 @@ func (s *starExports) barrels(tsFiles []string) map[string]string {
 		}
 		folder := factpath.Dir(file)
 		if strings.TrimSuffix(path.Base(file), path.Ext(file)) != "index" {
-			if !barrelStarRe.MatchString(src) && !barrelExportFromRe.MatchString(src) {
+			if !barrelStarRe.MatchString(src) && !barrelExportFromRe.MatchString(src) && !barrelExportRe.MatchString(src) {
 				continue
 			}
 			for name, e := range s.exportsOf(file) {
@@ -68,52 +69,9 @@ func (s *starExports) barrels(tsFiles []string) map[string]string {
 			}
 			continue
 		}
-		target := func(spec, name string) string {
-			if !strings.HasPrefix(spec, ".") {
-				return ""
-			}
-			idx, dir, ok := resolveReexportSource(factpath.Clean(path.Join(folder, spec)), s.known)
-			if !ok {
-				return ""
-			}
-			if name == "default" {
-				return dir + "." + fileSymbolName(idx)
-			}
-			return dir + "." + name
-		}
-		for _, m := range barrelExportFromRe.FindAllStringSubmatch(src, -1) {
-			for _, spec := range splitSpecifiers(m[1]) {
-				if t := target(m[2], spec[0]); t != "" {
-					out[folder+"."+spec[1]] = t
-				}
-			}
-		}
-		imported := map[string]string{}
-		for _, m := range barrelDefaultImpRe.FindAllStringSubmatch(src, -1) {
-			if t := target(m[2], "default"); t != "" {
-				imported[m[1]] = t
-			}
-		}
-		for _, m := range barrelNamedImpRe.FindAllStringSubmatch(src, -1) {
-			for _, spec := range splitSpecifiers(m[1]) {
-				if t := target(m[2], spec[0]); t != "" {
-					imported[spec[1]] = t
-				}
-			}
-		}
-		for _, m := range barrelExportRe.FindAllStringSubmatch(src, -1) {
-			for _, spec := range splitSpecifiers(m[1]) {
-				if t := imported[spec[0]]; t != "" {
-					out[folder+"."+spec[1]] = t
-				}
-			}
-		}
-		if !barrelStarRe.MatchString(src) {
-			continue
-		}
 		for name, e := range s.exportsOf(file) {
 			key := folder + "." + name
-			if !e.viaStar || e.target == key || out[key] != "" || s.folderDeclares(folder, name) {
+			if e.target == key || (e.viaStar && (out[key] != "" || s.folderDeclares(folder, name))) {
 				continue
 			}
 			out[key] = e.target
@@ -193,6 +151,30 @@ func (s *starExports) folderDeclares(folder, name string) bool {
 	return d[name]
 }
 
+// folderDeclarations reports whether a file of a folder declares a name at its top
+// level, over every file given: unlike folderDeclares it reads test support folders
+// (`testing/`), whose helpers are symbols a test reaches through a barrel.
+func folderDeclarations(files map[string]bool, read func(string) []byte) func(folder, name string) bool {
+	byDir := map[string][]string{}
+	for f := range files {
+		byDir[factpath.Dir(f)] = append(byDir[factpath.Dir(f)], f)
+	}
+	decls := map[string]map[string]bool{}
+	return func(folder, name string) bool {
+		d, ok := decls[folder]
+		if !ok {
+			d = map[string]bool{}
+			for _, f := range byDir[folder] {
+				for _, m := range barrelDeclRe.FindAllStringSubmatch(string(read(f)), -1) {
+					d[m[3]] = true
+				}
+			}
+			decls[folder] = d
+		}
+		return d[name]
+	}
+}
+
 // resolve returns the file a relative specifier written in from names.
 func (s *starExports) resolve(from, spec string) string {
 	if !strings.HasPrefix(spec, ".") {
@@ -205,8 +187,9 @@ func (s *starExports) resolve(from, spec string) string {
 	return idx
 }
 
-// exportsOf maps each name file exports to where it is declared. A name the file
-// exports itself, by declaration or by name, shadows the same name from a star; a
+// exportsOf maps each name file exports to where it is declared, following `export {
+// X } from`, `import { X } from …; export { X }` and `export *` into the modules they
+// name. A name the file exports itself, by declaration or by name, shadows the same name from a star; a
 // name two star sources declare differently is exported by neither, as TypeScript
 // leaves it out. A module already being read (an import cycle) adds nothing.
 func (s *starExports) exportsOf(file string) map[string]starExport {
@@ -244,6 +227,28 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 		}
 		for _, spec := range splitSpecifiers(m[1]) {
 			out[spec[1]] = named(source, spec[0])
+		}
+	}
+	imported := map[string][2]string{} // local name -> {source, name it exports there}
+	for _, m := range barrelDefaultImpRe.FindAllStringSubmatch(src, -1) {
+		if source := s.resolve(file, m[2]); source != "" {
+			imported[m[1]] = [2]string{source, "default"}
+		}
+	}
+	for _, m := range barrelNamedImpRe.FindAllStringSubmatch(src, -1) {
+		source := s.resolve(file, m[2])
+		if source == "" {
+			continue
+		}
+		for _, spec := range splitSpecifiers(m[1]) {
+			imported[spec[1]] = [2]string{source, spec[0]}
+		}
+	}
+	for _, m := range barrelExportRe.FindAllStringSubmatch(src, -1) {
+		for _, spec := range splitSpecifiers(m[1]) {
+			if imp, ok := imported[spec[0]]; ok {
+				out[spec[1]] = named(imp[0], imp[1])
+			}
 		}
 	}
 	fromStars := map[string]starExport{}
@@ -290,8 +295,10 @@ func splitSpecifiers(list string) [][2]string {
 	return out
 }
 
-// resolveBarrelCalls rewrites a dangling call or names target to the symbol a
-// barrel re-exports under that name, when that symbol exists.
+// resolveBarrelCalls rewrites a dangling edge target to the symbol a barrel
+// re-exports under that name, when that symbol exists: a call, a function passed as
+// a value, `new Foo()`, an injected or declared dependency alike. Only an edge to a
+// module (declares, imports) names no symbol and is left alone.
 func resolveBarrelCalls(all []facts.Fact, barrels map[string]string) {
 	if len(barrels) == 0 {
 		return
@@ -305,7 +312,7 @@ func resolveBarrelCalls(all []facts.Fact, barrels map[string]string) {
 	for i := range all {
 		for j := range all[i].Relations {
 			r := &all[i].Relations[j]
-			if (r.Kind != facts.RelCalls && r.Kind != facts.RelNames) || exists[r.Target] {
+			if !namesSymbol(r.Kind) || exists[r.Target] {
 				continue
 			}
 			if t := barrels[r.Target]; t != "" && exists[t] {
@@ -313,4 +320,10 @@ func resolveBarrelCalls(all []facts.Fact, barrels map[string]string) {
 			}
 		}
 	}
+}
+
+// namesSymbol reports whether an edge of kind targets a symbol, which a barrel can
+// stand in for, rather than a module.
+func namesSymbol(kind string) bool {
+	return kind != facts.RelDeclares && kind != facts.RelImports
 }

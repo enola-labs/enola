@@ -412,6 +412,38 @@ long direct(void *buf) { return flush(buf, 3); }
 	}
 }
 
+// A parameter or local passed on as an argument is that value, not a function
+// that shares its name, even under #if; the function itself, or one a
+// block-scope prototype declares, is still a function value.
+func TestCArgumentNamingAParameterOrLocalIsNoFunctionValue(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"lib/a.c": `
+long flush(void *b, unsigned long n) { return 0; }
+long run(void *buf, long (*cb)(void *, unsigned long));
+long gunzip(void *buf, long (*flush)(void *, unsigned long)) { return run(buf, flush); }
+long viaLocal(void *buf) { long (*flush)(void *, unsigned long) = 0; return run(buf, flush); }
+long direct(void *buf) { return run(buf, flush); }
+long proto(void *buf) { long flush(void *, unsigned long); return run(buf, flush); }
+long guarded(void *buf) {
+#ifdef CONFIG_X
+	long (*flush)(void *, unsigned long) = 0;
+#endif
+	return run(buf, flush);
+}
+`,
+	})
+	for _, name := range []string{"lib.gunzip", "lib.viaLocal", "lib.guarded"} {
+		if hasRelation(mustFact(t, ff, name), facts.RelCalls, "lib.flush") {
+			t.Errorf("%s passes its own flush, not lib.flush", name)
+		}
+	}
+	for _, name := range []string{"lib.direct", "lib.proto"} {
+		if !hasRelation(mustFact(t, ff, name), facts.RelCalls, "lib.flush") {
+			t.Errorf("%s passes lib.flush, got %+v", name, mustFact(t, ff, name).Relations)
+		}
+	}
+}
+
 // A source including a source that includes the header shares one unit with that
 // header: the header's static prototype and the outer source's definition are one
 // function, and the table referencing the prototype references the definition.
@@ -498,5 +530,21 @@ func TestCLoopCallsNameTheStaticTheEdgeBindsTo(t *testing.T) {
 				t.Errorf("%s names %s, got %v", key, want, calls)
 			}
 		}
+	}
+}
+
+// In C++ a local built with arguments reads like a block prototype, and passing
+// it on passes the object, not a function of its name.
+func TestCppArgumentNamingAConstructedLocalIsNoFunctionValue(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"src/a.cpp": `
+struct P { P(double, double); };
+double z(double a) { return a; }
+void use(P p);
+void run(double a, double b) { P z(a, b); use(z); }
+`,
+	})
+	if hasRelation(mustFact(t, ff, "src.run"), facts.RelCalls, "src.z") {
+		t.Errorf("run passes its local z, got %+v", mustFact(t, ff, "src.run").Relations)
 	}
 }

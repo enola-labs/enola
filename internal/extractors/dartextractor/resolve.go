@@ -20,6 +20,7 @@ import (
 // short name happens to be unique elsewhere in the repository.
 func resolveCallTargets(all []facts.Fact) []facts.Fact {
 	disambiguateDartGetters(all)
+	disambiguateConditionalFunctions(all)
 	all, count := withSDKIndex(all)
 	r := newDartMemberResolver(all)
 	repoFiles := map[string]bool{}
@@ -81,9 +82,9 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				if typ := r.typeNamed(rel.Target, f.File); typ != nil {
 					rel.Target = typ.Name
 				} else {
-					// A construction or parameter type through a prefix that binds
-					// nothing keeps the bare class name, as before prefixes were kept.
-					if prefix, short, ok := strings.Cut(rel.Target, "."); ok && rel.Kind != facts.RelImplements && r.importPrefix(prefix, f.File) {
+					// A construction, parameter type or supertype through a prefix
+					// that binds nothing keeps the bare class name, never the prefix.
+					if prefix, short, ok := strings.Cut(rel.Target, "."); ok && r.importPrefix(prefix, f.File) {
 						rel.Target = short
 					}
 					if len(r.canonicalTypes[rel.Target]) > 0 {
@@ -546,6 +547,101 @@ func disambiguateDartGetters(all []facts.Fact) {
 			f.Name = strings.TrimSuffix(f.File, ".dart") + "." + short
 		}
 	}
+}
+
+// disambiguateConditionalFunctions gives a top-level function its file's namespace
+// when its file is one alternative of a conditional import or export and another
+// file of its directory declares the same name. Alternatives are distinct
+// declarations the build picks between by platform, and they routinely sit beside
+// the library that dispatches to them under the same name; one directory name
+// would make them one node. Any other collision keeps the shared name.
+func disambiguateConditionalFunctions(all []facts.Fact) {
+	alternative := map[string]bool{}
+	for i := range all {
+		if all[i].Kind != facts.KindDependency || !all[i].PropBool("conditional_import") {
+			continue
+		}
+		files, _ := all[i].Props["resolved_files"].([]string)
+		for _, file := range files {
+			alternative[file] = true
+		}
+	}
+	if len(alternative) == 0 {
+		return
+	}
+	files := map[string]map[string]bool{}
+	for i := range all {
+		if f := &all[i]; f.Kind == facts.KindSymbol {
+			if files[f.Name] == nil {
+				files[f.Name] = map[string]bool{}
+			}
+			files[f.Name][f.File] = true
+		}
+	}
+	renamed := map[string]map[string]string{}
+	for i := range all {
+		f := &all[i]
+		if f.Kind != facts.KindSymbol || !alternative[f.File] || len(files[f.Name]) < 2 ||
+			f.PropString("symbol_kind") != facts.SymbolFunc || f.PropString("accessor") == "getter" {
+			continue
+		}
+		short := f.Name[strings.LastIndexByte(f.Name, '.')+1:]
+		if f.Name != dartDirName(f.File)+short {
+			continue
+		}
+		if renamed[f.File] == nil {
+			renamed[f.File] = map[string]string{}
+		}
+		renamed[f.File][f.Name] = strings.TrimSuffix(f.File, ".dart") + "." + short
+	}
+	// The walker already bound names the file declares to the directory name; in
+	// that file they mean its own declaration.
+	for i := range all {
+		f := &all[i]
+		names := renamed[f.File]
+		if names == nil {
+			continue
+		}
+		rename := func(s string) string {
+			lexical := strings.HasPrefix(s, "@lexical:")
+			if to, ok := names[strings.TrimPrefix(s, "@lexical:")]; ok {
+				if lexical {
+					return "@lexical:" + to
+				}
+				return to
+			}
+			return s
+		}
+		if to, ok := names[f.Name]; ok && f.Kind == facts.KindSymbol && f.PropString("symbol_kind") == facts.SymbolFunc {
+			f.Name = to
+		}
+		for j := range f.Relations {
+			f.Relations[j].Target = rename(f.Relations[j].Target)
+		}
+		for _, prop := range []string{"calls_in_loop", "calls_in_scaling_loop", "io_calls"} {
+			if calls, ok := f.Props[prop].([]string); ok {
+				for k := range calls {
+					calls[k] = rename(calls[k])
+				}
+			}
+		}
+		if paths, ok := f.Props["call_receivers"].(map[string][]string); ok {
+			rewritten := make(map[string][]string, len(paths))
+			for target, aliases := range paths {
+				rewritten[rename(target)] = append(rewritten[rename(target)], aliases...)
+			}
+			f.Props["call_receivers"] = rewritten
+		}
+	}
+}
+
+// dartDirName is the `<dir>.` a top-level declaration of file is named under.
+func dartDirName(file string) string {
+	dir := factpath.Dir(file)
+	if dir == "" || dir == "." {
+		return ""
+	}
+	return dir + "."
 }
 
 // valueTarget resolves a name read, written or torn off outside a call.
