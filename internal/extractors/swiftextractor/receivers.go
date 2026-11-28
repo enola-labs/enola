@@ -231,8 +231,16 @@ func (w *astWalker) receiverType(callee *sitter.Node) string {
 	return w.valueType(target)
 }
 
-// valueType is the stated type of a value written as a name or a member of self.
+// valueType is the stated type of a value written as a name or a member of self, a
+// generic parameter's being its constraint (generics.go).
 func (w *astWalker) valueType(target *sitter.Node) string {
+	if t := w.statedValueType(target); t != "" {
+		return w.boundOf(t)
+	}
+	return ""
+}
+
+func (w *astWalker) statedValueType(target *sitter.Node) string {
 	if target == nil {
 		return ""
 	}

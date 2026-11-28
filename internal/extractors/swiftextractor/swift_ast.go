@@ -72,6 +72,9 @@ type astWalker struct {
 
 	// memberTypes holds the stated types of the enclosing type's stored properties.
 	memberTypes map[string]string
+	// generics holds the bounds of the generic parameters in scope, outermost
+	// first (generics.go).
+	generics []map[string]string
 	// localTypes holds the stated types of the current function's parameters and
 	// locals (receivers.go); nil outside a function body.
 	localTypes map[string]string
@@ -1026,6 +1029,7 @@ func (w *astWalker) walkTypeBody(body *sitter.Node, iosComponent string) {
 	if body == nil {
 		return
 	}
+	defer w.pushGenerics(body.Parent())()
 	saved := w.memberTypes
 	w.memberTypes = w.memberTypesOf(body)
 	defer func() { w.memberTypes = saved }()
@@ -1145,8 +1149,10 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 	w.selfShort = name
 	w.selfParamLabels = parameterLabels(node, w.src)
 	savedLocals := w.localTypes
+	popGenerics := w.pushGenerics(node)
 	w.bindParameters(node)
 	w.walkForCalls(body)
+	popGenerics()
 	w.localTypes = savedLocals
 	w.finishMetrics(w.out[ownerIdx].Props)
 	w.popOwner()
@@ -1324,6 +1330,7 @@ func (w *astWalker) handleInit(node *sitter.Node) {
 		}
 		// A call on a parameter binds through its stated type, as in a method.
 		savedLocals := w.localTypes
+		defer w.pushGenerics(node)()
 		w.bindParameters(node)
 		w.walkForCalls(body)
 		w.localTypes = savedLocals

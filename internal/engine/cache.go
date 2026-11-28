@@ -4286,7 +4286,10 @@ import (
 // source files and synchronized folders, target and package dependencies, module
 // name. A target on a SwiftPM target's folder, and a test bundle with no indexed
 // source, are left to what they were.
-const cacheVersion = "v767"
+// v768: Swift: a value typed by a generic parameter is a value of its constraint
+// (`<T: Store>`, a composition's first protocol, `where T: Store`, the function's
+// or the enclosing type's), so a call on it binds as one on the protocol.
+const cacheVersion = "v768"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
