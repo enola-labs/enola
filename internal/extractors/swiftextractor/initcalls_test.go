@@ -46,3 +46,30 @@ func make() {
 		t.Errorf("Box.init(_:) calls %v, want its body's audit", got)
 	}
 }
+
+// self.init, super.init, Type.init and an implicit .init whose type the context
+// states each call the init they delegate to.
+func TestSwiftInitDelegationCallsTheInit(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": requirementsManifest,
+		"Sources/Lib/Types.swift": `public final class Box {
+  public init(value: Int) {}
+  public convenience init() { self.init(value: 0) }
+}
+class Base { init(name: String) {} }
+final class Derived: Base { init() { super.init(name: "d") } }
+func explicit() { _ = Box.init(value: 1) }
+func implicit() -> Box { .init(value: 2) }
+`,
+	})
+	for fn, want := range map[string]string{
+		"Sources/Lib.Box.init()":     "Sources/Lib.Box.init(value:)",
+		"Sources/Lib.Derived.init()": "Sources/Lib.Base.init(name:)",
+		"Sources/Lib.explicit":       "Sources/Lib.Box.init(value:)",
+		"Sources/Lib.implicit":       "Sources/Lib.Box.init(value:)",
+	} {
+		if got := freeCallTargets(ff, fn); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s calls %v, want %s", fn, got, want)
+		}
+	}
+}

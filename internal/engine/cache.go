@@ -4289,7 +4289,9 @@ import (
 // v768: Swift: a value typed by a generic parameter is a value of its constraint
 // (`<T: Store>`, a composition's first protocol, `where T: Store`, the function's
 // or the enclosing type's), so a call on it binds as one on the protocol.
-const cacheVersion = "v768"
+// v769: Swift: self.init, super.init, Type.init (instantiating the type) and an
+// implicit .init whose type the context states call the init they delegate to.
+const cacheVersion = "v769"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -75,6 +75,9 @@ type astWalker struct {
 	// generics holds the bounds of the generic parameters in scope, outermost
 	// first (generics.go).
 	generics []map[string]string
+	// superclasses holds the superclass of each class being walked, "" for another
+	// kind of type (initcalls.go).
+	superclasses []string
 	// localTypes holds the stated types of the current function's parameters and
 	// locals (receivers.go); nil outside a function body.
 	localTypes map[string]string
@@ -798,9 +801,17 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	w.pushOwner(ownerIdx)
 	w.noteTypeUsesIn(node)
 	w.pushType(name, collectMethodNames(body, w.src))
+	// A class's superclass is the first type it inherits from: what super.init
+	// delegates to (initcalls.go).
+	super := ""
+	if keyword == "class" && len(supertypes) > 0 {
+		super = supertypes[0]
+	}
+	w.superclasses = append(w.superclasses, super)
 	w.pushContainer(swiftContainer{exported: f.PropBool("exported")})
 	w.walkTypeBody(body, iosComponent)
 	w.popContainer()
+	w.superclasses = w.superclasses[:len(w.superclasses)-1]
 	w.popType()
 	w.popOwner()
 }
@@ -1545,6 +1556,8 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 				w.metrics.ioDirect = true
 			}
 			switch {
+			case isNav && w.noteInitDelegation(callee, node):
+				// self.init(…), super.init(…), Type.init(…)
 			case name == "":
 				// unresolved
 			case !isNav:

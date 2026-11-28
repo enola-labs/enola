@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
+	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
 
 // A construction `Box(value: 1)` instantiates Box and runs one of its inits. The
@@ -47,7 +48,16 @@ func resolveInitCalls(allFacts []facts.Fact) {
 				rels = append(rels, r)
 				continue
 			}
-			q := types[typ]
+			q, known := types[typ]
+			// self.init: the declaring type of the init making the call, when it
+			// declares inits (an extension's type may be another module's).
+			if own := ownerOf(f.Name); !known && lastDotComponent(own) == typ && len(inits[own]) > 0 {
+				q, known = own, true
+			}
+			if !known {
+				// super.init: the one type of the name that declares inits.
+				q = initOwnerNamed(inits, typ)
+			}
 			target := ""
 			switch cands := inits[q]; {
 			case q == "":
@@ -65,6 +75,45 @@ func resolveInitCalls(allFacts []facts.Fact) {
 	}
 }
 
+// noteInitDelegation records the init a `.init(…)` call on a named receiver runs:
+// the enclosing type's for self.init (a delegating init), the superclass's for
+// super.init, and the type's for Type.init, which also instantiates it. It reports
+// whether it recorded one.
+func (w *astWalker) noteInitDelegation(callee, call *sitter.Node) bool {
+	text := nodeText(callee, w.src)
+	if !strings.HasSuffix(text, ".init") {
+		return false
+	}
+	recv := strings.TrimSpace(strings.TrimSuffix(text, ".init"))
+	init := initName(callArgumentLabels(call, w.src))
+	switch recv {
+	case "self", "Self":
+		if t := lastDotComponent(w.enclosingType()); t != "" {
+			w.addOwnerEdge(facts.RelCalls, t+"."+init)
+			return true
+		}
+	case "super":
+		if n := len(w.superclasses); n > 0 && w.superclasses[n-1] != "" {
+			w.addOwnerEdge(facts.RelCalls, w.superclasses[n-1]+"."+init)
+			return true
+		}
+	default:
+		target := callee.ChildByFieldName("target")
+		if target == nil {
+			target = firstNamedChild(callee)
+		}
+		// A bare type only: a nested path (`Outer.Inner.init`) keeps the rooted-call
+		// handling, which names the type it is rooted at.
+		if t := staticReceiver(target, w.src); t != "" && kindOf(target) == "simple_identifier" && !isSystemType(t) {
+			w.addOwnerEdge(facts.RelInstantiates, t)
+			w.addOwnerEdge(facts.RelCalls, t+"."+init)
+			return true
+		}
+	}
+	// Any other receiver (`env.dateType.init()`) is a member call like another.
+	return false
+}
+
 // bareInitCall splits the walk's `Type.init(labels:)` call edge.
 func bareInitCall(r facts.Relation) (typ, init string, ok bool) {
 	if r.Kind != facts.RelCalls {
@@ -75,6 +124,21 @@ func bareInitCall(r facts.Relation) (typ, init string, ok bool) {
 		return "", "", false
 	}
 	return typ, "init(" + init, true
+}
+
+// initOwnerNamed is the one type of simple name typ that declares an init, "" when
+// none or several do.
+func initOwnerNamed(inits map[string][]string, typ string) string {
+	found := ""
+	for owner := range inits {
+		if lastDotComponent(owner) == typ {
+			if found != "" {
+				return ""
+			}
+			found = owner
+		}
+	}
+	return found
 }
 
 func hasBareInitCall(rels []facts.Relation) bool {
