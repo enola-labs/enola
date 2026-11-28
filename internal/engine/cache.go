@@ -4239,7 +4239,14 @@ import (
 // calls and names: instantiates, injects, depends_on, handled_by. A test ref moves
 // through a barrel only to a name a file of the new folder declares (test support
 // folders included); declarations with Unicode names (`ɵɵdefineComponent`) count.
-const cacheVersion = "v757"
+// v758: PHP: an untyped parameter is the one class its docblock `@param` names, and
+// an untyped property the one class its `@var` names or, private to a class, the
+// one class every write in the class assigns (an object created or a typed
+// parameter); a call or relation read on it binds. A callable written as a value,
+// `[Foo::class, 'bar']` anywhere or a string as the callable argument of a PHP
+// function (`usort`, `array_map`, `set_error_handler`, ...), calls the declared
+// method or function it names, unless that is a route or hook handler.
+const cacheVersion = "v758"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
