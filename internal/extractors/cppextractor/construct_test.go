@@ -374,3 +374,27 @@ struct H {
 		}
 	}
 }
+
+// A file in the repository root names its types `..X`; an emplace on a member
+// there constructs the element type as it does under a directory.
+func TestCppEmplaceOnAMemberInTheRepositoryRoot(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"a.cpp": `#include <vector>
+#include <map>
+struct Foo { Foo(int) {} };
+struct Bar { Bar(int) {} };
+struct H {
+	std::vector<Foo> v;
+	std::map<int, Bar> m;
+	void f() { v.emplace_back(1); }
+	void g() { m.emplace(1, 2); }
+	void l() { std::vector<Foo> w; w.emplace_back(3); }
+};
+`,
+	})
+	for name, want := range map[string]string{"..H::f": "..Foo", "..H::g": "..Bar", "..H::l": "..Foo"} {
+		if f := mustFact(t, ff, name); !hasRelation(f, facts.RelInstantiates, want) {
+			t.Errorf("%s should instantiate %s, got %+v", name, want, f.Relations)
+		}
+	}
+}

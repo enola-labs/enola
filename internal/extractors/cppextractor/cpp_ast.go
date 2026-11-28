@@ -1460,6 +1460,15 @@ func (w *astWalker) walkInitializerRefs(node *sitter.Node) {
 	case "field_designator", "subscript_designator", "field_identifier",
 		"number_literal", "char_literal", "string_literal", "concatenated_string":
 		return // not a function reference
+	case "call_expression":
+		// A function-like macro building the value (`= __ATTR_RO(role)`) may paste
+		// the callbacks it wires from its arguments (`role##_show`); a call of
+		// anything else expands to nothing.
+		if fn := node.ChildByFieldName("function"); fn != nil && kindOf(w.kinds, fn) == "identifier" {
+			if args := node.ChildByFieldName("arguments"); args != nil {
+				w.emitExpandedMacroRefs(nodeText(fn, w.src), argTexts(args, w.src))
+			}
+		}
 	}
 	for i := uint(0); i < node.ChildCount(); i++ {
 		w.walkInitializerRefs(node.Child(i))
@@ -1986,11 +1995,12 @@ func underPreprocessorConditional(kinds *tsutil.KindTable, node, stop *sitter.No
 	return false
 }
 
-// callsThroughValue reports whether a bare call to name calls a parameter or
-// local of the function being walked (a function pointer, a functor), which
-// hides any function of that name: the call is a value flow, not a call to it.
-// A block-scope prototype declares the function itself and hides nothing.
-func (w *astWalker) callsThroughValue(name string) bool {
+// hidesFunction reports whether name, called bare or passed as an argument, is a
+// parameter or local of the function being walked (a function pointer, a
+// functor), which hides any function of that name: the call or the argument is a
+// value flow, not a use of it. A block-scope prototype declares the function
+// itself and hides nothing, nor does a declaration valueLocal cannot be sure of.
+func (w *astWalker) hidesFunction(name string) bool {
 	return w.valueLocal(name) && !w.valueScope.protos[name]
 }
 
@@ -2004,9 +2014,9 @@ func (w *astWalker) emitFuncPtrRef(name string) {
 	if name == "" || isAllCapsConst(name) || w.paramNames[name] {
 		return
 	}
-	// In C++ a parameter or local of the enclosing function hides a function of
-	// that name: `SetListSize(result, offset)` passes the variable.
-	if w.lang == langCpp && w.valueLocal(name) {
+	// A parameter or local of the enclosing function hides a function of that
+	// name: `SetListSize(result, offset)` and `gunzip(..., flush)` pass the variable.
+	if w.hidesFunction(name) {
 		return
 	}
 	if target := w.resolveCall(name); target != "" {
@@ -2500,7 +2510,7 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 	switch {
 	case name == "":
 		// unresolved (call through pointer, etc.)
-	case kind == calleePlain && w.callsThroughValue(name):
+	case kind == calleePlain && w.hidesFunction(name):
 		// a call through a parameter or local of that name, not to a function
 	case kind == calleeQualified:
 		if !systemNamespaces[root] {

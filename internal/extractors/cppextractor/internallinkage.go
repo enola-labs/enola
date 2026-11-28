@@ -599,8 +599,8 @@ func unitRoots(file string, includedBy map[string][]string) map[string]bool {
 // is base less its directory: one declaration's scope and name in two files.
 func sameUnqualified(name, base string) bool {
 	n, _ := splitInternal(name)
-	_, a, _ := strings.Cut(n, ".")
-	_, b, _ := strings.Cut(base, ".")
+	_, a, _ := cutFactDir(n)
+	_, b, _ := cutFactDir(base)
 	return a == b
 }
 

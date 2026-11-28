@@ -615,8 +615,7 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 						r.Target = canonical
 						stats.qualifiedSuffix++
 						resolved = true
-					} else if dot := strings.Index(r.Target, "."); dot >= 0 {
-						candidate := r.Target[dot+1:]
+					} else if _, candidate, ok := cutFactDir(r.Target); ok {
 						if strings.Contains(candidate, "::") {
 							if canonical := functions.qualified[candidate]; canonical != "" {
 								if visibility.allows(source, canonical) {
@@ -720,7 +719,8 @@ func bareNameMayBind(canonical string, caller *facts.Fact, bareValue bool, sourc
 // memberOfKnownType reports whether canonical's scope is a class, struct or enum
 // the repository declares; a "member" of anything else is a misread free function.
 func memberOfKnownType(canonical string, types typeIndex) bool {
-	scope, _, ok := cutLast(canonical[strings.Index(canonical, ".")+1:], "::")
+	_, scoped, _ := cutFactDir(canonical)
+	scope, _, ok := cutLast(scoped, "::")
 	if !ok {
 		return false
 	}
@@ -738,7 +738,8 @@ func namesFreeOrOwnMember(canonical string, caller *facts.Fact, source string, c
 	if !methods[canonical] {
 		return true
 	}
-	class, _, ok := cutLast(canonical[strings.Index(canonical, ".")+1:], "::")
+	_, scoped, _ := cutFactDir(canonical)
+	class, _, ok := cutLast(scoped, "::")
 	if !ok {
 		return true
 	}
@@ -976,11 +977,11 @@ func addEdge(edges map[string]map[string]bool, from, to string) {
 }
 
 func (v *includeVisibility) allows(source, targetName string) bool {
-	dot := strings.Index(targetName, ".")
-	if dot < 0 {
+	dir, _, ok := cutFactDir(targetName)
+	if !ok {
 		return false
 	}
-	return v.reaches(source, targetName[:dot])
+	return v.reaches(source, dir)
 }
 
 // reaches reports whether target is source itself or a module its quoted includes
@@ -1081,8 +1082,7 @@ func indexFunctionNames(allFacts []facts.Fact) functionNames {
 			continue
 		}
 		indexUniqueName(out.short, short, f.Name)
-		if dot := strings.Index(name, "."); dot >= 0 && dot+1 < len(name) {
-			qualified := name[dot+1:]
+		if dir, qualified, ok := cutFactDir(name); ok && qualified != "" {
 			if strings.Contains(qualified, "::") {
 				// A call site can omit enclosing namespaces that are active through
 				// its lexical context or a using declaration. Index every qualified
@@ -1091,7 +1091,7 @@ func indexFunctionNames(allFacts []facts.Fact) functionNames {
 				for candidate := qualified; strings.Contains(candidate, "::"); {
 					indexUniqueName(out.qualified, candidate, f.Name)
 					if candidate != qualified {
-						indexUniqueName(out.scoped, name[:dot+1]+candidate, f.Name)
+						indexUniqueName(out.scoped, dir+"."+candidate, f.Name)
 					}
 					i := strings.Index(candidate, "::")
 					candidate = candidate[i+2:]
@@ -1204,14 +1204,24 @@ func (index headerPathIndex) resolve(sourceFile, include, style string) string {
 // fact name (e.g. "Geo.gmsh::Base" -> "Base").
 func lastScopeComponent(name string) string {
 	// Drop the "<dir>." prefix, and the file qualifier of an internal declaration.
-	if idx := strings.Index(name, "."); idx >= 0 {
-		name = name[idx+1:]
+	if _, scoped, ok := cutFactDir(name); ok {
+		name = scoped
 	}
 	name, _ = splitInternal(name)
 	if idx := strings.LastIndex(name, "::"); idx >= 0 {
 		return name[idx+2:]
 	}
 	return name
+}
+
+// cutFactDir splits a fact name "<dir>.<scoped name>" around the dot that ends
+// its directory. A file in the repository root has the directory ".", so its
+// names start with "..": the first dot alone would leave ".Foo" for "..Foo".
+func cutFactDir(name string) (dir, scoped string, ok bool) {
+	if rest, root := strings.CutPrefix(name, ".."); root {
+		return ".", rest, true
+	}
+	return strings.Cut(name, ".")
 }
 
 // --- file extension helpers ---

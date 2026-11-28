@@ -3,6 +3,8 @@ package cppextractor
 import (
 	"sort"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/facts"
 )
 
 func tableFrom(src string) macroTable {
@@ -109,5 +111,35 @@ func TestCollectMacrosContinuationAndForms(t *testing.T) {
 	got := refsOf(table, "MULTI", "1", "2")
 	if !hasStr(got, "foo") || !hasStr(got, "bar") {
 		t.Errorf("expected foo and bar from continuation body, got %v", got)
+	}
+}
+
+// A variable initialized by a function-like macro (`= __ATTR_RO(role)`) uses the
+// callbacks its expansion pastes together (`role_show`).
+func TestCInitializerMacroExpandsPastedCallbacks(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"include/linux/sysfs.h": `#define __ATTR_RO_MODE(_name, _mode) {				\
+	.attr	= { .name = __stringify(_name), .mode = _mode },	\
+	.show	= _name##_show,						\
+}
+#define __ATTR_RO(_name) __ATTR_RO_MODE(_name, 0444)
+#define __ATTR_RW(_name) { .show = _name##_show, .store = _name##_store }
+`,
+		"drv/a.c": `#include <linux/sysfs.h>
+static ssize_t role_show(struct kobject *k, struct kobj_attribute *a, char *buf) { return 0; }
+static ssize_t mode_show(struct kobject *k, struct kobj_attribute *a, char *buf) { return 0; }
+static ssize_t mode_store(struct kobject *k, struct kobj_attribute *a, const char *buf, size_t n) { return n; }
+static struct kobj_attribute po_role = __ATTR_RO(role);
+static struct kobj_attribute attrs[] = { __ATTR_RW(mode) };
+`,
+	})
+	if f := mustFact(t, ff, "drv.po_role@a_c"); !hasRelation(f, facts.RelCalls, "drv.role_show@a_c") {
+		t.Errorf("po_role uses role_show, got %+v", f.Relations)
+	}
+	attrs := mustFact(t, ff, "drv.attrs@a_c")
+	for _, want := range []string{"drv.mode_show@a_c", "drv.mode_store@a_c"} {
+		if !hasRelation(attrs, facts.RelCalls, want) {
+			t.Errorf("attrs uses %s, got %+v", want, attrs.Relations)
+		}
 	}
 }
