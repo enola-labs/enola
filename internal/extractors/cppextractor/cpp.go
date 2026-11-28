@@ -130,23 +130,28 @@ func (e *CppExtractor) ExtractWithTests(ctx context.Context, repoPath string, fi
 // extract runs the C and C++ pass and, when the repository has shaders, the Metal
 // pass over its own units (see metal.go), so neither resolves names in the other's.
 func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, testFiles []string) ([]facts.Fact, error) {
-	metal := metalUnits(repoPath, files)
+	read := func(relFile string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(relFile)))
+	}
+	headers := classifyMetalHeaders(files, read)
 	var out []facts.Fact
 	// A repository whose only C-family files are shaders and bare headers is no C
 	// project: its headers are the host language's, as they were before shaders.
-	if len(metal.files) == 0 || cfamily.Detect(files) {
-		out = extractC(ctx, repoPath, files, testFiles)
+	metal := metalUnits(files, headers, read)
+	if len(metal.files) == 0 {
+		return extractC(ctx, repoPath, files, testFiles, read), nil
 	}
-	if len(metal.files) > 0 {
-		m := extractMetal(ctx, repoPath, metal, out)
-		dropCallsOf(out, m)
-		out = append(out, m...)
+	cFiles := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return headers.own[f] })
+	if cfamily.Detect(cFiles) {
+		out = extractC(ctx, repoPath, cFiles, testFiles, read)
 	}
-	return out, nil
+	m := extractMetal(ctx, repoPath, files, metal, headers, out)
+	dropCallsOf(out, m)
+	return append(out, m...), nil
 }
 
 // extractC is the C and C++ pass.
-func extractC(ctx context.Context, repoPath string, files, testFiles []string) []facts.Fact {
+func extractC(ctx context.Context, repoPath string, files, testFiles []string, read readFile) []facts.Fact {
 	// Per-directory grammar attribution for bare .h headers: a header is C++ only
 	// when its own directory subtree contains C++ sources. This localises a handful
 	// of stray .cpp files (e.g. tools/ in a kernel tree) instead of flipping every
@@ -155,10 +160,8 @@ func extractC(ctx context.Context, repoPath string, files, testFiles []string) [
 
 	units := unitSet{
 		langByFile: make(map[string]string),
-		read: func(relFile string) ([]byte, error) {
-			return os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(relFile)))
-		},
-		parse: extractFileAST,
+		read:       read,
+		parse:      extractFileAST,
 	}
 	for _, relFile := range files {
 		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
@@ -176,7 +179,7 @@ func extractC(ctx context.Context, repoPath string, files, testFiles []string) [
 type unitSet struct {
 	files      []string
 	langByFile map[string]string // rel path -> "c"/"cpp"
-	read       func(relFile string) ([]byte, error)
+	read       readFile
 	parse      func(src []byte, relFile, lang string, macros macroTable) []facts.Fact
 }
 
@@ -1164,7 +1167,7 @@ type headerPathIndex map[string]string
 func buildHeaderPathIndex(files []string) headerPathIndex {
 	index := headerPathIndex{}
 	for _, file := range files {
-		if !cfamily.IsHeader(file) {
+		if !cfamily.IsHeader(file) && !cfamily.IsMetal(file) {
 			continue
 		}
 		for suffix := path.Clean(filepath.ToSlash(file)); suffix != "."; {
@@ -1184,7 +1187,7 @@ func buildHeaderPathIndex(files []string) headerPathIndex {
 func buildHeaderDirIndex(files []string) map[string][]string {
 	out := map[string][]string{}
 	for _, file := range files {
-		if !cfamily.IsHeader(file) {
+		if !cfamily.IsHeader(file) && !cfamily.IsMetal(file) {
 			continue
 		}
 		base, dir := path.Base(filepath.ToSlash(file)), factpath.Dir(file)

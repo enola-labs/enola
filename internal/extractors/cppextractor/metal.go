@@ -2,11 +2,11 @@ package cppextractor
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/enola-labs/enola/internal/extractors/cfamily"
+	"github.com/enola-labs/enola/internal/extractors/spmmanifest"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -29,17 +29,12 @@ const (
 	propHostNames = "metal_host_names"
 )
 
-// metalUnits are the files the Metal pass extracts.
-func metalUnits(repoPath string, files []string) unitSet {
-	u := unitSet{
-		langByFile: map[string]string{},
-		read: func(relFile string) ([]byte, error) {
-			return os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(relFile)))
-		},
-		parse: parseMetal,
-	}
+// metalUnits are the files the Metal pass parses: the shaders, the headers that are
+// theirs, and the ones they share with the host.
+func metalUnits(files []string, headers metalHeaderSet, read readFile) unitSet {
+	u := unitSet{langByFile: map[string]string{}, read: read, parse: parseMetal}
 	for _, f := range files {
-		if cfamily.IsMetal(f) {
+		if cfamily.IsMetal(f) || headers.own[f] || headers.shared[f] {
 			u.files = append(u.files, f)
 			u.langByFile[f] = langCpp // the grammar and lookup rules; relabelled below
 		}
@@ -47,9 +42,9 @@ func metalUnits(repoPath string, files []string) unitSet {
 	return u
 }
 
-// extractMetal is the Metal pass. cFacts is what the C pass emitted, whose modules
-// are not emitted again.
-func extractMetal(ctx context.Context, repoPath string, units unitSet, cFacts []facts.Fact) []facts.Fact {
+// extractMetal is the Metal pass. cFacts is what the C pass emitted: its modules, and
+// its declarations in the headers the two share, are not emitted again.
+func extractMetal(ctx context.Context, repoPath string, files []string, units unitSet, headers metalHeaderSet, cFacts []facts.Fact) []facts.Fact {
 	all := extractUnits(ctx, repoPath, units, nil, nil)
 	for i := range all {
 		if all[i].PropString("language") == langCpp {
@@ -60,24 +55,43 @@ func extractMetal(ctx context.Context, repoPath string, units unitSet, cFacts []
 	targets := spmCTargets(repoPath, units.files)
 	all = foldSPMTargets(all, targets)
 
-	// Every SwiftPM target's module comes from its manifest, and a directory with C
-	// sources has the C pass's.
-	owned := map[string]bool{}
+	cModules := map[string]bool{}
 	for i := range cFacts {
 		if cFacts[i].Kind == facts.KindModule {
-			owned[cFacts[i].Name] = true
+			cModules[cFacts[i].Name] = true
 		}
 	}
-	for dir := range targets {
-		owned[dir] = true
-	}
+	cSymbols := symbolNames(cFacts)
 	out := all[:0]
 	for _, f := range all {
-		if f.Kind != facts.KindModule || !owned[f.Name] {
-			out = append(out, f)
+		switch {
+		case f.Kind == facts.KindModule:
+			if cModules[f.Name] || targets[f.Name].target.Name != "" && manifestEmits(targets[f.Name].target, files, len(cFacts) > 0) {
+				continue
+			}
+		case len(cFacts) > 0 && headers.shared[f.File] && (f.Kind != facts.KindSymbol || cSymbols[f.Name]):
+			continue
 		}
+		out = append(out, f)
 	}
 	return out
+}
+
+// manifestEmits reports whether the Swift extractor emits a SwiftPM target's module
+// from its manifest: it does for every target but one of C-family files alone, which
+// it leaves to this extractor (cRan: the C pass of it).
+func manifestEmits(t spmmanifest.Target, files []string, cRan bool) bool {
+	header := false
+	for _, f := range files {
+		if !strings.HasPrefix(f, t.Dir+"/") {
+			continue
+		}
+		if strings.HasSuffix(f, ".swift") {
+			return true
+		}
+		header = header || cfamily.IsBareHeader(f)
+	}
+	return !header || !cRan
 }
 
 // parseMetal extracts one Metal file.

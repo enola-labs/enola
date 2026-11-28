@@ -193,3 +193,50 @@ func TestMetalModules(t *testing.T) {
 		t.Errorf("modules = %v, want App alone", modules)
 	}
 }
+
+// A header only shaders reach, or that only Metal compiles, is Metal. One the host
+// includes as well stays C and a shader's call into it resolves; a Metal function the
+// C grammar cannot read behind its guard is Metal's.
+func TestMetalHeaders(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"src/host.c":         "#include \"shared.h\"\nint host(void) { return limit(1); }\n",
+		"src/shared.h":       "#ifdef __METAL_VERSION__\n#include <metal_stdlib>\nusing namespace metal;\n#endif\nstatic inline int limit(int x) { return x; }\n",
+		"src/fx/noise.h":     "float noise(thread float3 &p) { return p.x; }\n",
+		"src/fx/jit.h":       "#include \"deep.h\"\n[[kernel]] void jit_copy(device int *x [[buffer(0)]]) { deep(1); }\n",
+		"src/fx/deep.h":      "int deep(int x) { return x; }\n",
+		"src/fx/types.metal": "float ramp(float x) { return x; }\n",
+		"src/fx/a.metal": "#include <metal_stdlib>\n#include \"noise.h\"\n#include \"../shared.h\"\n#include \"types.metal\"\n" +
+			"kernel void a(uint i [[thread_position_in_grid]]) { float3 p; noise(p); limit(2); ramp(1.0); }\n",
+	})
+	syms := metalSymbols(ff)
+	for name, lang := range map[string]string{
+		"src/fx.noise": langMetal, "src/fx.jit_copy": langMetal, "src/fx.deep": langMetal,
+		"src.host": langC,
+	} {
+		if got := syms[name].PropString("language"); got != lang {
+			t.Errorf("%s is %q, want %q", name, got, lang)
+		}
+	}
+	n := 0
+	limit := ""
+	for _, f := range ff {
+		if f.Kind == facts.KindSymbol && f.File == "src/shared.h" {
+			n++
+			limit = f.Name
+			if f.PropString("language") != langC {
+				t.Errorf("%s is %q", f.Name, f.PropString("language"))
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("shared.h declares %d symbols, want 1", n)
+	}
+	want := []string{limit, "src/fx.noise", "src/fx.ramp"}
+	slices.Sort(want)
+	if got := callTargets(syms["src/fx.a"]); !slices.Equal(got, want) {
+		t.Errorf("a calls %v, want %v", got, want)
+	}
+	if got := callTargets(syms["src.host"]); !slices.Equal(got, []string{limit}) {
+		t.Errorf("host calls %v", got)
+	}
+}

@@ -4296,7 +4296,9 @@ import (
 // extractor reads nothing of keeps its module.
 // v771: C/C++: Metal (.metal) functions, types, includes and the calls between them,
 // with their stage and host names, in a pass of their own.
-const cacheVersion = "v771"
+// v772: C/C++: a header only Metal compiles or only shaders reach is Metal; one the
+// host includes too stays C, and a shader's call into it resolves.
+const cacheVersion = "v772"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

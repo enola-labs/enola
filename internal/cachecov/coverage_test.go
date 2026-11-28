@@ -362,6 +362,7 @@ var versionCoverage = map[int][]string{
 	767: {"TestPBXProjTargetsAreRead", "TestPBXProjSynchronizedFolder", "TestXcodeProjectTargetsBecomeModules", "TestXcodeProjectModuleNamesAndPackageOverlap", "TestXcodeProjectBesideAPackageIsOneModule"},
 	768: {"TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	769: {"TestSwiftInitDelegationCallsTheInit"},
+	772: {"TestMetalHeaders"},
 	771: {"TestMetalFunctionsStagesAndCalls", "TestMetalHostNames", "TestMetalMaskEdges", "TestMetalAndCppDoNotResolveIntoEachOther", "TestMetalModules"},
 	770: {"TestSPMCTargetSourcesAndExclude", "TestManifestObjectiveCTargetKeepsItsModule"},
 	507: {"TestRustImportAliasesBindOnlyTheAlias", "TestRustImportedTypeThroughAFileModuleWithADirectory", "TestRustMethodsInAFileModulesSubdirectoryResolve", "TestRustTypeImportedThroughAReExportResolves", "TestRustTypeAliasIsFollowedToItsType", "TestRustAliasedExternalImportDoesNotHideTheLocalName"},
