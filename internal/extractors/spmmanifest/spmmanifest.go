@@ -6,6 +6,7 @@
 package spmmanifest
 
 import (
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -35,7 +36,53 @@ type Target struct {
 	Dir  string
 	Deps []Dep
 	Line int
+	// Sources, Exclude and PublicHeaders are the `sources:`, `exclude:` and
+	// `publicHeadersPath:` arguments, relative to Dir; empty when absent or not a
+	// literal.
+	Sources       []string
+	Exclude       []string
+	PublicHeaders string
 }
+
+// Contains reports whether the files directly in dir (repo-relative) can belong to
+// the target: dir is the target's directory or under it, no `exclude:` entry covers
+// it, and, when the target lists `sources:`, an entry covers it or it is the
+// public headers directory.
+func (t Target) Contains(dir string) bool {
+	if dir == t.Dir {
+		return true
+	}
+	rel, ok := strings.CutPrefix(dir, t.Dir+"/")
+	if !ok {
+		return false
+	}
+	under := func(p string) bool { return rel == p || strings.HasPrefix(rel, p+"/") }
+	for _, e := range t.Exclude {
+		if under(cleanEntry(e)) {
+			return false
+		}
+	}
+	if len(t.Sources) == 0 {
+		return true
+	}
+	headers := cleanEntry(t.PublicHeaders)
+	if headers == "." {
+		headers = "include"
+	}
+	if under(headers) {
+		return true
+	}
+	for _, s := range t.Sources {
+		s = cleanEntry(s)
+		// An entry may name a file, whose directory then holds one of the sources.
+		if s == "." || under(s) || (path.Ext(s) != "" && path.Dir(s) == rel) {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanEntry(p string) string { return path.Clean(filepath.ToSlash(p)) }
 
 // IsTest reports whether the target is a testTarget.
 func (t Target) IsTest() bool { return t.Kind == KindTest }
@@ -131,6 +178,10 @@ func targetOf(elem *sitter.Node, src []byte, pkgDir string) (Target, bool) {
 		Kind: callName,
 		Dir:  TargetDir(pkgDir, callName, name, argString(tArgs, "path", src)),
 		Line: int(elem.StartPosition().Row) + 1,
+
+		Sources:       argStrings(tArgs, "sources", src),
+		Exclude:       argStrings(tArgs, "exclude", src),
+		PublicHeaders: argString(tArgs, "publicHeadersPath", src),
 	}
 	if depsArr := argValue(tArgs, "dependencies", src); depsArr != nil {
 		t.Deps = parseDeps(depsArr, src)
@@ -141,9 +192,9 @@ func targetOf(elem *sitter.Node, src []byte, pkgDir string) (Target, bool) {
 // TargetDir is a target's module directory, repo-relative: its `path:` when the
 // manifest gives one, else SwiftPM's default, `Tests/<name>` for a testTarget,
 // `Plugins/<name>` for a plugin and `Sources/<name>` for every other kind.
-func TargetDir(pkgDir, kind, name, path string) string {
-	if path != "" {
-		return filepath.ToSlash(filepath.Join(pkgDir, path))
+func TargetDir(pkgDir, kind, name, dir string) string {
+	if dir != "" {
+		return filepath.ToSlash(filepath.Join(pkgDir, dir))
 	}
 	switch kind {
 	case KindTest:
@@ -334,6 +385,17 @@ func argValue(valueArgs *sitter.Node, label string, src []byte) *sitter.Node {
 // argString returns the string value of labeled argument `label`, or "".
 func argString(valueArgs *sitter.Node, label string, src []byte) string {
 	return stringLiteralText(argValue(valueArgs, label, src), src)
+}
+
+// argStrings returns the string elements of the array argument `label`.
+func argStrings(valueArgs *sitter.Node, label string, src []byte) []string {
+	var out []string
+	for _, e := range arrayElements(argValue(valueArgs, label, src)) {
+		if s := stringLiteralText(e, src); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // argLabelText returns the identifier text of a value_argument_label node.

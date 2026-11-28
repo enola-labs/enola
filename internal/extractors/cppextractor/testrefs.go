@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -228,7 +229,7 @@ func withoutDir(name, dir string) string {
 }
 
 func languageOfTest(relFile string) string {
-	if isCFile(relFile) {
+	if cfamily.IsC(relFile) {
 		return langC
 	}
 	return langCpp

@@ -4291,7 +4291,10 @@ import (
 // or the enclosing type's), so a call on it binds as one on the protocol.
 // v769: Swift: self.init, super.init, Type.init (instantiating the type) and an
 // implicit .init whose type the context states call the init they delegate to.
-const cacheVersion = "v769"
+// v770: C/C++: a directory a SwiftPM target's sources: or exclude: leaves out is not
+// folded into the target's module. Swift: an Objective-C SwiftPM target the C/C++
+// extractor reads nothing of keeps its module.
+const cacheVersion = "v770"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

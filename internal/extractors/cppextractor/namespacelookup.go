@@ -3,6 +3,7 @@ package cppextractor
 import (
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -49,7 +50,7 @@ func newEnclosingLookup(allFacts []facts.Fact, types typeIndex, bases baseIndex,
 		// a header's, which the files including it see (internallinkage.go).
 		name, internal := splitInternal(f.Name)
 		if internal {
-			if !isHeaderExt(f.File) {
+			if !cfamily.IsHeader(f.File) {
 				continue
 			}
 			indexUniqueName(l.internal, name, f.Name)

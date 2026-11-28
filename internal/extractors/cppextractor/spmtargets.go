@@ -12,7 +12,7 @@ import (
 	"github.com/enola-labs/enola/internal/facts"
 )
 
-// A SwiftPM C target is one module: SwiftPM compiles every C source under the
+// A SwiftPM C target is one module: SwiftPM compiles the C sources under the
 // target's directory into it, and exposes the headers of its include/ directory as
 // that module's interface. The walk names a module by its directory, which would
 // make the target's include/ a module of its own, so a function declared in the
@@ -177,11 +177,13 @@ func foldSPMTargets(allFacts []facts.Fact, targets map[string]spmTarget) []facts
 	return dedupeSymbols(out)
 }
 
-// enclosingTarget returns the directory of the target dir lies in, or "".
+// enclosingTarget returns the directory of the target dir belongs to, or "". A
+// directory the target's `sources:` or `exclude:` leaves out stays its own module:
+// folded, its same-named file-local definitions would merge with the target's.
 func enclosingTarget(dir string, targets map[string]spmTarget) string {
 	best := ""
-	for t := range targets {
-		if (dir == t || strings.HasPrefix(dir, t+"/")) && len(t) > len(best) {
+	for t, st := range targets {
+		if st.target.Contains(dir) && len(t) > len(best) {
 			best = t
 		}
 	}

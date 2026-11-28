@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -267,7 +268,7 @@ func includedSourceNames(allFacts []facts.Fact) map[string]bool {
 			continue
 		}
 		inc := path.Base(strings.ReplaceAll(f.PropString("include"), "\\", "/"))
-		if inc != "" && !isHeaderExt(inc) {
+		if inc != "" && !cfamily.IsHeader(inc) {
 			out[inc] = true
 		}
 	}
@@ -330,7 +331,7 @@ func newInternalIndex(allFacts []facts.Fact, includedSources map[string]bool) in
 		if !ok {
 			continue
 		}
-		if !isHeaderExt(f.File) {
+		if !cfamily.IsHeader(f.File) {
 			// Only a source some file includes, or one including another, can share.
 			if len(includedSources) > 0 {
 				short := lastScopeComponent(base)
@@ -364,7 +365,7 @@ func (idx internalIndex) resolve(caller *facts.Fact, target string, includedSour
 	if n := idx.headersLeaf[target]; n != "" {
 		return n
 	}
-	if caller.Kind != facts.KindSymbol || isHeaderExt(caller.File) || len(idx.sources) == 0 {
+	if caller.Kind != facts.KindSymbol || cfamily.IsHeader(caller.File) || len(idx.sources) == 0 {
 		return ""
 	}
 	decls := idx.sources[lastScopeComponent(target)]
@@ -627,7 +628,7 @@ func foldHeaderAlternatives(allFacts []facts.Fact) {
 			}
 			continue
 		}
-		if !isHeaderExt(f.File) {
+		if !cfamily.IsHeader(f.File) {
 			continue
 		}
 		if base, ok := splitInternal(f.Name); ok {
@@ -643,7 +644,7 @@ func foldHeaderAlternatives(allFacts []facts.Fact) {
 	rename := map[string]string{}
 	for i := range allFacts {
 		f := &allFacts[i]
-		if f.Kind != facts.KindSymbol || !isHeaderExt(f.File) {
+		if f.Kind != facts.KindSymbol || !cfamily.IsHeader(f.File) {
 			continue
 		}
 		if base, ok := splitInternal(f.Name); ok && (defined[base] && len(declared[base]) > 1 || external[base]) {

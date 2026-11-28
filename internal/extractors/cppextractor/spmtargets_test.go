@@ -68,6 +68,34 @@ func TestSPMCTargetIsOneModule(t *testing.T) {
 	}
 }
 
+// A directory the target's `sources:` leaves out, or its `exclude:` names, is no part
+// of the target, so its definitions keep their own module beside the target's.
+func TestSPMCTargetSourcesAndExclude(t *testing.T) {
+	for _, args := range []string{`sources: ["common", "src/one.c"], publicHeadersPath: "."`, `exclude: ["legacy"]`} {
+		ff := extractProject(t, map[string]string{
+			"Package.swift":    "import PackageDescription\nlet package = Package(name: \"z\", targets: [.target(name: \"libz\", path: \"lib\", " + args + ")])\n",
+			"lib/z.h":          "int z_run(void);\n",
+			"lib/common/mem.c": "typedef unsigned BYTE;\nint z_run(void) { return 0; }\n",
+			"lib/src/one.c":    "int one(void) { return 1; }\n",
+			"lib/legacy/v01.c": "typedef unsigned BYTE;\nint v01(void) { return 1; }\n",
+		})
+		files := map[string]string{}
+		for _, f := range ff {
+			if f.Kind == facts.KindSymbol {
+				files[f.Name] = f.File
+			}
+		}
+		for name, file := range map[string]string{
+			"lib.z_run": "lib/common/mem.c", "lib.BYTE": "lib/common/mem.c", "lib.one": "lib/src/one.c",
+			"lib/legacy.BYTE": "lib/legacy/v01.c", "lib/legacy.v01": "lib/legacy/v01.c",
+		} {
+			if files[name] != file {
+				t.Errorf("%s: %s in %q, want %q (all: %v)", args, name, files[name], file, files)
+			}
+		}
+	}
+}
+
 // Without a Package.swift nothing folds: every directory stays its module.
 func TestNoManifestNoFold(t *testing.T) {
 	ff := extractProject(t, map[string]string{

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
+	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -116,42 +118,49 @@ func mergeDeclaredImports(all []facts.Fact) []facts.Fact {
 	return out
 }
 
-// cFamilyExts are the source extensions SwiftPM compiles in a C-family target.
-var cFamilyExts = map[string]bool{
-	".c": true, ".h": true, ".m": true, ".mm": true,
-	".cc": true, ".cpp": true, ".cxx": true, ".hpp": true, ".hh": true, ".s": true,
+// AffectsKey implements plugin.KeyDependent: whether a SwiftPM target has its module
+// from the C/C++ extractor depends on the C files in it, and, for a target of
+// headers alone, on whether that extractor runs.
+func (e *SwiftExtractor) AffectsKey(relFile string) bool {
+	return cfamily.IsC(relFile) || cfamily.IsCpp(relFile) || cfamily.IsBareHeader(relFile) ||
+		cfamily.IsBuildFile(path.Base(relFile))
 }
-
-func isCFamilyFile(rel string) bool {
-	return cFamilyExts[strings.ToLower(path.Ext(rel))]
-}
-
-// AffectsKey implements plugin.KeyDependent: whether a SwiftPM target is C-family,
-// and so has its module from the C/C++ extractor, depends on the C sources in it.
-func (e *SwiftExtractor) AffectsKey(relFile string) bool { return isCFamilyFile(relFile) }
 
 // cFamilyTargets returns the SwiftPM target directories that hold no indexed Swift
-// source and do hold C-family sources: SwiftPM builds a target from one language
-// family, so such a target is a C target. A target with indexed Swift sources is
-// never read from disk.
+// source and that the C/C++ extractor gives a module: those with a C or C++ file,
+// and those with only bare headers when that extractor runs on the repository. An
+// Objective-C target it reads nothing of keeps the module the manifest declares.
 func cFamilyTargets(repoPath string, spmRoots map[string]string, dirToFile map[string]string) map[string]bool {
 	out := map[string]bool{}
+	var headerOnly []string
 	for _, dir := range spmRoots {
 		if _, swift := dirToFile[dir]; swift {
 			continue
 		}
-		found := false
+		source, header := false, false
 		_ = filepath.WalkDir(filepath.Join(repoPath, filepath.FromSlash(dir)), func(p string, d fs.DirEntry, err error) error {
-			if err != nil || found {
+			if err != nil {
 				return fs.SkipDir
 			}
-			if !d.IsDir() && isCFamilyFile(p) {
-				found = true
+			switch {
+			case d.IsDir():
+			case cfamily.IsC(p) || cfamily.IsCpp(p):
+				source = true
 				return fs.SkipAll
+			case cfamily.IsBareHeader(p):
+				header = true
 			}
 			return nil
 		})
-		if found {
+		switch {
+		case source:
+			out[dir] = true
+		case header:
+			headerOnly = append(headerOnly, dir)
+		}
+	}
+	if len(headerOnly) > 0 && cfamily.Detect(detectnames.Walk(repoPath)) {
+		for _, dir := range headerOnly {
 			out[dir] = true
 		}
 	}

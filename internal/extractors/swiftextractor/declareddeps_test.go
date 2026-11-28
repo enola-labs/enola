@@ -112,3 +112,36 @@ let package = Package(
 		t.Errorf("Plugins/Gen = %v, want spm_target Gen", m.Props)
 	}
 }
+
+// An Objective-C target the C/C++ extractor reads nothing of keeps the module its
+// manifest declares: one of .m files alone, and one whose only C-family file beside
+// them is a header in a repository that extractor does not run on.
+func TestManifestObjectiveCTargetKeepsItsModule(t *testing.T) {
+	files := map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+let package = Package(name: "Kit", targets: [.target(name: "Bare"), .target(name: "Shim"), .target(name: "Lib", dependencies: ["Shim"])])
+`,
+		"Sources/Bare/bare.m":         "",
+		"Sources/Shim/shim.m":         "",
+		"Sources/Shim/include/shim.h": "",
+		"Sources/Lib/Lib.swift":       "import Shim\n",
+	}
+	modules := func() map[string]bool {
+		out := map[string]bool{}
+		for _, f := range extractRepo(t, files) {
+			if f.Kind == facts.KindModule {
+				out[f.Name] = true
+			}
+		}
+		return out
+	}
+	if m := modules(); !m["Sources/Bare"] || !m["Sources/Shim"] {
+		t.Errorf("modules = %v, want both Objective-C targets", m)
+	}
+	// With a C source in the repository the header is the C/C++ extractor's.
+	files["tools/gen.c"] = "int main(void) { return 0; }\n"
+	if m := modules(); !m["Sources/Bare"] || m["Sources/Shim"] {
+		t.Errorf("modules with a C source = %v, want Sources/Bare and not Sources/Shim", m)
+	}
+}
