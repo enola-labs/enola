@@ -242,7 +242,7 @@ pub fn imported() { build(); }
 }
 
 // A module file may re-export a function declared in a child module
-// (tokio's context.rs and context/runtime.rs). The call must reach the
+// (context.rs and context/runtime.rs). The call must reach the
 // declaration, not a name no file declares.
 func TestRustModuleCallToReexportedChildFunctionKeepsDeclaration(t *testing.T) {
 	ff := extractRustRepo(t, map[string]string{

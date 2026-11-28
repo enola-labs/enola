@@ -42,7 +42,7 @@ its file (`dir.name@file`), so it never shares a name with another file's.
 
 A prototype and a definition are one declaration only when they can be the same
 signature: equal parameter types after the tags `struct`, `class`, `enum` and
-`union`, with an all-caps token (a macro such as `BF_ARG`) standing for any
+`union`, with an all-caps token (a macro such as `ARG`) standing for any
 parameter, or for the whole list. Equal parameter counts are not enough:
 `void f(double)` declared and `void f(int)` defined are two declarations, and so are
 two prototypes spelled with different types. A definition that already has a

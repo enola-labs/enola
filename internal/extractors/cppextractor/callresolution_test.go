@@ -383,16 +383,16 @@ func TestCppConditionalMembersAndSmartPointerArrowCalls(t *testing.T) {
 	}
 }
 
-// DuckDB's LogicalType: the class and its inline accessor live in a header, the
+// A class and its inline accessor live in a header, the
 // out-of-line method in a .cpp elsewhere. The bare call is the class's member,
 // even when another class in the repository also has a method of that name.
 func TestCppBareCallInOutOfLineMethodReachesHeaderInlineMember(t *testing.T) {
 	ff := extractProject(t, map[string]string{
-		"include/duck/types.hpp": "#pragma once\nnamespace duckdb {\nclass LogicalType {\npublic:\n\tLogicalType(int a, int b);\n\tint id() const { return 1; }\n\tLogicalType Copy() const;\n};\n}\n",
-		"src/common/types.cpp":   "#include \"duck/types.hpp\"\nnamespace duckdb {\nLogicalType LogicalType::Copy() const {\n\treturn LogicalType(id(), 2);\n}\n}\n",
-		"third_party/re2/prog.h": "namespace re2 {\nclass Prog {\npublic:\n\tclass Inst {\n\tpublic:\n\t\tint id() const { return 2; }\n\t};\n};\n}\n",
+		"include/lib/types.hpp":         "#pragma once\nnamespace lib {\nclass LogicalType {\npublic:\n\tLogicalType(int a, int b);\n\tint id() const { return 1; }\n\tLogicalType Copy() const;\n};\n}\n",
+		"src/common/types.cpp":          "#include \"lib/types.hpp\"\nnamespace lib {\nLogicalType LogicalType::Copy() const {\n\treturn LogicalType(id(), 2);\n}\n}\n",
+		"third_party/thirdparty/prog.h": "namespace thirdparty {\nclass Prog {\npublic:\n\tclass Inst {\n\tpublic:\n\t\tint id() const { return 2; }\n\t};\n};\n}\n",
 	})
-	cppExactCall(t, ff, "src/common/types.cpp", 3, "include/duck/types.hpp", 6)
+	cppExactCall(t, ff, "src/common/types.cpp", 3, "include/lib/types.hpp", 6)
 }
 
 // cppCallLines asserts that the callable body at file:line calls exactly the
@@ -498,7 +498,7 @@ func TestCppFunctionNamedLikeAClassStillInstantiatesTheClass(t *testing.T) {
 	t.Error("f no longer instantiates the class IVec once a function shares its name")
 }
 
-// DuckDB's StrpTimeFormat::ParseResult: a nested struct used by its simple name
+// A nested struct used by its simple name
 // inside the owner's out-of-line method. The local's type is the nested class.
 func TestCppNestedTypeLocalInOwnersMethodResolvesItsMembers(t *testing.T) {
 	ff := extractProject(t, map[string]string{
