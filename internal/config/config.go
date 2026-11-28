@@ -312,6 +312,9 @@ func Default() *Config {
 			"**/.git/**",
 			"**/dist/**",
 			"**/build/**",
+			// SwiftPM's build directory: generated sources such as the test
+			// runner (<pkg>PackageTests.derived/runner.swift) live under it.
+			"**/.build/**",
 			"**/tmp/**",
 			"**/public/assets/**",
 			// Go reserves testdata/ for fixtures — the toolchain never compiles it.
