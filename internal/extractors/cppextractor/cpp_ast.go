@@ -155,6 +155,8 @@ type astWalker struct {
 	// invocations (CONFIGFS_ATTR, DEVICE_ATTR_RO, …) and recover the token-pasted
 	// callbacks they reference.
 	macros macroTable
+	// macroExpander expands against macros, caching lexed bodies for this file.
+	macroExpander *expander
 
 	// Per-function complexity state, set up by handleFunctionDefinition around
 	// walkForCalls and saved/restored across the re-entrant body walk. metrics is
@@ -1468,10 +1470,12 @@ func (w *astWalker) walkInitializerRefs(node *sitter.Node) {
 		// A function-like macro building the value (`= __ATTR_RO(role)`) may paste
 		// the callbacks it wires from its arguments (`role##_show`); a call of
 		// anything else expands to nothing.
-		if fn := node.ChildByFieldName("function"); fn != nil && kindOf(w.kinds, fn) == "identifier" && w.macros != nil {
-			if args := node.ChildByFieldName("arguments"); args != nil {
-				for _, ref := range assignedIdents(expandCall(nodeText(fn, w.src), argTexts(args, w.src), w.macros)) {
-					w.emitFuncPtrRef(ref)
+		if fn := node.ChildByFieldName("function"); fn != nil && kindOf(w.kinds, fn) == "identifier" {
+			if def, ok := w.macros[nodeText(fn, w.src)]; ok && def.params != nil {
+				if args := node.ChildByFieldName("arguments"); args != nil {
+					for _, ref := range assignedIdents(w.expander().call(nodeText(fn, w.src), argTexts(args, w.src))) {
+						w.emitFuncPtrRef(ref)
+					}
 				}
 			}
 		}
@@ -1774,6 +1778,14 @@ func argTexts(args *sitter.Node, src []byte) []string {
 	return out
 }
 
+// expander returns the file's macro expander, made on first use.
+func (w *astWalker) expander() *expander {
+	if w.macroExpander == nil {
+		w.macroExpander = &expander{table: w.macros}
+	}
+	return w.macroExpander
+}
+
 // emitExpandedMacroRefs expands the macro invocation name(argTexts...) using the
 // project #define table and records the function references in its expansion —
 // recovering token-pasted callbacks like CONFIGFS_ATTR(pfx, name) -> .show =
@@ -1783,7 +1795,7 @@ func (w *astWalker) emitExpandedMacroRefs(name string, args []string) {
 	if w.macros == nil {
 		return
 	}
-	toks := expandCall(name, args, w.macros)
+	toks := w.expander().call(name, args)
 	if toks == nil {
 		return
 	}
