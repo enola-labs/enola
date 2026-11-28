@@ -4261,7 +4261,11 @@ import (
 // module carries spm_target; the Swift extractor emits no second module for it. A
 // plugin target lives in Plugins/<name>. An import a manifest also declares is one
 // dependency, and a declared dependency no file imports is marked declared_only.
-const cacheVersion = "v761"
+// v762: Swift: a bare call to a free function another target declares binds to it
+// when the file's module sees that target through its imports (re-exports
+// included), and only when one visible target declares the name; calls_in_loop
+// follows.
+const cacheVersion = "v762"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
