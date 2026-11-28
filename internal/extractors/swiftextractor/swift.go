@@ -370,6 +370,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// Members of constrained extensions take their file-qualified names, now that
 	// every edge to them is bound (constrainedext.go).
 	fileQualifyConstrainedMembers(allFacts)
+	canonicalizeConformances(allFacts, index, vis, named)
 
 	return allFacts, nil
 }

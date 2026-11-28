@@ -4271,7 +4271,10 @@ import (
 // optional) binds to the one production conformer's method as before, and to the
 // requirement when none or several qualify. Requirements are no candidates for a
 // bare call by name, and dead-code analysis judges them as overrides.
-const cacheVersion = "v763"
+// v764: Swift: an implements edge to a protocol or class the repository declares
+// names its declaration (the one the file sees), so the graph crosses from a
+// protocol to its conforming types; a framework supertype stays as written.
+const cacheVersion = "v764"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
