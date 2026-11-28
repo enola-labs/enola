@@ -200,9 +200,8 @@ and out-of-line definitions did not have it, which is how 1,397 of 52,766 symbol
 `operator=` returning `T&` among them.
 Fixture: [`refs.cpp`](../../internal/engine/testdata/repos/cpp_sample/drivers/refs.cpp).
 
-> **Corpus caveat.** The C++ corpora this extractor was validated against (getdp, gmsh,
-> the Linux kernel) are pre-C++11 and never write `override` or `final`, so those two
-> specifiers are pinned by the fixture above rather than by a measured repository.
+> **Note.** Older C++ code never writes `override` or `final`, so those two specifiers
+> are pinned by the fixture above.
 
 ## Metal
 
