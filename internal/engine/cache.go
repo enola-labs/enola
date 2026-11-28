@@ -4256,7 +4256,12 @@ import (
 // v760: Swift: a call on a value of a type the repository does not declare binds
 // no member of a protocol the repository declares unless the repository makes that
 // type conform to it, as a call on the type itself does since v755.
-const cacheVersion = "v760"
+// v761: SwiftPM: a C target is one module, its include/ directory folded in, so a
+// function its header declares and its .c file defines is one symbol, and the
+// module carries spm_target; the Swift extractor emits no second module for it. A
+// plugin target lives in Plugins/<name>. An import a manifest also declares is one
+// dependency, and a declared dependency no file imports is marked declared_only.
+const cacheVersion = "v761"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

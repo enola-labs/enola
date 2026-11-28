@@ -193,6 +193,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// dependency graph, and (by rerouting) keep the manifest's own `let package`
 	// binding and `import PackageDescription` out of the symbol/dependency facts.
 	manifestModules := make(map[string]bool)
+	cTargets := cFamilyTargets(repoPath, spmRoots, dirToFile)
 	for _, relFile := range manifestFiles {
 		absFile := filepath.Join(repoPath, relFile)
 		src, err := os.ReadFile(absFile)
@@ -200,7 +201,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 			log.Printf("[swift-extractor] error reading %s: %v", relFile, err)
 			continue
 		}
-		mf := parsePackageManifest(src, relFile, dirToFile)
+		mf := parsePackageManifest(src, relFile, dirToFile, cTargets)
 		allFacts = append(allFacts, mf...)
 		for _, f := range mf {
 			if f.Kind == facts.KindModule {
@@ -361,7 +362,8 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 
 	// Resolve bare `import X` targets to SPM/XcodeGen target module dirs and
 	// classify stdlib/external, now that all module facts exist.
-	resolveImports(allFacts)
+	resolveImports(allFacts, spmRoots)
+	allFacts = mergeDeclaredImports(allFacts)
 
 	// Members of constrained extensions take their file-qualified names, now that
 	// every edge to them is bound (constrainedext.go).

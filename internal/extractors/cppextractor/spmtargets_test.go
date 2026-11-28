@@ -1,0 +1,94 @@
+package cppextractor
+
+import (
+	"testing"
+
+	"github.com/enola-labs/enola/internal/facts"
+)
+
+const spmCShimManifest = `// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "Kit",
+    targets: [
+        .target(name: "CShim"),
+        .target(name: "Lib", dependencies: ["CShim"]),
+    ]
+)
+`
+
+// A SwiftPM C target is one module: its include/ directory is the module's
+// interface, not a module of its own, so the function the header declares and the
+// .c file defines is one symbol, and the module carries the target's identity.
+func TestSPMCTargetIsOneModule(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"Package.swift":                  spmCShimManifest,
+		"Sources/CShim/include/shim.h":   "int shim_flush(void);\n",
+		"Sources/CShim/shim.c":           "#include \"shim.h\"\nint shim_flush(void) { return helper(); }\nstatic int helper(void) { return 0; }\n",
+		"Sources/CShim/detail/helpers.c": "int detail_helper(void) { return shim_flush(); }\n",
+	})
+	var modules []facts.Fact
+	symbols := map[string]facts.Fact{}
+	for _, f := range ff {
+		switch f.Kind {
+		case facts.KindModule:
+			modules = append(modules, f)
+		case facts.KindSymbol:
+			if _, dup := symbols[f.Name]; dup {
+				t.Errorf("symbol %s emitted twice", f.Name)
+			}
+			symbols[f.Name] = f
+		case facts.KindDependency:
+			t.Errorf("an #include inside the target is no dependency: %s", f.Name)
+		}
+	}
+	if len(modules) != 1 || modules[0].Name != "Sources/CShim" {
+		t.Fatalf("modules = %v, want only Sources/CShim", modules)
+	}
+	m := modules[0]
+	if m.PropString("spm_target") != "CShim" || m.PropString("spm_package") != "Kit" ||
+		m.PropString("language") != "c" || m.PropString("module_role") != facts.ModuleRoleProduction {
+		t.Errorf("module props = %v", m.Props)
+	}
+	shim, ok := symbols["Sources/CShim.shim_flush"]
+	if !ok {
+		t.Fatalf("no Sources/CShim.shim_flush among %v", keys(symbols))
+	}
+	if shim.File != "Sources/CShim/shim.c" {
+		t.Errorf("shim_flush filed at %s, want the definition", shim.File)
+	}
+	detail := symbols["Sources/CShim.detail_helper"]
+	called := false
+	for _, r := range detail.Relations {
+		called = called || (r.Kind == facts.RelCalls && r.Target == "Sources/CShim.shim_flush")
+	}
+	if !called {
+		t.Errorf("detail_helper's calls = %v, want Sources/CShim.shim_flush", detail.Relations)
+	}
+}
+
+// Without a Package.swift nothing folds: every directory stays its module.
+func TestNoManifestNoFold(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"Sources/CShim/include/shim.h": "int shim_flush(void);\n",
+		"Sources/CShim/shim.c":         "#include \"shim.h\"\nint shim_flush(void) { return 0; }\n",
+	})
+	modules := map[string]bool{}
+	for _, f := range ff {
+		if f.Kind == facts.KindModule {
+			modules[f.Name] = true
+		}
+	}
+	if !modules["Sources/CShim"] || !modules["Sources/CShim/include"] {
+		t.Errorf("modules = %v, want both directories", modules)
+	}
+}
+
+func keys(m map[string]facts.Fact) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

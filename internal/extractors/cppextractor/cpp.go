@@ -310,7 +310,8 @@ func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, test
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
 
-	return append(allFacts, testRefs...), nil
+	// A SwiftPM C target is one module, its include/ directory included.
+	return foldSPMTargets(append(allFacts, testRefs...), spmCTargets(repoPath, cppFiles)), nil
 }
 
 // dedupeSymbols merges duplicate symbol facts that share a canonical name — most

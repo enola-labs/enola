@@ -1,0 +1,114 @@
+package swiftextractor
+
+import (
+	"testing"
+
+	"github.com/enola-labs/enola/internal/facts"
+)
+
+// An `import Lib` that Package.swift also declares is one dependency carrying the
+// manifest, filed at the import. A dependency the manifest declares and no file
+// imports is kept, marked declared_only.
+func TestImportAndDeclaredDependencyAreOneFact(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "Kit",
+    targets: [
+        .target(name: "Lib"),
+        .executableTarget(name: "Helper"),
+        .executableTarget(name: "App", dependencies: ["Lib", "Helper"]),
+    ]
+)
+`,
+		"Sources/Lib/Lib.swift":        "public func compute() -> Int { 1 }\n",
+		"Sources/Helper/main.swift":    "print(1)\n",
+		"Sources/App/App.swift":        "import Lib\n\nfunc run() -> Int { compute() }\n",
+		"Sources/App/Other.swift":      "import Lib\n",
+		"Sources/App/Foundation.swift": "import Foundation\n",
+	})
+	byName := map[string][]facts.Fact{}
+	for _, f := range ff {
+		if f.Kind == facts.KindDependency {
+			byName[f.Name] = append(byName[f.Name], f)
+		}
+	}
+	if got := byName["Sources/App -> Lib"]; len(got) != 0 {
+		t.Errorf("the bare-named import survived beside the declared one: %v", got)
+	}
+	lib := byName["Sources/App -> Sources/Lib"]
+	if len(lib) != 2 {
+		t.Fatalf("App -> Lib facts = %v, want one per importing file", lib)
+	}
+	for _, f := range lib {
+		if spm, _ := f.PropAny("spm").(bool); !spm || f.PropString("manifest") != "Package.swift" {
+			t.Errorf("import %s:%d lacks the manifest's props: %v", f.File, f.Line, f.Props)
+		}
+		if f.PropAny(propDeclaredOnly) != nil {
+			t.Errorf("an imported dependency is marked declared_only: %s", f.File)
+		}
+		if f.Line != 1 {
+			t.Errorf("import filed at line %d, want the import's", f.Line)
+		}
+	}
+	helper := byName["Sources/App -> Sources/Helper"]
+	if len(helper) != 1 {
+		t.Fatalf("App -> Helper facts = %v", helper)
+	}
+	if only, _ := helper[0].PropAny(propDeclaredOnly).(bool); !only {
+		t.Errorf("a dependency no file imports is not declared_only: %v", helper[0].Props)
+	}
+	if f := byName["Sources/App -> Foundation"]; len(f) != 1 || f[0].PropAny("spm") != nil {
+		t.Errorf("an undeclared import changed: %v", f)
+	}
+}
+
+// A C target gets its module from the C/C++ extractor; the manifest emits no Swift
+// module for it. A plugin target lives in Plugins/<name>.
+func TestManifestCTargetAndPluginModules(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "Kit",
+    targets: [
+        .target(name: "CShim"),
+        .target(name: "Lib", dependencies: ["CShim"], plugins: ["Gen"]),
+        .plugin(name: "Gen", capability: .buildTool()),
+    ]
+)
+`,
+		"Sources/CShim/include/shim.h": "int shim_flush(void);\n",
+		"Sources/CShim/shim.c":         "int shim_flush(void) { return 0; }\n",
+		"Sources/Lib/Disk.swift":       "import CShim\n\nfunc flushDisk() { shim_flush() }\n",
+		"Plugins/Gen/Gen.swift":        "import PackagePlugin\n\nstruct Gen {}\n",
+	})
+	modules := map[string]facts.Fact{}
+	for _, f := range ff {
+		if f.Kind == facts.KindModule {
+			if _, dup := modules[f.Name]; dup {
+				t.Errorf("module %s emitted twice", f.Name)
+			}
+			modules[f.Name] = f
+		}
+	}
+	if m, ok := modules["Sources/CShim"]; ok {
+		t.Errorf("the Swift extractor emitted a module for a C target: %v", m.Props)
+	}
+	for _, f := range ff {
+		if f.Kind == facts.KindDependency && f.File == "Sources/Lib/Disk.swift" {
+			if f.Name != "Sources/Lib -> Sources/CShim" || f.PropAny(propDeclaredOnly) != nil {
+				t.Errorf("import CShim = %s %v, want the imported C target's module", f.Name, f.Props)
+			}
+		}
+	}
+	if _, ok := modules["Sources/Gen"]; ok {
+		t.Error("a plugin target got a module under Sources/")
+	}
+	if m := modules["Plugins/Gen"]; m.PropString("spm_target") != "Gen" {
+		t.Errorf("Plugins/Gen = %v, want spm_target Gen", m.Props)
+	}
+}

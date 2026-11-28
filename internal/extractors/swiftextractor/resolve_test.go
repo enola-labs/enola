@@ -42,7 +42,7 @@ func TestResolveImports_SwiftBareNames(t *testing.T) {
 		importDep("App/Screens/Home.swift", "SwiftUI"),        // system framework
 		importDep("App/Screens/Home.swift", "Alamofire"),      // unknown third-party
 	}
-	resolveImports(ff)
+	resolveImports(ff, nil)
 
 	cases := map[string]struct{ target, source string }{
 		"AppComposition": {"Packages/Mods/Sources/AppComposition", "internal"},
@@ -79,7 +79,7 @@ func TestResolveImports_XcodeTargetNames(t *testing.T) {
 		importDep("Sources/Chat/Chat.swift", "Core"),  // internal XcodeGen target
 		importDep("Sources/Chat/Chat.swift", "UIKit"), // system framework
 	}
-	resolveImports(ff)
+	resolveImports(ff, nil)
 
 	for _, f := range ff {
 		if f.Kind != facts.KindDependency {
@@ -111,7 +111,7 @@ func TestResolveImports_SwiftPathTargetsKept(t *testing.T) {
 			Props:     map[string]any{"language": "swift", "internal": true},
 			Relations: []facts.Relation{{Kind: facts.RelImports, Target: "Pkg/Sources/A"}}},
 	}
-	resolveImports(ff)
+	resolveImports(ff, nil)
 	dep := ff[1]
 	if importTargetOf(dep) != "Pkg/Sources/A" {
 		t.Errorf("path target should be unchanged, got %q", importTargetOf(dep))
