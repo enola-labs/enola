@@ -215,8 +215,15 @@ implementation's symbol. Dead-code analysis does not report a requirement on its
 does not report an override.
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
-call writes, else the type's only init. A type with no declared init (a memberwise one) or
-a framework type keeps the `instantiates` edge alone.
+call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
+whose type the context states (a return type, a parameter, a property) do the same;
+`self.init(…)` calls the enclosing type's init and `super.init(…)` the superclass's. A type
+with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
+alone.
+
+A value typed by a generic parameter is a value of its constraint: in
+`func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
+`class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.
 
 ## Attributes
 
@@ -242,11 +249,9 @@ evaluate.
   Swift call into an Objective-C target is not bound (a C target's is).
 - **Metal.** `.metal` shaders are not parsed, and `makeFunction(name:)` is not linked to the
   kernel it names.
-- **Calls through a generic constraint.** A call on a value typed by a generic parameter,
-  `func f<T: Store>(_ s: T) { s.flush() }`, stays an unbound name.
-- **Initializer delegation.** `self.init(…)`, `super.init(…)`, an explicit `Type.init(…)`
-  and an implicit `.init(…)` are not bound to an init; a construction whose labels match
-  none of several inits keeps the `instantiates` edge alone.
+- **Unmatched initializer labels.** A construction whose labels match none of a type's
+  several inits (a defaulted parameter left out, a trailing closure) keeps the
+  `instantiates` edge alone. `Outer.Inner.init(…)` binds the rooted type, not the init.
 - **Non-function requirements.** A protocol's property, subscript and init requirements are
   not symbols.
 - **Xcode build settings.** `.xcconfig` files are not read; a module name built from
