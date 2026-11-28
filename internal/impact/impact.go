@@ -91,6 +91,10 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 	if req.Target == "" {
 		return Report{}, errors.New("target is required")
 	}
+	// A call through an interface reaches an implementation the graph has no edge
+	// to: impact crosses it as traverse does, so the callers of the interface method
+	// are dependents of every implementation it may run.
+	dispatch := InterfaceDispatch(store, graph)
 
 	targetName, res, err := r.NodeName(req.Target)
 	if err != nil {
@@ -100,7 +104,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 				Resolution:   &resolve.NameResolution{Query: req.Target, Matched: file},
 				Seeds:        seeds,
 				SeedKind:     SeedsFile,
-				ImpactResult: graph.ImpactSetOf(file, seeds, req.MaxDepth, req.MaxNodes, req.IncludeForward),
+				ImpactResult: graph.ImpactSetOfDispatching(file, seeds, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
 			}), seeds, nil), nil
 		}
 		if dir, seeds, beside := declaredUnder(r, req.Target, "", false); len(seeds) > 0 {
@@ -108,7 +112,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 				Resolution:   &resolve.NameResolution{Query: req.Target, Matched: dir},
 				Seeds:        seeds,
 				SeedKind:     SeedsDirectory,
-				ImpactResult: graph.ImpactSetOf(dir, append(seeds, beside...), req.MaxDepth, req.MaxNodes, req.IncludeForward),
+				ImpactResult: graph.ImpactSetOfDispatching(dir, append(seeds, beside...), req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
 			}), seeds, nil), nil
 		}
 		return Report{}, err
@@ -149,7 +153,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 			Resolution:   res,
 			Seeds:        res.Family,
 			SeedKind:     SeedsFamily,
-			ImpactResult: graph.ImpactSetOf(targetName, res.Family, req.MaxDepth, req.MaxNodes, req.IncludeForward),
+			ImpactResult: graph.ImpactSetOfDispatching(targetName, res.Family, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
 		}), res.Family, nil), nil
 	}
 
@@ -161,7 +165,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 			Resolution:   res,
 			Seeds:        seeds,
 			SeedKind:     SeedsNamespace,
-			ImpactResult: graph.ImpactSetOf(targetName, names, req.MaxDepth, req.MaxNodes, req.IncludeForward),
+			ImpactResult: graph.ImpactSetOfDispatching(targetName, names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
 		}), names, nil), nil
 	}
 	if repo, ok := directoryModule(store, targetName, keyRepo); ok {
@@ -171,7 +175,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 				Resolution:   res,
 				Seeds:        seeds,
 				SeedKind:     SeedsDirectory,
-				ImpactResult: graph.ImpactSetOf(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward),
+				ImpactResult: graph.ImpactSetOfDispatching(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
 			}), append([]string{key}, seeds...), nil), nil
 		}
 	}
@@ -188,7 +192,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 		}
 		own, beside := ownSymbols(store, graph, targetName, repo)
 		names := append(append([]string{key}, own...), beside...)
-		report := Report{Resolution: res, ImpactResult: graph.ImpactSetOf(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward)}
+		report := Report{Resolution: res, ImpactResult: graph.ImpactSetOfDispatching(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)}
 		if len(own) > 0 {
 			report.Seeds, report.SeedKind = own, SeedsPackage
 		}
@@ -200,7 +204,7 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 		return withEndpoints(store, withPackages(store, report), append([]string{key}, own...), packages), nil
 	}
 
-	result := graph.ImpactSet(key, req.MaxDepth, req.MaxNodes, req.IncludeForward)
+	result := graph.ImpactSetDispatching(key, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)
 	return withEndpoints(store, withPackages(store, Report{Resolution: res, ImpactResult: result}), graph.RollupSeeds(key), nil), nil
 }
 
