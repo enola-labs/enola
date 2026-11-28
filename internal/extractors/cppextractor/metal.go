@@ -19,17 +19,6 @@ import (
 
 const langMetal = "metal"
 
-// Props of a Metal function.
-const (
-	// propMetalStage is how the GPU runs the function (kernel, vertex, fragment,
-	// mesh, object, intersection), or how the host composes it into one
-	// (stitchable, visible).
-	propMetalStage = "metal_stage"
-	// propHostNames are the names a template's explicit instantiations give it with
-	// [[host_name("...")]]: what the host asks the library for.
-	propHostNames = "metal_host_names"
-)
-
 // rootMetal marks a function the host loads from a library by its name
 // (facts.PropFrameworkRoot): what it runs starts there, and nothing need call it.
 const rootMetal = "metal"
@@ -129,7 +118,7 @@ func parseMetal(src []byte, relFile, lang string, macros macroTable) []facts.Fac
 			}
 			switch {
 			case m.hostName != "":
-				f.AddPropStrings(propHostNames, m.hostName)
+				f.AddPropStrings(facts.PropMetalHostNames, m.hostName)
 				// A function among the template arguments is one the kernel calls.
 				for _, arg := range m.args {
 					f.Relations = append(f.Relations, facts.Relation{Kind: relFuncPtrCandidate, Target: factpath.Dir(relFile) + "." + arg})
@@ -138,7 +127,7 @@ func parseMetal(src []byte, relFile, lang string, macros macroTable) []facts.Fac
 				continue
 			}
 			if m.stage != "" {
-				f.SetProp(propMetalStage, m.stage)
+				f.SetProp(facts.PropMetalStage, m.stage)
 				f.SetProp(facts.PropFrameworkRoot, rootMetal)
 			}
 		}

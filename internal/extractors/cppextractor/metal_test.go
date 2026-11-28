@@ -65,8 +65,8 @@ func TestMetalFunctionsStagesAndCalls(t *testing.T) {
 		if !ok {
 			t.Fatalf("no Shaders.%s", name)
 		}
-		if f.PropString(propMetalStage) != stage || f.PropString("language") != langMetal {
-			t.Errorf("%s = stage %q language %q, want %q metal", name, f.PropString(propMetalStage), f.PropString("language"), stage)
+		if f.PropString(facts.PropMetalStage) != stage || f.PropString("language") != langMetal {
+			t.Errorf("%s = stage %q language %q, want %q metal", name, f.PropString(facts.PropMetalStage), f.PropString("language"), stage)
 		}
 		if f.PropAny("io_direct") != nil || f.PropAny("performs_io") != nil {
 			t.Errorf("%s does I/O: %v", name, f.Props)
@@ -96,13 +96,13 @@ template [[host_name("kernel_mul_f16")]] kernel kernel_mul_t kernel_mul<fn<impl<
 `})
 	syms := metalSymbols(ff)
 	f := syms["k.kernel_mul"]
-	if got, _ := f.PropAny(propHostNames).([]string); !slices.Equal(got, []string{"kernel_mul_f16", "kernel_mul_f32"}) {
-		t.Errorf("kernel_mul host names = %v", f.PropAny(propHostNames))
+	if got, _ := f.PropAny(facts.PropMetalHostNames).([]string); !slices.Equal(got, []string{"kernel_mul_f16", "kernel_mul_f32"}) {
+		t.Errorf("kernel_mul host names = %v", f.PropAny(facts.PropMetalHostNames))
 	}
-	if f.PropString(propMetalStage) != "kernel" {
-		t.Errorf("kernel_mul stage = %q", f.PropString(propMetalStage))
+	if f.PropString(facts.PropMetalStage) != "kernel" {
+		t.Errorf("kernel_mul stage = %q", f.PropString(facts.PropMetalStage))
 	}
-	if g := syms["k.impl"]; g.PropAny(propHostNames) != nil || g.PropString(propMetalStage) != "" {
+	if g := syms["k.impl"]; g.PropAny(facts.PropMetalHostNames) != nil || g.PropString(facts.PropMetalStage) != "" {
 		t.Errorf("impl = %v", g.Props)
 	}
 }
@@ -135,7 +135,7 @@ kernel void after(array<device float *, 4> p [[buffer(0)]]) {}
 	}
 	syms := metalSymbols(extractProject(t, map[string]string{"s/a.metal": src}))
 	for _, n := range []string{"s.lit", "s.after"} {
-		if syms[n].PropString(propMetalStage) == "" {
+		if syms[n].PropString(facts.PropMetalStage) == "" {
 			t.Errorf("%s = %v", n, syms[n].Props)
 		}
 	}
@@ -262,7 +262,7 @@ func TestMetalSameNameInTwoFiles(t *testing.T) {
 			if !ok {
 				t.Fatalf("no %s.shade%s", dir, q)
 			}
-			if f.PropString(propMetalStage) != "fragment" {
+			if f.PropString(facts.PropMetalStage) != "fragment" {
 				t.Errorf("shade%s = %v", q, f.Props)
 			}
 			if got := callTargets(f); !slices.Equal(got, []string{dir + ".tone" + q}) {

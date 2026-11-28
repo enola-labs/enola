@@ -178,3 +178,24 @@ func CopyDoc(dst *Fact, src Fact) {
 // writes it and the flow ranking reads it, so it lives here beside the fact
 // model rather than in either.
 const PropFrameworkRoot = "root"
+
+// Props of a Metal function. They are written by the C/C++ extractor and read by the
+// swift-metal binder.
+const (
+	// PropMetalStage is how the GPU runs the function (kernel, vertex, fragment,
+	// mesh, object, intersection), or how the host composes it into one
+	// (stitchable, visible).
+	PropMetalStage = "metal_stage"
+	// PropMetalHostNames are the names a template's explicit instantiations give it
+	// with [[host_name("...")]]: what the host asks the library for.
+	PropMetalHostNames = "metal_host_names"
+)
+
+// PropMetalFunctions lists the Metal function names a Swift symbol gives to Metal.
+const PropMetalFunctions = "metal_functions"
+
+// PropCrossLanguage lists the relation targets of a fact that a binder resolved into
+// another language. The graph keeps an edge between two languages that cannot name
+// each other only when its target is listed: without it, the edge is a coincidence of
+// names.
+const PropCrossLanguage = "cross_language"

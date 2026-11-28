@@ -4302,7 +4302,9 @@ import (
 // file, and a reference binds to the one its file declares or includes.
 // v774: C/C++: a Metal function with a stage is a framework root; a function given to a
 // kernel's instantiation is called by it, and functions and types name the types used.
-const cacheVersion = "v774"
+// v775: Swift: the Metal function names a symbol gives to makeFunction(name:),
+// ShaderFunction or ShaderLibrary are recorded, in a repository with shaders.
+const cacheVersion = "v775"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
