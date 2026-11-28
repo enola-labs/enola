@@ -72,6 +72,12 @@ type astWalker struct {
 
 	// memberTypes holds the stated types of the enclosing type's stored properties.
 	memberTypes map[string]string
+	// generics holds the bounds of the generic parameters in scope, outermost
+	// first (generics.go).
+	generics []map[string]string
+	// superclasses holds the superclass of each class being walked, "" for another
+	// kind of type (initcalls.go).
+	superclasses []string
 	// localTypes holds the stated types of the current function's parameters and
 	// locals (receivers.go); nil outside a function body.
 	localTypes map[string]string
@@ -787,6 +793,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		addIOSProps(&f, name, attrs, strings.Join(supertypes, ", "))
 	}
 	iosComponent, _ := f.PropAny("ios_component").(string)
+	applyAttributes(&f, modifiers, w.src)
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
@@ -794,9 +801,17 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	w.pushOwner(ownerIdx)
 	w.noteTypeUsesIn(node)
 	w.pushType(name, collectMethodNames(body, w.src))
+	// A class's superclass is the first type it inherits from: what super.init
+	// delegates to (initcalls.go).
+	super := ""
+	if keyword == "class" && len(supertypes) > 0 {
+		super = supertypes[0]
+	}
+	w.superclasses = append(w.superclasses, super)
 	w.pushContainer(swiftContainer{exported: f.PropBool("exported")})
 	w.walkTypeBody(body, iosComponent)
 	w.popContainer()
+	w.superclasses = w.superclasses[:len(w.superclasses)-1]
 	w.popType()
 	w.popOwner()
 }
@@ -849,6 +864,52 @@ func (w *astWalker) handleProtocol(node *sitter.Node) {
 	w.pushOwner(len(w.out) - 1)
 	w.noteTypeUsesIn(node)
 	w.popOwner()
+	w.emitRequirements(body, f.Name, name, f.PropBool("exported"))
+}
+
+// emitRequirements emits a method symbol for each function a protocol requires,
+// receiver the protocol and requirement=true, so a call through the protocol
+// (`store.flush()` on a value typed `Store`, `some Store` or `any Store`) has a
+// declaration to bind to, and the graph's interface dispatch carries it to every
+// conforming type's implementation. A protocol extension's default implementation
+// of the same name is the same symbol (dropRequirementsWithDefaults).
+func (w *astWalker) emitRequirements(body *sitter.Node, protocol, simple string, exported bool) {
+	if body == nil {
+		return
+	}
+	for i := uint(0); i < body.ChildCount(); i++ {
+		decl := body.Child(i)
+		if kindOf(decl) != "protocol_function_declaration" {
+			continue
+		}
+		nameNode := decl.ChildByFieldName("name")
+		if nameNode == nil {
+			continue
+		}
+		name := swiftIdentifier(nameNode, w.src)
+		if name == "" || isOperatorToken(name) {
+			continue
+		}
+		f := facts.Fact{
+			Kind:    facts.KindSymbol,
+			Name:    protocol + "." + name,
+			File:    w.relFile,
+			Line:    int(decl.StartPosition().Row) + 1,
+			EndLine: tsutil.EndLine(decl),
+			Props: map[string]any{
+				"symbol_kind":   facts.SymbolMethod,
+				"exported":      exported,
+				"language":      "swift",
+				"receiver":      simple,
+				propRequirement: true,
+			},
+			Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
+		}
+		if doc := swiftDoc(decl, w.src); doc != "" {
+			facts.SetDoc(&f, doc)
+		}
+		w.out = append(w.out, f)
+	}
 }
 
 // handleExtension emits one symbol fact per adopted protocol, named
@@ -979,6 +1040,7 @@ func (w *astWalker) walkTypeBody(body *sitter.Node, iosComponent string) {
 	if body == nil {
 		return
 	}
+	defer w.pushGenerics(body.Parent())()
 	saved := w.memberTypes
 	w.memberTypes = w.memberTypesOf(body)
 	defer func() { w.memberTypes = saved }()
@@ -1083,6 +1145,7 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 	if strings.Contains(header, "@MainActor") || containsAnnotation(attrs, "MainActor") {
 		f.SetProp("main_actor", true)
 	}
+	applyAttributes(&f, modifiers, w.src)
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
@@ -1097,8 +1160,10 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 	w.selfShort = name
 	w.selfParamLabels = parameterLabels(node, w.src)
 	savedLocals := w.localTypes
+	popGenerics := w.pushGenerics(node)
 	w.bindParameters(node)
 	w.walkForCalls(body)
+	popGenerics()
 	w.localTypes = savedLocals
 	w.finishMetrics(w.out[ownerIdx].Props)
 	w.popOwner()
@@ -1163,6 +1228,7 @@ func (w *astWalker) handleProperty(node *sitter.Node) {
 		},
 	})
 	propIdx := len(w.out) - 1
+	applyAttributes(&w.out[propIdx], modifiers, w.src)
 	if doc := swiftDoc(node, w.src); doc != "" {
 		facts.SetDoc(&w.out[propIdx], doc)
 	}
@@ -1244,7 +1310,10 @@ func (w *astWalker) handlePropertyInjection(node *sitter.Node, iosComponent stri
 // RelInjects edge on the enclosing type (Swift constructor injection needs no
 // annotation), and the body is walked for construction calls.
 func (w *astWalker) handleInit(node *sitter.Node) {
-	if restore := w.pushExtensionInit(node); restore != nil {
+	labels := parameterLabels(node, w.src)
+	inExtension := false
+	if restore := w.pushExtensionInit(node, labels); restore != nil {
+		inExtension = true
 		defer restore()
 	}
 	w.noteTypeUsesIn(node)
@@ -1262,12 +1331,67 @@ func (w *astWalker) handleInit(node *sitter.Node) {
 		}
 	}
 	if body := findChildByKind(node, "function_body"); body != nil {
+		// The init is a member of its own, Type.init(labels:), and owns the calls its
+		// body makes; the type keeps the types its parameters inject.
+		if !inExtension {
+			if idx := w.typeInitFact(node, labels); idx >= 0 {
+				w.pushOwner(idx)
+				defer w.popOwner()
+			}
+		}
 		// A call on a parameter binds through its stated type, as in a method.
 		savedLocals := w.localTypes
+		defer w.pushGenerics(node)()
 		w.bindParameters(node)
 		w.walkForCalls(body)
 		w.localTypes = savedLocals
 	}
+}
+
+// initName is an initializer's name by its argument labels, as Swift writes it:
+// init(), init(value:), init(_:count:).
+func initName(labels []string) string {
+	var b strings.Builder
+	b.WriteString("init(")
+	for _, l := range labels {
+		b.WriteString(l)
+		b.WriteByte(':')
+	}
+	b.WriteByte(')')
+	return b.String()
+}
+
+// isInitName reports an initializer's short name, with or without its labels.
+func isInitName(short string) bool {
+	return short == "init" || strings.HasPrefix(short, "init(")
+}
+
+// typeInitFact emits the method fact of an init declared in a type's body and
+// returns its index, or -1 when no type owns node.
+func (w *astWalker) typeInitFact(node *sitter.Node, labels []string) int {
+	enclosing := w.enclosingType()
+	if w.currentOwner() < 0 || enclosing == "" {
+		return -1
+	}
+	modifiers := findChildByKind(node, "modifiers")
+	defer func() { applyAttributes(&w.out[len(w.out)-1], modifiers, w.src) }()
+	w.out = append(w.out, facts.Fact{
+		Kind:    facts.KindSymbol,
+		Name:    w.dir + "." + w.qualify(initName(labels)),
+		File:    w.relFile,
+		Line:    int(node.StartPosition().Row) + 1,
+		EndLine: tsutil.EndLine(node),
+		Props: map[string]any{
+			"symbol_kind": facts.SymbolMethod,
+			"exported":    w.exportedFor(modifiers),
+			"language":    "swift",
+			"receiver":    enclosing,
+		},
+		Relations: []facts.Relation{
+			{Kind: facts.RelDeclares, Target: w.dir},
+		},
+	})
+	return len(w.out) - 1
 }
 
 func (w *astWalker) handleTypeAlias(node *sitter.Node) {
@@ -1432,12 +1556,17 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 				w.metrics.ioDirect = true
 			}
 			switch {
+			case isNav && w.noteInitDelegation(callee, node):
+				// self.init(…), super.init(…), Type.init(…)
 			case name == "":
 				// unresolved
 			case !isNav:
 				if isCapitalized(name) {
 					if !isSystemType(name) {
 						w.addOwnerEdge(facts.RelInstantiates, name)
+						// The init the construction runs, bound once the type is
+						// (resolveInitCalls).
+						w.addOwnerEdge(facts.RelCalls, name+"."+initName(callArgumentLabels(node, w.src)))
 					} else {
 						// `State()`, `Error(code:)`: a project type of a framework
 						// type's name is bound only where the file sees it (typeuses.go).
@@ -1792,7 +1921,7 @@ func firstTypeNode(node *sitter.Node) *sitter.Node {
 		c := node.Child(i)
 		switch kindOf(c) {
 		case "user_type", "type_identifier", "optional_type", "array_type",
-			"dictionary_type", "opaque_type":
+			"dictionary_type", "opaque_type", "existential_type":
 			return c
 		}
 	}
@@ -1810,7 +1939,8 @@ func parameterTypeNode(param *sitter.Node) *sitter.Node {
 	for i := uint(0); i < uint(param.ChildCount()); i++ {
 		c := param.Child(i)
 		switch kindOf(c) {
-		case "user_type", "optional_type", "array_type", "dictionary_type", "type_identifier":
+		case "user_type", "optional_type", "array_type", "dictionary_type", "type_identifier",
+			"opaque_type", "existential_type":
 			last = c
 		}
 	}

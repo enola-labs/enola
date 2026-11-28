@@ -1511,10 +1511,17 @@ func sortedUnique(names []string) []string {
 // It performs a reverse BFS and groups results by depth.
 // If includeForward is true, it also includes what the target depends on.
 func (g *Graph) ImpactSet(target string, maxDepth, maxNodes int, includeForward bool) ImpactResult {
+	return g.ImpactSetDispatching(target, maxDepth, maxNodes, includeForward, nil)
+}
+
+// ImpactSetDispatching is ImpactSet that also crosses interfaces: dispatch maps an
+// implementing method to the interface methods it implements, so a call made
+// through the interface counts as a dependent of the implementation it may run.
+func (g *Graph) ImpactSetDispatching(target string, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
 	// Reverse traversal: who depends on target? When the target is a type, seed
 	// from its methods (via has_method) and constructor too, so callers that
 	// reference the type through those — not the bare type node — are included.
-	return g.impactFrom(target, g.impactSeeds(target), []string{target}, maxDepth, maxNodes, includeForward)
+	return g.impactFrom(target, g.impactSeeds(target), []string{target}, maxDepth, maxNodes, includeForward, dispatch)
 }
 
 // ImpactSetOf is ImpactSet for a target that is several nodes at once and no node
@@ -1522,6 +1529,12 @@ func (g *Graph) ImpactSet(target string, maxDepth, maxNodes int, includeForward 
 // target of its own would be, so a type declared there brings its methods along.
 // Dependents among the names themselves are not dependents of the file.
 func (g *Graph) ImpactSetOf(target string, names []string, maxDepth, maxNodes int, includeForward bool) ImpactResult {
+	return g.ImpactSetOfDispatching(target, names, maxDepth, maxNodes, includeForward, nil)
+}
+
+// ImpactSetOfDispatching is ImpactSetOf that also crosses interfaces, as
+// ImpactSetDispatching does.
+func (g *Graph) ImpactSetOfDispatching(target string, names []string, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
 	seen := make(map[string]struct{}, len(names))
 	var seeds []string
 	for _, name := range names {
@@ -1535,11 +1548,11 @@ func (g *Graph) ImpactSetOf(target string, names []string, maxDepth, maxNodes in
 	if len(seeds) == 0 {
 		seeds = []string{target}
 	}
-	return g.impactFrom(target, seeds, seeds, maxDepth, maxNodes, includeForward)
+	return g.impactFrom(target, seeds, seeds, maxDepth, maxNodes, includeForward, dispatch)
 }
 
 // impactFrom walks back from seeds, and forward from forwardFrom when asked to.
-func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth, maxNodes int, includeForward bool) ImpactResult {
+func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
 	if maxDepth <= 0 {
 		maxDepth = 3
 	}
@@ -1553,14 +1566,14 @@ func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth,
 		maxNodes = 500
 	}
 
-	rev := g.traverseFrom(seeds, "reverse", nil, nil, maxDepth, maxNodes, nil)
+	rev := g.traverseFrom(seeds, "reverse", nil, nil, maxDepth, maxNodes, dispatch)
 
 	// max_nodes caps rev.Nodes, so len(rev.Nodes) is not the dependent count.
 	// (The cap bounds the returned set only — the BFS itself walks the full
 	// reachable set, so rev.Stats.NodesVisited/MaxDepthReached do describe the
 	// graph.) Count with a cheap count-only pass that excludes the seeds
 	// themselves, so the summary is accurate even when the display is truncated.
-	totalDependents, tally := g.reachableTally(seeds, maxDepth)
+	totalDependents, tally := g.reachableTally(seeds, maxDepth, dispatch)
 
 	result := ImpactResult{
 		Target:          target,
@@ -2662,7 +2675,7 @@ func (g *Graph) ReverseReach(seeds, relKinds []string, maxDepth, maxNodes int) (
 
 // reachableTally walks back from seeds as reachableCount does and counts each
 // dependent by depth, kind, repository and area.
-func (g *Graph) reachableTally(seeds []string, maxDepth int) (int, *ImpactTally) {
+func (g *Graph) reachableTally(seeds []string, maxDepth int, dispatch map[string][]string) (int, *ImpactTally) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if maxDepth <= 0 {
@@ -2691,6 +2704,13 @@ func (g *Graph) reachableTally(seeds []string, maxDepth int) (int, *ImpactTally)
 			continue
 		}
 		tgts, _ := g.adjOf(item.id, true)
+		// A call through an interface reaches an implementation from the interface
+		// method, as the walk above crosses it.
+		for _, other := range dispatch[g.names[item.id]] {
+			if tid, ok := g.lookup(other); ok {
+				tgts = append(tgts[:len(tgts):len(tgts)], tid)
+			}
+		}
 		for _, tid := range tgts {
 			if _, seen := visited[tid]; seen {
 				continue

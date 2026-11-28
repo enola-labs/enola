@@ -125,9 +125,9 @@ func (w *astWalker) notePropertyType(f *facts.Fact, prop *sitter.Node) {
 }
 
 // noteImplicitCall records the implicit member call `.member(...)` at call.
-// `.init(...)` constructs the inferred type, which needs no method.
+// `.init(...)` constructs the inferred type and runs one of its inits.
 func (w *astWalker) noteImplicitCall(member string, call *sitter.Node) {
-	if member == "" || member == "init" || isCapitalized(member) {
+	if member == "" || isCapitalized(member) {
 		return
 	}
 	idx := w.currentOwner()
@@ -347,6 +347,13 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 			f.DelProp(propParamTypes)
 		}
 	}
+	inits := map[string][]string{} // qualified type -> its init facts
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind == facts.KindSymbol && f.PropString("symbol_kind") == facts.SymbolMethod && isInitName(lastDotComponent(f.Name)) {
+			inits[ownerOf(f.Name)] = append(inits[ownerOf(f.Name)], f.Name)
+		}
+	}
 	for i := range allFacts {
 		f := &allFacts[i]
 		notes, ok := f.PropAny(propImplicitCalls).([]swiftImplicitCall)
@@ -356,6 +363,10 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 		f.DelProp(propImplicitCalls)
 		methods := index.forFile(f.File).methods
 		for _, n := range notes {
+			if n.member == "init" {
+				bindImplicitInit(f, n, propTypes, paramTypes, inits)
+				continue
+			}
 			typ := n.typ
 			switch {
 			case typ != "":
@@ -384,6 +395,40 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 			}
 			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: cands[0]})
 		}
+	}
+}
+
+// bindImplicitInit binds `.init(…)` to an init of the type its context states: the
+// one type of that name declaring inits, its init of the call's labels, else its
+// only init. It instantiates the type too.
+func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes map[string]map[string]bool, inits map[string][]string) {
+	typ := n.typ
+	switch {
+	case typ != "":
+	case n.prop != "":
+		typ = onlyType(propTypes[n.prop])
+	case n.fn != "":
+		typ = onlyType(paramTypes[n.fn+" "+n.label])
+	}
+	owner := initOwnerNamed(inits, typ)
+	if owner == "" {
+		return
+	}
+	target := ""
+	switch cands := inits[owner]; {
+	case slices.Contains(cands, owner+"."+initName(n.labels)):
+		target = owner + "." + initName(n.labels)
+	case len(cands) == 1:
+		target = cands[0]
+	}
+	if target == "" || target == f.Name {
+		return
+	}
+	if !f.HasRelation(facts.RelInstantiates, owner) {
+		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelInstantiates, Target: owner})
+	}
+	if !f.HasRelation(facts.RelCalls, target) {
+		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: target})
 	}
 }
 

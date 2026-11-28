@@ -190,6 +190,8 @@ func TestDefaultIgnores_NestedHeavyDirsExcluded(t *testing.T) {
 		"sub/app/tmp/cache/x.rb",
 		"public/assets/app-abc123.js",
 		"packages/ui/vendor/lib.js",
+		".build/arm64-apple-macosx/debug/LibPackageTests.derived/runner.swift",
+		"Packages/Core/.build/checkouts/dep/Sources/Dep/Dep.swift",
 	} {
 		if !match(p) {
 			t.Errorf("nested heavy path %q escaped the default ignores — a monorepo sub-app's dependency tree would enter the graph", p)

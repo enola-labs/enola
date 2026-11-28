@@ -52,6 +52,11 @@ const (
 	// recall is partial by design: a supertype-name match would decide dead-code output
 	// on a bare name match, which is not the same kind of fact.
 	propOverride = "override"
+	// propRequirement: a Swift protocol's requirement, a method with no body. It is
+	// a contract its conforming types implement, reached through generics and
+	// conformances the graph does not all record, and not deletable on its own, so
+	// it is judged as an override is.
+	propRequirement = "requirement"
 	// propDIProvider: symbol fact (Kotlin) → a Dagger/Hilt @Provides/@Binds method,
 	// invoked reflectively by the DI container, never by name.
 	propDIProvider = "di_provider"
@@ -819,7 +824,7 @@ func isExcluded(sym symInput, opts options) bool {
 		}
 	}
 	if !opts.IncludeEntrypoints {
-		if bn == "main" || bn == "init" || sym.MainHolder {
+		if bn == "main" || bn == "init" || strings.HasPrefix(bn, "init(") || sym.MainHolder {
 			return true
 		}
 		// Framework/DI entry points (Kotlin `override` callbacks — Android lifecycle,
@@ -1345,7 +1350,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if exp, ok := f.PropAny(propExported).(bool); ok && exp {
 			si.Exported = true
 		}
-		if ov, ok := f.PropAny(propOverride).(bool); ok && ov {
+		if ov, ok := f.PropAny(propOverride).(bool); ok && ov || f.PropBool(propRequirement) {
 			si.Override = true
 		}
 		if di, ok := f.PropAny(propDIProvider).(bool); ok && di {
@@ -1463,6 +1468,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 
 	for name := range swiftNested {
 		if si := byName[name]; si != nil {
+			si.QualifiedOnly = true
+		}
+	}
+	// A Swift init named by its labels, Type.init(from:), is called through its
+	// type, and every call the extractor binds names it in full: by its bare name it
+	// would take another type's init(from:) for its own.
+	for name, si := range byName {
+		if si.Language == "swift" && strings.HasPrefix(bareName(name), "init(") {
 			si.QualifiedOnly = true
 		}
 	}

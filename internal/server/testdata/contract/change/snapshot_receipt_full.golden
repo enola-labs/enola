@@ -53,6 +53,7 @@
     "mixin-owner",
     "inherited-calls",
     "kmp-swift",
+    "swift-c",
     "framework-roots",
     "module-edges",
     "workload-source",

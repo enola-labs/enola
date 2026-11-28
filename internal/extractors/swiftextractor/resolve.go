@@ -16,11 +16,16 @@ import (
 // collapses. SPM target module facts carry Props["spm_target"] and are named by
 // their Sources directory, so this pass maps a bare import name to that dir and
 // classifies the rest as stdlib (Apple system frameworks) or external.
-func resolveImports(allFacts []facts.Fact) {
+func resolveImports(allFacts []facts.Fact, spmRoots map[string]string) {
 	// Module name -> module dir, keyed by the target's importable name. Swift
 	// `import X` names an SPM target (spm_target) or an XcodeGen framework target
-	// (xcode_target); both map back to the module's Sources directory.
-	spmDir := make(map[string]string)
+	// (xcode_target); both map back to the module's Sources directory. spmRoots
+	// holds every manifest target, a C target's included: its module fact comes
+	// from the C/C++ extractor, not from these facts.
+	spmDir := make(map[string]string, len(spmRoots))
+	for name, dir := range spmRoots {
+		spmDir[name] = dir
+	}
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindModule {

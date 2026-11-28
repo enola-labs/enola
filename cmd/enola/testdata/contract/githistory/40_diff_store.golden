@@ -1,7 +1,7 @@
 $ enola diff --store ../store HEAD~1..HEAD .
 exit: 0
 --- stdout
-# 7544096..c9a16f8 · <TIME> → <TIME> · left from local, right from local
+# 3f99cb7..6688819 · <TIME> → <TIME> · left from local, right from local
 
 # Architecture diff
 

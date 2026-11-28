@@ -46,14 +46,14 @@ final class Store {
 }
 `,
 	})
-	if calls := swCalls(t, ff, "Sources/App.Params.init"); !slices.Contains(calls, "Sources/App.parseA") {
+	if calls := swCalls(t, ff, "Sources/App.Params.init(from:)"); !slices.Contains(calls, "Sources/App.parseA") {
 		t.Errorf("Params.init calls %v, want parseA", calls)
 	}
-	if calls := swCalls(t, ff, "Sources/App.String.init"); !slices.Contains(calls, "Sources/App.parseB") {
+	if calls := swCalls(t, ff, "Sources/App.String.init(html:)"); !slices.Contains(calls, "Sources/App.parseB") {
 		t.Errorf("String.init calls %v, want parseB", calls)
 	}
 	for _, f := range ff {
-		if f.Name == "Sources/App.Params.init" && f.HasRelation(facts.RelInjects, "Sources/App.Badge") {
+		if f.Name == "Sources/App.Params.init(badge:)" && f.HasRelation(facts.RelInjects, "Sources/App.Badge") {
 			t.Errorf("Params.init injects the module's Badge for a parameter typed Query.Node.Badge")
 		}
 	}
@@ -64,7 +64,7 @@ final class Store {
 		}
 	}
 	for _, f := range ff {
-		if f.Name != "Sources/App.Params.init" {
+		if f.Name != "Sources/App.Params.init(from:)" {
 			continue
 		}
 		if sk, _ := f.PropAny("symbol_kind").(string); sk != facts.SymbolMethod {
@@ -104,7 +104,7 @@ extension Params: Decodable {
 }
 `,
 	})
-	calls := swCalls(t, ff, "Sources/App.Params.init")
+	calls := swCalls(t, ff, "Sources/App.Params.init(from:)")
 	if slices.Contains(calls, "Sources/App.Category.decode") || slices.Contains(calls, "decode") {
 		t.Errorf("Params.init calls %v: values.decode is not Category.decode", calls)
 	}

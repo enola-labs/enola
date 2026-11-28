@@ -4256,7 +4256,45 @@ import (
 // v760: Swift: a call on a value of a type the repository does not declare binds
 // no member of a protocol the repository declares unless the repository makes that
 // type conform to it, as a call on the type itself does since v755.
-const cacheVersion = "v760"
+// v761: SwiftPM: a C target is one module, its include/ directory folded in, so a
+// function its header declares and its .c file defines is one symbol, and the
+// module carries spm_target; the Swift extractor emits no second module for it. A
+// plugin target lives in Plugins/<name>. An import a manifest also declares is one
+// dependency, and a declared dependency no file imports is marked declared_only.
+// v762: Swift: a bare call to a free function another target declares binds to it
+// when the file's module sees that target through its imports (re-exports
+// included), and only when one visible target declares the name; calls_in_loop
+// follows.
+// v763: Swift: a protocol's function requirement is a method symbol
+// (requirement=true, receiver the protocol) unless a protocol extension implements
+// it by default; a call on a value typed by the protocol (plain, some, any,
+// optional) binds to the one production conformer's method as before, and to the
+// requirement when none or several qualify. Requirements are no candidates for a
+// bare call by name, and dead-code analysis judges them as overrides.
+// v764: Swift: an implements edge to a protocol or class the repository declares
+// names its declaration (the one the file sees), so the graph crosses from a
+// protocol to its conforming types; a framework supertype stays as written.
+// v765: Swift: every init is a method symbol named by its argument labels,
+// Type.init(value:) (an extension's included, which was Type.init), owning its
+// body's calls; a construction calls the init its labels name, or the type's only
+// init. Dead-code analysis matches such an init by its full name only.
+// v766: Swift: @inlinable, @usableFromInline (with abi_public), @inline(__always|
+// never), @_alwaysEmitIntoClient, @frozen and @_specialize's where clauses are
+// props of the declaration they are written on.
+// v767: Swift: without a project.yml, the targets of the repository's Xcode
+// projects (project.pbxproj, and those a workspace names) are read: product type,
+// source files and synchronized folders, target and package dependencies, module
+// name. A target on a SwiftPM target's folder, and a test bundle with no indexed
+// source, are left to what they were.
+// v768: Swift: a value typed by a generic parameter is a value of its constraint
+// (`<T: Store>`, a composition's first protocol, `where T: Store`, the function's
+// or the enclosing type's), so a call on it binds as one on the protocol.
+// v769: Swift: self.init, super.init, Type.init (instantiating the type) and an
+// implicit .init whose type the context states call the init they delegate to.
+// v770: C/C++: a directory a SwiftPM target's sources: or exclude: leaves out is not
+// folded into the target's module. Swift: an Objective-C SwiftPM target the C/C++
+// extractor reads nothing of keeps its module.
+const cacheVersion = "v770"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

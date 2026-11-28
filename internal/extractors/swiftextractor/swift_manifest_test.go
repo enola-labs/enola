@@ -187,7 +187,7 @@ func TestManifestSkipsDependenciesOfAnUnindexedTestTarget(t *testing.T) {
 	const manifestRel = "Packages/Mods/Package.swift"
 	run := func(dirToFile map[string]string) map[string]string {
 		got := map[string]string{}
-		for _, f := range parsePackageManifest([]byte(sampleManifest), manifestRel, dirToFile) {
+		for _, f := range parsePackageManifest([]byte(sampleManifest), manifestRel, dirToFile, nil) {
 			if f.Kind == facts.KindDependency {
 				got[f.Name] = f.File
 			}
@@ -252,7 +252,7 @@ let package = Package(
 	}
 
 	modules := map[string]string{}
-	for _, f := range parsePackageManifest([]byte(manifest), manifestRel, nil) {
+	for _, f := range parsePackageManifest([]byte(manifest), manifestRel, nil, nil) {
 		if f.Kind == facts.KindModule {
 			modules[f.Props["spm_target"].(string)] = f.Name
 		}
@@ -348,7 +348,7 @@ other.targets.append(.target(name: "NotOurs"))
 	modules := map[string]facts.Fact{}
 	deps := map[string]string{}
 	dirToFile := map[string]string{"Tests/ServerTests": "Tests/ServerTests/ServerTests.swift"}
-	for _, f := range parsePackageManifest([]byte(manifest), manifestRel, dirToFile) {
+	for _, f := range parsePackageManifest([]byte(manifest), manifestRel, dirToFile, nil) {
 		switch f.Kind {
 		case facts.KindModule:
 			modules[f.Props["spm_target"].(string)] = f

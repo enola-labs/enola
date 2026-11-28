@@ -106,6 +106,12 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	if xerr != nil {
 		log.Printf("[swift-extractor] project.yml parse error: %v", xerr)
 	}
+	fromPBXProj := false
+	if xp == nil {
+		// No XcodeGen spec: the targets of the Xcode projects themselves (pbxproj.go).
+		xp = parseXcodeProjects(repoPath)
+		fromPBXProj = xp != nil
+	}
 	spmRoots := map[string]string{}
 	for _, relFile := range manifestFiles {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
@@ -115,6 +121,9 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		for name, dir := range manifestTargetRoots(src, relFile) {
 			spmRoots[name] = dir
 		}
+	}
+	if fromPBXProj {
+		dropSPMTargets(xp, spmRoots)
 	}
 	resolver := buildModuleResolver(xp, spmRoots)
 	// One read of every Swift source, for what the per-file walk needs from the whole
@@ -179,6 +188,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		// and methods and functions so member calls bind.
 		index.add(relFile, dir, fileFacts)
 	}
+	allFacts = dropRequirementsWithDefaults(allFacts)
 
 	// Some endpoint idioms supply part of the request (verb, or the path itself) at
 	// each instantiation site, so the per-file walk cannot resolve them. Index them
@@ -193,6 +203,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// dependency graph, and (by rerouting) keep the manifest's own `let package`
 	// binding and `import PackageDescription` out of the symbol/dependency facts.
 	manifestModules := make(map[string]bool)
+	cTargets := cFamilyTargets(repoPath, spmRoots, dirToFile)
 	for _, relFile := range manifestFiles {
 		absFile := filepath.Join(repoPath, relFile)
 		src, err := os.ReadFile(absFile)
@@ -200,7 +211,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 			log.Printf("[swift-extractor] error reading %s: %v", relFile, err)
 			continue
 		}
-		mf := parsePackageManifest(src, relFile, dirToFile)
+		mf := parsePackageManifest(src, relFile, dirToFile, cTargets)
 		allFacts = append(allFacts, mf...)
 		for _, f := range mf {
 			if f.Kind == facts.KindModule {
@@ -214,6 +225,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	vis := newSwiftTypeVisibility(allFacts, resolver.targetIdentity, moduleForFile)
 	named := newSwiftNamedTypes(allFacts, moduleForFile)
 	canonicalizeTargets(allFacts, index, vis, named)
+	resolveInitCalls(allFacts)
 	nameAssociatedTypeWitnesses(allFacts, vis, named)
 	markSynthesizedCodingKeys(allFacts)
 
@@ -225,6 +237,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	resolveTypedCalls(allFacts, hier, index, pre.declared)
 	resolveImplicitCalls(allFacts, index)
 	resolveMethodCalls(allFacts, index)
+	resolveFreeFunctionCalls(allFacts, index, vis)
 
 	// Resolve dangling inherited-method calls (a subclass calling a base-class or
 	// protocol-extension method) to the declaring ancestor's method fact, so class /
@@ -246,6 +259,9 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	computePerformsIO(allFacts, index.all.methods, index.all.funcs)
 
 	// Emit XcodeGen target module facts + declared inter-target dependency edges.
+	if fromPBXProj {
+		dropUnindexedTestTargets(xp, resolver, dirToFile)
+	}
 	allFacts = append(allFacts, emitXcodeGenFacts(resolver, xp, spmRoots, dirToFile)...)
 	allFacts = append(allFacts, conventionTargetFacts(layoutTargets, declaredTargets)...)
 
@@ -361,11 +377,13 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 
 	// Resolve bare `import X` targets to SPM/XcodeGen target module dirs and
 	// classify stdlib/external, now that all module facts exist.
-	resolveImports(allFacts)
+	resolveImports(allFacts, spmRoots)
+	allFacts = mergeDeclaredImports(allFacts)
 
 	// Members of constrained extensions take their file-qualified names, now that
 	// every edge to them is bound (constrainedext.go).
 	fileQualifyConstrainedMembers(allFacts)
+	canonicalizeConformances(allFacts, index, vis, named)
 
 	return allFacts, nil
 }
@@ -923,6 +941,8 @@ type swiftHierarchy struct {
 	// conformers lists, per protocol or class, the types outside test sources that
 	// name it as a supertype.
 	conformers map[string][]string
+	// requirements holds the qualified names of protocol requirements (requirements.go).
+	requirements map[string]bool
 }
 
 // newSwiftHierarchy indexes allFacts, or with prodOnly the facts outside test
@@ -934,6 +954,7 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 		methodByType: make(map[string]map[string][]string),
 		typeNames:    make(map[string][]string),
 		conformers:   make(map[string][]string),
+		requirements: make(map[string]bool),
 	}
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -958,8 +979,11 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 			}
 		case facts.SymbolMethod:
 			recv, _ := f.PropAny("receiver").(string)
-			if recv == "" || lastDotComponent(f.Name) == "init" { // an extension's init (memberbodies.go)
+			if recv == "" || isInitName(lastDotComponent(f.Name)) { // an init (memberbodies.go)
 				continue
+			}
+			if f.PropBool(propRequirement) {
+				h.requirements[f.Name] = true
 			}
 			t := lastDotComponent(recv)
 			if h.methodByType[t] == nil {
@@ -986,19 +1010,26 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 // `apiService: EntitlementAPIServiceInterface` a repository holds is the one
 // EntitlementAPIService, whatever mocks the tests add.
 func (h *swiftHierarchy) resolve(typ, short, from string) string {
-	if q := h.resolveUp(typ, short, from); q != "" {
-		return q
+	up := h.resolveUp(typ, short, from)
+	if up != "" && !h.requirements[up] {
+		return up
 	}
+	// A protocol's requirement runs its conforming type's implementation: the one
+	// type outside the tests that conforms and declares the method is what the call
+	// reaches. Several, or none that declares it, leave the requirement itself.
 	found := ""
 	for _, c := range h.conformers[typ] {
-		if q := h.resolveUp(c, short, from); q != "" && q != found {
+		if q := h.resolveUp(c, short, from); q != "" && q != found && !h.requirements[q] {
 			if found != "" {
-				return ""
+				return up
 			}
 			found = q
 		}
 	}
-	return found
+	if found != "" {
+		return found
+	}
+	return up
 }
 
 // inheritedSpelling returns a call of short on typ spelled through typ's own

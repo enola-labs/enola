@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -101,37 +102,7 @@ func (e *CppExtractor) Detect(repoPath string) (bool, error) {
 // receipt said so all along — "claimed by cpp, which did not run this snapshot" —
 // which is how the miss was sized rather than guessed at.
 func (e *CppExtractor) DetectFiles(_ string, files []string) (bool, error) {
-	hasCSource := false
-	hasCppSource := false
-	hasBuildFile := false
-	hasHeader := false
-
-	for _, rel := range files {
-		// Build output holds generated and copied sources. The old shallow walk could
-		// not reach most of it and so never had to say this; a full name set does.
-		if detectnames.HasAnySegment(rel, "build", "out", "cmake-build-debug", "cmake-build-release") {
-			continue
-		}
-		name := detectnames.Base(rel)
-		switch {
-		case isCFile(name):
-			hasCSource = true
-		case isUnambiguousCppExt(name):
-			hasCppSource = true
-		case isHeaderExt(name):
-			hasHeader = true
-		case name == "CMakeLists.txt" || name == "Makefile" ||
-			name == "meson.build" || strings.HasSuffix(name, ".vcxproj"):
-			hasBuildFile = true
-		}
-		if hasCSource || hasCppSource {
-			// An unambiguous source settles it; the build-file arm cannot change the
-			// answer once either is true.
-			return true, nil
-		}
-	}
-
-	return hasBuildFile && hasHeader, nil
+	return cfamily.Detect(files), nil
 }
 
 // Extract parses C++ files with tree-sitter and emits architectural facts.
@@ -310,7 +281,8 @@ func (e *CppExtractor) extract(ctx context.Context, repoPath string, files, test
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
 
-	return append(allFacts, testRefs...), nil
+	// A SwiftPM C target is one module, its include/ directory included.
+	return foldSPMTargets(append(allFacts, testRefs...), spmCTargets(repoPath, cppFiles)), nil
 }
 
 // dedupeSymbols merges duplicate symbol facts that share a canonical name — most
@@ -1056,7 +1028,7 @@ func indexFunctionNames(allFacts []facts.Fact) functionNames {
 	sourceStatics := map[string]bool{}
 	for i := range allFacts {
 		f := &allFacts[i]
-		if name, internal := splitInternal(f.Name); internal && f.Kind == facts.KindSymbol && !isHeaderExt(f.File) {
+		if name, internal := splitInternal(f.Name); internal && f.Kind == facts.KindSymbol && !cfamily.IsHeader(f.File) {
 			if sk := f.PropString("symbol_kind"); sk == facts.SymbolFunc || sk == facts.SymbolMethod {
 				sourceStatics[lastScopeComponent(name)] = true
 			}
@@ -1074,7 +1046,7 @@ func indexFunctionNames(allFacts []facts.Fact) functionNames {
 		// An internal declaration is found by the name it qualifies, and only a
 		// header's, which every file including it sees.
 		name, internal := splitInternal(f.Name)
-		if internal && !isHeaderExt(f.File) {
+		if internal && !cfamily.IsHeader(f.File) {
 			continue
 		}
 		short := lastScopeComponent(name)
@@ -1153,7 +1125,7 @@ type headerPathIndex map[string]string
 func buildHeaderPathIndex(files []string) headerPathIndex {
 	index := headerPathIndex{}
 	for _, file := range files {
-		if !isHeaderExt(file) {
+		if !cfamily.IsHeader(file) {
 			continue
 		}
 		for suffix := path.Clean(filepath.ToSlash(file)); suffix != "."; {
@@ -1173,7 +1145,7 @@ func buildHeaderPathIndex(files []string) headerPathIndex {
 func buildHeaderDirIndex(files []string) map[string][]string {
 	out := map[string][]string{}
 	for _, file := range files {
-		if !isHeaderExt(file) {
+		if !cfamily.IsHeader(file) {
 			continue
 		}
 		base, dir := path.Base(filepath.ToSlash(file)), factpath.Dir(file)
@@ -1226,40 +1198,14 @@ func cutFactDir(name string) (dir, scoped string, ok bool) {
 
 // --- file extension helpers ---
 
-// isUnambiguousCppExt reports whether a filename has a C++-only source extension.
-func isUnambiguousCppExt(name string) bool {
-	if filepath.Ext(name) == ".C" { // ".C" (capital) is C++ by convention
-		return true
-	}
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hxx", ".hh", ".h++", ".inl", ".ipp", ".tpp":
-		return true
-	}
-	return false
-}
-
-// isHeaderExt reports whether a filename is a (possibly C) header.
-func isHeaderExt(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".h", ".hpp", ".hxx", ".hh", ".h++", ".inl", ".ipp", ".tpp":
-		return true
-	}
-	return false
-}
-
-// isCFile reports whether a filename is a pure-C source (.c).
-func isCFile(name string) bool {
-	return strings.ToLower(filepath.Ext(name)) == ".c"
-}
-
 // parsedLanguage reports which grammar should parse a file, or "" if the file is
 // not a C/C++ source the extractor handles. hdrLang maps a directory to the
 // language attributed to its bare .h headers (see buildHeaderLangIndex).
 func parsedLanguage(path string, hdrLang map[string]string) string {
-	if isCFile(path) {
+	if cfamily.IsC(path) {
 		return langC
 	}
-	if isUnambiguousCppExt(path) {
+	if cfamily.IsCpp(path) {
 		return langCpp
 	}
 	if strings.ToLower(filepath.Ext(path)) == ".h" {
@@ -1283,7 +1229,7 @@ func buildHeaderLangIndex(files []string) map[string]string {
 	// Directories that directly contain an unambiguous C++ source.
 	cppDirs := make(map[string]bool)
 	for _, f := range files {
-		if isUnambiguousCppExt(f) {
+		if cfamily.IsCpp(f) {
 			cppDirs[factpath.Dir(f)] = true
 		}
 	}
@@ -1317,7 +1263,7 @@ func buildHeaderLangIndex(files []string) map[string]string {
 // always claimed). Over-claiming only narrows what counts as shared config and
 // never under-invalidates the cache.
 func (e *CppExtractor) OwnsFile(relFile string) bool {
-	if isUnambiguousCppExt(relFile) || isCFile(relFile) {
+	if cfamily.IsCpp(relFile) || cfamily.IsC(relFile) {
 		return true
 	}
 	return strings.ToLower(filepath.Ext(relFile)) == ".h"

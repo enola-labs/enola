@@ -368,3 +368,41 @@ func TestAnalyze_PackageListsImportersNotItsOwnSymbols(t *testing.T) {
 		}
 	}
 }
+
+// A call through an interface reaches every implementation: the callers of the
+// interface method are dependents of each implementing method, in the listing and
+// in the count alike.
+func TestAnalyze_ImplementationReachesCallersThroughTheInterface(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "lib.Store", File: "lib/store.swift",
+			Props: map[string]any{"symbol_kind": facts.SymbolInterface}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "lib.Store.flush", File: "lib/store.swift",
+			Props: map[string]any{"symbol_kind": facts.SymbolMethod, "receiver": "Store"}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "lib.DiskStore", File: "lib/disk.swift",
+			Props:     map[string]any{"symbol_kind": facts.SymbolStruct},
+			Relations: []facts.Relation{{Kind: facts.RelImplements, Target: "lib.Store"}}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "lib.DiskStore.flush", File: "lib/disk.swift",
+			Props: map[string]any{"symbol_kind": facts.SymbolMethod, "receiver": "DiskStore"}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app.flushAny", File: "app/run.swift",
+			Props:     map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "lib.Store.flush"}}},
+	)
+	s.BuildGraph()
+	report, err := Analyze(resolve.Resolver{Store: s}, Request{Target: "lib.DiskStore.flush"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, nodes := range report.ByDepth {
+		for _, n := range nodes {
+			names = append(names, n.Name)
+		}
+	}
+	if !slices.Contains(names, "app.flushAny") {
+		t.Errorf("dependents %v miss the caller through the interface", names)
+	}
+	if report.TotalDependents < len(names) {
+		t.Errorf("count %d below the %d listed", report.TotalDependents, len(names))
+	}
+}

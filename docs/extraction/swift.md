@@ -12,15 +12,24 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | You write | enola stores | Kind |
 |---|---|---|
 | an SPM target | a module with `spm_package`, `spm_target`, `module_role` | `module` |
+| an SPM C target | one module with `language=c` and `spm_target`, its `include/` folded in | `module` |
+| an Xcode framework target | a module with `xcode_target`, `xcode_type`, `module_role` | `module` |
 | an Xcode app target | **several** modules, one per source directory | `module` |
 | `class`, `struct`, `enum`, `protocol` | a symbol with `symbol_kind`, `final`, `enum` | `symbol` |
 | a method | a symbol with `receiver`, `async`, `override` | `symbol` |
+| a protocol's function requirement | a method symbol with `requirement=true`, `receiver` the protocol | `symbol` |
+| `init(value:)` | a method symbol `Type.init(value:)` | `symbol` |
+| `Box(value: 1)` | `instantiates` the type and `calls` the init its labels name | relations |
+| `compute()` declared in an imported target | `calls` that target's function | relation |
+| a C function called from Swift | `calls` the function in the imported C target | relation |
+| `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
 | a method that calls itself | `recursive_self=true` | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |
 | a method that only *calls* one that does I/O | `performs_io=true`, transitively | props |
 | `#if DEBUG` around a declaration | `conditional=true` | props |
 | a `TargetType`-style endpoint enum | one client route per case, at the composed path | `route` |
 | `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it | `dependency` |
+| a dependency `Package.swift` declares and no file of the target imports | the same, with `declared_only=true` | `dependency` |
 
 ## Modules — SPM targets and the Xcode app-target problem
 
@@ -34,12 +43,31 @@ dependency Tests/CoreKitTests -> ./Sources/CoreKit
 `module_role` separates production from test targets, so a test target's imports do not
 count as production coupling.
 
+An `import` that `Package.swift` also declares is one dependency fact, filed at the import.
+A dependency the manifest declares and no file of the target imports is kept, since the
+build still orders and links the targets, and carries `declared_only=true`. The graph
+derives a dependency's source module from its file, so such a fact is filed in a source
+file of the depending target; `manifest` names where it is declared.
+
+A **C target** is one module, `language=c` with `spm_target`: its `include/` directory is
+the module's interface, not a module of its own, so a function its header declares and its
+`.c` file defines is one symbol. A **plugin** target lives in `Plugins/<name>`.
+
 An **Xcode app target** is the awkward case: a whole iOS app is often one target, which
 would collapse the entire application into a single module and make every architectural
 question about it unanswerable. App and app-extension targets declared in an XcodeGen
 project are therefore subdivided into **one module per source directory**, with
 intra-target type references contributing coupling between them. Frameworks and SPM
 packages stay whole, because there the target boundary is already the architecture.
+
+Targets are read from an XcodeGen `project.yml` when there is one, and otherwise from the
+Xcode projects themselves: every `<Name>.xcodeproj/project.pbxproj` in the repository, and
+those a `.xcworkspace` names. A native target's product type, the files of its Sources
+build phase, its synchronized folders (Xcode 16, less their membership exceptions), its
+target and Swift package dependencies, and its module name (a literal `PRODUCT_MODULE_NAME`
+or `PRODUCT_NAME`, else the target's name) give the same modules and dependencies
+`project.yml` does. A target on a folder a `Package.swift` declares stays the package's,
+and a test bundle none of whose files is indexed is left out, as a SwiftPM test target is.
 
 A **Tuist** project is described in Swift, usually through helpers the project writes,
 so its targets are read from the layout Xcode encourages instead: a folder beside a
@@ -165,13 +193,69 @@ The endpoint is read from a literal, a call whose only argument is one, or a loc
 to either earlier in the file; a literal `gatewayEndpointPrefix:` is joined in. A path
 held in a property set elsewhere stays `{}`.
 
+## Calls across targets, into C and through protocols
+
+A bare call binds to the function the file can see by the rule a type name follows: its
+own module first, then the targets its module imports, then what those re-export. A name
+two visible targets declare stays unbound rather than guessed.
+
+```swift
+import Lib                  // Lib declares compute(); App's run() calls Sources/Lib.compute
+import CShim                // a SwiftPM C target; shim_flush() calls Sources/CShim.shim_flush
+```
+
+A call on a value typed by a protocol, written `Store`, `some Store`, `any Store` or
+`(any Store)?`, binds to the one type outside the tests that conforms and implements the
+method, as before. When several do, it binds to the requirement `Store.flush`, and
+`impact`, `traverse` and `find_path` cross from the requirement to every implementation, so
+`impact` on `DiskStore.flush` lists the callers that reach it through `Store`. A
+conformance names the protocol's declaration (`implements Sources/Lib.Store`); a framework
+protocol stays as written. A requirement a protocol extension implements by default is that
+implementation's symbol. Dead-code analysis does not report a requirement on its own, as it
+does not report an override.
+
+`Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
+call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
+whose type the context states (a return type, a parameter, a property) do the same;
+`self.init(…)` calls the enclosing type's init and `super.init(…)` the superclass's. A type
+with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
+alone.
+
+A value typed by a generic parameter is a value of its constraint: in
+`func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
+`class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.
+
+## Attributes
+
+```swift
+@frozen public struct Pair {                       // frozen=true
+  @inlinable public func sum() -> Int { add(a, b) } // inlinable=true
+}
+@usableFromInline func add(_ x: Int, _ y: Int)     // usable_from_inline=true, abi_public=true, exported=false
+@inline(never) public func cold()                  // inline=never
+@_specialize(where T == Int) func twice<T>(_ x: T) // specialize=["T == Int"]
+```
+
+`abi_public` marks a declaration that is internal in source and part of the module's
+binary interface; `exported-surface` counts it. These record what the source states.
+Which calls the optimizer inlines depends on the build configuration, which enola does not
+evaluate.
+
 ## What is deliberately not extracted
 
 - **Runtime-composed URLs.** A path assembled from a computed property with no literal
   binding is not guessed.
-- **Objective-C interop.** `@objc` selectors and bridged call sites are not traced.
-- **Protocol witness dispatch.** A call through a protocol resolves to the protocol
-  requirement, not to every conforming type.
+- **Objective-C interop.** `@objc` selectors and bridged call sites are not traced, and a
+  Swift call into an Objective-C target is not bound (a C target's is).
+- **Metal.** `.metal` shaders are not parsed, and `makeFunction(name:)` is not linked to the
+  kernel it names.
+- **Unmatched initializer labels.** A construction whose labels match none of a type's
+  several inits (a defaulted parameter left out, a trailing closure) keeps the
+  `instantiates` edge alone. `Outer.Inner.init(…)` binds the rooted type, not the init.
+- **Non-function requirements.** A protocol's property, subscript and init requirements are
+  not symbols.
+- **Xcode build settings.** `.xcconfig` files are not read; a module name built from
+  variables falls back to the target's name.
 - **`#if` branches** are all parsed; enola does not evaluate build configurations, but the
   affected declarations carry `conditional=true` so you can tell.
 

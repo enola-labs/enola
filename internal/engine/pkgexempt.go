@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -18,14 +19,23 @@ import (
 // (PEP 420) has none, and that FastAPI app's build/ is one. Build output is
 // unaffected: setuptools' build/ holds only lib/, bdist.*/ and temp.*/ at its top,
 // and Gradle, JS bundlers and Sphinx never write .py files into theirs.
-var pyPackageExemptGlobs = map[string]bool{"**/build/**": true, "**/tmp/**": true, "**/dist/**": true}
+//
+// `**/.build/**` is SwiftPM's build directory, which it keeps beside the
+// Package.swift it builds. Without one the directory is whatever the project made
+// it: one chess server keeps its TypeScript build tool in ui/.build/.
+var pyPackageExemptGlobs = map[string]bool{"**/build/**": true, "**/tmp/**": true, "**/dist/**": true, spmBuildGlob: true}
+
+const (
+	spmBuildGlob = "**/.build/**"
+	spmBuildDir  = ".build"
+)
 
 // pyPackageExemptNames are the directory names those globs match.
-var pyPackageExemptNames = map[string]bool{"build": true, "tmp": true, "dist": true}
+var pyPackageExemptNames = map[string]bool{"build": true, "tmp": true, "dist": true, spmBuildDir: true}
 
 // pyPackageExemption answers, per walked path, whether an ignore match is lifted
 // because every directory on the path named like one of pyPackageExemptGlobs
-// holds Python source AND no other ignore glob matches. Directory checks are cached:
+// holds Python source (a .build, has no Package.swift beside it) AND no other ignore glob matches. Directory checks are cached:
 // the walk asks about every file under a kept package.
 type pyPackageExemption struct {
 	root  string
@@ -67,6 +77,11 @@ func (p *pyPackageExemption) exempt(relPath, pattern string, isDir bool) bool {
 func (p *pyPackageExemption) pkg(dir string) bool {
 	if v, ok := p.isPkg[dir]; ok {
 		return v
+	}
+	if path.Base(dir) == spmBuildDir {
+		_, err := os.Stat(filepath.Join(p.root, filepath.FromSlash(path.Dir(dir)), "Package.swift"))
+		p.isPkg[dir] = os.IsNotExist(err)
+		return p.isPkg[dir]
 	}
 	entries, _ := os.ReadDir(filepath.Join(p.root, filepath.FromSlash(dir)))
 	for _, e := range entries {

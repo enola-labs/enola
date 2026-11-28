@@ -47,12 +47,24 @@ func statedType(node *sitter.Node, src []byte) string {
 	}
 	t := strings.TrimSpace(nodeText(node, src))
 	t = strings.TrimRight(t, "?!")
+	// `(any Store)?`: the parentheses only group the optional's wrapped type.
+	if inner, ok := strings.CutPrefix(t, "("); ok && strings.HasSuffix(inner, ")") &&
+		!strings.ContainsAny(inner, ",") && !strings.Contains(inner, "->") {
+		t = strings.TrimSpace(strings.TrimSuffix(inner, ")"))
+	}
 	if t == "" || strings.ContainsAny(t[:1], "[(") {
 		return ""
 	}
 	// A metatype, T.Type, is a value whose members are T's: a static method call,
 	// or a #selector naming T's method in a swizzle (objcroots.go).
 	t = strings.TrimSuffix(t, ".Type")
+	// An opaque or existential type, `some Store` or `any Store`, is a value of a
+	// type conforming to Store: its members are Store's requirements.
+	if rest, ok := strings.CutPrefix(t, "some "); ok {
+		t = strings.TrimSpace(rest)
+	} else if rest, ok := strings.CutPrefix(t, "any "); ok {
+		t = strings.TrimSpace(rest)
+	}
 	if name := extractTypeName(t); isTypeName(name) {
 		return name
 	}
@@ -219,8 +231,16 @@ func (w *astWalker) receiverType(callee *sitter.Node) string {
 	return w.valueType(target)
 }
 
-// valueType is the stated type of a value written as a name or a member of self.
+// valueType is the stated type of a value written as a name or a member of self, a
+// generic parameter's being its constraint (generics.go).
 func (w *astWalker) valueType(target *sitter.Node) string {
+	if t := w.statedValueType(target); t != "" {
+		return w.boundOf(t)
+	}
+	return ""
+}
+
+func (w *astWalker) statedValueType(target *sitter.Node) string {
 	if target == nil {
 		return ""
 	}
