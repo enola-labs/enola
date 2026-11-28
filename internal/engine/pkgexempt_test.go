@@ -17,6 +17,10 @@ func TestPyPackageExemption(t *testing.T) {
 		"build/lib/pkg/__init__.py",
 		"app/tmp/__init__.py",
 		"svc/dist/handlers.py",
+		"ui/.build/src/env.ts",
+		"kit/Package.swift",
+		"kit/.build/checkouts/dep/Sources/Dep.swift",
+		"kit/.build/checkouts/dep/.build/x.swift",
 	} {
 		p := filepath.Join(root, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -26,7 +30,7 @@ func TestPyPackageExemption(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ignore := []string{"**/node_modules/**", "**/build/**", "**/tmp/**", "**/dist/**"}
+	ignore := []string{"**/node_modules/**", "**/build/**", "**/tmp/**", "**/dist/**", "**/.build/**"}
 	ex := newPyPackageExemption(root, ignore)
 
 	cases := []struct {
@@ -48,6 +52,11 @@ func TestPyPackageExemption(t *testing.T) {
 		{"app/tmp", "**/tmp/**", true, true},
 		// a namespace package (no __init__.py) is still source
 		{"svc/dist", "**/dist/**", true, true},
+		// a .build with no Package.swift beside it is not SwiftPM's
+		{"ui/.build", "**/.build/**", true, true},
+		{"ui/.build/src/env.ts", "**/.build/**", false, true},
+		{"kit/.build", "**/.build/**", true, false},
+		{"kit/.build/checkouts/dep/.build/x.swift", "**/.build/**", false, false},
 		// a glob outside the exemptable set is never lifted
 		{"server/features/build/node_modules/x/index.js", "**/node_modules/**", false, false},
 	}
