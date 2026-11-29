@@ -38,25 +38,31 @@ func newGoNames(store *facts.Store) goNames {
 	return g
 }
 
+// packageOf returns the renamed Go package a name is or is declared in, or "".
+func (g goNames) packageOf(name string) string {
+	if _, ok := g.dirOf[name]; ok {
+		return name
+	}
+	for i := len(name) - 1; i > 0; i-- {
+		if name[i] == '.' {
+			if _, ok := g.dirOf[name[:i]]; ok {
+				return name[:i]
+			}
+		}
+	}
+	return ""
+}
+
 // legacy returns name with its Go package written as its directory, the way names
 // read before packages were named by import path ("example.com/app/internal/server.
 // Server" is "internal/server.Server", "example.com/app.main" is "..main"), or "" for
 // a name that is not under a renamed package.
 func (g goNames) legacy(name string) string {
-	if len(g.dirOf) == 0 {
+	pkg := g.packageOf(name)
+	if pkg == "" {
 		return ""
 	}
-	if d, ok := g.dirOf[name]; ok {
-		return d
-	}
-	for i := len(name) - 1; i > 0; i-- {
-		if name[i] == '.' {
-			if d, ok := g.dirOf[name[:i]]; ok {
-				return d + name[i:]
-			}
-		}
-	}
-	return ""
+	return g.dirOf[pkg] + name[len(pkg):]
 }
 
 // matchName reports whether name matches pattern as written or in its directory form.
@@ -68,34 +74,32 @@ func (g goNames) matchName(name, pattern string) bool {
 	return l != "" && intent.MatchBoundedName(l, pattern)
 }
 
-// upgradeWitness rewrites a witness's two ends, "<from> -> … -> <to> via <kind>",
-// from a Go package's directory to its import-path name, which is how witnesses read
-// now; "" when neither end is such a directory, or names a directory several
-// repositories share, where the old spelling cannot say which was meant.
-func (g goNames) upgradeWitness(w string) string {
-	if len(g.byDir) == 0 {
-		return ""
+// sameWitness reports whether written, a witness as a declaration spells it, names the
+// same breach as reported. They are compared word by word, because every rule form
+// phrases its witness differently ("X -> Y via calls", "X is measured in C", "X reaches
+// Y") and what they share is that a name is a word. A word matches as written or with
+// its Go package in directory form, and a directory several repositories share matches
+// neither, since the old spelling cannot say which was meant.
+func (g goNames) sameWitness(written, reported string) bool {
+	if written == reported {
+		return true
 	}
-	parts := strings.Split(w, " -> ")
-	if len(parts) < 2 {
-		return ""
+	if len(g.dirOf) == 0 {
+		return false
 	}
-	last, via, _ := strings.Cut(parts[len(parts)-1], " via ")
-	up := func(tok string) (string, bool) {
-		if names := g.byDir[tok]; len(names) == 1 {
-			return names[0], true
+	w, r := strings.Split(written, " "), strings.Split(reported, " ")
+	if len(w) != len(r) {
+		return false
+	}
+	for i := range w {
+		// A cycle's witness lists its members with commas.
+		a, b := strings.TrimSuffix(w[i], ","), strings.TrimSuffix(r[i], ",")
+		if a == b {
+			continue
 		}
-		return tok, false
+		if pkg := g.packageOf(b); pkg == "" || len(g.byDir[g.dirOf[pkg]]) != 1 || g.legacy(b) != a {
+			return false
+		}
 	}
-	first, a := up(parts[0])
-	last, b := up(last)
-	if !a && !b {
-		return ""
-	}
-	parts[0] = first
-	if via != "" {
-		last += " via " + via
-	}
-	parts[len(parts)-1] = last
-	return strings.Join(parts, " -> ")
+	return true
 }
