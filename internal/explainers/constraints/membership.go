@@ -72,6 +72,7 @@ type MembershipIndex struct {
 	ruleComponents map[string][]string
 	ruleDeclared   map[string]string
 	ruleExempts    map[string]map[string]bool
+	gonames        goNames
 	names          map[string]bool
 	repoOf         map[string]string
 	repos          map[string]bool
@@ -117,6 +118,7 @@ func NewMembershipIndex(ff []facts.Fact) *MembershipIndex {
 		ruleComponents: make(map[string][]string, len(rules)),
 		ruleDeclared:   make(map[string]string, len(rules)),
 		ruleExempts:    make(map[string]map[string]bool, len(rules)),
+		gonames:        newGoNames(store),
 		names:          make(map[string]bool, len(ff)),
 		repoOf:         make(map[string]string, len(ff)),
 		repos:          map[string]bool{},
@@ -159,7 +161,15 @@ func NewMembershipIndex(ff []facts.Fact) *MembershipIndex {
 // breach says nothing about another, and the blob comparison that conflated
 // them printed a genuine fix as a law that stopped asking.
 func (m *MembershipIndex) Exempts(id, witness string) bool {
-	return m.ruleExempts[id][witness]
+	if m.ruleExempts[id][witness] {
+		return true
+	}
+	for written := range m.ruleExempts[id] {
+		if m.gonames.sameWitness(written, witness) {
+			return true
+		}
+	}
+	return false
 }
 
 // RepoOf names the repository label a fact of that name carried, and whether

@@ -857,14 +857,6 @@ func exemptVerdicts(r rule, verdicts []facts.Insight) []facts.Insight {
 	byTitle := map[string]intent.ConstraintExemption{}
 	for _, ex := range r.exempt {
 		byTitle[r.titled(ex.Witness)] = ex
-		// A witness copied when Go packages were named by directory matches the
-		// verdict that now names them by import path. Matched and reported under
-		// the witness as written.
-		if up := r.gonames.upgradeWitness(ex.Witness); up != "" {
-			if _, taken := byTitle[r.titled(up)]; !taken {
-				byTitle[r.titled(up)] = ex
-			}
-		}
 	}
 	matched := map[string]bool{}
 	skipped := false
@@ -877,6 +869,17 @@ func exemptVerdicts(r rule, verdicts []facts.Insight) []facts.Insight {
 			skipped = true
 		}
 		ex, found := byTitle[v.Title]
+		if !found {
+			// A witness copied when Go packages were named by directory matches the
+			// verdict that now names them by import path. Reported under the witness
+			// as written.
+			for _, old := range r.exempt {
+				if r.gonames.sameWitness(r.titled(old.Witness), v.Title) {
+					ex, found = old, true
+					break
+				}
+			}
+		}
 		if !found {
 			out = append(out, v)
 			continue
