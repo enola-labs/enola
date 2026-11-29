@@ -174,7 +174,9 @@ type astWalker struct {
 	// typeStack holds the enclosing class/struct/union names. methodStack is
 	// parallel and holds the set of method names declared directly in each
 	// enclosing type, used to resolve same-type bare/this calls.
-	typeStack   []string
+	typeStack []string
+	// classEnd is the byte the innermost class being walked ends at, 0 outside one.
+	classEnd    uint
 	methodStack []map[string]bool
 
 	// ownerStack holds INDICES into out (not pointers) of the symbol fact whose
@@ -217,6 +219,9 @@ type astWalker struct {
 	// receiverTypes maps explicit parameter/local names in the current function
 	// body to their simple project type. Empty values mark conflicting declarations.
 	receiverTypes map[string]string
+	// receiverWritten holds, for those declared with a qualified type
+	// (`BitVector::Iterator it`), the type as written.
+	receiverWritten map[string]string
 	// receiverTemplates maps every parameter/local name in the current function
 	// body to "leaf|argument" when its type is a smart pointer or a container
 	// (std::vector<Row> is "vector|Row"), and to "" otherwise (construct.go).
@@ -915,17 +920,52 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
 
+	savedEnd := w.classEnd
+	w.classEnd = bodyEnd
 	w.pushOwner(ownerIdx)
 	w.pushType(name, collectMethodNames(w.kinds, body, w.src))
-	w.walkClassBody(body)
+	w.walkClassBodyUntil(body, bodyEnd)
 	w.popType()
 	w.popOwner()
+	w.classEnd = savedEnd
+	if bodyEnd < body.EndByte() {
+		for range outerScopes {
+			w.popType()
+		}
+		outerScopes = nil
+		w.walkPastClass(body, bodyEnd)
+	}
 }
 
-// walkClassBody iterates the direct members of a field_declaration_list.
-func (w *astWalker) walkClassBody(body *sitter.Node) {
-	w.walkClassBodyUntil(body, w.classBodyEnd(body))
+// walkPastClass walks what error recovery read into a class body after the class's
+// own end, as declarations of the scope the class is in. What lies past an enclosing
+// class's end too is left to that class.
+func (w *astWalker) walkPastClass(node *sitter.Node, end uint) {
+	for i := range node.ChildCount() {
+		c := node.Child(i)
+		switch {
+		case w.classEnd > 0 && c.StartByte() >= w.classEnd:
+			return
+		case c.StartByte() >= end && kindOf(w.kinds, c) == "field_declaration":
+			// Outside every class it is no field: what remains are the types and the
+			// prototypes it declares. One with an error of its own is debris.
+			if len(w.typeStack) > 0 || !c.HasError() && findFunctionDeclarator(w.kinds, c.ChildByFieldName("declarator")) != nil {
+				w.handleFieldDeclaration(c)
+			} else {
+				for j := range c.NamedChildCount() {
+					w.walkDecl(c.NamedChild(j))
+				}
+			}
+		case c.StartByte() >= end:
+			w.walkDecl(c)
+		case c.EndByte() > end:
+			w.walkPastClass(c, end)
+		}
+	}
 }
+
+// walkClassBodyUntil iterates the direct members of a field_declaration_list, up to
+// the byte the class ends at.
 
 func (w *astWalker) walkClassBodyUntil(body *sitter.Node, end uint) {
 	for i := uint(0); i < body.ChildCount(); i++ {
@@ -1082,6 +1122,10 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 		f.SetProp(propReturnType, t)
 	}
 
+	if w.lang == "cpp" && isLazyAccessor(w.kinds, node.ChildByFieldName("body"), w.src) {
+		f.SetProp(propLazyAccessor, true)
+	}
+
 	w.out = append(w.out, f)
 	idx := len(w.out) - 1
 
@@ -1102,7 +1146,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	savedMetrics, savedDepth := w.metrics, w.loopDepth
 	savedScaling, savedRepeat := w.scalingDepth, w.repeatDepth
 	savedName, savedShort, savedReceiverTypes := w.selfName, w.selfShort, w.receiverTypes
-	savedReceiverTemplates, savedReceiverChains := w.receiverTemplates, w.receiverChains
+	savedReceiverTemplates, savedReceiverChains, savedReceiverWritten := w.receiverTemplates, w.receiverChains, w.receiverWritten
 	w.metrics = &cppBodyMetrics{}
 	w.loopDepth = 0
 	w.scalingDepth = 0
@@ -1115,7 +1159,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	savedFactory := w.factoryParams
 	w.factoryParams, w.pendingFactoryParams = w.pendingFactoryParams, nil
 	if body := node.ChildByFieldName("body"); body != nil {
-		w.receiverTypes, w.receiverTemplates, w.receiverChains = collectExplicitReceiverTypes(w.kinds, w.lang, fdecl, body, w.src)
+		w.receiverTypes, w.receiverWritten, w.receiverTemplates, w.receiverChains = collectExplicitReceiverTypes(w.kinds, w.lang, fdecl, body, w.src)
 		w.valueScope.fdecl, w.valueScope.body, w.valueScope.locals, w.valueScope.protos, w.valueScope.funcs = fdecl, body, nil, nil, nil
 		// A constructor's member initializer list (S() : m(helper(x)) {}) runs as
 		// part of the constructor, before its body.
@@ -1162,6 +1206,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	w.scalingDepth, w.repeatDepth = savedScaling, savedRepeat
 	w.selfName, w.selfShort = savedName, savedShort
 	w.receiverTypes, w.receiverTemplates, w.receiverChains = savedReceiverTypes, savedReceiverTemplates, savedReceiverChains
+	w.receiverWritten = savedReceiverWritten
 	for range outOfLineScopes {
 		w.popType()
 	}
@@ -1206,6 +1251,10 @@ func (w *astWalker) handleFieldDeclaration(node *sitter.Node) {
 				"receiver":    w.enclosingTypeReceiver(),
 			},
 			Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
+		}
+		if len(w.typeStack) == 0 { // absorbed by a class body (walkPastClass)
+			f.SetProp("symbol_kind", facts.SymbolFunc)
+			f.DelProp("receiver")
 		}
 		if doc := cppDoc(w.kinds, node, w.src); doc != "" {
 			facts.SetDoc(&f, doc)
@@ -2722,8 +2771,14 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 		// Resolve only a simple receiver with one explicit, unambiguous parameter or
 		// local type. Project-wide canonicalization later verifies that the type and
 		// method actually exist; auto, templates, fields and expressions stay unknown.
-		if typ := w.receiverExpressionType(callee.ChildByFieldName("argument")); typ != "" {
+		argument := callee.ChildByFieldName("argument")
+		if typ := w.receiverExpressionType(argument); typ != "" {
 			target := typ + cppReceiverSeparator(callee, w.src) + name
+			if kindOf(w.kinds, argument) == "identifier" {
+				if full := w.receiverWritten[nodeText(argument, w.src)]; full != "" {
+					target = full + writtenTypeMark + target
+				}
+			}
 			emitCall(relReceiverCallCandidate, target)
 			if !strings.HasSuffix(typ, callMark) {
 				w.recordCallMetrics(typ + "::" + name)
@@ -2778,9 +2833,8 @@ func (w *astWalker) handleCapitalizedCall(name string) {
 // (templateArgument), and is nil when there are none. The third holds the auto
 // locals bound to a chain of members, the chain by name, and is nil when there are
 // none.
-func collectExplicitReceiverTypes(kinds *tsutil.KindTable, lang string, fdecl, body *sitter.Node, src []byte) (map[string]string, map[string]string, map[string]string) {
-	out := map[string]string{}
-	var templates, chains map[string]string
+func collectExplicitReceiverTypes(kinds *tsutil.KindTable, lang string, fdecl, body *sitter.Node, src []byte) (out, written, templates, chains map[string]string) {
+	out, written = map[string]string{}, map[string]string{}
 	addDeclaration := func(node *sitter.Node) {
 		typeNode := node.ChildByFieldName("type")
 		if lang == langCpp {
@@ -2838,6 +2892,10 @@ func collectExplicitReceiverTypes(kinds *tsutil.KindTable, lang string, fdecl, b
 		if typ == "" || !isTypeName(typ) || (typeNode != nil && strings.Contains(nodeText(typeNode, src), "<")) {
 			return
 		}
+		full := ""
+		if lang == langCpp && kindOf(kinds, typeNode) == "qualified_identifier" {
+			full = strings.Join(strings.Fields(nodeText(typeNode, src)), "")
+		}
 		for i := uint(0); i < node.ChildCount(); i++ {
 			if node.FieldNameForChild(uint32(i)) != "declarator" {
 				continue
@@ -2850,6 +2908,11 @@ func collectExplicitReceiverTypes(kinds *tsutil.KindTable, lang string, fdecl, b
 				out[name] = typ
 			} else if prior != typ {
 				out[name] = ""
+			}
+			if prior, exists := written[name]; !exists {
+				written[name] = full
+			} else if prior != full {
+				written[name] = ""
 			}
 		}
 	}
@@ -2873,7 +2936,7 @@ func collectExplicitReceiverTypes(kinds *tsutil.KindTable, lang string, fdecl, b
 		}
 		addDeclaration(decl)
 	}
-	return out, templates, chains
+	return out, written, templates, chains
 }
 
 // parameterNames returns the names a function declarator gives its parameters.

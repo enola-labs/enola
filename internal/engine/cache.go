@@ -4352,7 +4352,13 @@ import (
 // in test files are placed like the others, and super in a test module or a #[path] file
 // is the module that holds it. A reference nothing places keeps reaching every function
 // its name was split into. Test references come with the extraction (TestAwareExtractor).
-const cacheVersion = "v783"
+// v784: C/C++: what error recovery reads into a class body past the class's own end is
+// walked as declarations of the scope around it, where it was dropped. A local declared
+// with a qualified nested type (Bits::Iterator it) reaches that type's methods, and a
+// factory building a nested class by its simple name reaches the caller's own. The
+// severity methods of loggers and lazy accessors (if(!x) { x = ...; } return x;) do not
+// pass their I/O on to their callers.
+const cacheVersion = "v784"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -38,6 +38,10 @@ const relFuncPtrCandidate = "func_ptr_candidate"
 // the repository, or to the one declaration the caller can see (typeIndex.resolve).
 const relReceiverCallCandidate = "receiver_call_candidate"
 
+// writtenTypeMark precedes a receiver call candidate whose receiver is declared with a
+// qualified type, after that type as written: `BitVector::Iterator|Iterator::Advance`.
+const writtenTypeMark = "|"
+
 const relLexicalFieldCall = "lexical_field_call_candidate"
 
 // relCapitalizedCallCandidate is emitted for a bare capitalized C++ callee that is
@@ -335,7 +339,8 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// graph, so a function reaching a file/socket primitive through a wrapper is
 	// also performs_io — lets the performance analyzer flag an in-loop wrapper call
 	// as an N+1.
-	ioclosure.Propagate(allFacts)
+	opaque := cppOpaqueToIO(allFacts)
+	ioclosure.PropagateWith(allFacts, ioclosure.Options{Opaque: func(name string) bool { return opaque[name] }})
 
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
@@ -585,6 +590,13 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 			case relCapitalizedCallCandidate, facts.RelInstantiates:
 				r.Target = scopedTypeName(&allFacts[i], r.Target, types)
 			case relReceiverCallCandidate:
+				if written, target, ok := strings.Cut(r.Target, writtenTypeMark); ok {
+					r.Target = target
+					if nested := scopedQualifiedType(&allFacts[i], written, types); nested != "" {
+						r.Target = nested + strings.TrimPrefix(target, lastScopeComponent(written))
+						break
+					}
+				}
 				if typ, rest, ok := strings.Cut(r.Target, "::"); ok {
 					r.Target = scopedTypeName(&allFacts[i], typ, types) + "::" + rest
 				}
@@ -1508,4 +1520,17 @@ func scopedTypeName(caller *facts.Fact, name string, types typeIndex) string {
 		}
 	}
 	return name
+}
+
+// scopedQualifiedType is the type a qualified name written inside caller means, searched
+// as C++ does from the caller's innermost scope outwards, or "" when none declares it.
+func scopedQualifiedType(caller *facts.Fact, written string, types typeIndex) string {
+	qualified, _ := strings.CutPrefix(caller.Name, sourceDir(caller)+".")
+	scopes := strings.Split(qualified, "::")
+	for n := len(scopes) - 1; n >= 0; n-- {
+		if candidate := strings.Join(append(scopes[:n:n], written), "::"); len(types.dirs[candidate]) > 0 {
+			return candidate
+		}
+	}
+	return ""
 }

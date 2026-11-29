@@ -581,3 +581,46 @@ func TestCppUppercaseParameterTypeIsNoMacroWithoutEvidence(t *testing.T) {
 		t.Errorf("choose has %d facts and pick %d, want 2 each: ID is a struct and EXTERN no macro", count["src.choose"], count["src.pick"])
 	}
 }
+
+// Two classes nest a type of one name: a local says which by its qualified type, and
+// a factory by the class it is called in.
+func TestCppNestedTypesOfOneNameKeepTheirOwner(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"src/bits.h": `#include <memory>
+namespace app {
+class Bits { public: class Iterator { public: void Advance(); }; };
+class Maps { public: class Iterator { public: void Advance(); }; };
+class One { struct impl { int a; }; std::unique_ptr<impl> p; public: void make(); };
+class Two { struct impl { int a; }; std::unique_ptr<impl> p; public: void make(); };
+void walk();
+}`,
+		"src/bits.cpp": `#include "bits.h"
+namespace app {
+void Bits::Iterator::Advance() {}
+void Maps::Iterator::Advance() {}
+void walk() { Bits::Iterator it; it.Advance(); }
+void One::make() { p = std::make_unique<impl>(); }
+void Two::make() { p = std::make_unique<impl>(); }
+}`,
+	})
+	want := map[string]string{
+		"src.app::walk":      "calls src.app::Bits::Iterator::Advance",
+		"src.app::One::make": "instantiates src.app::One::impl",
+		"src.app::Two::make": "instantiates src.app::Two::impl",
+	}
+	for _, f := range ff {
+		w, ok := want[f.Name]
+		if !ok || f.Kind != facts.KindSymbol {
+			continue
+		}
+		var got []string
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelCalls || r.Kind == facts.RelInstantiates {
+				got = append(got, r.Kind+" "+r.Target)
+			}
+		}
+		if !slices.Contains(got, w) {
+			t.Errorf("%s: %v, want %s", f.Name, got, w)
+		}
+	}
+}
