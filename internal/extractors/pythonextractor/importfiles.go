@@ -11,7 +11,7 @@ type pyImportFiles struct {
 	files map[string][]string
 }
 
-func newPyImportFiles(fileModules, pkgDirs map[string]bool) pyImportFiles {
+func newPyImportFiles(fileModules map[string]bool, layout *pyLayout) pyImportFiles {
 	origins := map[string]bool{}
 	files := map[string][]string{}
 	for stem := range fileModules {
@@ -22,7 +22,7 @@ func newPyImportFiles(fileModules, pkgDirs map[string]bool) pyImportFiles {
 		origins[origin] = true
 		files[origin] = append(files[origin], stem+".py")
 	}
-	return pyImportFiles{index: buildSuffixIndex(origins, pkgDirs), files: files}
+	return pyImportFiles{index: buildSuffixIndex(origins, layout), files: files}
 }
 
 func (p pyImportFiles) resolve(raw, importerDir string) string {
@@ -32,12 +32,20 @@ func (p pyImportFiles) resolve(raw, importerDir string) string {
 			candidates = p.files[origin]
 		}
 	} else if !pyStdlib[firstSeg(raw)] {
-		for _, origin := range p.index[raw] {
-			candidates = append(candidates, p.files[origin]...)
+		// A root that holds the importer has the module for it, however many other
+		// roots have one too.
+		if own := p.files[p.index.enclosing(raw, importerDir)]; len(own) == 1 && !isInitFile(own[0]) {
+			return own[0]
+		}
+		for _, origin := range p.index.mods[raw] {
+			if p.index.layout.reachable(origin, raw, importerDir) {
+				candidates = append(candidates, p.files[origin]...)
+			}
 		}
 	}
-	// Source-root order is not Python's runtime sys.path order. A unique exact
-	// origin is evidence; a shorter prefix or the first of several roots is not.
+	// Source-root order is not Python's runtime sys.path order. Past the importer's own
+	// roots, a unique exact origin is evidence; a shorter prefix or the first of several
+	// roots is not.
 	if len(candidates) == 1 {
 		return candidates[0]
 	}

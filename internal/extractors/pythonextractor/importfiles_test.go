@@ -26,7 +26,7 @@ func TestPythonImportsLandOnSourceFiles(t *testing.T) {
 	} {
 		t.Run(tc.raw, func(t *testing.T) {
 			ff := []facts.Fact{depFact("src/app/api.py", tc.raw)}
-			resolveImports(ff, modules, fileModules, packageDirs(files))
+			resolveImports(ff, modules, fileModules, readLayout(files))
 			if got := ff[0].PropString(facts.PropTargetFile); got != tc.want {
 				t.Fatalf("target_file = %q, want %q", got, tc.want)
 			}
@@ -37,7 +37,7 @@ func TestPythonImportsLandOnSourceFiles(t *testing.T) {
 func TestPythonImportFilesRefuseAmbiguousRootsAndNamespacePackages(t *testing.T) {
 	files := []string{"one/pkg/__init__.py", "one/pkg/db.py", "two/pkg/__init__.py", "two/pkg/db.py", "ns/child.py"}
 	ff := []facts.Fact{depFact("api.py", "pkg.db"), depFact("api.py", "ns")}
-	resolveImports(ff, modSet("one/pkg", "two/pkg", "ns"), modSet("one/pkg/__init__", "one/pkg/db", "two/pkg/__init__", "two/pkg/db", "ns/child"), packageDirs(files))
+	resolveImports(ff, modSet("one/pkg", "two/pkg", "ns"), modSet("one/pkg/__init__", "one/pkg/db", "two/pkg/__init__", "two/pkg/db", "ns/child"), readLayout(files))
 	for _, f := range ff {
 		if got := f.PropString(facts.PropTargetFile); got != "" {
 			t.Errorf("%s: fabricated physical target %q", f.Name, got)

@@ -157,12 +157,12 @@ func toolName(decorator, fn string) string {
 // through, once call targets resolve across files, and removes the working props.
 // A command whose path does not end at a root group the repository declares keeps
 // the name commandName gave it.
-func composeCommandNames(allFacts []facts.Fact, fileModules, pkgDirs map[string]bool) {
+func composeCommandNames(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
 	var resolve func(target, file string) string
 	ready := func() {
-		fileIdx := buildSuffixIndex(fileModules, pkgDirs)
-		topPkgs := importableRoots(fileModules, pkgDirs)
-		reexports := buildReexportIndex(allFacts, pkgDirs)
+		fileIdx := buildSuffixIndex(fileModules, layout)
+		topPkgs := importableRoots(fileModules, layout)
+		reexports := buildReexportIndex(allFacts, layout)
 		symbols := make(map[string]bool)
 		for i := range allFacts {
 			if allFacts[i].Kind == facts.KindSymbol {

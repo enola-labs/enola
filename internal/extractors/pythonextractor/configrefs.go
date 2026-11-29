@@ -50,10 +50,10 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	for _, file := range pyFiles {
 		modules[strings.TrimSuffix(file, ".py")] = true
 	}
-	pkgDirs := packageDirs(pyFiles)
-	fileIdx := buildSuffixIndex(modules, pkgDirs)
-	roots := importableRoots(modules, pkgDirs)
-	reexports := buildReexportIndex(ff, pkgDirs)
+	layout := readLayout(files)
+	fileIdx := buildSuffixIndex(modules, layout)
+	roots := importableRoots(modules, layout)
+	reexports := buildReexportIndex(ff, layout)
 	symbols := make(map[string]bool)
 	for _, f := range ff {
 		if f.Kind == facts.KindSymbol {

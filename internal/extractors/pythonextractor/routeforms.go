@@ -553,12 +553,12 @@ type constDef struct {
 	dir   string // defining file's directory, for its own relative refs
 }
 
-func newConstResolver(topos []pyRouterTopology, fileModules, pkgDirs map[string]bool, reexports reexportIndex) *constResolver {
+func newConstResolver(topos []pyRouterTopology, fileModules map[string]bool, layout *pyLayout, reexports reexportIndex) *constResolver {
 	r := &constResolver{
 		consts:    map[string]constDef{},
 		keys:      map[string]bool{},
-		fileIdx:   buildSuffixIndex(fileModules, pkgDirs),
-		topPkgs:   importableRoots(fileModules, pkgDirs),
+		fileIdx:   buildSuffixIndex(fileModules, layout),
+		topPkgs:   importableRoots(fileModules, layout),
 		reexports: reexports,
 		memo:      map[string]string{},
 		failed:    map[string]bool{},

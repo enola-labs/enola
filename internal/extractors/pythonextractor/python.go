@@ -172,7 +172,7 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 	// top-level package from a like-named directory nested inside another package,
 	// so a vendored-looking "…/relational/sqlalchemy" does not capture `import
 	// sqlalchemy`.
-	pkgDirs := packageDirs(pyFiles)
+	layout := readLayout(files)
 
 	// The file modules ("app/db" for app/db.py) let an absolute import that names a
 	// module in the importer's OWN package bind to that sibling file; the directory
@@ -185,7 +185,7 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 	// Resolve dotted import targets to internal module slash paths (and classify
 	// stdlib/external) now that the full module set is known. Without this,
 	// Python imports never match module Names downstream.
-	resolveImports(allFacts, modules, fileModules, pkgDirs)
+	resolveImports(allFacts, modules, fileModules, layout)
 
 	// Parse pyproject.toml entry-points (console_scripts, plugin groups) into
 	// reference edges, so functions registered as entry points — loaded by name by
@@ -197,11 +197,11 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 	// canonical slash symbol names (dropping stdlib/third-party edges) now that the
 	// full file set is known. Without this, functions reached via absolute imports
 	// have no incoming edge and read as dead code.
-	resolveCallTargetsWith(allFacts, fileModules, pkgDirs, idx)
+	resolveCallTargetsWith(allFacts, fileModules, layout, idx)
 	// Before resolveImplementsTargets, which consumes the import bindings a console
 	// script's target may have to be followed through.
-	composeCommandNames(allFacts, fileModules, pkgDirs)
-	resolveImplementsTargets(allFacts, fileModules, pkgDirs)
+	composeCommandNames(allFacts, fileModules, layout)
+	resolveImplementsTargets(allFacts, fileModules, layout)
 
 	// Fold FastAPI include_router mount prefixes onto the bare decorator paths, so
 	// a route reads as the path it actually serves ("/api/v1/cognify") rather than
@@ -211,10 +211,10 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 	// computed router prefixes (`prefix=settings.API_V1_STR`) against the
 	// repository's string constants first, so composing joins real prefixes onto
 	// real leaves. Unresolved routes are dropped after composing.
-	consts := newConstResolver(routerTopos, fileModules, pkgDirs, buildReexportIndex(allFacts, pkgDirs))
+	consts := newConstResolver(routerTopos, fileModules, layout, buildReexportIndex(allFacts, layout))
 	resolveRoutePaths(allFacts, routerTopos, consts)
 	resolveRouterPrefixes(routerTopos, consts)
-	allFacts = composeRouterPrefixes(allFacts, routerTopos, fileModules, pkgDirs)
+	allFacts = composeRouterPrefixes(allFacts, routerTopos, fileModules, layout)
 	allFacts = dropPendingRoutes(allFacts)
 
 	// Propagate the walk-time io_direct flag transitively across the (now canonical)
@@ -246,7 +246,7 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 		}
 	}
 	if len(notebooks) > 0 {
-		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, pyFiles, refsFromNotebook)...)
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, refsFromNotebook)...)
 		allFacts = append(allFacts, notebookTableReads(ctx, repoPath, notebooks)...)
 	}
 	return bindPythonImportFiles(allFacts), nil
