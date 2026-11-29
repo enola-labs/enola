@@ -252,6 +252,9 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
 - `target_file`: repo-relative file the producer reports the target to be
   defined in; disambiguates a name several files declare. Absent, the target
   resolves by name alone.
+- `import_file` (Python, TypeScript, C/C++): the repo-relative file the fact's imports
+  land on, where the target names a module or directory. The exported `imports` relation
+  carries it as `target_file`, and its `target_id` is that file's `file_ref`.
 - `via`: how a cross-repo edge was established — [Via kinds](#via-kinds)
   (multi-repo mode).
 - `param_segment_endpoints`, `param_segment_endpoint_count`: on an HTTP cross-repo

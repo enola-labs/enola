@@ -20,6 +20,8 @@ import "encoding/json"
 // when that name resolves to exactly one.
 type wireRelation struct {
 	Relation
+	// TargetFile is the fact's PropImportFile, on its imports.
+	TargetFile string `json:"target_file,omitempty"`
 	// TargetID is omitted rather than emptied when the target does not resolve:
 	// most unresolved targets are stdlib or third-party names with no fact in
 	// the snapshot at all (42.8% of relations in a measured corpus), and an

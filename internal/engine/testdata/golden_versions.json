@@ -1,5 +1,5 @@
 {
-  "cache_version": "v785",
+  "cache_version": "v786",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -15,7 +15,7 @@
     },
     "cpp_sample": {
       "input": "370357241d989ca75576ea433648a0c43092313e6d5e93b5ea434dd48a76df99",
-      "facts": "56d295d330b1205824468af3ef8e8cd34ded85f2efba727aaa5be7b198195110"
+      "facts": "3487cb151a87bedc4ea0b53378946adf0988e20ee095d1d69c8e2f1abb1c1c11"
     },
     "csharp_aspnet_sample": {
       "input": "467221a64b08a8f6c1ebf7bdf464b162cd52e1b05083d147872b3897a30ec2d4",
@@ -131,7 +131,7 @@
     },
     "py_fastapi_multirepo": {
       "input": "3c6bce43d1ddb43710db912b5fb216282bf2ee3a369e3ba1814ce00389456291",
-      "facts": "a1a56f59b23e5ba7baaa89c37440d03ac7c2ab6fabb00c8315ee46b8710c4c68"
+      "facts": "62546377c4075556466abef65133b4c3d155e0d7d70c925820e452341ae2f8c5"
     },
     "py_grpc_multirepo": {
       "input": "52b6172ecedf0aa5a3e6d1c9a51fb3c31ae68c02da8ee581a5b6c515175ec1ea",
@@ -139,11 +139,11 @@
     },
     "python_flask_sample": {
       "input": "b7a412228af7f1fbabbec67c3813653fd06b875bbc6177f3133b9898bb7de10c",
-      "facts": "66c44e4a2d5bd0cbdf467dd8b11a920ea6f17a882eae44ce63570524fbe1b267"
+      "facts": "38cec3666361cba23eb68496324c8aed0381907f4c2a1b83214c9a24b0f1120b"
     },
     "python_sample": {
       "input": "59a3a0548b9dee6c20a2a5260efa779aa6a2bf0b169f054e5aa41f01ec0d05a7",
-      "facts": "c9f2e5d43a6aff93c4f6831ad7cbf8fa7ba428ef8e3e3c4a0619ffdd19e55c70"
+      "facts": "e8b417983fbc4b3f51fe90a529eb21203ae3fc784f91f8810730e4bc3d45530d"
     },
     "ruby_sample": {
       "input": "46d845a45707b736368b7eb4703833c5827a4a2e75018828f7e2f8bc6bd7b67d",
@@ -167,31 +167,31 @@
     },
     "ts_custom_client_configured": {
       "input": "98ff702a08188d562df2c36a0c7be073e4435c043cabe9f8f2df721fa9179134",
-      "facts": "1dcc4c66c6aff77a0b92166d2309d737ef6530ec73f8759c5a82372c237d8543"
+      "facts": "941e240022ef80adf54e95b2bb5a4b038988938f02ab0bd5b3620a59523e1478"
     },
     "ts_custom_client_default": {
       "input": "2bd732379a76401d7ecf3e91726d75eb226b326570a2b94492bd1f6fccb07f53",
-      "facts": "6a8386237626912438183139da99663bb0144bd8f4228606e5803ddde66caa5a"
+      "facts": "428d1f2ade1b3adcfbd4f0fddf5832ac4f9a9e721de54a3bb7a22bcfa3c0397c"
     },
     "ts_custom_client_no_alias": {
       "input": "9126efd96b0f3c98f19264d28ad25d85e71934160adf78ad6b28ac54636b8b95",
-      "facts": "050c73b5508445f39f5b4b2f7b867a7fdd587cf6888f4f1faa0efe369b92b31a"
+      "facts": "ea779cdf5ac02af46c7c0e1a065cdb6aeae619095fc65bb0b6f04822c20424e2"
     },
     "ts_custom_client_param_match": {
       "input": "0664696bc42ac8dd5ee838a0893db3b7c933633b714d3dd4139b76101ebdc9d5",
-      "facts": "9931283e1b9eba47b8c8088995759669dde180ca04d1b8fb60285c765e649de0"
+      "facts": "2152792d1a39af5201c5175a3240b096cb1d4d77fa3676d7e8b61418216cb523"
     },
     "ts_ember_sample": {
       "input": "7782a0110102c070a2b05cffef18d5a06f5c29faa2a99cbe3b49c4311f30f826",
-      "facts": "1c0dd140189ab945834180bcd3ee4afdaefbb5c23715647e51788cc1d3eeb275"
+      "facts": "08e03817c53740755cff680b75a562efa616722a63fb5d09bde3fc4e0ebc1926"
     },
     "ts_express_multirepo": {
       "input": "92e40a075e8e1ede4aea6ca042457bec818bff4b931fb64069edfcc78521c918",
-      "facts": "c2a1ec067a231dc29e139d4a02c34367f39e24d1803e91ca37bfd2bd63a565ea"
+      "facts": "eb2f4b29f0c65e88c760bf377b5234c80e0e814d15d40f9dad268785da979355"
     },
     "ts_layers_sample": {
       "input": "08c12c330a827bcaf84da755cb01026b46d835fc4e8c63d11db1195a78c80e6c",
-      "facts": "ccaa3ac4a1d014b1951798b1ec839d80c6a4da7003417742644df6353ccae57f"
+      "facts": "8e652a502cff8e8e82d0fee4b0db4b73fadec69030c0492a1ca08a325f899014"
     },
     "ts_nest_multirepo": {
       "input": "82f4dcbe9f4c05923c553580e9f037f42e06ce88d1c7f4547075a9a914d8e13f",
@@ -203,11 +203,11 @@
     },
     "ts_reactnav_sample": {
       "input": "8fc6ddd167f01b9b4589a3f1661a23f556700ec1d55f6df5222abaf6537c0944",
-      "facts": "9d465c2ed9fcd9ad8fb73a6b7a8e92966382830e4dd5ffe9ab9615c74e1986ed"
+      "facts": "5509e44fefba54670535a3340f3f51854d4d125d99b17f0039ca061996feef54"
     },
     "ts_sample": {
       "input": "864a7ff537edccdd3639f8f680aa3f78919da28b68a1b971fb4ded748ed6d613",
-      "facts": "2f9a5cc9fe89bddefe312ea51dfdfb41869ea34a17ae8c887bfbca3113bf5b33"
+      "facts": "c0146e3b0d7874722c430ed02302a3f5ce9dadd3fc7eb6cea7421a2c46a7a06f"
     },
     "ts_test_exercises_sample": {
       "input": "1e8056ba2519558553817df2e7202565d3688a6a2c77cd3008f82139e865da8e",

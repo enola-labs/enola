@@ -4360,7 +4360,9 @@ import (
 // pass their I/O on to their callers.
 // v785: Rust: a function stored in a constructor (Some(handler)) is recorded as a value
 // reference (value_refs), which the I/O closure does not follow.
-const cacheVersion = "v785"
+// v786: the file an import lands on is the dependency fact's import_file prop, written to
+// the exported relation as target_file; a Python file_ref's imports name theirs by target.
+const cacheVersion = "v786"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

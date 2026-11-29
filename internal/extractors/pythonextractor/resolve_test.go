@@ -225,8 +225,8 @@ func TestExtract_PythonResolvesImports(t *testing.T) {
 				if !moduleNames[r.Target] {
 					t.Errorf("resolved import target %q is not a module Name", r.Target)
 				}
-				if r.TargetFile != "src/demo/models/__init__.py" {
-					t.Errorf("resolved import target_file = %q, want src/demo/models/__init__.py", r.TargetFile)
+				if file := f.PropString(facts.PropImportFile); file != "src/demo/models/__init__.py" {
+					t.Errorf("resolved import_file = %q, want src/demo/models/__init__.py", file)
 				}
 				found = true
 			}

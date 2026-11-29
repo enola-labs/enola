@@ -10,7 +10,7 @@ import (
 )
 
 // Keep the directory import used by architecture analysis and record the header it
-// lands on in TargetFile, with a file_ref standing for that header. The including
+// lands on in PropImportFile, with a file_ref standing for that header. The including
 // file's file_ref relays the import to it for traversal and impact.
 func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string) []facts.Fact {
 	index := headerPathIndex{}
@@ -42,7 +42,7 @@ func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]str
 			r := &f.Relations[j]
 			if r.Kind == facts.RelImports && (r.Target == f.PropString("include") || r.Target == factpath.Dir(file)) {
 				r.Target = factpath.Dir(file)
-				r.TargetFile = file
+				f.SetProp(facts.PropImportFile, file)
 				attached = true
 			}
 		}

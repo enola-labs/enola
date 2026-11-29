@@ -86,8 +86,8 @@ func bindPythonImportFiles(all []facts.Fact) []facts.Fact {
 				continue
 			}
 			// Target stays the module the import names, which module coupling
-			// matches by name; TargetFile is the file endpoint it lands on.
-			all[i].Relations[j].TargetFile = file
+			// matches by name; PropImportFile is the file endpoint it lands on.
+			all[i].SetProp(facts.PropImportFile, file)
 			rel := all[i].Relations[j]
 			rel.Target = file
 			if src >= 0 && !hasPythonImport(all[src].Relations, file) {
