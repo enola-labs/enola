@@ -4,7 +4,7 @@ import "github.com/enola-labs/enola/internal/facts"
 
 // bindImportFiles records, on each internal import of a module stem or folder, the
 // one source file it resolves to. Target stays the stem every module-level consumer
-// matches by; TargetFile names the file, and the file_ref that stands for it is made
+// matches by; PropImportFile names the file, and the file_ref that stands for it is made
 // here so the exported relation can point at it.
 //
 // It runs after every pass that reads the stem. A specifier the indexed set cannot
@@ -27,7 +27,7 @@ func bindImportFiles(all []facts.Fact, known map[string]bool) []facts.Fact {
 		}
 		for j := range d.Relations {
 			rel := &d.Relations[j]
-			if rel.Kind != facts.RelImports || rel.TargetFile != "" {
+			if rel.Kind != facts.RelImports {
 				continue
 			}
 			// An import already written as a file path names its file as it is.
@@ -38,7 +38,7 @@ func bindImportFiles(all []facts.Fact, known map[string]bool) []facts.Fact {
 					continue
 				}
 			}
-			rel.TargetFile = file
+			d.SetProp(facts.PropImportFile, file)
 			if !have[file] {
 				have[file] = true
 				all = append(all, facts.Fact{Kind: facts.KindFileRef, Name: file, File: file, Line: 1, Props: map[string]any{"language": "typescript"}})

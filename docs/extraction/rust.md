@@ -59,7 +59,12 @@ file qualifier: `src/a.rs` and `src/b.rs` each declaring `load` become
 including imported aliases, retain the declaration file so their exported
 `target_id` points to the appropriate function. A file module such as `payload.rs`
 keeps its declarations even when it also has children under `payload/`.
-Ambiguous declarations and calls through unknown receivers stay unresolved.
+Calls through a module follow what it re-exports, by name, alias or glob, and calls in
+macros and test files are placed the same way. Where nothing places a reference, it keeps
+reaching every function its name was split into. A module that neither declares nor
+re-exports the name gets no edge, unless its file owns the directory (`mod.rs`, `lib.rs`)
+and one child alone declares it, which is how a `pub use` written inside a macro looks.
+Calls through unknown receivers stay unresolved.
 A literal `#[path]` module alias binds calls to its declared implementation file,
 including imported aliases, and not to the conventional file. A file loaded this way
 owns its directory, so `imp::child::load()` through `#[path = "platform/mod.rs"] mod imp;`

@@ -79,6 +79,10 @@ func (e *RustExtractor) OwnsFile(relFile string) bool { return isRustFile(relFil
 // attaches the resulting RelImplements edge to Type's own symbol fact once
 // every file has been merged.
 func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []string) ([]facts.Fact, error) {
+	return e.extract(ctx, repoPath, files, nil)
+}
+
+func (e *RustExtractor) extract(ctx context.Context, repoPath string, files, testFiles []string) ([]facts.Fact, error) {
 	var rustFiles, cargoFiles []string
 	for _, relFile := range files {
 		switch {
@@ -135,7 +139,7 @@ func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []st
 			continue
 		}
 		r := extractRustFile(src, rustFiles[i], crates, moduleDirs, moduleFiles, true)
-		perFileFacts[i] = rustFileOut{facts: r.facts, freeCalls: r.freeCalls}
+		perFileFacts[i] = rustFileOut{facts: r.facts, freeCalls: r.freeCalls, reexports: r.reexports}
 		queue(i, r.testSubmods)
 	}
 
@@ -143,6 +147,7 @@ func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []st
 	var allImpls []implPair
 	var allBuilders []axumBuilder
 	var allFreeCalls []rustFreeCall
+	var allReexports []rustReexport
 	var pathOverrides []rustPathOverride
 	declaredMods := map[string]map[string]bool{}
 	fileDocs := make(map[string]string)
@@ -162,6 +167,7 @@ func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []st
 				r.impls[j].members[k] += len(allFacts)
 			}
 		}
+		allReexports = append(allReexports, r.reexports...)
 		allFreeCalls = appendRustFreeCalls(allFreeCalls, r.freeCalls, len(allFacts), len(r.facts))
 		allFacts = append(allFacts, r.facts...)
 		allImpls = append(allImpls, r.impls...)
@@ -171,7 +177,12 @@ func (e *RustExtractor) Extract(ctx context.Context, repoPath string, files []st
 	dropUndeclaredPreludeNames(allFacts)
 	applyImplements(allFacts, allImpls)
 	resolveTypedCalls(allFacts)
-	resolveRustFunctionCalls(allFacts, allFreeCalls, pathOverrides, declaredMods)
+	for _, r := range walkTestFiles(ctx, repoPath, testFiles, rustFiles, crates) {
+		allFreeCalls = appendRustFreeCalls(allFreeCalls, r.freeCalls, len(allFacts), len(r.facts))
+		allReexports = append(allReexports, r.reexports...)
+		allFacts = append(allFacts, r.facts...)
+	}
+	resolveRustFunctionCalls(allFacts, allFreeCalls, allReexports, moduleFiles, pathOverrides, declaredMods)
 	ioclosure.Propagate(allFacts)
 	// Compose `.nest(prefix, module::router())` mount prefixes onto Axum route
 	// facts interprocedurally, so a route registered on a sub-router is stored at

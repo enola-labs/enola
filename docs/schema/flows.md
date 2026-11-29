@@ -12,8 +12,8 @@ The file is written by the `flows` renderer, which is on by default. A
 configuration that lists `renderers:` without it writes no `flows.json`. A
 snapshot with no flows contains an empty `flows` array.
 
-In a multi-repo run every repository's output directory receives the same file,
-covering the whole linked graph; each flow names its repository.
+A multi-repo run writes one file, in the cluster's own output directory, covering the whole
+linked graph; each flow names its repository.
 
 ## Document object
 

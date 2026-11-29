@@ -33,11 +33,6 @@ type Fact struct {
 type Relation struct {
 	Kind   string `json:"kind"`   // e.g. "declares", "imports", "calls", "implements", "depends_on"
 	Target string `json:"target"` // Target fact name
-	// TargetFile is the source file the relation lands on, when Target is a name
-	// that does not itself identify one (a module stem). Target keeps its meaning for
-	// every consumer that matches by name; the writer resolves target_id from the
-	// file_ref named TargetFile first, so the exported relation points at the file.
-	TargetFile string `json:"target_file,omitempty"`
 }
 
 // Fact kind constants.
@@ -165,6 +160,17 @@ const (
 // so a consumer resolving the target by name can tell which of a reopened
 // name's files the edge lands on. Absent, the target resolves by name alone.
 const PropTargetFile = "target_file"
+
+// PropImportFile is the source file a dependency fact's imports land on, when their
+// Target is a name that does not itself identify one (a module stem, an include's
+// directory). Target keeps its meaning for every consumer that matches by name. The
+// writer resolves the relation's target_id from the file_ref of that name first and
+// writes the file beside it as target_file, so the exported relation points at the file.
+//
+// It is a prop of the fact and not a field of Relation, where it would add 16 bytes to
+// every relation of a graph for the one in 200 that is an import: on gitlab 46 MiB of
+// live heap for 13,000 values.
+const PropImportFile = "import_file"
 
 // StorageKindTopic is the storage_kind prop value for a KindStorage fact that
 // represents a messaging topic reference (e.g. a Kafka topic a service produces to

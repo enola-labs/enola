@@ -18,16 +18,16 @@ pages changing, the golden tests fail first.
 | Language | Routes and clients it understands | |
 |---|---|---|
 | [Go](go.md) | gorilla/mux, chi, gin, `net/http` clients, gRPC, Kafka | prefix composition across function boundaries; gin `Group` mounts joined, not concatenated |
-| [TypeScript / JavaScript](typescript.md) | Express, NestJS, Next.js, Angular, `fetch`, axios, Prisma, TypeORM, Drizzle | Vue, Svelte, Ember, and file-based routing |
-| [Python](python.md) | FastAPI, Flask, Django, SQLAlchemy, gRPC | `include_router` prefixes folded repo-wide |
-| [Ruby](ruby.md) | Rails `routes.rb`, ActiveRecord, Sequel, graphql-ruby, Packwerk | nested `resource`/`resources` path shapes, GraphQL operation strings |
-| [Java](java.md) | Spring MVC, RestTemplate, Feign, JPA, Dubbo SPI | |
-| [Kotlin](kotlin.md) | Retrofit, Room, Compose, Hilt | |
+| [TypeScript / JavaScript](typescript.md) | Express, Fastify, Koa, Hono, NestJS, InversifyJS, Next.js, Angular, `fetch`, axios, Prisma, TypeORM, Drizzle, KafkaJS, node-rdkafka, kafka-node, BullMQ | Vue, Svelte, Ember, and file-based routing |
+| [Python](python.md) | FastAPI, Starlette, Flask, Flask-AppBuilder, Django, requests, httpx, aiohttp, SQLAlchemy, gRPC, Celery, click, typer | `include_router` prefixes folded repo-wide |
+| [Ruby](ruby.md) | Rails `routes.rb`, Grape, ActiveRecord, Sequel, graphql-ruby, Packwerk | nested `resource`/`resources` path shapes, GraphQL operation strings |
+| [Java](java.md) | Spring MVC, RestTemplate, Feign, JPA, Dagger, Hilt, Dubbo SPI, MyBatis | |
+| [Kotlin](kotlin.md) | Retrofit, Room, Compose, Hilt, Dagger, Metro, Anvil, servlet registrations, Ktor modules named in configuration | functions exported to Swift through Kotlin Multiplatform |
 | [Swift](swift.md) | URLSession, SwiftUI, UIKit | endpoint enums, protocol-extension prefixes |
 | [Dart / Flutter](dart.md) | go_router, auto_route, `http`, dio, retrofit, drift, isar, Firestore | every framework pass gated on the file's own imports; navigation routes kept out of the HTTP graph |
-| [PHP](php.md) | Laravel, Symfony, WordPress, Guzzle, Eloquent | resource expansion, a routes file registered under what loads it, YAML route config |
-| [Rust](rust.md) | Axum route DSL | `.nest()` mounts composed crate-wide |
-| [Scala](scala.md) | Play `conf/routes`, Pekko/Akka HTTP, http4s, Slick, sttp | `for … yield` discounted as a monadic bind, not a loop |
+| [PHP](php.md) | Laravel, Symfony, WordPress, Nextcloud, Guzzle, Eloquent | resource expansion, a routes file registered under what loads it, YAML route config |
+| [Rust](rust.md) | Axum route DSL, `#[utoipa::path]`, Diesel | `.nest()` mounts composed crate-wide |
+| [Scala](scala.md) | Play `conf/routes`, Pekko/Akka HTTP, http4s, Scalatra, Slick, sttp | `for … yield` discounted as a monadic bind, not a loop |
 | [C / C++](cpp.md) | — | header/source method merging, namespaces, templates, Metal shaders |
 | [.NET](dotnet.md) | ASP.NET Core attribute + minimal-API routing, Blazor and Razor Pages `@page` | C#, VB.NET, Razor and XAML; MSBuild `ProjectReference` as the assembly graph; `partial` types merged across files and languages |
 | [gRPC and OpenAPI](grpc-openapi.md) | `.proto` services, OpenAPI specs | the contract as the server side of an edge |

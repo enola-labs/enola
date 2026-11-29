@@ -197,10 +197,5 @@ func TestPythonImportEndpointsDoNotCollideWithSymbols(t *testing.T) {
 }
 
 func importTargetFile(f facts.Fact) string {
-	for _, r := range f.Relations {
-		if r.Kind == facts.RelImports {
-			return r.TargetFile
-		}
-	}
-	return ""
+	return f.PropString(facts.PropImportFile)
 }

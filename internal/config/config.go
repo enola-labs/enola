@@ -753,7 +753,7 @@ func Default() *Config {
 			"**/test/**/*.dart",
 			"**/integration_test/**/*.dart",
 			"**/test_driver/**/*.dart",
-			// Rust. Live: RustExtractor implements TestRefExtractor.
+			// Rust. Live: RustExtractor implements TestAwareExtractor.
 			"**/tests/**/*.rs",
 			"**/benches/**/*.rs",
 			// C and C++. Live: CppExtractor implements TestAwareExtractor.

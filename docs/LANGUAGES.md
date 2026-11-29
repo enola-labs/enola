@@ -4,25 +4,25 @@ Nothing here is a setting. enola looks for the markers below and runs whatever i
 
 | Language   | Detected by |
 |------------|-------------|
-| Go         | `go.mod` (gorilla/mux + chi route composition / gRPC clients / Kafka topics aware) |
-| Java       | `pom.xml` (Maven) or `.java` sources (Spring routes / JPA / Lombok DI / Dubbo SPI aware) |
-| JavaScript | `tsconfig.json` / `package.json` with TypeScript (parsed by the TypeScript extractor) |
-| TypeScript | `tsconfig.json` / `package.json` with TypeScript (Next.js, React Navigation & monorepo aware; Express sub-router mounts composed across files) |
+| Go         | `go.mod` or any `.go` source (gorilla/mux, chi and gin route composition / gRPC clients / Kafka topics / SQL tables / CLI commands and MCP tools aware) |
+| Java       | `pom.xml` (Maven) or `.java` sources (Spring routes / JPA / RestTemplate and Feign clients / Lombok, Dagger and Hilt DI / Dubbo SPI / MyBatis mappers aware) |
+| JavaScript | the TypeScript markers below, or a repository with more JavaScript of its own than any other one language (parsed by the TypeScript extractor) |
+| TypeScript | `tsconfig.json` / `package.json` with TypeScript (Express, Fastify, Koa, Hono, NestJS and InversifyJS server routes; Next.js, React Router, React Navigation & monorepo aware; Express sub-router mounts composed across files; Prisma / TypeORM / Drizzle storage; KafkaJS, node-rdkafka, kafka-node and BullMQ topics) |
 | Vue        | `package.json` with `vue` dependency (Nuxt / Vue Router / Composition API aware) |
 | Svelte     | `package.json` with `svelte` dependency (SvelteKit routing / `$lib` alias aware) |
 | Ember      | `package.json` with `ember-source` dependency (`.gts`/`.gjs` template tags, `.hbs` templates, router map, ember-data) |
 | Angular    | `package.json` with `@angular/core`, or an `angular.json` (component/directive/pipe/service/module roles; constructor and `inject()` DI; `.html` and inline templates in both the `*ngIf` and the `@if` dialect; router paths composed across lazy `loadChildren`; NgModule and standalone composition; `HttpClient` call sites; Nx/`angular.json` project boundaries) |
-| Python     | `pyproject.toml`, `requirements.txt`, `setup.py`, … (FastAPI / Django / SQLAlchemy aware) |
-| Kotlin     | `build.gradle(.kts)` with Kotlin/Android (Compose / Hilt / Room aware) |
+| Python     | `pyproject.toml`, `requirements.txt`, `setup.py`, … or any `.py` source (FastAPI / Starlette / Flask / Flask-AppBuilder / Django routes; SQLAlchemy and Django models; requests / httpx / aiohttp clients; gRPC stubs; Celery tasks; click and typer commands; Jupyter notebooks) |
+| Kotlin     | `build.gradle(.kts)` with Kotlin/Android, or any `.kt`/`.kts` source (Compose / Hilt / Dagger / Metro / Anvil / Room / Retrofit aware; Ktor modules named in configuration; servlet registrations as routes; Kotlin Multiplatform exports to Swift) |
 | Swift      | `Package.swift`, `.xcodeproj`, `.xcworkspace` (targets from `Package.swift`, XcodeGen `project.yml`, a Tuist layout, or the Xcode project and workspace themselves; SwiftPM C targets; SwiftUI / UIKit aware) |
 | Dart / Flutter | `pubspec.yaml` (root or up to 4 levels deep), or any non-generated `.dart` source (pub packages as modules; go_router / auto_route / core `routes:` navigation; `http`, `dio`, retrofit & chopper clients; drift / isar / hive / objectbox / floor / Firestore storage; generated `.g.dart`, `.freezed.dart`, `.mocks.dart` skipped) |
 | Ruby       | `Gemfile`, any loose `.rb`/`.rake`, or a Rails **engine** (`config/routes.rb` beside `lib/**/engine.rb`) — Rails routes across every engine and plugin route file, `mount` composed into the mounted engine's own routes, controller actions resolved from `resources`; **Grape** APIs found by transitive inheritance with mount prefixes composed across files; ActiveRecord / Sequel / Packwerk aware |
-| Rust       | `Cargo.toml` (workspace or single crate; crate/module/`impl`/trait aware; Axum route DSL aware) |
-| Scala      | an sbt/Mill/Maven/Gradle build naming Scala, or any `.scala` source (Play `conf/routes`, Pekko/Akka HTTP and http4s routes; Slick storage; sttp clients; `for … yield` read as a bind, not a loop) |
+| Rust       | `Cargo.toml` (workspace or single crate; crate/module/`impl`/trait aware; Axum route DSL and `#[utoipa::path]` aware; Diesel queries read as I/O) |
+| Scala      | an sbt/Mill/Maven/Gradle build naming Scala, or any `.scala` source (Play `conf/routes`, Pekko/Akka HTTP, http4s and Scalatra routes; Slick storage; sttp clients; `for … yield` read as a bind, not a loop) |
 | C / C++    | `.c`/`.h` (tree-sitter-c) or `.cpp`/`.hpp`/… (tree-sitter-cpp), or `CMakeLists.txt`/`Makefile` + header (per-fact `language`, header/source method merging, namespaces, templates) |
 | Metal      | any `.metal` source (functions with their stage, types, includes and the calls between them; Metal headers; host names; linked to the Swift code that loads a function by name; parsed by the C / C++ extractor) |
 | .NET       | `.sln`/`.slnx`/`.csproj`/`.fsproj`/`.vbproj`, or any `.cs`/`.vb`/`.fs`/`.razor`/`.cshtml`/`.xaml` source (C#, VB.NET, F#, Razor/Blazor, XAML; MSBuild `ProjectReference` as the assembly graph; ASP.NET Core attribute, minimal-API and conventional routing; EF Core/Dapper storage; `HttpClient`/Refit clients; `partial` types merged across files and languages) |
-| PHP        | `composer.json`, WordPress markers, or any `.php` source (WordPress / Laravel / Symfony route + outbound HTTP-client aware; Laravel route files composed under what loads them; Eloquent models and relations; instance calls resolved through declared types) |
+| PHP        | `composer.json`, WordPress markers, or any `.php` source (WordPress / Laravel / Symfony / Nextcloud route + outbound HTTP-client aware; Laravel route files composed under what loads them; Eloquent models and relations; instance calls resolved through declared types) |
 | Terraform / HCL | any `.tf`/`.hcl` file (blocks as Terraform addresses; prefixed and declared-set bare references; local module sources draw directory dependencies) |
 | Ansible    | `ansible.cfg` or a role directory (`roles/<name>/tasks/` and the like) (plays → roles by name; `include_role`/`import_role`; templates counted, never rendered) |
 | Helm       | a `Chart.yaml` (charts, subcharts and dependencies; named templates and the `include`/`template` calls between them; resources by template file; CRDs; values as symbols read through `.Values`, so an unread value is dead code; nothing rendered) |

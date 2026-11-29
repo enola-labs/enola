@@ -771,6 +771,15 @@ func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *in
 			}
 		}
 		for _, typ := range built {
+			// A nested class of the caller's own class or namespaces comes first, as for
+			// a written construction.
+			simple, local := strings.CutPrefix(typ.written, fileLocalMark)
+			if scoped := scopedTypeName(f, simple, types); scoped != simple && typ.source == source {
+				typ.written = scoped
+				if local {
+					typ.written = fileLocalMark + scoped
+				}
+			}
 			class := resolveClass(typ.written, typ.source)
 			if class == "" {
 				continue

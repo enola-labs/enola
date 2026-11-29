@@ -42,8 +42,9 @@ Start on **Findings**. Change cards group new and resolved findings. Open a find
 inspect its evidence in the Architecture tab. Findings describe the measured structure;
 project policy determines which findings fail a check.
 
-New and resolved categories require a comparable baseline. Without one, Findings shows
-the current snapshot.
+Below the findings, **What changed?** shows new and resolved findings against the previous
+recorded snapshot, when the two are comparable. It does not read the pinned baseline:
+`enola check` grades against that.
 
 ## Follow a dependency
 

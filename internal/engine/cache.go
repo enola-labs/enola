@@ -4346,7 +4346,23 @@ import (
 // v782: A C/C++ file that includes a header relays the include to the header's
 // file_ref from its own file_ref, so a header's includers are found and impact
 // crosses a chain of includes. The include dependency keeps its one relation.
-const cacheVersion = "v782"
+// v783: Rust: a call through a module follows the names and globs that module re-exports
+// (pub use), chained and through re-exported modules, and reaches every cfg alternative a
+// file declares. Bare calls resolve through glob imports, calls written inside macros and
+// in test files are placed like the others, and super in a test module or a #[path] file
+// is the module that holds it. A reference nothing places keeps reaching every function
+// its name was split into. Test references come with the extraction (TestAwareExtractor).
+// v784: C/C++: what error recovery reads into a class body past the class's own end is
+// walked as declarations of the scope around it, where it was dropped. A local declared
+// with a qualified nested type (Bits::Iterator it) reaches that type's methods, and a
+// factory building a nested class by its simple name reaches the caller's own. The
+// severity methods of loggers and lazy accessors (if(!x) { x = ...; } return x;) do not
+// pass their I/O on to their callers.
+// v785: Rust: a function stored in a constructor (Some(handler)) is recorded as a value
+// reference (value_refs), which the I/O closure does not follow.
+// v786: the file an import lands on is the dependency fact's import_file prop, written to
+// the exported relation as target_file; a Python file_ref's imports name theirs by target.
+const cacheVersion = "v786"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

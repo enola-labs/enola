@@ -93,8 +93,8 @@ func TestBindImportFilesRecordsTheFileBesideTheStem(t *testing.T) {
 	want := []string{"src/b.ts", "src/dir/index.ts", "src/C.svelte", "", ""}
 	for i, w := range want {
 		r := out[i].Relations[0]
-		if r.TargetFile != w {
-			t.Errorf("import %d: TargetFile = %q, want %q", i, r.TargetFile, w)
+		if got := out[i].PropString(facts.PropImportFile); got != w {
+			t.Errorf("import %d: import file = %q, want %q", i, got, w)
 		}
 		if r.Target != []string{"src/b", "src/dir", "src/C.svelte", "src/missing", "lodash"}[i] {
 			t.Errorf("import %d: Target changed to %q", i, r.Target)

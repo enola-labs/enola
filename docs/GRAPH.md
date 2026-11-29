@@ -118,7 +118,7 @@ Why the graph is a value computed on demand rather than a store kept up to date:
 
 ## On disk
 
-`enola --generate` writes the snapshot to `.enola/` in the repository. In a multi-repo run, every repository's `.enola/` receives the same complete linked graph.
+`enola --generate` writes the snapshot to `.enola/` in the repository. A multi-repo run writes the linked graph once, to the cluster's own directory (`~/.enola/graphs/<key>/`, or the one `--out` names), and each repository keeps only its extractor cache and its own snapshot. See [CLUSTERS.md](CLUSTERS.md).
 
 | File | What it holds | Stable contract? |
 |---|---|---|

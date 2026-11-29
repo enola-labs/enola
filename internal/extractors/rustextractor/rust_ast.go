@@ -3,6 +3,7 @@ package rustextractor
 import (
 	"bytes"
 	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -25,6 +26,7 @@ type rustFileOut struct {
 	impls         []implPair
 	builders      []axumBuilder
 	freeCalls     []rustFreeCall
+	reexports     []rustReexport
 	pathOverrides []rustPathOverride
 	declaredMods  []rustModDecl
 	doc           string
@@ -85,7 +87,7 @@ func extractRustFile(src []byte, relFile string, crates []crateInfo, moduleDirs,
 	facts.AttachNested(w.out, relFile, nestedFunctions(root, src))
 
 	if testFile {
-		return rustFileOut{facts: w.out, freeCalls: w.freeCalls, testSubmods: w.testSubmods}
+		return rustFileOut{facts: w.out, freeCalls: w.freeCalls, reexports: w.reexports, testSubmods: w.testSubmods}
 	}
 	if bytes.Contains(src, []byte("route")) {
 		w.out = append(w.out, extractAxumRoutes(root, src, relFile, dir)...)
@@ -99,6 +101,7 @@ func extractRustFile(src []byte, relFile string, crates []crateInfo, moduleDirs,
 		impls:         w.impls,
 		builders:      collectAxumBuilders(root, src, relFile, bytes.Contains(src, []byte("nest"))),
 		freeCalls:     w.freeCalls,
+		reexports:     w.reexports,
 		pathOverrides: w.pathOverrides,
 		declaredMods:  w.declaredMods,
 		doc:           rustFileDoc(root, src),
@@ -158,6 +161,8 @@ type astWalker struct {
 	// modSubmoduleStack[len-1]: body-less `mod foo;` names declared directly
 	// in the enclosing mod/file scope. Parallel to modStack.
 	modSubmoduleStack []map[string]bool
+	// inlineModStack mirrors it for the `mod foo { ... }` each scope declares.
+	inlineModStack []map[string]bool
 
 	// decisions counts cyclomatic decision points in the function/method body
 	// currently being walked; saved/restored around nested function items.
@@ -184,10 +189,11 @@ type astWalker struct {
 	// fnScalingCallDepth is the deepest scaling nesting each of those is called at
 	// (calldepth.go).
 	fnScalingCallDepth map[string]int
-	fnIODirect         bool   // the current function makes a direct I/O call
-	dieselInScope      bool   // the file's use declarations bring diesel's query traits into scope
-	fnRecursive        bool   // the current function calls itself
-	fnSelfName         string // canonical name of the current function (for recursion)
+	fnIODirect         bool           // the current function makes a direct I/O call
+	dieselInScope      bool           // the file's use declarations bring diesel's query traits into scope
+	fnRecursive        bool           // the current function calls itself
+	fnStored           map[string]int // function → references that store it (propValueRefs)
+	fnSelfName         string         // canonical name of the current function (for recursion)
 
 	// importMap maps a `use`-imported simple name to its canonical symbol fact
 	// name (e.g. "run" -> "src/helper.run") when the import resolved to a known
@@ -197,6 +203,7 @@ type astWalker struct {
 	importMap     map[string]string
 	importPaths   map[string]rustImportPath
 	freeCalls     []rustFreeCall
+	reexports     []rustReexport
 	callShadowed  map[string]bool
 	pathOverrides []rustPathOverride
 	// declaredMods lists the file-level `mod name;` declarations of this file: the
@@ -306,10 +313,12 @@ func (w *astWalker) walkSourceFile(root *sitter.Node) {
 		return
 	}
 	w.modFnStack = append(w.modFnStack, collectFnNames(root, w.src))
-	w.modSubmoduleStack = append(w.modSubmoduleStack, collectSubmoduleNames(root, w.src))
+	w.modSubmoduleStack = append(w.modSubmoduleStack, collectSubmoduleNames(root, w.src, false))
+	w.inlineModStack = append(w.inlineModStack, collectSubmoduleNames(root, w.src, true))
 	w.scopeDeclared = declaredItemNames(root, w.src)
 	w.walkItems(root)
 	w.modSubmoduleStack = w.modSubmoduleStack[:len(w.modSubmoduleStack)-1]
+	w.inlineModStack = w.inlineModStack[:len(w.inlineModStack)-1]
 	w.modFnStack = w.modFnStack[:len(w.modFnStack)-1]
 }
 
@@ -335,6 +344,11 @@ func (w *astWalker) isKnownSubmodule(name string) bool {
 		}
 	}
 	return false
+}
+
+// isInlineMod reports whether the module being walked declares `mod name { ... }`.
+func (w *astWalker) isInlineMod(name string) bool {
+	return len(w.inlineModStack) > 0 && w.inlineModStack[len(w.inlineModStack)-1][name]
 }
 
 // rustItemAttrs is the one-pass interpretation of the attribute_item siblings
@@ -540,6 +554,8 @@ func (w *astWalker) enterTestMod(node *sitter.Node) {
 		return
 	}
 	saved := w.inTestMod
+	outerPaths := w.importPaths
+	w.importPaths = maps.Clone(outerPaths)
 	w.inTestMod = true
 	w.testInlineDepth++
 	for i := uint(0); i < uint(body.ChildCount()); i++ {
@@ -547,6 +563,7 @@ func (w *astWalker) enterTestMod(node *sitter.Node) {
 	}
 	w.testInlineDepth--
 	w.inTestMod = saved
+	w.importPaths = outerPaths
 }
 
 // noteTestSubmod records a body-less `mod name;` reached in test mode at file
@@ -670,12 +687,14 @@ func (w *astWalker) handleMod(node *sitter.Node) {
 	w.importPaths = map[string]rustImportPath{}
 	defer func() { w.importPaths = outerPaths }()
 	w.modFnStack = append(w.modFnStack, collectFnNames(body, w.src))
-	w.modSubmoduleStack = append(w.modSubmoduleStack, collectSubmoduleNames(body, w.src))
+	w.modSubmoduleStack = append(w.modSubmoduleStack, collectSubmoduleNames(body, w.src, false))
+	w.inlineModStack = append(w.inlineModStack, collectSubmoduleNames(body, w.src, true))
 	outerExternal, outerDeclared, outerImports := w.externalImports, w.scopeDeclared, w.scopeImports
 	w.externalImports, w.scopeDeclared, w.scopeImports = nil, declaredItemNames(body, w.src), nil
 	w.walkItems(body)
 	w.externalImports, w.scopeDeclared, w.scopeImports = outerExternal, outerDeclared, outerImports
 	w.modSubmoduleStack = w.modSubmoduleStack[:len(w.modSubmoduleStack)-1]
+	w.inlineModStack = w.inlineModStack[:len(w.inlineModStack)-1]
 	w.modFnStack = w.modFnStack[:len(w.modFnStack)-1]
 	w.modStack = w.modStack[:len(w.modStack)-1]
 }
@@ -930,6 +949,8 @@ func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
 	w.fnInLoopSeen, w.fnInScalingSeen = nil, nil
 	w.fnIODirect, w.fnRecursive = false, false
 	w.fnSelfName = f.Name
+	savedStored := w.fnStored
+	w.fnStored = nil
 	w.scanItemAttributeCalls(attrs)
 
 	if body := node.ChildByFieldName("body"); body != nil {
@@ -963,6 +984,10 @@ func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
 	if w.fnIODirect {
 		w.out[ownerIdx].SetProp("io_direct", true)
 	}
+	if refs := storedOnly(w.out[ownerIdx].Relations, w.fnStored); len(refs) > 0 {
+		w.out[ownerIdx].SetProp(propValueRefs, refs)
+	}
+	w.fnStored = savedStored
 
 	w.decisions = savedDecisions
 	w.loopDepth, w.scalingDepth = savedLoopDepth, savedScaling
@@ -1233,6 +1258,13 @@ func (w *astWalker) handleUse(node *sitter.Node) {
 				w.importPaths = map[string]rustImportPath{}
 			}
 			w.importPaths[boundName] = p
+		}
+		if boundPath {
+			if n := len(p.segments); boundName == "*" && n > 0 {
+				p.segments = p.segments[:n-1]
+				p.tail = p.tail[:max(len(p.tail)-1, 0)]
+			}
+			w.noteReexport(node, boundName, p)
 		}
 		if len(leaf.segs) > 0 {
 			bound := leaf.segs[len(leaf.segs)-1]
@@ -1973,6 +2005,7 @@ func (w *astWalker) scanTokenTreeCalls(node *sitter.Node) {
 			}
 			if target := w.resolveCall(name); target != "" {
 				w.emitEdge(facts.RelCalls, target)
+				w.noteFreeCallPath(tokenTreePath(node, i, w.src), target, name)
 				if !w.currentMethods()[name] {
 					w.noteSelfCall(target)
 				}
@@ -1995,25 +2028,71 @@ func (w *astWalker) scanTokenTreeCalls(node *sitter.Node) {
 		}
 		if target := w.resolveValueReference(nodeText(c, w.src)); target != "" {
 			w.emitEdge(facts.RelCalls, target)
+			w.noteFreeCallPath(nil, target, nodeText(c, w.src))
 		}
 	}
+}
+
+// tokenTreePath is the path ending at the identifier child i of a token tree
+// (`crate::db::load` before its arguments), or nil when it stands alone.
+func tokenTreePath(tree *sitter.Node, i uint, src []byte) []string {
+	segs := []string{nodeText(tree.Child(i), src)}
+	for i >= 2 && kindOf(tree.Child(i-1)) == "::" {
+		i -= 2
+		segs = append([]string{nodeText(tree.Child(i), src)}, segs...)
+	}
+	if len(segs) == 1 {
+		return nil
+	}
+	return segs
 }
 
 // scanArgumentReferences checks each element (a call argument or array
 // literal item) for a function passed by name (`.map_err(f)`, `&[f, g]`
 // dispatch tables), which produces no call_expression since it isn't applied.
 func (w *astWalker) scanArgumentReferences(node *sitter.Node) {
-	allowUnresolved := false
+	allowUnresolved, stores := false, false
 	if kindOf(node) == "arguments" {
 		if call := node.Parent(); call != nil && kindOf(call) == "call_expression" {
-			if name, _ := w.calleeTrailing(call.ChildByFieldName("function")); rustCallbackMethods[name] {
-				allowUnresolved = true
-			}
+			name, _ := w.calleeTrailing(call.ChildByFieldName("function"))
+			allowUnresolved = rustCallbackMethods[name]
+			// `Some(handler)` keeps the function; nothing here runs it.
+			stores = isCapitalized(name)
 		}
 	}
 	for i := uint(0); i < node.NamedChildCount(); i++ {
-		w.emitValueReferenceWithFallback(node.NamedChild(i), allowUnresolved)
+		c := node.NamedChild(i)
+		if stores && kindOf(c) == "identifier" && !isCapitalized(nodeText(c, w.src)) {
+			if target := w.resolveValueReference(nodeText(c, w.src)); target != "" {
+				if w.fnStored == nil {
+					w.fnStored = map[string]int{}
+				}
+				w.fnStored[target]++
+			}
+		}
+		w.emitValueReferenceWithFallback(c, allowUnresolved)
 	}
+}
+
+// propValueRefs lists the calls edges that only store a function (ioclosure).
+const propValueRefs = "value_refs"
+
+// storedOnly returns the functions every calls edge of rels to stores.
+func storedOnly(rels []facts.Relation, stored map[string]int) []string {
+	calls := map[string]int{}
+	for _, r := range rels {
+		if r.Kind == facts.RelCalls && stored[r.Target] > 0 {
+			calls[r.Target]++
+		}
+	}
+	var out []string
+	for target, n := range calls {
+		if n == stored[target] {
+			out = append(out, target)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // rustCallbackMethods accept callable values. For these APIs, an unresolved
@@ -2604,19 +2683,19 @@ func collectFnNames(body *sitter.Node, src []byte) map[string]bool {
 	return names
 }
 
-// collectSubmoduleNames returns the names declared by body-less `mod foo;`
+// collectSubmoduleNames returns the names declared by body-less `mod foo;` (or, inline, `mod foo { ... }`)
 // items directly in body — a file-based submodule (foo.rs or foo/mod.rs),
 // as opposed to an inline `mod foo { ... }` block. Used to recognize an
 // unprefixed `use foo::bar;` as a reference to that sibling file rather than
 // an external crate.
-func collectSubmoduleNames(body *sitter.Node, src []byte) map[string]bool {
+func collectSubmoduleNames(body *sitter.Node, src []byte, inline bool) map[string]bool {
 	names := make(map[string]bool)
 	if body == nil {
 		return names
 	}
 	for i := uint(0); i < uint(body.ChildCount()); i++ {
 		c := body.Child(i)
-		if kindOf(c) != "mod_item" || c.ChildByFieldName("body") != nil {
+		if kindOf(c) != "mod_item" || (c.ChildByFieldName("body") != nil) != inline {
 			continue
 		}
 		if n := c.ChildByFieldName("name"); n != nil {

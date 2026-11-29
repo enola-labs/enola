@@ -10,7 +10,7 @@ import (
 	"github.com/enola-labs/enola/pkg/plugin"
 )
 
-var _ plugin.TestRefExtractor = (*RustExtractor)(nil)
+var _ plugin.TestAwareExtractor = (*RustExtractor)(nil)
 
 // TestRustExtractTestRefsEmitsOnlyTestRefFacts pins the reference-only pass over
 // ignored Cargo test targets: each integration test, bench and test helper module
@@ -31,7 +31,7 @@ func TestRustExtractTestRefsEmitsOnlyTestRefFacts(t *testing.T) {
 	prod := []string{"Cargo.toml", "src/lib.rs", "src/engine.rs"}
 	tests := []string{"tests/it.rs", "tests/common/mod.rs", "benches/spin.rs", "notes.txt"}
 
-	got, err := New().ExtractTestRefs(context.Background(), repo, tests, prod)
+	got, err := rustTestRefs(repo, tests, prod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +96,7 @@ func TestRustExtractTestRefsSameAsCfgTestModuleWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs, err := New().ExtractTestRefs(context.Background(), repo, []string{"src/tests/mod.rs"},
-		[]string{"Cargo.toml", "src/lib.rs", "src/engine.rs"})
+	refs, err := rustTestRefs(repo, []string{"src/tests/mod.rs"}, []string{"Cargo.toml", "src/lib.rs", "src/engine.rs"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +147,7 @@ func TestRustTestCodeImplAndConstBodiesAreTestRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs, err := New().ExtractTestRefs(context.Background(), repo, []string{"tests/it.rs"}, prod)
+	refs, err := rustTestRefs(repo, []string{"tests/it.rs"}, prod)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,4 +186,20 @@ func sortedTargets(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// rustTestRefs returns the test references of the test files alone.
+func rustTestRefs(repo string, tests, prod []string) ([]facts.Fact, error) {
+	all, err := New().ExtractWithTests(context.Background(), repo, prod, tests)
+	isTest := map[string]bool{}
+	for _, f := range tests {
+		isTest[f] = true
+	}
+	var out []facts.Fact
+	for _, f := range all {
+		if isTest[f.File] {
+			out = append(out, f)
+		}
+	}
+	return out, err
 }
