@@ -7,7 +7,8 @@ a repeatable fixed-corpus benchmark of enola's structural verdicts.
 The fixed corpus is 124 public open-source repositories, measured with one binary by
 scripts you can re-run. Its figures are from one `bench-all.sh` run on 2026-11-29, at
 extractor version v776, on enola at `454e0d71`. They move when the extractors do, so they
-describe that build and not a released version. The cluster tables in section 4, the
+describe that build and not a released version. Section 7 is from `2ab0d7d4`, the same
+extractors with one graph fix, which leaves every fact and finding alone. The cluster tables in section 4, the
 Kubernetes before-and-after and section 6 are from the version or run they name.
 Where a number is unflattering it is still here.
 
@@ -235,7 +236,8 @@ result says nothing about that field's stability.
 This is one sweep, not a sum of several, so every measured number in sections 1 to 5
 comes from the same run of the same binary, pinned as the v776 baseline on 2026-11-29. The
 ratchet, Laravel and cross-repo tables and section 7 come from the `bench-all.sh` run that
-sweep belongs to. A passage that names an earlier version describes that version.
+sweep belongs to, section 7 with the fix it names. A passage that names an earlier version
+describes that version.
 
 **From v650 to v776 eleven repositories joined, and test code left the graph.** The totals
 hide both, because they nearly cancel: 9,318,822 facts then, 9,319,931 now.
@@ -1655,24 +1657,26 @@ and the honest answer names that rather than guessing one.
 
 | | found | unresolved, reason right | negatives held | claims | correct |
 |---|---:|---:|---:|---:|---:|
-| Q1 GraphQL | **12 / 13** | 2 / 2 | 1 / 1 | 656 | 100% |
+| Q1 GraphQL | 13 / 13 | 2 / 2 | 1 / 1 | 656 | 100% |
 | Q2 Vue | 22 / 22 | | 2 / 2 | 64 | 100% |
-| Q3 tests | 17 / 17 | | 2 / 2 | 128 | 100% of 127 |
-| Q4 aliases | 13 / 13 | 1 / 1 | | 23,507 | 99.8% |
+| Q3 tests | 17 / 17 | | 2 / 2 | 128 | 100% |
+| Q4 aliases | 13 / 13 | 1 / 1 | | 23,507 | 100% |
 | Q5 Tailwind | 11 / 11 | | 2 / 2 | 5,991 | 100% |
 | Q6 events | 14 / 14 | 1 / 1 | 1 / 1 | 221 | 100% |
 
 Before this work, at v465, the same key read Q1 0/8, Q2 14/22, Q3 0/13, Q4 1/12, Q5 0/10
 and Q6 0/11. For four of the six questions the node a question starts from did not
-exist. Across the six, **89 of 90 rows** are found now, against 15 of the first 76 then.
+exist. Across the six, **90 of 90 rows** are found now, against 15 of the first 76 then.
 The first cut of this section, at v474, found 75 of those 76 with the one miss stated.
 
-**The row that is lost is a regression, and this page carried it late.** In
-cypress-realworld-app, `impact` on the `listBankAccounts` resolver no longer reaches
-`bankAccountsMachine.ts`, the state machine that sends the operation, or the `App.tsx` that
-uses it; the two specs are still reached. All 90 rows were found on 2026-11-18, and every
-run since 2026-11-19 finds 89. The gate should have failed then. Its pin file was missing,
-so it compared the run with nothing and passed. The cause is open.
+**A row was lost for ten days and the gate did not say so.** From 2026-11-19 every run found
+89 of the 90: in cypress-realworld-app, `impact` on the `listBankAccount` resolver missed the
+state machine that sends the operation and the `App.tsx` that uses it, and the field rename
+below reached 50% of its dependents. A guard that keeps a bare word in code (`.items`) from
+landing on a client path of that name also dropped every edge from code to the GraphQL
+operation it sends: 1,057 over the corpus, 1,019 of them in gitlab. The gate's pin file was
+missing, so it compared the run with nothing and passed. The edges are back, the pin is
+committed, and a run without one fails.
 
 Q5 made 8,656 claims at v493. The 5,991 now are fewer because a token name two themes
 declare is no longer one token: a class names the declaration its own project reaches
@@ -1684,11 +1688,9 @@ theme does not declare it (Tailwind's own `p-2` in an app whose docs site redefi
 per repository, and each was read in source; gitlab's 638 mutation `handled_by` claims
 were each checked against the field list its own GraphQL reference documents. Q4 and Q5
 make thousands, so each is checked against the file it names: an alias target must be a
-file or folder module of the repository, a token use must be a class in that file built
+file or folder module of the repository, or for a workspace package whose entry is build
+output the directory whose `package.json` has the imported name, a token use must be a class in that file built
 from the section's utility prefix and the token. A sample of each was read by hand as well.
-That check rejects 36 of Q4's 23,507 claims, all in medusa and vite and all an import of a
-workspace package resolved to the package's directory. One Q3 claim, in nhost, has no label
-yet and is not graded.
 
 **Impact under a controlled change.** One change per question is applied to a scratch
 copy: rename a GraphQL field, move a composable, remove a route, change an alias, rename
@@ -1697,21 +1699,21 @@ against the dependents the key lists, then `diff_snapshot` must name the change.
 
 | change | impact names the dependents | diff names the change |
 |---|---:|---:|
-| rename a GraphQL field | **50%** | 1 / 1 |
+| rename a GraphQL field | 100% | 1 / 1 |
 | move a composable | 100% | 1 / 1 |
 | remove a route | 100% | 1 / 1 |
 | change an alias | 100% | 1 / 1 |
 | rename a token | 100% | 1 / 1 |
 | rename an event | 100% | 2 / 2 |
 
-The field rename fell to 50% with the row above: it is the same impact set. The alias
-change reached 0% at v474: its only dependent is an HTML entry, which then had
+The alias change reached 0% at v474: its only dependent is an HTML entry, which then had
 imports but no symbol for impact to walk from. An HTML entry's module imports are now a
 file reference, so impact reaches the page.
 
 All eight repositories produce a byte-identical `facts.jsonl` across two snapshots. The
 harness is `bench-semantics.sh` in the benchmarks repository, and `bench-all.sh` fails
-when a row the pin found is lost, provided a pin exists: see the lost row above.
+when a row the pin found is lost, a claim is wrong, a change does worse than in the pin, or
+there is no pin.
 
 ## What this does not measure
 
