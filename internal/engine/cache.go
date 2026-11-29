@@ -4340,7 +4340,10 @@ import (
 // followed. A function named like a class no longer hides the class from
 // instantiation edges; a nested class resolves by its simple name inside its owner
 // and the owner's namespaces, including from inline methods of a further nested class.
-const cacheVersion = "v780"
+// v781: A C/C++ include records the header it lands on in the import's TargetFile,
+// with a file_ref standing for that header, on the one relation that names the
+// directory module, in place of a second imports relation.
+const cacheVersion = "v781"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -9,8 +9,9 @@ import (
 	"github.com/enola-labs/enola/internal/facts"
 )
 
-// Keep the directory import used by architecture analysis and add the physical
-// header identity for consumers following the exported graph.
+// Keep the directory import used by architecture analysis and record the header it
+// lands on in TargetFile, with a file_ref standing for that header, for consumers
+// following the exported graph.
 func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string) []facts.Fact {
 	index := headerPathIndex{}
 	for _, file := range files {
@@ -33,14 +34,22 @@ func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]str
 		if file == "" {
 			continue
 		}
-		needed[file] = true
+		attached := false
 		for j := range f.Relations {
-			if f.Relations[j].Kind == facts.RelImports && f.Relations[j].Target == f.PropString("include") {
-				f.Relations[j].Target = factpath.Dir(file)
+			// The relation names the include as written, or its directory module when an
+			// earlier pass already resolved it.
+			r := &f.Relations[j]
+			if r.Kind == facts.RelImports && (r.Target == f.PropString("include") || r.Target == factpath.Dir(file)) {
+				r.Target = factpath.Dir(file)
+				r.TargetFile = file
+				attached = true
 			}
 		}
+		if !attached {
+			continue
+		}
+		needed[file] = true
 		f.SetProp("source", "internal")
-		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImports, Target: file})
 	}
 	// A file-scope reference may already host calls made by a header initializer.
 	for _, f := range all {

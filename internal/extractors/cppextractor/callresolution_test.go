@@ -17,6 +17,7 @@ type cppWireFact struct {
 	Props                map[string]any
 	Relations            []struct {
 		Kind, Target string
+		TargetFile   string `json:"target_file"`
 		TargetID     string `json:"target_id"`
 	}
 }
@@ -83,12 +84,16 @@ func TestCppIncludeHasPhysicalHeaderEndpoint(t *testing.T) {
 			if f.Kind != facts.KindDependency || f.File != "src/use.cpp" || f.Line != line {
 				continue
 			}
+			if imports := countImports(f); imports != 1 {
+				t.Errorf("include line %d has %d imports, want one carrying both identities", line, imports)
+			}
 			for _, r := range f.Relations {
 				targets := byID[r.TargetID]
-				if r.Kind == facts.RelImports && len(targets) == 1 && targets[0].File == expected {
+				if r.Kind == facts.RelImports && r.TargetFile == expected && len(targets) == 1 && targets[0].File == expected {
 					found = true
 				}
-				if r.Kind == facts.RelImports && len(targets) == 1 && targets[0].Kind == facts.KindModule && targets[0].Name == path.Dir(expected) {
+				// The module stays the relation's target by name.
+				if r.Kind == facts.RelImports && r.Target == path.Dir(expected) {
 					moduleFound = true
 				}
 			}
@@ -100,6 +105,16 @@ func TestCppIncludeHasPhysicalHeaderEndpoint(t *testing.T) {
 			t.Errorf("include line %d lost module import %s", line, path.Dir(expected))
 		}
 	}
+}
+
+func countImports(f cppWireFact) int {
+	n := 0
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelImports {
+			n++
+		}
+	}
+	return n
 }
 
 func TestCppFileLocalFunctionsAreNotMerged(t *testing.T) {

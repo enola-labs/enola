@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/extractors/spmmanifest"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -214,15 +213,9 @@ func selfInclude(f facts.Fact, fold map[string]string) bool {
 		return false
 	}
 	for _, r := range f.Relations {
-		if r.Kind != facts.RelImports || r.Target == from {
-			continue
+		if r.Kind == facts.RelImports && r.Target != from {
+			return false
 		}
-		// The header file an include lands on is inside the target when the
-		// directory holding it folds into the same module.
-		if cfamily.IsHeader(r.Target) && fold[factpath.Dir(r.Target)] == from {
-			continue
-		}
-		return false
 	}
 	return true
 }
