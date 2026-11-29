@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -592,17 +593,17 @@ func TestBuildSuffixIndex_NoPackageDirsStaysPermissive(t *testing.T) {
 
 	loose := buildSuffixIndex(modules, nil)
 	for _, key := range []string{"a.b.c", "b.c", "c"} {
-		if len(loose[key]) == 0 {
+		if len(loose.mods[key]) == 0 {
 			t.Errorf("permissive index missing key %q", key)
 		}
 	}
 
 	strict := buildSuffixIndex(modules, modSet("a", "a/b"))
-	if len(strict["a.b.c"]) == 0 {
+	if len(strict.mods["a.b.c"]) == 0 {
 		t.Error("full path must always be indexed")
 	}
 	for _, key := range []string{"b.c", "c"} {
-		if len(strict[key]) != 0 {
+		if len(strict.mods[key]) != 0 {
 			t.Errorf("key %q should be suppressed: its parent is a package", key)
 		}
 	}
@@ -991,6 +992,50 @@ func TestResolveImports_StdlibListIsComplete(t *testing.T) {
 		resolveImports(ff, modSet("app"), modSet("app/api"), nil)
 		if got := source(ff[0]); got != "stdlib" {
 			t.Errorf("import %q classified %q, want stdlib", name, got)
+		}
+	}
+}
+
+// Several script directories each hold a copy of one module. A script imports its own
+// directory's, since that directory is first on its sys.path, and not the copy that
+// sorts first.
+func TestPythonImportersOwnSourceRootWins(t *testing.T) {
+	files := []string{
+		"hosts/aa/scripts/_common.py", "hosts/aa/scripts/start.py",
+		"hosts/bb/scripts/_common.py", "hosts/bb/scripts/start.py",
+		"hosts/bb/scripts/nested/deep.py",
+		// `openai` beside the importer, but inside a regular package: no sys.path entry.
+		"lib/__init__.py", "lib/llms/openai/openai.py", "lib/llms/openai/handler.py",
+		"other/openai.py",
+		// A package spread over several roots is not chosen by root.
+		"core/ns/__init__.py", "ext/ns/__init__.py", "ext/ns/plug/mod.py",
+	}
+	modules, fileModules := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		modules[fileDir(f)] = true
+		fileModules[strings.TrimSuffix(f, ".py")] = true
+	}
+	for _, tc := range []struct{ file, call, want string }{
+		{"hosts/aa/scripts/start.py", "_common.log", "hosts/aa/scripts/_common.log"},
+		{"hosts/bb/scripts/start.py", "_common.log", "hosts/bb/scripts/_common.log"},
+		{"hosts/bb/scripts/nested/deep.py", "_common.log", "hosts/bb/scripts/_common.log"},
+	} {
+		ff := []facts.Fact{{Kind: facts.KindSymbol, Name: strings.TrimSuffix(tc.file, ".py") + ".main", File: tc.file,
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: tc.call}}}}
+		resolveCallTargets(ff, fileModules, packageDirs(files))
+		if got := ff[0].Relations[0].Target; got != tc.want {
+			t.Errorf("%s calls %s: got %s, want %s", tc.file, tc.call, got, tc.want)
+		}
+	}
+	for _, tc := range []struct{ file, raw, want string }{
+		{"hosts/bb/scripts/start.py", "_common", "hosts/bb/scripts/_common.py"},
+		{"lib/llms/openai/handler.py", "openai", ""},
+		{"ext/ns/plug/mod.py", "ns", ""},
+	} {
+		ff := []facts.Fact{depFact(tc.file, tc.raw)}
+		resolveImports(ff, modules, fileModules, packageDirs(files))
+		if got := ff[0].PropString(facts.PropTargetFile); got != tc.want {
+			t.Errorf("%s imports %s: file %q, want %q", tc.file, tc.raw, got, tc.want)
 		}
 	}
 }

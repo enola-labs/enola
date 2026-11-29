@@ -502,9 +502,9 @@ func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bo
 	if len(r.byDir) == 0 {
 		return ""
 	}
-	// nil fileIdx: this index is keyed by package DIRECTORY, so the sibling-file
+	// empty fileIdx: this index is keyed by package DIRECTORY, so the sibling-file
 	// fallback has nothing to bind against here.
-	dir, _ := resolveAbsolute(modulePrefix, r.dirs, topPkgs, importerDir, nil)
+	dir, _ := resolveAbsolute(modulePrefix, r.dirs, topPkgs, importerDir, suffixIndex{})
 	if dir == "" {
 		return ""
 	}
@@ -615,7 +615,25 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 // suffixIndex maps a dotted-suffix key ("a.b.c", "b.c", "c") to the module dirs
 // whose trailing path segments produce that key. Buckets are pre-sorted so the
 // nearest source root (shortest physical path) is first.
-type suffixIndex map[string][]string
+type suffixIndex struct {
+	mods    map[string][]string
+	pkgDirs map[string]bool // directories holding an __init__.py; see packageDirs
+}
+
+// insidePackage reports whether dir or any directory above it is a package.
+func (idx suffixIndex) insidePackage(dir string) bool {
+	for d := dir; d != ""; {
+		if idx.pkgDirs[d] {
+			return true
+		}
+		i := strings.LastIndexByte(d, '/')
+		if i < 0 {
+			break
+		}
+		d = d[:i]
+	}
+	return false
+}
 
 // packageDirs returns the directories containing an __init__.py, i.e. the ones
 // Python treats as packages. buildSuffixIndex uses it to tell a genuine top-level
@@ -658,7 +676,7 @@ func packageDirs(pyFiles []string) map[string]bool {
 // its historical permissive shape, so this only ever tightens where there is
 // evidence to tighten on.
 func buildSuffixIndex(modules map[string]bool, pkgDirs map[string]bool) suffixIndex {
-	idx := make(suffixIndex)
+	idx := suffixIndex{mods: make(map[string][]string), pkgDirs: pkgDirs}
 	for dir := range modules {
 		if dir == "" || dir == "." {
 			continue
@@ -671,12 +689,12 @@ func buildSuffixIndex(modules map[string]bool, pkgDirs map[string]bool) suffixIn
 				continue
 			}
 			key := strings.Join(segs[i:], ".")
-			idx[key] = append(idx[key], dir)
+			idx.mods[key] = append(idx.mods[key], dir)
 		}
 	}
 	// Pre-sort each bucket: shortest physical path first (nearest source root),
 	// then lexicographic — deterministic regardless of map iteration order.
-	for key, dirs := range idx {
+	for key, dirs := range idx.mods {
 		sort.Slice(dirs, func(a, b int) bool {
 			sa := strings.Count(dirs[a], "/")
 			sb := strings.Count(dirs[b], "/")
@@ -685,7 +703,7 @@ func buildSuffixIndex(modules map[string]bool, pkgDirs map[string]bool) suffixIn
 			}
 			return dirs[a] < dirs[b]
 		})
-		idx[key] = dirs
+		idx.mods[key] = dirs
 	}
 	return idx
 }
@@ -742,12 +760,46 @@ func resolveModuleExact(dotted string, idx suffixIndex, topPkgs map[string]bool,
 	if pyStdlib[seg0] || !topPkgs[seg0] {
 		return ""
 	}
-	for _, dir := range idx[dotted] {
+	if mod := idx.enclosing(dotted, importerDir); mod != "" {
+		return mod
+	}
+	for _, dir := range idx.mods[dotted] {
 		if dir != importerDir {
 			return dir // pre-sorted: nearest source root wins
 		}
 	}
 	return ""
+}
+
+// enclosing returns the module file a dotted path names under the innermost source
+// root holding the importing file, or "" when no root holding it has that file.
+//
+// A script's own directory is the first entry of its sys.path, and an application's
+// root holds the files that import from it. So where several roots have one module (a
+// `_common.py` copied into each of several script directories), the importer means its
+// own, whichever root sorts first.
+//
+// Only for an index of module files. A package may be spread over several roots
+// (a `ns/__init__.py` in each), and then which root's is meant depends
+// on the name taken from it. buildSuffixIndex leaves out a root that is itself a
+// package; one nested anywhere inside a package (`llms/openai/` without an
+// __init__.py) is no sys.path entry either, and `import openai` there is a library.
+func (idx suffixIndex) enclosing(dotted, importerDir string) string {
+	bucket := idx.mods[dotted]
+	if len(bucket) < 2 {
+		return "" // nothing to choose between
+	}
+	best, bestLen := "", -1
+	for _, mod := range bucket {
+		root := max(len(mod)-len(dotted)-1, 0) // without the separator
+		if root <= bestLen || root > 0 && importerDir != mod[:root] && !strings.HasPrefix(importerDir, mod[:root+1]) {
+			continue
+		}
+		if !idx.insidePackage(mod[:root]) {
+			best, bestLen = mod, root
+		}
+	}
+	return best
 }
 
 // resolveAbsolute maps a dotted absolute import ("airflow.models.dag") to the
@@ -762,7 +814,7 @@ func resolveModuleExact(dotted string, idx suffixIndex, topPkgs map[string]bool,
 // absolute imports (`from app.db import x` inside app/) report as third-party
 // dependencies.
 //
-// fileIdx, when non-nil, is a suffix index over file modules ("app/db" for
+// fileIdx, when not empty, is a suffix index over file modules ("app/db" for
 // app/db.py). It is consulted only after the directory index yields nothing but a
 // self-match, so directory resolution keeps its existing precedence everywhere it
 // already works; the fallback exists because a dotted path whose last segment
@@ -793,12 +845,15 @@ func resolveAbsolute(dotted string, idx suffixIndex, topPkgs map[string]bool, im
 		// name cannot coexist in one directory, so this competes with the directory
 		// pass only across separate source roots, where the same nearest-root
 		// ordering breaks the tie.)
-		for _, f := range fileIdx[cand] {
+		if f := fileIdx.enclosing(cand, importerDir); f != "" {
+			return f, true
+		}
+		for _, f := range fileIdx.mods[cand] {
 			if f != importerDir {
 				return f, true
 			}
 		}
-		bucket := idx[cand]
+		bucket := idx.mods[cand]
 		if len(bucket) == 0 {
 			continue
 		}
@@ -824,11 +879,11 @@ func resolveAbsolute(dotted string, idx suffixIndex, topPkgs map[string]bool, im
 // app/db.py. Only a match strictly below importerDir is accepted, so this can
 // never reintroduce the self-edge the directory pass just declined to emit.
 func resolveSelfFileModule(segs []string, fileIdx suffixIndex, importerDir string) string {
-	if len(fileIdx) == 0 {
+	if len(fileIdx.mods) == 0 {
 		return ""
 	}
 	for end := len(segs); end >= 1; end-- {
-		for _, f := range fileIdx[strings.Join(segs[:end], ".")] {
+		for _, f := range fileIdx.mods[strings.Join(segs[:end], ".")] {
 			if f != importerDir && strings.HasPrefix(f, importerDir+"/") {
 				return f
 			}

@@ -4362,7 +4362,10 @@ import (
 // reference (value_refs), which the I/O closure does not follow.
 // v786: the file an import lands on is the dependency fact's import_file prop, written to
 // the exported relation as target_file; a Python file_ref's imports name theirs by target.
-const cacheVersion = "v786"
+// v787: Python: where several source roots have one module file, an import or call
+// means the one under the innermost root holding the importer (a script's own directory),
+// not the root that sorts first.
+const cacheVersion = "v787"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
