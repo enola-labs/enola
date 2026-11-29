@@ -114,6 +114,8 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				if !f.HasRelation(facts.RelCalls, t) {
 					f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: t})
 				}
+				// Swift and Kotlin are different families: without it the graph drops the edge.
+				f.AddPropStrings(facts.PropCrossLanguage, t)
 			}
 		}
 	})
