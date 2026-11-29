@@ -190,6 +190,29 @@ func TestCallDoesNotLandOnABareClientPath(t *testing.T) {
 	}
 }
 
+// The code that sends a GraphQL operation calls it, and the field the server serves has
+// the operation's name, so the resolver's dependents include the sender.
+func TestCallLandsOnAGraphQLOperation(t *testing.T) {
+	s := NewStore()
+	s.Add(
+		Fact{Kind: KindRoute, Name: "Query.listOrders", File: "server/schema.graphql", Repo: "shop",
+			Props:     map[string]any{"role": "server", "type": RouteTypeGraphQL},
+			Relations: []Relation{{Kind: RelHandledBy, Target: "server/resolvers.Query.listOrders"}}},
+		Fact{Kind: KindSymbol, Name: "server/resolvers.Query.listOrders", File: "server/resolvers/Query.ts", Repo: "shop",
+			Props: map[string]any{"symbol_kind": SymbolMethod, "language": "typescript"}},
+		Fact{Kind: KindRoute, Name: "Query.listOrders", File: "web/orders.graphql", Repo: "shop",
+			Props: map[string]any{"role": "client", "type": RouteTypeGraphQL}},
+		Fact{Kind: KindSymbol, Name: "web.OrderList", File: "web/OrderList.vue", Repo: "shop",
+			Props:     map[string]any{"symbol_kind": SymbolFunc, "language": "typescript"},
+			Relations: []Relation{{Kind: RelCalls, Target: "Query.listOrders"}}},
+	)
+	s.BuildGraph()
+	reach := s.Graph().Traverse("server/resolvers.Query.listOrders", "reverse", nil, nil, 5, 50)
+	if !slices.ContainsFunc(reach.Nodes, func(n TraversalNode) bool { return n.Name == "web.OrderList" }) {
+		t.Errorf("the resolver's dependents miss the component that sends the operation: %v", reach.Nodes)
+	}
+}
+
 func TestCallDoesNotLandOnAnotherRepositorysTable(t *testing.T) {
 	s := NewStore()
 	s.Add(

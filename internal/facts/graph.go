@@ -3003,6 +3003,8 @@ const (
 	declRoute uint8 = 1 << iota
 	declStorage
 	declCode
+	// declGraphQL is a GraphQL operation or field, a route named Root.field.
+	declGraphQL
 )
 
 // declaredKinds records, per declared node, which kinds of fact declare it, and for
@@ -3018,7 +3020,11 @@ func declaredKinds(ff []Fact, nameID []uint32, declared uint32) ([]uint8, map[ui
 		}
 		switch ff[i].Kind {
 		case KindRoute:
-			kinds[id] |= declRoute
+			if ff[i].PropString(PropRouteType) == RouteTypeGraphQL {
+				kinds[id] |= declGraphQL
+			} else {
+				kinds[id] |= declRoute
+			}
 		case KindStorage:
 			kinds[id] |= declStorage
 		default:
@@ -3041,7 +3047,8 @@ func declaredKinds(ff []Fact, nameID []uint32, declared uint32) ([]uint8, map[ui
 	return kinds, repos
 }
 
-// routeOnly reports whether node tid is declared by route facts and nothing else.
+// routeOnly reports whether node tid is declared by route facts and nothing else, none
+// of them a GraphQL one.
 func (b *graphBuilder) routeOnly(tid uint32) bool {
 	return int(tid) < len(b.declKinds) && b.declKinds[tid] == declRoute
 }
@@ -3079,7 +3086,9 @@ func (b *graphBuilder) callIntoOtherRepo(f *Fact, rel Relation, tid uint32) bool
 // every `.items` property read or call with no resolved receiver, in any repository,
 // would otherwise reach it. Code never calls a route by name: a client route is tied to
 // its code by its caller prop, and a server route to its handler by handled_by. A name
-// with a slash is left alone, since that shape is a path and not something code calls.
+// with a slash is left alone, since that shape is a path and not something code calls. So
+// is a GraphQL operation (`Query.user`): the extractor calls it from the code that sends
+// it, on purpose, and a resolver's dependents reach that code through the edge.
 func (b *graphBuilder) callToClientPath(f *Fact, rel Relation, tid uint32) bool {
 	if !b.routeOnly(tid) {
 		return false
