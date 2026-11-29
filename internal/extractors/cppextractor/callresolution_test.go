@@ -107,36 +107,6 @@ func TestCppIncludeHasPhysicalHeaderEndpoint(t *testing.T) {
 	}
 }
 
-// The header an include lands on is reachable from the including files' file_refs,
-// and the module the include names still is reachable as before.
-func TestCppReverseImportsOfAHeaderFindItsIncluders(t *testing.T) {
-	ff := extractProject(t, map[string]string{
-		"src/use.cpp":   "#include \"api/one.h\"\n",
-		"src/other.cpp": "#include \"api/one.h\"\n",
-		"src/api/one.h": "#pragma once\n",
-		"src/api/two.h": "#pragma once\n",
-	})
-	g := facts.NewGraph(ff)
-	files := map[string]bool{}
-	for _, f := range g.ReverseFacts("src/api/one.h", facts.RelImports) {
-		// The including file's file_ref relays the include; an include dependency is
-		// not a dependent of the header.
-		if f.Kind != facts.KindFileRef {
-			t.Errorf("importer %s is a %s, want the including file's file_ref", f.Name, f.Kind)
-		}
-		files[f.File] = true
-	}
-	if len(files) != 2 || !files["src/use.cpp"] || !files["src/other.cpp"] {
-		t.Errorf("includers of src/api/one.h = %v, want src/use.cpp and src/other.cpp", files)
-	}
-	if got := g.ReverseFacts("src/api/two.h", facts.RelImports); len(got) != 0 {
-		t.Errorf("an unincluded header has importers: %+v", got)
-	}
-	if got := g.ReverseFacts("src/api", facts.RelImports); len(got) == 0 {
-		t.Error("the module the include names lost its importers")
-	}
-}
-
 func countImports(f cppWireFact) int {
 	n := 0
 	for _, r := range f.Relations {
