@@ -4346,7 +4346,13 @@ import (
 // v782: A C/C++ file that includes a header relays the include to the header's
 // file_ref from its own file_ref, so a header's includers are found and impact
 // crosses a chain of includes. The include dependency keeps its one relation.
-const cacheVersion = "v782"
+// v783: Rust: a call through a module follows the names and globs that module re-exports
+// (pub use), chained and through re-exported modules, and reaches every cfg alternative a
+// file declares. Bare calls resolve through glob imports, calls written inside macros and
+// in test files are placed like the others, and super in a test module or a #[path] file
+// is the module that holds it. A reference nothing places keeps reaching every function
+// its name was split into. Test references come with the extraction (TestAwareExtractor).
+const cacheVersion = "v783"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

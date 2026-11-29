@@ -2,6 +2,7 @@ package rustextractor
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -27,7 +28,7 @@ func TestRustFreeCallResolverIgnoresInvalidOwners(t *testing.T) {
 			all := []facts.Fact{{Kind: facts.KindFileRef, Name: "src/lib.rs", File: "src/lib.rs",
 				Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "src.load"}}}}
 			before := append([]facts.Relation(nil), all[0].Relations...)
-			resolveRustFunctionCalls(all, []rustFreeCall{{owner: owner, target: "src.load", file: "src/a.rs", name: "src.load"}}, nil, nil)
+			resolveRustFunctionCalls(all, []rustFreeCall{{owner: owner, target: "src.load", file: "src/a.rs", name: "src.load"}}, nil, nil, nil, nil)
 			if !reflect.DeepEqual(all[0].Relations, before) {
 				t.Fatalf("invalid owner changed an unrelated fact: %+v", all[0])
 			}
@@ -254,4 +255,183 @@ func TestRustModuleCallToReexportedChildFunctionKeepsDeclaration(t *testing.T) {
 	assertRustExportCallFiles(t, ff, map[string][]string{
 		"src/lib.rs:run": {"src/context/runtime.rs:enter"},
 	})
+}
+
+// A module in its own directory (context/mod.rs) shares that directory with the
+// children it re-exports from, so the name it exports is one a sibling declares.
+func TestRustModuleCallFollowsReexports(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"sample\"\n",
+		"src/lib.rs": `mod context; mod other; mod deep;
+pub use context::stop as halt;
+pub fn named() { crate::context::enter(); }
+pub fn renamed() { crate::context::begin(); }
+pub fn wildcard() { crate::context::leave(); }
+pub fn chained() { crate::deep::pass(); }
+pub fn module() { crate::context::inner::turn(); }
+pub fn in_macro() { crate::context::now(); }
+pub fn missing() { crate::context::runtime::leave(); }`,
+		"build.rs": "fn main() {}",
+		"src/context/mod.rs": `mod runtime; mod tail;
+cfg_rt! { mod now; pub use now::now; }
+pub(crate) use runtime::{runtime, enter, enter as begin, stop};
+pub use self::tail::*;
+pub use crate::other as inner;`,
+		"src/context/runtime.rs": "pub(crate) fn enter() {} pub fn stop() {} pub fn runtime() {}",
+		"src/context/now.rs":     "pub fn now() {}",
+		"src/context/tail.rs":    "pub fn leave() {}",
+		"src/deep/mod.rs":        "mod a; pub use a::pass;",
+		"src/deep/a/mod.rs":      "mod b; pub use b::*;",
+		"src/deep/a/b.rs":        "pub fn pass() {}",
+		"src/other.rs":           "pub fn turn() { crate::halt(); }",
+	})
+	assertRustExportCallFiles(t, ff, map[string][]string{
+		"src/lib.rs:named":    {"src/context/runtime.rs:enter"},
+		"src/lib.rs:renamed":  {"src/context/runtime.rs:enter"},
+		"src/lib.rs:wildcard": {"src/context/tail.rs:leave"},
+		"src/lib.rs:chained":  {"src/deep/a/b.rs:pass"},
+		"src/lib.rs:module":   {"src/other.rs:turn"},
+		"src/lib.rs:in_macro": {"src/context/now.rs:now"},
+		"src/lib.rs:missing":  {},
+		"src/other.rs:turn":   {"src/context/runtime.rs:stop"},
+	})
+}
+
+// Paths that spell themselves again end.
+func TestRustReexportCyclesEnd(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"sample\"\n",
+		"src/lib.rs": `mod a; mod b;
+mod imp { pub use super::imp::*; pub mod imp { pub use crate::imp::*; } }
+mod x { pub fn x() {} }
+pub use imp::*;
+pub use x::x;
+pub fn run() { crate::absent(); crate::imp::absent(); crate::x::y::z(); crate::x::x(); }`,
+		"src/a.rs": "pub use crate::b::*; pub fn go() { absent(); }",
+		"src/b.rs": "pub use crate::a::*;",
+	})
+	assertRustExportCallFiles(t, ff, map[string][]string{
+		"src/lib.rs:run": {"src/lib.rs:x"},
+		"src/a.rs:go":    {},
+	})
+}
+
+// cfg alternatives declare one name several times in one file; there is one
+// symbol id for all of them, and the call reaches it.
+func TestRustCallReachesCfgAlternativesOfOneFile(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"sample\"\n",
+		"src/lib.rs": `pub fn run() { usage(); }
+#[cfg(unix)] fn usage() {}
+#[cfg(windows)] fn usage() {}`,
+	})
+	assertRustCallTargets(t, ff, "src.run", []string{"src.usage"})
+}
+
+// A bare call to a glob-imported function, and one written inside a macro.
+func TestRustBareCallsThroughGlobImportsAndMacros(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"sample\"\n",
+		"src/lib.rs": "mod a; mod b; mod c;",
+		"src/a.rs":   "pub fn load() {} pub fn check() {}",
+		"src/b.rs":   "pub fn load() {} pub fn check() {}",
+		"src/c.rs": `use crate::a::*;
+pub fn wildcard() { load(); }
+pub fn in_macro() { assert!(check(), "bad"); }
+pub fn scoped_in_macro() { assert!(crate::b::check(), "bad"); }`,
+	})
+	assertRustExportCallFiles(t, ff, map[string][]string{
+		"src/c.rs:wildcard":        {"src/a.rs:load"},
+		"src/c.rs:in_macro":        {"src/a.rs:check"},
+		"src/c.rs:scoped_in_macro": {"src/b.rs:check"},
+	})
+}
+
+// A test module's super is the module it is written in, and a test file reached
+// through #[path] belongs to the module that declares it.
+func TestRustTestModulesResolveSuper(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml":       "[package]\nname = \"sample\"\n",
+		"src/lib.rs":       "pub mod h;",
+		"src/h/mod.rs":     "mod a; mod b;",
+		"src/h/a.rs":       "pub fn load() {} pub fn list() {}\n#[cfg(test)] mod tests { use super::load; #[test] fn t() { load(); super::list(); } }",
+		"src/h/b.rs":       "pub fn load() {} pub fn list() {}\n#[cfg(test)] #[path = \"b_tests.rs\"] mod tests;",
+		"src/h/b_tests.rs": "use super::*; #[test] fn t() { load(); super::list(); }",
+	})
+	assertRustExportCallFiles(t, ff, map[string][]string{
+		"src/h/a.rs:@test_ref":       {"src/h/a.rs:load", "src/h/a.rs:list"},
+		"src/h/b_tests.rs:@test_ref": {"src/h/b.rs:load", "src/h/b.rs:list"},
+	})
+}
+
+// A name that had to be qualified keeps the references nothing could place: they
+// reached every declaration while the name was shared, and still do. A call to a
+// local binding of that name never reached any.
+func TestRustUnplacedReferencesReachEveryQualifiedDeclaration(t *testing.T) {
+	fn := func(name, file string) facts.Fact {
+		return facts.Fact{Kind: facts.KindSymbol, Name: name, File: file, Props: map[string]any{"symbol_kind": facts.SymbolFunc}}
+	}
+	unplaced, shadowed := fn("src.run", "src/c.rs"), fn("src.shadow", "src/c.rs")
+	for _, f := range []*facts.Fact{&unplaced, &shadowed} {
+		f.Relations = []facts.Relation{{Kind: facts.RelCalls, Target: "src.load"}}
+		f.SetProp("calls_in_loop", []string{"src.load", "src.other"})
+		f.SetProp("calls_in_scaling_loop", []string{"src.other", "src.load"})
+		f.SetProp("calls_in_scaling_loop_depth", []int{1, 2})
+	}
+	all := []facts.Fact{fn("src.load", "src/a.rs"), fn("src.load", "src/b.rs"), unplaced, shadowed}
+	resolveRustFunctionCalls(all, []rustFreeCall{{owner: 3, target: "src.load", local: true}}, nil, nil, nil, nil)
+	assertRustCallTargets(t, all, "src.run", []string{"src.a.rs.load", "src.b.rs.load"})
+	assertRustCallTargets(t, all, "src.shadow", []string{"src.load"})
+	if got := all[2].PropAny("calls_in_loop"); !reflect.DeepEqual(got, []string{"src.a.rs.load", "src.b.rs.load", "src.other"}) {
+		t.Errorf("calls_in_loop = %v", got)
+	}
+	if got := all[2].PropAny("calls_in_scaling_loop_depth"); !reflect.DeepEqual(got, []int{1, 2, 2}) {
+		t.Errorf("calls_in_scaling_loop_depth = %v, not parallel to the calls", got)
+	}
+}
+
+// An integration test is a crate of its own, kept from the production files: its
+// calls reach the functions the crate it names exports.
+func TestRustIntegrationTestsReachQualifiedFunctions(t *testing.T) {
+	repo, files := writeRustRepo(t, map[string]string{
+		"Cargo.toml":   "[package]\nname = \"sample\"\n",
+		"src/lib.rs":   "pub mod h;",
+		"src/h/mod.rs": "mod a; mod b; pub use a::load; pub use b::load as load_b;",
+		"src/h/a.rs":   "pub fn load() {}",
+		"src/h/b.rs":   "pub fn load() {}",
+		"tests/api.rs": "use sample::h::load; #[test] fn t() { load(); sample::h::load_b(); }",
+	})
+	var prod []string
+	for _, f := range files {
+		if f != "tests/api.rs" {
+			prod = append(prod, f)
+		}
+	}
+	ff, err := New().ExtractWithTests(context.Background(), repo, prod, []string{"tests/api.rs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRustExportCallFiles(t, ff, map[string][]string{
+		"tests/api.rs:@test_ref": {"src/h/a.rs:load", "src/h/b.rs:load"},
+	})
+}
+
+func assertRustCallTargets(t *testing.T, ff []facts.Fact, name string, want []string) {
+	t.Helper()
+	for _, f := range ff {
+		if f.Kind != facts.KindSymbol || f.Name != name {
+			continue
+		}
+		var got []string
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelCalls {
+				got = append(got, r.Target)
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s calls %v, want %v", name, got, want)
+		}
+		return
+	}
+	t.Fatalf("no symbol %s", name)
 }
