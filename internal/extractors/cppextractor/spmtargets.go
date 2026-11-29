@@ -175,7 +175,9 @@ func foldSPMTargets(allFacts []facts.Fact, targets map[string]spmTarget) []facts
 	for _, t := range order {
 		out = append(out, *merged[t])
 	}
-	return dedupeSymbols(out)
+	// No macro table here: this folds the files of one C target, as it did before
+	// dedupeSymbols took one.
+	return dedupeSymbols(out, func(string) bool { return false })
 }
 
 // enclosingTarget returns the directory of the target dir belongs to, or "". A

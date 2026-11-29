@@ -95,7 +95,11 @@ func (l *enclosingLookup) resolve(caller *facts.Fact, source, name string) strin
 		// The class scopes of a member function: its trailing components that name
 		// a type. A member any of them declares (in any directory) is what the call
 		// names, and so is one a base of the innermost class declares.
-		for n > 0 && len(l.types.dirs[templateBase(scopes[n-1])]) > 0 {
+		// A nested class is a type under its qualified name only.
+		isType := func(n int) bool {
+			return len(l.types.dirs[templateBase(scopes[n-1])]) > 0 || len(l.types.dirs[templateBase(strings.Join(scopes[:n], "::"))]) > 0
+		}
+		for n > 0 && isType(n) {
 			if len(l.declared[strings.Join(scopes[:n], "::")+"::"+name]) > 0 {
 				return ""
 			}
@@ -105,11 +109,14 @@ func (l *enclosingLookup) resolve(caller *facts.Fact, source, name string) strin
 			return "" // the receiver is no type the repository declares
 		}
 		class := templateBase(scopes[len(scopes)-1])
+		if qualified := templateBase(strings.Join(scopes, "::")); len(l.types.dirs[qualified]) > 0 {
+			class = qualified
+		}
 		dir := l.types.resolve(class, source, l.vis, nil)
 		if dir == "" {
 			return "" // which class it is, and so what it inherits, is not known
 		}
-		if l.bases.lookup(l.types.canonical(dir, class), name, l.known) != "" {
+		if l.bases.hasMember(l.types.canonical(dir, class), name, l.known) {
 			return ""
 		}
 	}

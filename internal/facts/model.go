@@ -92,6 +92,8 @@ const (
 	// references mark a production symbol used without perturbing module coupling.
 	// Python also uses these as physical import endpoints and relays RelImports
 	// between them for file traversal and impact, including empty package initializers.
+	// C/C++ also emits an empty file_ref for an included file with no file-scope
+	// calls, providing a physical include endpoint without adding a module.
 	KindFileRef = "file_ref"
 
 	// KindLint is a finding an external linter reported, brought in through the

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -141,6 +142,9 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 		}
 		switch f.PropString("symbol_kind") {
 		case facts.SymbolClass, facts.SymbolStruct, facts.SymbolEnum, facts.SymbolInterface:
+			if f.PropBool("nested_type") {
+				simple = strings.TrimPrefix(f.Name, factpath.Dir(f.File)+".")
+			}
 			types.add(simple, factpath.Dir(f.File), f.Name)
 		case facts.SymbolFunc, facts.SymbolMethod:
 			funcNames[simple] = true
@@ -157,7 +161,10 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	}
 
 	resolveFuncPtrRefs(joint, funcNames)
-	joint = dedupeSymbols(joint)
+	joint = dedupeSymbols(joint, func(name string) bool {
+		_, defined := tp.macros[name]
+		return defined && len(types.dirs[name]) == 0
+	})
 	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), buildHeaderDirIndex(tp.joint))
 	canonicalizeTargets(joint, types, indexFunctionNames(joint), visibility)
 	resolveConstructions(joint, types, visibility)
@@ -173,6 +180,10 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 // resolutionProps are the props of a production declaration that resolution and
 // the inherited-calls binder read.
 var resolutionProps = []string{
+	"signature", "parameter_count",
+	"type_parameters", "template_bases",
+	"pointee_type", "cpp_static_fields",
+	"nested_type",
 	"symbol_kind", "has_body", "receiver", "language", propReturnType, "superclass",
 	"abstract", "final", "override", "exported", "static", facts.PropFieldTypes,
 	"include", "include_style", propFactoryNew, propFactoryForwards, propFieldTemplates,

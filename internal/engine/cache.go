@@ -4319,7 +4319,31 @@ import (
 // folder records the source file it resolves to on the relation (target_file), and a
 // file_ref stands for that file, so the exported relation carries a target_id naming
 // it. Target stays the stem.
-const cacheVersion = "v779"
+// v780: Rust: calls through conventional file modules and literal #[path] aliases
+// retain their declaration file, including imports and aliases; free functions
+// sharing a directory-based name gain a file qualifier so exported target IDs
+// identify one declaration, and a name re-exported from a child module keeps its
+// directory target. A redirected module file owns its directory, so a call through
+// it reaches the child module files beside it, for each child the file declares with
+// `mod child;` (an inline child, or an unrelated child.rs, is not one). cfg_attr disables module-path binding
+// only for an actual path assignment, and a module redirected only by cfg_attr also
+// keeps its conventional file. Invalid free-call owners are discarded before
+// rebasing indices.
+// C/C++: retain physical header endpoints beside directory imports. Overloads share
+// one name and so one id, as in the other extractors (the store's decl_hash tells
+// them apart), and no signature or occurrence enters a name. A prototype joins a
+// definition only when their parameter types can agree (an alias, a struct tag, a
+// macro the project defines and no type shares its name), not merely their number. Bare inherited calls resolve through simple
+// template wrappers, and conflicting bases select no target for an overloaded member
+// either. Includes in initializer errors and conditional class members are
+// recovered; fluent return types, smart-pointer arrows and outer static fields are
+// followed. A function named like a class no longer hides the class from
+// instantiation edges; a nested class resolves by its simple name inside its owner
+// and the owner's namespaces, including from inline methods of a further nested class.
+// v781: A C/C++ include records the header it lands on in the import's TargetFile,
+// with a file_ref standing for that header, on the one relation that names the
+// directory module, in place of a second imports relation.
+const cacheVersion = "v781"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

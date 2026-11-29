@@ -32,6 +32,39 @@ Fixture: [`cpp_sample`](../../internal/engine/testdata/repos/cpp_sample/)
 
 ## Symbols, and why `has_body` matters
 
+Overloads share one name, and so one id, as they do in the other extractors: a
+fact's id is its repository, kind, name and file, and the signature is in no name.
+Two overloads in one file are two facts with one id, and a call to the name reaches
+them both; `decl_hash` (set by the store, over each declaration's own lines) says
+which declaration a remembered `body_hash` belonged to. The same name in two files
+is two ids. A `static` free function or one in an anonymous namespace is named for
+its file (`dir.name@file`), so it never shares a name with another file's.
+
+A prototype and a definition are one declaration only when they can be the same
+signature: equal parameter types after the tags `struct`, `class`, `enum` and
+`union`, with an all-caps token (a macro such as `ARG`) standing for any
+parameter, or for the whole list. Equal parameter counts are not enough:
+`void f(double)` declared and `void f(int)` defined are two declarations, and so are
+two prototypes spelled with different types. A definition that already has a
+prototype of its own signature takes no other. The `signature` property keeps the
+parameter types and qualifiers as written, without names or defaults, and
+`parameter_count` their number; neither is part of any name.
+
+Local includes retain the module import used by architecture analysis and also
+import a `file_ref` naming the physical header. An empty header can therefore be
+an exported endpoint without being treated as a separate architectural module.
+
+Bare member calls resolve on the declaring class or an unambiguous base. A
+simple wrapper inheriting a type parameter, such as `Wrapper<WriteBuffer>`, can
+expose that concrete base's members; unresolved arguments and conflicting bases
+do not select a target, and that holds for an overloaded member as for any other:
+two bases that both declare the name leave the call unresolved. This is declared-member lookup, without runtime dispatch.
+Fluent chains follow the methods' declared return types. Smart-pointer aliases
+expose their pointee for `->` calls; a `.` call keeps the wrapper's identity.
+Nested classes can name an outer static field, with local/member shadows respected.
+Members inside conditional class regions and literal includes inside initializer
+errors are recovered while preserving source locations.
+
 ```c
 static int omap_reserve(void) { … }
 ```
@@ -167,9 +200,8 @@ and out-of-line definitions did not have it, which is how 1,397 of 52,766 symbol
 `operator=` returning `T&` among them.
 Fixture: [`refs.cpp`](../../internal/engine/testdata/repos/cpp_sample/drivers/refs.cpp).
 
-> **Corpus caveat.** The C++ corpora this extractor was validated against (getdp, gmsh,
-> the Linux kernel) are pre-C++11 and never write `override` or `final`, so those two
-> specifiers are pinned by the fixture above rather than by a measured repository.
+> **Note.** Older C++ code never writes `override` or `final`, so those two specifiers
+> are pinned by the fixture above.
 
 ## Metal
 

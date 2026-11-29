@@ -622,7 +622,12 @@ func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *in
 	for i := range allFacts {
 		if allFacts[i].Kind == facts.KindSymbol {
 			sk := allFacts[i].PropString("symbol_kind")
-			kinds[allFacts[i].Name] = sk
+			// A function can share a class's name (a factory named for the type
+			// it returns): the class keeps the name, as it is what a written type
+			// means.
+			if prior := kinds[allFacts[i].Name]; prior != facts.SymbolClass && prior != facts.SymbolStruct {
+				kinds[allFacts[i].Name] = sk
+			}
 			if sk == facts.SymbolType {
 				aliases.add(lastScopeComponent(allFacts[i].Name), factpath.Dir(allFacts[i].File), allFacts[i].Name)
 			}
@@ -817,14 +822,18 @@ func fieldTemplates(f *facts.Fact) map[string]string {
 func resolveWrittenType(written, source string, types, aliases typeIndex, visibility *includeVisibility) string {
 	written, local := strings.CutPrefix(written, fileLocalMark)
 	simple := lastScopeComponent(written)
-	dir := types.resolve(simple, source, visibility, nil)
+	lookup := simple
+	if strings.Contains(written, "::") && len(types.dirs[written]) > 0 {
+		lookup = written
+	}
+	dir := types.resolve(lookup, source, visibility, nil)
 	if dir == "" || local && dir != source {
 		return ""
 	}
 	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir {
 		return ""
 	}
-	class := types.canonical(dir, simple)
+	class := types.canonical(dir, lookup)
 	if !strings.Contains(written, "::") {
 		return class
 	}
