@@ -43,7 +43,7 @@ value you can compare against another one, or a picture of right now.
 ## Twenty-four explainers: four proofs and twenty estimates
 
 An explainer reads the fact graph and emits **findings** — a claim, a confidence, and
-the entities the claim is about. There are nineteen, and they fall into six kinds:
+the entities the claim is about. There are twenty-four, and they fall into six kinds:
 
 - **The proofs.** `cycles` runs Tarjan's SCC over the resolved import edges — a cycle
   either exists or it does not. Test modules are left out of that graph; a module
@@ -209,8 +209,8 @@ the entities the claim is about. There are nineteen, and they fall into six kind
 
 What each one computes, every threshold it uses and what it deliberately ignores is in
 [ARCHITECTURE.md → Insights](../ARCHITECTURE.md#insights-explainers). The distinction
-that matters here is smaller and blunter: **three of the twenty-two prove something. The
-other sixteen estimate.** A cycle is a fact about your import graph. A god class is an opinion
+that matters here is smaller and blunter: **four of the twenty-four prove something. The
+other twenty estimate.** A cycle is a fact about your import graph. A god class is an opinion
 about your repository, expressed as a number, and reasonable people can disagree with
 it.
 

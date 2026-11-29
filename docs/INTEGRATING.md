@@ -104,7 +104,7 @@ repository's own provenance (path, git state, extractors, counts), and every fac
 
 ### Side effects
 
-Generation writes more than the three contract artifacts:
+Generation writes more than the five contract artifacts:
 
 - Snapshot artifacts and the extraction cache go to the configured repository
   output directory.
@@ -296,7 +296,7 @@ it reports no cited version. `--at <revision>` answers against a recorded revisi
 - **Artifacts (steps 3-6).** It reads `facts.jsonl`, `insights.json` and `receipt.json`, and `flows.json` when the receipt's `output_hashes` entry matches that file's bytes, so a copy an earlier run left behind is ignored. A receipt whose `format_version` cognee does not understand is a hard error whose message points at upgrading cognee, not at editing the receipt. A missing receipt is tolerated for compatibility with historical snapshots, while an unparseable receipt is logged and ignored. Cognee checks `fact_count` and surfaces extraction-quality signals, but does not currently verify `insight_count`, or `output_hashes` for any file other than `flows.json`.
 - **Docs.** A symbol's `doc` prop is stored on its code node, and its docstring is indexed for search: read from the source for Python, and taken from `doc` for the other languages and for any symbol whose source it cannot place. Cognee does not read `docs.jsonl` yet, so outside Python it indexes the first paragraph of each comment.
 - **Upgrade compatibility (step 7).** It stores the receipt's `snapshot_id` on its repository node and skips the load when it is unchanged; a new pinned enola release changes the id, so the pin is bumped deliberately rather than floating.
-- **How users drive it.** `cognee.remember(path, content_type="code")` runs the route in one call; `add()` accepts a repository directory or a GitHub/GitLab URL, and remote repositories are shallow-cloned under `~/.cognee/repos`. A list passed to `remember()` is processed as one enola run per repository into the same dataset; cognee does not currently create the single multi-repository snapshot described in [CLUSTERS.md](CLUSTERS.md), so it does not resolve cross-repository edges through that workflow.
+- **How users drive it.** `cognee.remember(path, content_type="code")` runs the route in one call; `add()` accepts a repository directory or a GitHub/GitLab URL, and remote repositories are shallow-cloned under `~/.cognee/repos`. The repositories of one dataset are extracted together, in a single enola run over a cluster config rendered from the dataset (see [CLUSTERS.md](CLUSTERS.md)), so edges between them are resolved. Repositories in different datasets are never linked.
 
 The discovery order, the error name and the clone directory above are facts about cognee's current implementation, not part of enola's contract. If cognee changes them, its documentation - not this page - is the source of truth.
 

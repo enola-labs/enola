@@ -153,7 +153,7 @@ The whole loop, unedited - the change is reported and nothing fails, the same ru
 
 ## What fails the build
 
-Two separate things decide that, and confusing them is the fastest way to be surprised by this tool: **what enola finds**, and **what your policy fails on**. enola runs all twenty-two of its checks - it calls them **explainers** - on every single run. The policy picks which of their findings are allowed to set the exit code.
+Two separate things decide that, and confusing them is the fastest way to be surprised by this tool: **what enola finds**, and **what your policy fails on**. enola runs all twenty-four of its checks - it calls them **explainers** - on every single run. The policy picks which of their findings are allowed to set the exit code.
 
 **Out of the box that policy is empty.** Every finding is reported, the run exits `0`, and the output says in as many words that nothing was enforced. Nothing breaks until you name what should break:
 
@@ -179,7 +179,7 @@ Two separate things decide that, and confusing them is the fastest way to be sur
 
 So enola states what it measured and stops there. The exception it makes for itself is the one above: an unenforced run must say it enforced nothing, because a silent green is exactly what a broken gate looks like.
 
-**Any of the twenty-two can fail the build.** `--fail-on` takes the names above as a comma-separated list, and `--min-confidence` sets the floor within them. Two more things can fail it that are not findings at all:
+**You choose which of the twenty-four can fail the build.** `--fail-on` takes their names as a comma-separated list (`enola check --help` prints all of them), and `--min-confidence` sets the floor within them. Two more things can fail it that are not findings at all:
 
 - **scope spillover** - packages your change reached outside the area you declared with `--target`, gated with `--max-spillover=N`. A change can trip this with zero failing findings.
 - **a gate that could not run.** A missing baseline or a bad flag exits `2`; a baseline that isn't comparable to the current code exits `3` and enola declines to grade rather than blaming your change. Neither is a judgement about the code, and neither is suppressed by `--warn-only`.
