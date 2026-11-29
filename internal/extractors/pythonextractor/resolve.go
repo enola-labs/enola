@@ -23,6 +23,7 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 	idx := buildSuffixIndex(modules, pkgDirs)
 	fileIdx := buildSuffixIndex(fileModules, pkgDirs)
 	topPkgs := importableRoots(modules, pkgDirs)
+	importFiles := newPyImportFiles(fileModules, pkgDirs)
 
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -66,6 +67,10 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 				f.Props = map[string]any{}
 			}
 			f.SetProp("source", source)
+			if file := importFiles.resolve(raw, importerDir); file != "" {
+				f.SetProp(facts.PropTargetFile, file)
+				f.SetProp("source", "internal")
+			}
 		}
 	}
 }

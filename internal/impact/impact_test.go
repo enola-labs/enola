@@ -36,6 +36,89 @@ func TestCanonicalTarget_GenuineFileRefStaysPut(t *testing.T) {
 	}
 }
 
+func TestPythonFileImpactIncludesImportsAndSymbolCallers(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindFileRef, Name: "app/db.py", File: "app/db.py", Props: map[string]any{"language": "python"}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app/db.load", File: "app/db.py"},
+		facts.Fact{Kind: facts.KindFileRef, Name: "app/service.py", File: "app/service.py", Relations: []facts.Relation{{Kind: facts.RelImports, Target: "app/db.py"}}},
+		facts.Fact{Kind: facts.KindFileRef, Name: "app/api.py", File: "app/api.py", Relations: []facts.Relation{{Kind: facts.RelImports, Target: "app/service.py"}}},
+		facts.Fact{Kind: facts.KindFileRef, Name: "config.yaml", File: "config.yaml", Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "app/db.load"}}},
+	)
+	s.BuildGraph()
+	for _, target := range []string{"app/db.py", "/work/shop/app/db.py"} {
+		r, err := Analyze(resolve.Resolver{Store: s, RepoPath: "/work/shop"}, Request{Target: target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, nodes := range r.ByDepth {
+			for _, n := range nodes {
+				seen[n.Name] = true
+			}
+		}
+		for _, name := range []string{"app/service.py", "app/api.py", "config.yaml"} {
+			if !seen[name] {
+				t.Errorf("%s: missing dependent %s: %+v", target, name, r)
+			}
+		}
+	}
+}
+
+func TestPythonSymbolQueryDoesNotExpandACollidingFileReference(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "app/db.py", File: "app/db.py", Props: map[string]any{"language": "python", "symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindFileRef, Name: "app/db.py", File: "app/db.py", Props: map[string]any{"language": "python"}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app/db.other", File: "app/db.py", Props: map[string]any{"language": "python", "symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "caller", File: "caller.py", Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "app/db.other"}}},
+	)
+	s.BuildGraph()
+	r, err := Analyze(resolve.Resolver{Store: s}, Request{Target: "kind:symbol app/db.py"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SeedKind == SeedsFile {
+		t.Fatal("symbol query expanded into the colliding file")
+	}
+	for _, nodes := range r.ByDepth {
+		for _, n := range nodes {
+			if n.Name == "caller" {
+				t.Error("included a caller of an unrelated function")
+			}
+		}
+	}
+}
+
+func TestPythonFileReferenceRequiresUniqueRepositoryAndFile(t *testing.T) {
+	for _, order := range [][]string{{"shop", "ledger"}, {"ledger", "shop"}} {
+		s := facts.NewStore()
+		for _, repo := range order {
+			s.Add(facts.Fact{Kind: facts.KindFileRef, Name: "app/db.py", File: repo + "/app/db.py", Repo: repo, RepoPrefixed: true, Props: map[string]any{"language": "python"}})
+		}
+		if f, ok := pythonFileReference(s, "app/db.py", ""); ok {
+			t.Errorf("unscoped reference chose %s: %+v", f.Repo, f)
+		}
+		s.Add(facts.Fact{Kind: facts.KindSymbol, Name: "app/db.py", File: "tools/db.py", Repo: "tools"})
+		for _, repo := range order {
+			f, ok := pythonFileReference(s, "app/db.py", repo)
+			if !ok || f.Repo != repo || f.File != repo+"/app/db.py" {
+				t.Errorf("scope %s returned %+v, %v", repo, f, ok)
+			}
+		}
+		if f, ok := pythonFileReference(s, "app/db.py", "missing"); ok {
+			t.Errorf("missing repository returned %+v", f)
+		}
+	}
+	s := facts.NewStore()
+	for _, file := range []string{"one/db.py", "two/db.py"} {
+		s.Add(facts.Fact{Kind: facts.KindFileRef, Name: "app/db.py", File: file, Repo: "shop", Props: map[string]any{"language": "python"}})
+	}
+	if f, ok := pythonFileReference(s, "app/db.py", "shop"); ok {
+		t.Errorf("two files under one name returned %+v", f)
+	}
+}
+
 func fileStore() *facts.Store {
 	s := facts.NewStore()
 	s.Add(

@@ -27,6 +27,18 @@ Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/)
 
 ## Modules, symbols and calls
 
+An internal import with one exact source origin points to that `.py` file, or to
+the package's `__init__.py`. The dependency carries `target_file`, and its exported
+`target_id` names a `file_ref` in that file, including empty package initializers.
+File references also carry imports so traversal and reverse impact follow chains
+of imported files. Directory modules still provide the package-level view.
+Missing origins, namespace packages without an initializer, and names shared by
+several source roots get no physical file link. This does not execute Python or
+choose a runtime `sys.path` order; imported declarations and calls resolve separately.
+A file whose path collides with a symbol name also gets no file endpoint: for
+example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
+sites remain separate dependency records and share one import edge on the file reference.
+
 Modules are directories, so `app/handlers/sqlalchemy` is its own module rather than part
 of `app`:
 

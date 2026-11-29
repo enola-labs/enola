@@ -210,7 +210,8 @@ func TestExtract_PythonResolvesImports(t *testing.T) {
 	}
 
 	// Find the dependency fact for the "demo.models" import from service.py and
-	// assert it resolved to the models module dir.
+	// assert it resolved to the models module dir, with the package initializer as
+	// the file it lands on.
 	found := false
 	for _, f := range ff {
 		if f.Kind != facts.KindDependency {
@@ -223,6 +224,9 @@ func TestExtract_PythonResolvesImports(t *testing.T) {
 				}
 				if !moduleNames[r.Target] {
 					t.Errorf("resolved import target %q is not a module Name", r.Target)
+				}
+				if r.TargetFile != "src/demo/models/__init__.py" {
+					t.Errorf("resolved import target_file = %q, want src/demo/models/__init__.py", r.TargetFile)
 				}
 				found = true
 			}

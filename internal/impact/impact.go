@@ -157,6 +157,24 @@ func Analyze(r resolve.Resolver, req Request) (Report, error) {
 		}), res.Family, nil), nil
 	}
 
+	// Python import endpoints name the file itself. Keep its declarations in the
+	// seed set too: otherwise adding a physical import node hides callers that
+	// reach a symbol directly, such as a configured entry point.
+	if f, ok := pythonFileReference(store, targetName, keyRepo); ok {
+		names := []string{key}
+		for _, symbol := range store.ByFile(f.File) {
+			if symbol.Kind == facts.KindSymbol && symbol.Repo == f.Repo {
+				names = append(names, graph.KeyOf(&symbol))
+			}
+		}
+		slices.Sort(names)
+		names = slices.Compact(names)
+		return withEndpoints(store, withPackages(store, Report{
+			Resolution: res, Seeds: names, SeedKind: SeedsFile,
+			ImpactResult: graph.ImpactSetOf(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward),
+		}), names, nil), nil
+	}
+
 	// A namespace is its nested constants, and a directory holding no code of its
 	// own is the code beneath it: walked as one node, either answers "nothing".
 	if seeds := nestedUnder(store, targetName); len(seeds) > 0 {
@@ -309,6 +327,23 @@ func declaredIn(r resolve.Resolver, target string) (string, []string) {
 		}
 	}
 	return "", nil
+}
+
+func pythonFileReference(store *facts.Store, target, repo string) (facts.Fact, bool) {
+	var reference facts.Fact
+	for _, f := range store.LookupByExactName(target) {
+		if repo != "" && f.Repo != repo {
+			continue
+		}
+		if f.Kind != facts.KindFileRef || f.PropString("language") != "python" {
+			return facts.Fact{}, false
+		}
+		if reference.Kind != "" && (reference.Repo != f.Repo || reference.File != f.File) {
+			return facts.Fact{}, false
+		}
+		reference = f
+	}
+	return reference, reference.Kind != ""
 }
 
 // canonicalTarget maps reference-only TypeScript/JavaScript file nodes to the

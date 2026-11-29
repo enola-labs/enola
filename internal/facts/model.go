@@ -33,6 +33,11 @@ type Fact struct {
 type Relation struct {
 	Kind   string `json:"kind"`   // e.g. "declares", "imports", "calls", "implements", "depends_on"
 	Target string `json:"target"` // Target fact name
+	// TargetFile is the source file the relation lands on, when Target is a name
+	// that does not itself identify one (a module stem). Target keeps its meaning for
+	// every consumer that matches by name; the writer resolves target_id from the
+	// file_ref named TargetFile first, so the exported relation points at the file.
+	TargetFile string `json:"target_file,omitempty"`
 }
 
 // Fact kind constants.
@@ -83,10 +88,10 @@ const (
 	// KindFileRef is a reference-only fact holding call edges made in file-scope
 	// (top-level) code — fixtures, initializers, and plugin registration blocks —
 	// that have no enclosing symbol to attach to. Like KindTestRef it carries only
-	// reference relations — RelCalls and RelInstantiates — (Name/File are the source
-	// file path) and is consumed only by the dead-code detector, so top-level
-	// references mark a production symbol used without perturbing the coupling graph
-	// or any other explainer.
+	// reference relations (Name/File are the source file path), so top-level
+	// references mark a production symbol used without perturbing module coupling.
+	// Python also uses these as physical import endpoints and relays RelImports
+	// between them for file traversal and impact, including empty package initializers.
 	KindFileRef = "file_ref"
 
 	// KindLint is a finding an external linter reported, brought in through the
