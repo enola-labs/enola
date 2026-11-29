@@ -33,6 +33,11 @@ type Fact struct {
 type Relation struct {
 	Kind   string `json:"kind"`   // e.g. "declares", "imports", "calls", "implements", "depends_on"
 	Target string `json:"target"` // Target fact name
+	// TargetFile is the source file the relation lands on, when Target is a name
+	// that does not itself identify one (a module stem). Target keeps its meaning for
+	// every consumer that matches by name; the writer resolves target_id from the
+	// file_ref named TargetFile first, so the exported relation points at the file.
+	TargetFile string `json:"target_file,omitempty"`
 }
 
 // Fact kind constants.

@@ -210,26 +210,30 @@ func TestExtract_PythonResolvesImports(t *testing.T) {
 	}
 
 	// Find the dependency fact for the "demo.models" import from service.py and
-	// assert it resolved to the package initializer without replacing the directory module.
+	// assert it resolved to the models module dir, with the package initializer as
+	// the file it lands on.
 	found := false
 	for _, f := range ff {
 		if f.Kind != facts.KindDependency {
 			continue
 		}
 		for _, r := range f.Relations {
-			if r.Kind == facts.RelImports && r.Target == "src/demo/models/__init__.py" {
+			if r.Kind == facts.RelImports && r.Target == "src/demo/models" {
 				if source(f) != "internal" {
 					t.Errorf("resolved import source = %q, want internal", source(f))
 				}
-				if !moduleNames["src/demo/models"] {
-					t.Error("missing directory module src/demo/models")
+				if !moduleNames[r.Target] {
+					t.Errorf("resolved import target %q is not a module Name", r.Target)
+				}
+				if r.TargetFile != "src/demo/models/__init__.py" {
+					t.Errorf("resolved import target_file = %q, want src/demo/models/__init__.py", r.TargetFile)
 				}
 				found = true
 			}
 		}
 	}
 	if !found {
-		t.Errorf("expected the demo.models import to resolve to src/demo/models/__init__.py; module names: %v", keysOf(moduleNames))
+		t.Errorf("expected the demo.models import to resolve to module dir 'src/demo/models'; module names: %v", keysOf(moduleNames))
 	}
 }
 

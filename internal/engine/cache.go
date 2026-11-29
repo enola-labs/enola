@@ -4310,7 +4310,10 @@ import (
 // source-file endpoint, including empty __init__.py files. File references relay
 // imports so reverse impact crosses import chains; missing and ambiguous origins
 // retain their unresolved physical targets.
-const cacheVersion = "v777"
+// v778: a Python import keeps the module it names as its target and records the
+// source file it lands on in target_file, which the exporter resolves to the
+// file_ref endpoint's target_id, so module coupling matches by name as before.
+const cacheVersion = "v778"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

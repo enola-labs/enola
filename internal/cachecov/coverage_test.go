@@ -370,6 +370,7 @@ var versionCoverage = map[int][]string{
 	771: {"TestMetalFunctionsStagesAndCalls", "TestMetalHostNames", "TestMetalMaskEdges", "TestMetalAndCppDoNotResolveIntoEachOther", "TestMetalModules"},
 	770: {"TestSPMCTargetSourcesAndExclude", "TestManifestObjectiveCTargetKeepsItsModule"},
 	777: {"TestPythonImportsLandOnSourceFiles", "TestPythonImportFilesRefuseAmbiguousRootsAndNamespacePackages", "TestPythonImportFileEndpointsExportAndCarryTransitiveImpact", "TestPythonFileImpactIncludesImportsAndSymbolCallers", "TestPythonRepeatedImportsKeepSitesAndShareOneFileEdge", "TestPythonImportEndpointsDoNotCollideWithSymbols", "TestPythonSymbolQueryDoesNotExpandACollidingFileReference", "TestPythonFileReferenceRequiresUniqueRepositoryAndFile"},
+	778: {"TestWriteJSONLTargetIDNamesTheTargetFileEndpoint", "TestPythonImportFileEndpointsExportAndCarryTransitiveImpact", "TestExtract_PythonResolvesImports", "TestGolden"},
 	507: {"TestRustImportAliasesBindOnlyTheAlias", "TestRustImportedTypeThroughAFileModuleWithADirectory", "TestRustMethodsInAFileModulesSubdirectoryResolve", "TestRustTypeImportedThroughAReExportResolves", "TestRustTypeAliasIsFollowedToItsType", "TestRustAliasedExternalImportDoesNotHideTheLocalName"},
 	440: {"TestStoreMethodsRunWhenCalled"},
 	439: {"TestClientTriggers"},

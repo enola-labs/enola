@@ -1516,6 +1516,18 @@ func (s *Store) sortRunByLine(run []int32, ws *wireScratch) error {
 	return failed
 }
 
+// fileEndpoint is the file_ref a relation's TargetFile names, when the repository
+// has one: the fact that stands for that file as an import target.
+func (s *Store) fileEndpoint(r Relation, repo string) (Fact, bool) {
+	if r.TargetFile == "" {
+		return Fact{}, false
+	}
+	if t := s.targetFactFor(r.TargetFile, repo); t >= 0 && s.facts[t].Kind == KindFileRef {
+		return s.facts[t], true
+	}
+	return Fact{}, false
+}
+
 // wireLine marshals f as its facts.jsonl line, without the newline, computing the ids
 // WriteJSONL describes. Called with s.mu held for reading. The line is in ws's buffer,
 // followed there by its newline, and valid until ws is used again.
@@ -1523,7 +1535,9 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 	rels := ws.rels[:0]
 	for _, r := range f.Relations {
 		wr := wireRelation{Relation: r}
-		if t := s.targetFactFor(r.Target, f.Repo); t >= 0 {
+		if tf, ok := s.fileEndpoint(r, f.Repo); ok {
+			wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
+		} else if t := s.targetFactFor(r.Target, f.Repo); t >= 0 {
 			if tf := s.facts[t]; LandsByName(f, r, tf) {
 				wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
 			}

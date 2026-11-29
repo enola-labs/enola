@@ -85,8 +85,11 @@ func bindPythonImportFiles(all []facts.Fact) []facts.Fact {
 			if all[i].Relations[j].Kind != facts.RelImports {
 				continue
 			}
-			all[i].Relations[j].Target = file
+			// Target stays the module the import names, which module coupling
+			// matches by name; TargetFile is the file endpoint it lands on.
+			all[i].Relations[j].TargetFile = file
 			rel := all[i].Relations[j]
+			rel.Target = file
 			if src >= 0 && !hasPythonImport(all[src].Relations, file) {
 				all[src].Relations = append(all[src].Relations, rel)
 			}

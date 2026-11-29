@@ -71,6 +71,7 @@ func TestPythonImportFileEndpointsExportAndCarryTransitiveImpact(t *testing.T) {
 		ID, Kind, File string
 		Relations      []struct {
 			Kind, Target string
+			TargetFile   string `json:"target_file"`
 			TargetID     string `json:"target_id"`
 		}
 	}
@@ -98,11 +99,14 @@ func TestPythonImportFileEndpointsExportAndCarryTransitiveImpact(t *testing.T) {
 			}
 			imports++
 			want := map[string]string{"app/api.py": "app/service.py", "app/service.py": "app/db.py"}[row.File]
-			if row.File == "app/api.py" && rel.Target == "app/__init__.py" {
+			if row.File == "app/api.py" && rel.TargetFile == "app/__init__.py" {
 				want = "app/__init__.py"
 			}
-			if want == "" || byID[rel.TargetID] != want {
-				t.Errorf("%s import %s lands at %q, want %q", row.File, rel.Target, byID[rel.TargetID], want)
+			if want == "" || rel.TargetFile != want || byID[rel.TargetID] != want {
+				t.Errorf("%s import %s: target_file %q lands at %q, want %q", row.File, rel.Target, rel.TargetFile, byID[rel.TargetID], want)
+			}
+			if rel.Target == want {
+				t.Errorf("%s import target was rewritten to the file %q; module coupling matches the module name", row.File, want)
 			}
 		}
 	}
@@ -140,8 +144,8 @@ func TestPythonRepeatedImportsKeepSitesAndShareOneFileEdge(t *testing.T) {
 		}
 		if f.Kind == facts.KindDependency {
 			sites[f.Line] = true
-			if importTarget(f) != files[1] {
-				t.Errorf("line %d: target = %q", f.Line, importTarget(f))
+			if f.PropString(facts.PropTargetFile) != files[1] || importTargetFile(f) != files[1] {
+				t.Errorf("line %d: target_file = %q", f.Line, importTargetFile(f))
 			}
 		}
 		if f.Kind == facts.KindFileRef {
@@ -182,7 +186,7 @@ func TestPythonImportEndpointsDoNotCollideWithSymbols(t *testing.T) {
 		}
 		if f.Kind == facts.KindDependency && f.File == files[0] {
 			foundImport = true
-			if importTarget(f) == files[1] {
+			if importTarget(f) == files[1] || importTargetFile(f) == files[1] {
 				t.Error("import bound to the py function instead of its module")
 			}
 		}
@@ -190,4 +194,13 @@ func TestPythonImportEndpointsDoNotCollideWithSymbols(t *testing.T) {
 	if !foundSymbol || !foundImport {
 		t.Fatal("missing collision fixture symbol or import")
 	}
+}
+
+func importTargetFile(f facts.Fact) string {
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelImports {
+			return r.TargetFile
+		}
+	}
+	return ""
 }
