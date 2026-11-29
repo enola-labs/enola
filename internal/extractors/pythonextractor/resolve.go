@@ -19,11 +19,11 @@ import (
 // Names, so without this pass Python imports never resolve to internal modules
 // and coupling collapses to zero. This mirrors the Go extractor, which resolves
 // imports to slash paths at extraction time by stripping the go.mod module path.
-func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules map[string]bool, pkgDirs map[string]bool) {
-	idx := buildSuffixIndex(modules, pkgDirs)
-	fileIdx := buildSuffixIndex(fileModules, pkgDirs)
-	topPkgs := importableRoots(modules, pkgDirs)
-	importFiles := newPyImportFiles(fileModules, pkgDirs)
+func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules map[string]bool, layout *pyLayout) {
+	idx := buildSuffixIndex(modules, layout)
+	fileIdx := buildSuffixIndex(fileModules, layout)
+	topPkgs := importableRoots(modules, layout)
+	importFiles := newPyImportFiles(fileModules, layout)
 
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -88,8 +88,8 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 // segment names no internal directory (numpy, sqlalchemy) or a stdlib module is
 // external: its edge is removed to avoid short-name collisions that would hide real
 // dead code. Same-module and relative targets (already slash paths) are untouched.
-func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, pkgDirs map[string]bool) {
-	resolveCallTargetsWith(allFacts, fileModules, pkgDirs, nil)
+func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
+	resolveCallTargetsWith(allFacts, fileModules, layout, nil)
 }
 
 // resolveCallTargetsWith is resolveCallTargets given the merged symbol index: the
@@ -97,14 +97,14 @@ func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, pkgD
 // through which a call on an imported global resolves to a method of its type,
 // and the return types of its functions and methods, through which a call on what
 // one returned does (see factoryreturns.go).
-func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, pkgDirs map[string]bool, idx *pySymbolIndex) {
+func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout, idx *pySymbolIndex) {
 	var globals map[string]string
 	if idx != nil {
 		globals = idx.globals
 	}
-	fileIdx := buildSuffixIndex(fileModules, pkgDirs)
-	topPkgs := importableRoots(fileModules, pkgDirs)
-	reexports := buildReexportIndex(allFacts, pkgDirs)
+	fileIdx := buildSuffixIndex(fileModules, layout)
+	topPkgs := importableRoots(fileModules, layout)
+	reexports := buildReexportIndex(allFacts, layout)
 
 	// Every symbol name in the snapshot, so a class-qualified chain can only bind to
 	// a name that really exists (see resolveDottedTarget step 3).
@@ -283,10 +283,10 @@ func pyLibraryTarget(written, resolved string) string {
 // inLoopCallProps are the props that repeat a function's call targets.
 var inLoopCallProps = []string{"calls_in_loop", "calls_in_scaling_loop", "calls_on_loop_element"}
 
-func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool, pkgDirs map[string]bool) {
-	fileIdx := buildSuffixIndex(fileModules, pkgDirs)
-	topPkgs := importableRoots(fileModules, pkgDirs)
-	reexports := buildReexportIndex(allFacts, pkgDirs)
+func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
+	fileIdx := buildSuffixIndex(fileModules, layout)
+	topPkgs := importableRoots(fileModules, layout)
+	reexports := buildReexportIndex(allFacts, layout)
 	symbols := make(map[string]bool)
 	byShortName := make(map[string][]string)
 	importedByFile := make(map[string]map[string]string)
@@ -408,7 +408,7 @@ type reexportIndex struct {
 // rather than resolved arbitrarily: binding a call to the wrong definition would
 // fabricate an edge, and a missing edge is the safer error (the same rule the
 // dotted/bare-name paths follow).
-func buildReexportIndex(allFacts []facts.Fact, pkgDirs map[string]bool) reexportIndex {
+func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 	byDir := map[string]map[string]string{}
 	ambiguous := map[string]bool{}
 
@@ -493,7 +493,7 @@ func buildReexportIndex(allFacts []facts.Fact, pkgDirs map[string]bool) reexport
 			dirs[d] = true
 		}
 	}
-	return reexportIndex{byDir: byDir, dirs: buildSuffixIndex(dirs, pkgDirs)}
+	return reexportIndex{byDir: byDir, dirs: buildSuffixIndex(dirs, layout)}
 }
 
 // lookup resolves a dotted package prefix plus a symbol to the module that
@@ -606,7 +606,7 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 	// downstream short-name matching still marks the symbol used. This carries no
 	// graph edge — it only feeds the dead-code heuristic.
 	seg0 := firstSeg(modulePrefix)
-	if topPkgs[seg0] && !pyStdlib[seg0] {
+	if topPkgs[seg0] && !pyStdlib[seg0] && fileIdx.mayImport(modulePrefix, importerDir) {
 		return dotted, true
 	}
 	return "", false
@@ -616,14 +616,14 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 // whose trailing path segments produce that key. Buckets are pre-sorted so the
 // nearest source root (shortest physical path) is first.
 type suffixIndex struct {
-	mods    map[string][]string
-	pkgDirs map[string]bool // directories holding an __init__.py; see packageDirs
+	mods   map[string][]string
+	layout *pyLayout
 }
 
 // insidePackage reports whether dir or any directory above it is a package.
 func (idx suffixIndex) insidePackage(dir string) bool {
 	for d := dir; d != ""; {
-		if idx.pkgDirs[d] {
+		if idx.layout.isPackage(d) {
 			return true
 		}
 		i := strings.LastIndexByte(d, '/')
@@ -635,22 +635,101 @@ func (idx suffixIndex) insidePackage(dir string) bool {
 	return false
 }
 
-// packageDirs returns the directories containing an __init__.py, i.e. the ones
-// Python treats as packages. buildSuffixIndex uses it to tell a genuine top-level
-// package from a like-named directory nested inside another package.
-func packageDirs(pyFiles []string) map[string]bool {
-	out := make(map[string]bool)
-	for _, f := range pyFiles {
-		if !isInitFile(f) {
-			continue
-		}
+// pyLayout is what the file list says about where imports start: the packages, and the
+// projects that install separately. A nil one says nothing, and no rule that reads it
+// fires.
+type pyLayout struct {
+	// packages are the directories containing an __init__.py. buildSuffixIndex uses
+	// them to tell a genuine top-level package from a like-named directory nested
+	// inside another package.
+	packages map[string]bool
+	// projects are the directories holding a file that makes them a distribution.
+	projects map[string]bool
+}
+
+// pyProjectFiles make their directory a project that is installed as one unit.
+var pyProjectFiles = map[string]bool{"pyproject.toml": true, "setup.py": true, "setup.cfg": true}
+
+// readLayout reads the layout of a repository's files, not only its Python ones.
+func readLayout(files []string) *pyLayout {
+	l := &pyLayout{packages: make(map[string]bool), projects: make(map[string]bool)}
+	for _, f := range files {
 		dir := fileDir(f)
 		if dir == "." {
 			dir = ""
 		}
-		out[dir] = true
+		if isInitFile(f) {
+			l.packages[dir] = true
+		}
+		if pyProjectFiles[f[strings.LastIndexByte(f, '/')+1:]] {
+			l.projects[dir] = true
+		}
 	}
-	return out
+	return l
+}
+
+func (l *pyLayout) isPackage(dir string) bool { return l != nil && l.packages[dir] }
+
+// projectOf returns the innermost project holding dir, or "" when that is the
+// repository itself.
+func (l *pyLayout) projectOf(dir string) string {
+	if l == nil || len(l.projects) == 0 {
+		return ""
+	}
+	for d := dir; d != "" && d != "."; d = fileDir(d) {
+		if l.projects[d] {
+			return d
+		}
+	}
+	return ""
+}
+
+// installRoots are the directories of a project its installed modules start from.
+var installRoots = map[string]bool{"": true, "src": true, "lib": true, "python": true}
+
+// reachable reports whether a file in importerDir can import mod by the dotted path
+// that ends it. Code of another project is reached by what that project installs, and a
+// bare module deep inside one is not: a plugin's `provider/acme.py` is
+// `provider.acme` there, and `import acme` elsewhere is a library of that name.
+//
+// A package keeps its name wherever it lies, since a project says in its build
+// configuration where its packages are.
+func (l *pyLayout) reachable(mod, dotted, importerDir string) bool {
+	rootLen := max(len(mod)-len(dotted)-1, 0)
+	if l == nil || rootLen == 0 {
+		return true
+	}
+	root := mod[:rootLen]
+	project := l.projectOf(root)
+	if project == "" || importerDir == project || strings.HasPrefix(importerDir, project+"/") {
+		return true
+	}
+	if installRoots[strings.TrimPrefix(root[len(project):], "/")] {
+		return true
+	}
+	return l.packages[root+"/"+firstSeg(dotted)]
+}
+
+// mayImport reports whether the top-level name of a dotted path can be this
+// repository's for a file in importerDir. It is not when modules of that name exist
+// and none is reachable, unless the path's first two names are a module that is.
+func (idx suffixIndex) mayImport(dotted, importerDir string) bool {
+	name := firstSeg(dotted)
+	if len(idx.mods[name]) == 0 || idx.reaches(name, importerDir) {
+		return true
+	}
+	second := firstSeg(strings.TrimPrefix(dotted[len(name):], "."))
+	return second != "" && idx.reaches(name+"."+second, importerDir)
+}
+
+// reaches reports whether a file in importerDir can import a module of this path.
+func (idx suffixIndex) reaches(dotted, importerDir string) bool {
+	for _, mod := range idx.mods[dotted] {
+		if idx.layout.reachable(mod, dotted, importerDir) {
+			return true
+		}
+	}
+	return false
 }
 
 // buildSuffixIndex indexes every module dir by its trailing-segment suffixes, so
@@ -671,12 +750,12 @@ func packageDirs(pyFiles []string) map[string]bool {
 // internal and keeping ~500 third-party call edges in the graph as if they were
 // first-party.
 //
-// pkgDirs is the set of directories containing an __init__.py. When it is empty
+// layout is the set of directories containing an __init__.py. When it is empty
 // (a caller with no package information) the rule cannot fire and the index keeps
 // its historical permissive shape, so this only ever tightens where there is
 // evidence to tighten on.
-func buildSuffixIndex(modules map[string]bool, pkgDirs map[string]bool) suffixIndex {
-	idx := suffixIndex{mods: make(map[string][]string), pkgDirs: pkgDirs}
+func buildSuffixIndex(modules map[string]bool, layout *pyLayout) suffixIndex {
+	idx := suffixIndex{mods: make(map[string][]string), layout: layout}
 	for dir := range modules {
 		if dir == "" || dir == "." {
 			continue
@@ -685,7 +764,7 @@ func buildSuffixIndex(modules map[string]bool, pkgDirs map[string]bool) suffixIn
 		for i := range segs {
 			// i == 0 is the full repo-relative path, always addressable. Beyond that,
 			// the match starts at segs[i], so segs[:i] must not be a package.
-			if i > 0 && pkgDirs[strings.Join(segs[:i], "/")] {
+			if i > 0 && layout.isPackage(strings.Join(segs[:i], "/")) {
 				continue
 			}
 			key := strings.Join(segs[i:], ".")
@@ -720,9 +799,9 @@ func buildSuffixIndex(modules map[string]bool, pkgDirs map[string]bool) suffixIn
 //
 // A segment qualifies under the same package-boundary rule buildSuffixIndex uses:
 // it is at the repo root, or the path above it is not itself a package. With
-// pkgDirs empty the rule cannot fire and every segment qualifies, preserving the
+// layout empty the rule cannot fire and every segment qualifies, preserving the
 // historical permissive behaviour.
-func importableRoots(modules map[string]bool, pkgDirs map[string]bool) map[string]bool {
+func importableRoots(modules map[string]bool, layout *pyLayout) map[string]bool {
 	roots := make(map[string]bool)
 	for dir := range modules {
 		segs := strings.Split(dir, "/")
@@ -739,7 +818,7 @@ func importableRoots(modules map[string]bool, pkgDirs map[string]bool) map[strin
 			// the first package parent instead classified all of them external, which
 			// is how a whole analysis package read as dead. buildSuffixIndex applies
 			// the identical rule per position; the two must agree.
-			if i > 0 && pkgDirs[strings.Join(segs[:i], "/")] {
+			if i > 0 && layout.isPackage(strings.Join(segs[:i], "/")) {
 				continue
 			}
 			roots[s] = true
@@ -764,7 +843,7 @@ func resolveModuleExact(dotted string, idx suffixIndex, topPkgs map[string]bool,
 		return mod
 	}
 	for _, dir := range idx.mods[dotted] {
-		if dir != importerDir {
+		if dir != importerDir && idx.layout.reachable(dir, dotted, importerDir) {
 			return dir // pre-sorted: nearest source root wins
 		}
 	}
@@ -849,18 +928,20 @@ func resolveAbsolute(dotted string, idx suffixIndex, topPkgs map[string]bool, im
 			return f, true
 		}
 		for _, f := range fileIdx.mods[cand] {
-			if f != importerDir {
+			if f != importerDir && fileIdx.layout.reachable(f, cand, importerDir) {
 				return f, true
 			}
 		}
-		bucket := idx.mods[cand]
-		if len(bucket) == 0 {
-			continue
-		}
-		for _, dir := range bucket {
-			if dir != importerDir {
+		self := false
+		for _, dir := range idx.mods[cand] {
+			if dir == importerDir {
+				self = true
+			} else if idx.layout.reachable(dir, cand, importerDir) {
 				return dir, true // pre-sorted: nearest source root wins
 			}
+		}
+		if !self {
+			continue
 		}
 		// Only a self-match at this candidate: the import names the importer's own
 		// package. Bind it to the sibling file module the dotted path names, which

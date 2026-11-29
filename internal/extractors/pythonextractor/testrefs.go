@@ -105,9 +105,9 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 			modules[fileDir(file)] = true
 		}
 	}
-	pkgDirs := packageDirs(prodFiles)
-	resolveImports(resolved, modules, fileModules, pkgDirs)
-	resolveCallTargets(resolved, fileModules, pkgDirs)
+	layout := readLayout(prodFiles)
+	resolveImports(resolved, modules, fileModules, layout)
+	resolveCallTargets(resolved, fileModules, layout)
 	out = resolved[:len(out)]
 
 	// Keep only targets that resolved to a canonical symbol name. resolveCallTargets

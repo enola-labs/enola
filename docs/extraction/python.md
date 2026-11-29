@@ -37,7 +37,10 @@ several source roots get no physical file link, unless one of those roots holds 
 importing file: a script's own directory is first on its `sys.path`, so a module copied
 into several script directories is the importer's own copy, for calls too. Beyond that,
 this does not execute Python or choose a runtime `sys.path` order; imported declarations
-and calls resolve separately.
+and calls resolve separately. A directory with its own `pyproject.toml`, `setup.py` or
+`setup.cfg` is a project: a file outside it reaches its packages and the modules at its
+root, `src/`, `lib/` or `python/`, and not a bare module deeper inside, so a plugin's
+`provider/acme.py` is not what `import acme` means in the project beside it.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.

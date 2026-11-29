@@ -4365,7 +4365,10 @@ import (
 // v787: Python: where several source roots have one module file, an import or call
 // means the one under the innermost root holding the importer (a script's own directory),
 // not the root that sorts first.
-const cacheVersion = "v787"
+// v788: Python: a bare module of another project (a directory with a pyproject.toml,
+// setup.py or setup.cfg that does not hold the importer) is importable only from that
+// project's root, src, lib or python; elsewhere the name is a library's.
+const cacheVersion = "v788"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

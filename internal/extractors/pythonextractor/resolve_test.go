@@ -10,6 +10,9 @@ import (
 	"github.com/enola-labs/enola/internal/facts"
 )
 
+// pkgLayout is a layout whose packages are the given dirs.
+func pkgLayout(dirs ...string) *pyLayout { return &pyLayout{packages: modSet(dirs...)} }
+
 // modSet builds a module-dir set from the given dirs.
 func modSet(dirs ...string) map[string]bool {
 	m := make(map[string]bool, len(dirs))
@@ -536,7 +539,7 @@ func TestResolveCallTargets_ExactModuleWinsOverReexport(t *testing.T) {
 // reachable only as relational.sqlalchemy.
 func TestResolveImports_NestedLookalikeDoesNotCaptureThirdParty(t *testing.T) {
 	modules := modSet("cognee/api", "cognee/infrastructure/databases/relational/sqlalchemy")
-	pkgDirs := modSet(
+	pkgDirs := pkgLayout(
 		"cognee",
 		"cognee/infrastructure",
 		"cognee/infrastructure/databases",
@@ -559,7 +562,7 @@ func TestResolveImports_NestedLookalikeDoesNotCaptureThirdParty(t *testing.T) {
 // __init__.py.
 func TestResolveImports_MultiSourceRootSurvivesPackageBoundaryRule(t *testing.T) {
 	modules := modSet("airflow-core/src/airflow/models")
-	pkgDirs := modSet("airflow-core/src/airflow", "airflow-core/src/airflow/models")
+	pkgDirs := pkgLayout("airflow-core/src/airflow", "airflow-core/src/airflow/models")
 	ff := []facts.Fact{depFact("other/consumer.py", "airflow.models")}
 
 	resolveImports(ff, modules, nil, pkgDirs)
@@ -575,7 +578,7 @@ func TestResolveImports_MultiSourceRootSurvivesPackageBoundaryRule(t *testing.T)
 // A bare `import models` must not reach a subpackage of an importable package.
 func TestResolveImports_SubpackageNotReachableByBareName(t *testing.T) {
 	modules := modSet("airflow-core/src/airflow/models")
-	pkgDirs := modSet("airflow-core/src/airflow", "airflow-core/src/airflow/models")
+	pkgDirs := pkgLayout("airflow-core/src/airflow", "airflow-core/src/airflow/models")
 	ff := []facts.Fact{depFact("other/consumer.py", "models")}
 
 	resolveImports(ff, modules, nil, pkgDirs)
@@ -598,7 +601,7 @@ func TestBuildSuffixIndex_NoPackageDirsStaysPermissive(t *testing.T) {
 		}
 	}
 
-	strict := buildSuffixIndex(modules, modSet("a", "a/b"))
+	strict := buildSuffixIndex(modules, pkgLayout("a", "a/b"))
 	if len(strict.mods["a.b.c"]) == 0 {
 		t.Error("full path must always be indexed")
 	}
@@ -616,7 +619,7 @@ func TestResolveCallTargets_NestedLookalikeThirdPartyDropped(t *testing.T) {
 		"cognee/api/client",
 		"cognee/infrastructure/databases/relational/sqlalchemy/adapter",
 	)
-	pkgDirs := modSet(
+	pkgDirs := pkgLayout(
 		"cognee",
 		"cognee/infrastructure",
 		"cognee/infrastructure/databases",
@@ -727,7 +730,7 @@ func TestImportableRoots_NonPackageDirStartsNewRoot(t *testing.T) {
 		"pkg/analysis/corpus",             // pkg/analysis has no __init__.py
 		"pkg/infra/relational/sqlalchemy", // pkg/infra/relational IS a package
 	)
-	pkgDirs := modSet("pkg", "pkg/infra", "pkg/infra/relational")
+	pkgDirs := pkgLayout("pkg", "pkg/infra", "pkg/infra/relational")
 
 	roots := importableRoots(modules, pkgDirs)
 
@@ -750,7 +753,7 @@ func TestImportableRoots_NonPackageDirStartsNewRoot(t *testing.T) {
 // still classified external.
 func TestResolveCallTargets_SiblingImportInNonPackageDir(t *testing.T) {
 	fileModules := modSet("pkg/analysis/analyze", "pkg/analysis/corpus", "pkg/infra/relational/sqlalchemy/adapter")
-	pkgDirs := modSet("pkg", "pkg/infra", "pkg/infra/relational", "pkg/infra/relational/sqlalchemy")
+	pkgDirs := pkgLayout("pkg", "pkg/infra", "pkg/infra/relational", "pkg/infra/relational/sqlalchemy")
 	ff := []facts.Fact{
 		symCall("pkg/analysis/analyze.py", "pkg/analysis/analyze.main", "corpus.read_source"),
 		symCall("pkg/analysis/analyze.py", "pkg/analysis/analyze.main2", "sqlalchemy.Column"),
@@ -1022,7 +1025,7 @@ func TestPythonImportersOwnSourceRootWins(t *testing.T) {
 	} {
 		ff := []facts.Fact{{Kind: facts.KindSymbol, Name: strings.TrimSuffix(tc.file, ".py") + ".main", File: tc.file,
 			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: tc.call}}}}
-		resolveCallTargets(ff, fileModules, packageDirs(files))
+		resolveCallTargets(ff, fileModules, readLayout(files))
 		if got := ff[0].Relations[0].Target; got != tc.want {
 			t.Errorf("%s calls %s: got %s, want %s", tc.file, tc.call, got, tc.want)
 		}
@@ -1033,7 +1036,65 @@ func TestPythonImportersOwnSourceRootWins(t *testing.T) {
 		{"ext/ns/plug/mod.py", "ns", ""},
 	} {
 		ff := []facts.Fact{depFact(tc.file, tc.raw)}
-		resolveImports(ff, modules, fileModules, packageDirs(files))
+		resolveImports(ff, modules, fileModules, readLayout(files))
+		if got := ff[0].PropString(facts.PropTargetFile); got != tc.want {
+			t.Errorf("%s imports %s: file %q, want %q", tc.file, tc.raw, got, tc.want)
+		}
+	}
+}
+
+// A bare module deep inside another project is not what `import acme` means elsewhere:
+// that is the library. What a project installs from its root or src, and its packages
+// wherever they lie, stay importable, as do a project's own modules.
+func TestPythonImportsReachOnlyWhatAnotherProjectInstalls(t *testing.T) {
+	files := []string{
+		"pyproject.toml", "shared/acme_tools.py",
+		"plugin/pyproject.toml", "plugin/provider/acme.py", "plugin/main.py", "plugin/src/srcmod.py", "plugin/rootmod.py",
+		"plugin/custom/pkg/__init__.py", "plugin/custom/pkg/mod.py",
+		"plugin/provider/gen.py", "gen/ir.py",
+		"app/pyproject.toml", "app/use.py",
+	}
+	modules, fileModules := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		if isPythonFile(f) {
+			modules[fileDir(f)] = true
+			fileModules[strings.TrimSuffix(f, ".py")] = true
+		}
+	}
+	for _, tc := range []struct{ file, call, want string }{
+		{"app/use.py", "acme.run", ""},
+		{"app/use.py", "acme.sub.run", ""},
+		{"shared/acme_tools.py", "acme.run", ""},
+		{"plugin/main.py", "acme.run", "plugin/provider/acme.run"},
+		{"app/use.py", "rootmod.run", "plugin/rootmod.run"},
+		{"app/use.py", "srcmod.run", "plugin/src/srcmod.run"},
+		{"app/use.py", "pkg.mod.run", "plugin/custom/pkg/mod.run"},
+		{"app/use.py", "acme_tools.run", "shared/acme_tools.run"},
+		// Another project's gen.py does not take the name from this one's namespace.
+		{"app/use.py", "gen.ir.Union.kind", "gen.ir.Union.kind"},
+	} {
+		ff := []facts.Fact{{Kind: facts.KindSymbol, Name: strings.TrimSuffix(tc.file, ".py") + ".main", File: tc.file,
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: tc.call}}}}
+		resolveCallTargets(ff, fileModules, readLayout(files))
+		got := ""
+		if len(ff[0].Relations) > 0 {
+			got = ff[0].Relations[0].Target
+		}
+		if got != tc.want {
+			t.Errorf("%s calls %s: got %q, want %q", tc.file, tc.call, got, tc.want)
+		}
+	}
+	for _, tc := range []struct{ file, raw, source, want string }{
+		{"app/use.py", "acme", "external", ""},
+		{"app/use.py", "acme.sub", "external", ""},
+		{"plugin/main.py", "acme", "internal", "plugin/provider/acme.py"},
+		{"app/use.py", "pkg.mod", "internal", "plugin/custom/pkg/mod.py"},
+	} {
+		ff := []facts.Fact{depFact(tc.file, tc.raw)}
+		resolveImports(ff, modules, fileModules, readLayout(files))
+		if got := ff[0].PropString("source"); got != tc.source {
+			t.Errorf("%s imports %s: source %q, want %q", tc.file, tc.raw, got, tc.source)
+		}
 		if got := ff[0].PropString(facts.PropTargetFile); got != tc.want {
 			t.Errorf("%s imports %s: file %q, want %q", tc.file, tc.raw, got, tc.want)
 		}

@@ -11,7 +11,7 @@ type pyImportFiles struct {
 	files map[string][]string
 }
 
-func newPyImportFiles(fileModules, pkgDirs map[string]bool) pyImportFiles {
+func newPyImportFiles(fileModules map[string]bool, layout *pyLayout) pyImportFiles {
 	origins := map[string]bool{}
 	files := map[string][]string{}
 	for stem := range fileModules {
@@ -22,7 +22,7 @@ func newPyImportFiles(fileModules, pkgDirs map[string]bool) pyImportFiles {
 		origins[origin] = true
 		files[origin] = append(files[origin], stem+".py")
 	}
-	return pyImportFiles{index: buildSuffixIndex(origins, pkgDirs), files: files}
+	return pyImportFiles{index: buildSuffixIndex(origins, layout), files: files}
 }
 
 func (p pyImportFiles) resolve(raw, importerDir string) string {
@@ -38,7 +38,9 @@ func (p pyImportFiles) resolve(raw, importerDir string) string {
 			return own[0]
 		}
 		for _, origin := range p.index.mods[raw] {
-			candidates = append(candidates, p.files[origin]...)
+			if p.index.layout.reachable(origin, raw, importerDir) {
+				candidates = append(candidates, p.files[origin]...)
+			}
 		}
 	}
 	// Source-root order is not Python's runtime sys.path order. Past the importer's own
