@@ -73,13 +73,13 @@ rules:
       the migration is stated here and stays visible until the directory is
       empty.
     exempt:
-      - witness: "legacy.Row is measured in retired-policy-code"
+      - witness: "policyascode/legacy.Row is measured in retired-policy-code"
         owner: dana
         because: >-
           The migration reads these rows until the token backfill finishes.
           Tracked as CARD-4412, and the row type carries no PAN, only last four.
         since: "2026-08-01"
-      - witness: "legacy.Append is measured in retired-policy-code"
+      - witness: "policyascode/legacy.Append is measured in retired-policy-code"
         owner: dana
         because: >-
           Written only by the backfill job, which is deleted with the type.
