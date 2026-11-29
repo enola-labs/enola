@@ -225,6 +225,12 @@ A value typed by a generic parameter is a value of its constraint: in
 `func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
 `class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.
 
+## Calls into Kotlin
+
+A call on a Kotlin file's facade, `Main_iosKt.MainViewController()`, binds to the Kotlin
+function when the file imports the Kotlin Multiplatform framework that exports it. The rule
+is in [Kotlin](kotlin.md#functions-exported-to-swift).
+
 ## Metal functions
 
 ```swift

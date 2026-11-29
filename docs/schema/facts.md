@@ -51,6 +51,15 @@ Current writers resolve `target_id` using the source fact's repository:
 
 Do not choose an arbitrary fact when `target_id` is absent.
 
+Do not keep an edge between two languages that cannot name each other, unless the
+source fact lists the target in its [`cross_language`](#descriptive-props) prop. A Swift
+call to `String` is not a use of a Ruby class of that name. The graph applies this rule
+to edges from modules, symbols and dependencies when every fact that declares the target
+name is in another family. The families are Ruby; Python; PHP; Dart; .NET; Java, Kotlin,
+Scala and Groovy; TypeScript, JavaScript, Vue and Svelte; Swift and Objective-C; Elixir;
+Rust; and Metal. Any other language, C and C++ among them, is in no family and is never
+kept from an edge.
+
 ## Identity and IDs
 
 Current writers compute `id` as `sha256(repo \0 kind \0 name \0 file)`, truncated
@@ -376,7 +385,7 @@ the base URL it was given.
 | `publishes` | Source code emits, sends or enqueues the target event or job queue (a `storage` fact, `storage_kind` `topic`). Never coupling; `impact_analysis` and `traverse` follow it |
 | `subscribes` | Source code handles the target event or job queue. Never coupling; `impact_analysis` and `traverse` follow it |
 | `exercises` | A test file (`test_ref`) hits target: a server route it requests or intercepts, a page route it visits, a GraphQL operation it sends. Added post-link, matching the test's calls against every loaded route the way the HTTP linker matches a client call. Never coupling: fan-in, hotspots and package metrics ignore it, `impact_analysis` and `traverse` follow it |
-| `names` | Source names target by symbol literal without calling it — a method name passed as data for something else to dispatch, or a PHP class written as `Foo::class`, an enum case, a class constant or a static property. A reference, not a call |
+| `names` | Source names target without calling it — a method name passed as data for something else to dispatch, a PHP class written as `Foo::class`, an enum case, a class constant or a static property, a Metal function a Swift symbol gives to Metal by its string name, or a type a Metal function or type uses. A reference, not a call |
 
 ## Route sources
 
@@ -479,6 +488,26 @@ One descriptive prop records how a call was resolved:
   spelled through the subtype, whose base it reads from the subtype's `implements`
   relations or `superclass` prop within the same repository. Absent when there
   are none.
+
+Edges between languages a binder resolved, and the props it resolves them from:
+
+- `cross_language` (symbols): the relation targets a binder resolved into another
+  language, sorted. The graph keeps an edge between two language families only when its
+  target is listed (see [Relation target resolution](#relation-target-resolution)).
+  Written by the swift-metal and kmp-swift binders. Absent when there are none.
+- `metal_stage` (Metal functions): how the GPU runs the function (`kernel`, `vertex`,
+  `fragment`, `mesh`, `object`, `intersection`) or how the host composes it into one
+  (`stitchable`, `visible`). Such a function also carries `root`: `metal`.
+- `metal_host_names` (Metal templates): the names its explicit instantiations give it
+  with `[[host_name("...")]]`.
+- `metal_functions` (Swift symbols): the Metal function names the symbol gives to Metal.
+- `kmp_framework`, `kotlin_facade` (Kotlin functions): the Apple framework a Kotlin
+  Multiplatform module exports the function in, and the class Swift sees it on.
+- `kotlin_facade_calls` (Swift symbols): the `Facade.member` calls the symbol makes on a
+  receiver named like one.
+
+See [Metal](../extraction/cpp.md#metal), [Swift](../extraction/swift.md#metal-functions)
+and [Kotlin](../extraction/kotlin.md#functions-exported-to-swift).
 
 `doc` adds no node and no edge. The same function, from a build before `doc` and
 from one after:
