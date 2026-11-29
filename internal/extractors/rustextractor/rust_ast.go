@@ -3,6 +3,7 @@ package rustextractor
 import (
 	"bytes"
 	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -188,10 +189,11 @@ type astWalker struct {
 	// fnScalingCallDepth is the deepest scaling nesting each of those is called at
 	// (calldepth.go).
 	fnScalingCallDepth map[string]int
-	fnIODirect         bool   // the current function makes a direct I/O call
-	dieselInScope      bool   // the file's use declarations bring diesel's query traits into scope
-	fnRecursive        bool   // the current function calls itself
-	fnSelfName         string // canonical name of the current function (for recursion)
+	fnIODirect         bool           // the current function makes a direct I/O call
+	dieselInScope      bool           // the file's use declarations bring diesel's query traits into scope
+	fnRecursive        bool           // the current function calls itself
+	fnStored           map[string]int // function → references that store it (propValueRefs)
+	fnSelfName         string         // canonical name of the current function (for recursion)
 
 	// importMap maps a `use`-imported simple name to its canonical symbol fact
 	// name (e.g. "run" -> "src/helper.run") when the import resolved to a known
@@ -947,6 +949,8 @@ func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
 	w.fnInLoopSeen, w.fnInScalingSeen = nil, nil
 	w.fnIODirect, w.fnRecursive = false, false
 	w.fnSelfName = f.Name
+	savedStored := w.fnStored
+	w.fnStored = nil
 	w.scanItemAttributeCalls(attrs)
 
 	if body := node.ChildByFieldName("body"); body != nil {
@@ -980,6 +984,10 @@ func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
 	if w.fnIODirect {
 		w.out[ownerIdx].SetProp("io_direct", true)
 	}
+	if refs := storedOnly(w.out[ownerIdx].Relations, w.fnStored); len(refs) > 0 {
+		w.out[ownerIdx].SetProp(propValueRefs, refs)
+	}
+	w.fnStored = savedStored
 
 	w.decisions = savedDecisions
 	w.loopDepth, w.scalingDepth = savedLoopDepth, savedScaling
@@ -2043,17 +2051,48 @@ func tokenTreePath(tree *sitter.Node, i uint, src []byte) []string {
 // literal item) for a function passed by name (`.map_err(f)`, `&[f, g]`
 // dispatch tables), which produces no call_expression since it isn't applied.
 func (w *astWalker) scanArgumentReferences(node *sitter.Node) {
-	allowUnresolved := false
+	allowUnresolved, stores := false, false
 	if kindOf(node) == "arguments" {
 		if call := node.Parent(); call != nil && kindOf(call) == "call_expression" {
-			if name, _ := w.calleeTrailing(call.ChildByFieldName("function")); rustCallbackMethods[name] {
-				allowUnresolved = true
-			}
+			name, _ := w.calleeTrailing(call.ChildByFieldName("function"))
+			allowUnresolved = rustCallbackMethods[name]
+			// `Some(handler)` keeps the function; nothing here runs it.
+			stores = isCapitalized(name)
 		}
 	}
 	for i := uint(0); i < node.NamedChildCount(); i++ {
-		w.emitValueReferenceWithFallback(node.NamedChild(i), allowUnresolved)
+		c := node.NamedChild(i)
+		if stores && kindOf(c) == "identifier" && !isCapitalized(nodeText(c, w.src)) {
+			if target := w.resolveValueReference(nodeText(c, w.src)); target != "" {
+				if w.fnStored == nil {
+					w.fnStored = map[string]int{}
+				}
+				w.fnStored[target]++
+			}
+		}
+		w.emitValueReferenceWithFallback(c, allowUnresolved)
 	}
+}
+
+// propValueRefs lists the calls edges that only store a function (ioclosure).
+const propValueRefs = "value_refs"
+
+// storedOnly returns the functions every calls edge of rels to stores.
+func storedOnly(rels []facts.Relation, stored map[string]int) []string {
+	calls := map[string]int{}
+	for _, r := range rels {
+		if r.Kind == facts.RelCalls && stored[r.Target] > 0 {
+			calls[r.Target]++
+		}
+	}
+	var out []string
+	for target, n := range calls {
+		if n == stored[target] {
+			out = append(out, target)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // rustCallbackMethods accept callable values. For these APIs, an unresolved

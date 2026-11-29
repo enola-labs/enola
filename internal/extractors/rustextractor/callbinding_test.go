@@ -416,6 +416,32 @@ func TestRustIntegrationTestsReachQualifiedFunctions(t *testing.T) {
 	})
 }
 
+// A function stored in a constructor is reachable and not run: its I/O is not the
+// storing function's, also where its name had to be qualified by file. One that is
+// called as well, or handed to an iterator, is run.
+func TestRustStoredFunctionsAreNotRun(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"sample\"\n",
+		"src/lib.rs": "mod a; mod b;",
+		"src/a.rs": `fn handler() { std::fs::write("x", "y"); }
+pub fn stores() { register(Some(handler)); }
+pub fn runs() { register(Some(handler)); handler(); }
+pub fn maps(v: Vec<i32>) { v.iter().map(handler); }
+fn register(f: Option<fn()>) {}`,
+		"src/b.rs": "fn handler() {}",
+	})
+	want := map[string]bool{"src.stores": false, "src.runs": true, "src.maps": true}
+	for _, f := range ff {
+		expected, ok := want[f.Name]
+		if !ok || f.Kind != facts.KindSymbol {
+			continue
+		}
+		if got := f.PropBool("performs_io"); got != expected {
+			t.Errorf("%s performs_io = %v, want %v (%v)", f.Name, got, expected, f.Relations)
+		}
+	}
+}
+
 func assertRustCallTargets(t *testing.T, ff []facts.Fact, name string, want []string) {
 	t.Helper()
 	for _, f := range ff {

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -264,8 +265,12 @@ type rustCallResolver struct {
 	moduleFiles   map[string]bool
 	byDeclaration map[rustDeclarationKey][]int
 	reexports     map[rustDeclarationKey]map[string][]rustImportPath
-	overrides     []rustPathOverride
+	overrides     map[string][]rustPathOverride // by the module they redirect
 	declared      map[string]map[string]bool
+	placed        map[string]rustPlacement // memo of place
+	// spelled holds every name a function or a re-export bears: no other is worth
+	// following through the globs of a repository.
+	spelled map[string]bool
 	// loadedAs lists the modules each #[path] file is loaded as.
 	loadedAs map[string][]string
 }
@@ -331,11 +336,48 @@ func (r *rustCallResolver) sites(p rustImportPath) []rustDeclarationKey {
 	return nil
 }
 
+type rustPlacement struct {
+	found      []int
+	overridden bool
+}
+
+// place is path for a whole call, remembered: a repository spells few paths many times.
+func (r *rustCallResolver) place(p rustImportPath) ([]int, bool) {
+	// Where the path is written matters only in a file #[path] loads, and in a binary
+	// root, which its own crate paths prefer.
+	key := p.binding()
+	if p.relative && len(r.loadedAs[p.from]) > 0 {
+		key += "\x00" + p.from + "\x00" + strings.Join(p.mods, "/") + "\x00" + strconv.Itoa(p.up) + "\x00" + strings.Join(p.tail, "/")
+	} else if path.Base(p.from) == "main.rs" {
+		key += "\x00" + p.from
+	}
+	if got, ok := r.placed[key]; ok {
+		return got.found, got.overridden
+	}
+	found, overridden := r.path(p, map[rustDeclarationKey]bool{})
+	r.placed[key] = rustPlacement{found, overridden}
+	return found, overridden
+}
+
+// redirects returns the overrides of the innermost #[path] module binding is in.
+func (r *rustCallResolver) redirects(binding string) []rustPathOverride {
+	if len(r.overrides) == 0 {
+		return nil
+	}
+	for i := strings.LastIndexByte(binding, '/'); i > 0; i = strings.LastIndexByte(binding[:i], '/') {
+		if o := r.overrides[binding[:i]]; len(o) > 0 {
+			return o
+		}
+	}
+	return nil
+}
+
 // path returns the declared functions p names. overridden reports that a #[path]
 // module alone decides, so a conventional file must not stand in for it.
 func (r *rustCallResolver) path(p rustImportPath, seen map[rustDeclarationKey]bool) (out []int, overridden bool) {
 	for _, q := range r.spellings(p) {
-		declarations, redirected, conventional := rustOverrideDeclarations(q.binding(), r.overrides, r.declared)
+		binding := q.binding()
+		declarations, redirected, conventional := rustOverrideDeclarations(binding, r.redirects(binding), r.declared)
 		for _, d := range declarations {
 			out = append(out, r.at(d, seen)...)
 		}
@@ -359,7 +401,7 @@ func (r *rustCallResolver) at(d rustDeclarationKey, seen map[rustDeclarationKey]
 	if found := r.byDeclaration[d]; len(found) > 0 {
 		return found
 	}
-	if seen[d] {
+	if seen[d] || !r.spelled[lastRustSegment(d.name)] {
 		return nil
 	}
 	seen[d] = true
@@ -391,6 +433,10 @@ func (r *rustCallResolver) at(d rustDeclarationKey, seen map[rustDeclarationKey]
 	return follow(last, "*", segs[last:])
 }
 
+func lastRustSegment(name string) string {
+	return name[strings.LastIndexByte(name, '.')+1:]
+}
+
 // rustMaxPath bounds the paths re-exports are followed through; no real one is close.
 const rustMaxPath = 24
 
@@ -398,12 +444,16 @@ const rustMaxPath = 24
 // files, and lands each noted call on the functions its binding names.
 func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, reexports []rustReexport, moduleFiles map[string]bool, pathOverrides []rustPathOverride, declaredMods map[string]map[string]bool) {
 	r := &rustCallResolver{
-		moduleFiles: moduleFiles, overrides: pathOverrides, declared: declaredMods,
+		moduleFiles: moduleFiles, declared: declaredMods,
+		overrides:     map[string][]rustPathOverride{},
+		placed:        map[string]rustPlacement{},
+		spelled:       map[string]bool{},
 		byDeclaration: map[rustDeclarationKey][]int{},
 		reexports:     map[rustDeclarationKey]map[string][]rustImportPath{},
 		loadedAs:      map[string][]string{},
 	}
 	for _, o := range pathOverrides {
+		r.overrides[o.module] = append(r.overrides[o.module], o)
 		if o.file != "" && !slices.Contains(r.loadedAs[o.file], o.module) {
 			r.loadedAs[o.file] = append(r.loadedAs[o.file], o.module)
 		}
@@ -413,6 +463,7 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, reexports 
 		if r.reexports[scope] == nil {
 			r.reexports[scope] = map[string][]rustImportPath{}
 		}
+		r.spelled[x.name] = true
 		r.reexports[scope][x.name] = append(r.reexports[scope][x.name], x.path)
 	}
 	byName := map[string][]int{}
@@ -424,6 +475,7 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, reexports 
 		key := rustDeclarationKey{f.File, f.Name}
 		r.byDeclaration[key] = append(r.byDeclaration[key], i)
 		byName[f.Name] = append(byName[f.Name], i)
+		r.spelled[lastRustSegment(f.Name)] = true
 	}
 	// qualified maps a name shared across files to the names it was split into.
 	qualified := map[string][]string{}
@@ -450,6 +502,7 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, reexports 
 	// More than one source call can collapse to the same directory-based edge.
 	// Collect all replacements before removing it, so both endpoints survive.
 	byOwner := map[int]map[string]map[string]bool{}
+	bare := map[rustDeclarationKey][]int{}
 	for _, c := range calls {
 		if c.owner < 0 || c.owner >= len(all) {
 			continue
@@ -459,7 +512,7 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, reexports 
 		case c.local:
 			targets[c.target] = true
 		case c.module:
-			found, overridden := r.path(c.path, map[rustDeclarationKey]bool{})
+			found, overridden := r.place(c.path)
 			for _, i := range found {
 				targets[all[i].Name] = true
 			}
@@ -473,7 +526,11 @@ func resolveRustFunctionCalls(all []facts.Fact, calls []rustFreeCall, reexports 
 			targets[r.undeclared(all, c.target, r.sites(c.path), byName)] = true
 		default:
 			site := rustDeclarationKey{c.file, c.name}
-			found := r.at(site, map[rustDeclarationKey]bool{})
+			found, done := bare[site]
+			if !done {
+				found = r.at(site, map[rustDeclarationKey]bool{})
+				bare[site] = found
+			}
 			for _, i := range found {
 				targets[all[i].Name] = true
 			}
@@ -562,6 +619,11 @@ func renameRustCalls(f *facts.Fact, rename func(string) []string) {
 		}
 	}
 	f.Relations = rels
+	if list, ok := f.PropAny(propValueRefs).([]string); ok {
+		out, _ := renameRustCallList(list, nil, rename)
+		slices.Sort(out)
+		f.SetProp(propValueRefs, out)
+	}
 	if list, ok := f.PropAny("calls_in_loop").([]string); ok {
 		out, _ := renameRustCallList(list, nil, rename)
 		f.SetProp("calls_in_loop", out)

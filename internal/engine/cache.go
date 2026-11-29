@@ -4358,7 +4358,9 @@ import (
 // factory building a nested class by its simple name reaches the caller's own. The
 // severity methods of loggers and lazy accessors (if(!x) { x = ...; } return x;) do not
 // pass their I/O on to their callers.
-const cacheVersion = "v784"
+// v785: Rust: a function stored in a constructor (Some(handler)) is recorded as a value
+// reference (value_refs), which the I/O closure does not follow.
+const cacheVersion = "v785"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
