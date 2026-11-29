@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/extractors/spmmanifest"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -175,7 +176,9 @@ func foldSPMTargets(allFacts []facts.Fact, targets map[string]spmTarget) []facts
 	for _, t := range order {
 		out = append(out, *merged[t])
 	}
-	return dedupeSymbols(out)
+	// No macro table here: this folds the files of one C target, as it did before
+	// dedupeSymbols took one.
+	return dedupeSymbols(out, func(string) bool { return false })
 }
 
 // enclosingTarget returns the directory of the target dir belongs to, or "". A
@@ -211,9 +214,15 @@ func selfInclude(f facts.Fact, fold map[string]string) bool {
 		return false
 	}
 	for _, r := range f.Relations {
-		if r.Kind == facts.RelImports && r.Target != from {
-			return false
+		if r.Kind != facts.RelImports || r.Target == from {
+			continue
 		}
+		// The header file an include lands on is inside the target when the
+		// directory holding it folds into the same module.
+		if cfamily.IsHeader(r.Target) && fold[factpath.Dir(r.Target)] == from {
+			continue
+		}
+		return false
 	}
 	return true
 }
