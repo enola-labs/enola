@@ -405,7 +405,7 @@ func NewGraphWithAliases(ff []Fact, aliases map[string]FactKey) *Graph {
 				}
 			}
 			for _, tid := range b.targetsIn(target, repo) {
-				if b.otherFamily(fam, tid) || b.callToClientPath(&f, rel, tid) || b.callIntoOtherRepo(&f, rel, tid) {
+				if b.otherFamily(fam, tid) && !boundAcross(&f, rel.Target) || b.callToClientPath(&f, rel, tid) || b.callIntoOtherRepo(&f, rel, tid) {
 					continue
 				}
 				b.addEdgeID(src, rel.Kind, tid)
@@ -2957,6 +2957,9 @@ var languageFamily = map[string]uint16{
 	"swift": 1 << 7, "objc": 1 << 7, "objective-c": 1 << 7,
 	"elixir": 1 << 8,
 	"rust":   1 << 9,
+	// A shader is loaded by a string, never called by the host's code. C and C++
+	// have no family, so a header both include is in reach of either.
+	"metal": 1 << 10,
 }
 
 // codeFamily is the language family of a module, symbol or dependency fact, or 0
@@ -3090,6 +3093,12 @@ func (b *graphBuilder) callToClientPath(f *Fact, rel Relation, tid uint32) bool 
 		return false
 	}
 	return !strings.ContainsRune(rel.Target, '/')
+}
+
+// boundAcross reports whether a binder resolved a fact's relation into another
+// language (PropCrossLanguage).
+func boundAcross(f *Fact, target string) bool {
+	return slices.Contains(f.PropStrings(PropCrossLanguage), target)
 }
 
 // otherFamily reports whether an edge from code of family fam to node tid joins two

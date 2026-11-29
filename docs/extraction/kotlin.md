@@ -107,6 +107,28 @@ Composable functions, ViewModels, repositories and Hilt entry points are tagged 
 `android_component` so a UI-layer question (*which screens read this repository?*) can be
 answered by filtering rather than by guessing from file paths.
 
+## Functions exported to Swift
+
+```kotlin
+// shared/src/iosMain/kotlin/app/main.ios.kt, in a module that builds the framework "shared"
+fun MainViewController() = ComposeUIViewController { App() }
+```
+
+```swift
+import shared
+Main_iosKt.MainViewController()     // calls shared/src/iosMain/kotlin/app.MainViewController
+```
+
+A Kotlin Multiplatform module that builds an Apple framework exports the top-level
+functions of its Apple source sets to Swift, as members of a class named after the file.
+Each such function carries `kmp_framework` and `kotlin_facade`. A Swift call binds when the
+Swift file imports that framework and exactly one function qualifies, including a name
+Kotlin/Native prefixes with `do` (`initApp` is `doInitApp`). `impact` on the Kotlin function
+then reaches the Swift code that calls it.
+
+Not bound: classes and members, a framework the Swift file does not import, and a member
+two functions share.
+
 ## What is deliberately not extracted
 
 - **KSP / kapt generated sources.** `**/generated/**` and `build/` are ignored by default;

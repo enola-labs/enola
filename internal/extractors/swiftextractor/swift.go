@@ -253,6 +253,8 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// (resourceroots.go).
 	markResourceClasses(allFacts, resourceClassNames(repoPath, files))
 
+	recordMetalFunctions(ctx, repoPath, files, swiftFiles, allFacts)
+
 	// Propagate the walk-time io_direct flag up the call graph into a transitive
 	// performs_io prop, so callers of I/O methods are discoverable even when the
 	// call chain runs through ambiguous (kept-bare) member-call edges.

@@ -144,8 +144,9 @@ func splitLast(name string) (mod, simple string, ok bool) {
 }
 
 func renameLoopCalls(f *facts.Fact, renamed map[string]string) {
-	list, ok := f.PropAny("calls_in_loop").([]string)
-	if !ok {
+	// PropStrings, not a []string assertion: a fact read from the cache holds []any.
+	list := f.PropStrings("calls_in_loop")
+	if len(list) == 0 {
 		return
 	}
 	out := make([]string, 0, len(list))

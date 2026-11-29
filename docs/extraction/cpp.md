@@ -2,7 +2,8 @@
 
 Parsed with tree-sitter-c and tree-sitter-cpp. Detected by a C source (`.c`), a C++
 source (`.cpp`/`.cc`/`.cxx`/`.hpp`/…), or a build file (`CMakeLists.txt`, `Makefile`,
-`meson.build`, `*.vcxproj`) plus any header. Language is recorded **per fact**, so a mixed
+`meson.build`, `*.vcxproj`) plus any header. [Metal](#metal) shaders (`.metal`) are read
+by the same extractor. Language is recorded **per fact**, so a mixed
 tree reports `c` and `cpp` separately rather than collapsing to one.
 
 Fixture: [`cpp_sample`](../../internal/engine/testdata/repos/cpp_sample/)
@@ -169,6 +170,46 @@ Fixture: [`refs.cpp`](../../internal/engine/testdata/repos/cpp_sample/drivers/re
 > **Corpus caveat.** The C++ corpora this extractor was validated against (getdp, gmsh,
 > the Linux kernel) are pre-C++11 and never write `override` or `final`, so those two
 > specifiers are pinned by the fixture above rather than by a measured repository.
+
+## Metal
+
+```metal
+#include "Lighting.h"
+
+kernel void scale_values(device float *values [[buffer(0)]],
+                         uint index [[thread_position_in_grid]]) {
+  values[index] = scaled(values[index]);
+}
+```
+
+```
+symbol Sources/Lib.scale_values   Sources/Lib/Shaders.metal:3
+       props: symbol_kind=function, language=metal, metal_stage=kernel, root=metal
+       calls: Sources/Lib.scaled
+```
+
+Metal is read with the C++ grammar once its address spaces, stage keywords and attributes
+are blanked out in place. It is a pass of its own: a shader and a C++ function never
+resolve into each other, except through a header both include.
+
+| You write | enola stores |
+|---|---|
+| `kernel`, `vertex`, `fragment`, `[[stitchable]]`, `[[visible]]`, `[[mesh]]`, `[[object]]`, `[[intersection(…)]]` | `metal_stage`, and `root=metal`: the host loads the function by name, so it is an entry point and not dead code |
+| `template [[host_name("mul_f32")]] kernel …` | the name in the template's `metal_host_names`; a function among its template arguments is one it calls |
+| a type named in a function's or a type's lines | a `names` edge to it, when the file declares or includes exactly one type of that name |
+| a `.h` only shaders reach, or with attributes or a library only Metal has | a Metal header |
+| a `.h` a C, C++ or Objective-C file includes too | a C header; a shader's call into it resolves |
+| one name in several `.metal` files of a module | one symbol per file, `name@<path within the module>`; a reference binds to the one its file declares or includes |
+| a shader in a SwiftPM target | a symbol of the target's module |
+| the standard library (`clamp`, `float4(…)`, `texture.sample`) | nothing |
+
+The Swift code that loads a function is linked to it: see
+[Swift](swift.md#metal-functions).
+
+Not read: a kernel that exists only as a macro's expansion, a name the host composes at
+run time, buffer and texture bindings, and the Objective-C or C++ code that loads a
+function. A shader in an Xcode target's subfolder is in the folder's module, not the
+target's.
 
 ## Test trees
 

@@ -54,6 +54,7 @@
     "inherited-calls",
     "kmp-swift",
     "swift-c",
+    "swift-metal",
     "framework-roots",
     "module-edges",
     "workload-source",

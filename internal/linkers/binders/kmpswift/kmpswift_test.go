@@ -75,6 +75,31 @@ func TestKMPSwiftCallBindsThroughTheImportedFramework(t *testing.T) {
 	}
 }
 
+// TestKMPSwiftCallReachesTheGraph: the bound call is an edge of the graph, not only a
+// relation of the fact. A call the binder left alone crosses to no Kotlin function,
+// whatever name it has.
+func TestKMPSwiftCallReachesTheGraph(t *testing.T) {
+	const target = "shared/src/iosMain/kotlin/app.MainViewController"
+	bound := swiftCaller("ios.ContentView.make", "ios/ContentView.swift", "Main_iosKt.MainViewController")
+	unbound := swiftCaller("ios.Other.make", "ios/Other.swift")
+	unbound.Relations = []facts.Relation{{Kind: facts.RelCalls, Target: target}}
+	store := facts.NewStore()
+	store.Add(
+		kotlinFn(target, "shared/src/iosMain/kotlin/app/main.ios.kt", "shared", "Main_iosKt"),
+		swiftImport("ios/ContentView.swift", "shared"),
+		bound, unbound,
+	)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	g := facts.NewGraph(store.All())
+	for caller, want := range map[string]bool{"ios.ContentView.make": true, "ios.Other.make": false} {
+		if got := slices.ContainsFunc(g.ReverseEdges(target), func(e facts.Edge) bool { return e.Target == caller }); got != want {
+			t.Errorf("%s calls the target in the graph = %v, want %v", caller, got, want)
+		}
+	}
+}
+
 func TestObjCExportName(t *testing.T) {
 	for in, want := range map[string]string{
 		"initApp": "doInitApp", "init": "doInit", "newsFeed": "newsFeed", "newItem": "doNewItem",

@@ -98,3 +98,22 @@ func TestSwiftCNeedsASwiftPMCTarget(t *testing.T) {
 		t.Errorf("calls = %v", got)
 	}
 }
+
+// A fact read from the extractor cache holds its lists as []any; a warm run must rename
+// what a cold run renames.
+func TestSwiftCRenamesLoopCallsOfACachedFact(t *testing.T) {
+	store := facts.NewStore()
+	cached := swiftFn("Sources/Lib.flushDisk", "Sources/Lib/Disk.swift", "Sources/Lib.shim_flush")
+	cached.Props["calls_in_loop"] = []any{"Sources/Lib.shim_flush"}
+	store.Add(cModule("Sources/CShim", "CShim"),
+		cFunc("Sources/CShim.shim_flush", "Sources/CShim/shim.c"),
+		swiftImport("Sources/Lib", "Sources/Lib/Disk.swift", "Sources/CShim"),
+		cached)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	f := fact(store, "Sources/Lib.flushDisk")
+	if got, want := f.PropStrings("calls_in_loop"), []string{"Sources/CShim.shim_flush"}; !slices.Equal(got, want) {
+		t.Errorf("calls_in_loop = %v, want %v", got, want)
+	}
+}

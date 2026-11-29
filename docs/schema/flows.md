@@ -210,6 +210,11 @@ share is at least 5% of the flow.
 | `tool` | the handler of a tool an MCP server registers, which an extractor marked with a `tool` prop. A handler written as a function literal is given a symbol of its own. The flow is named `tool <name>` |
 | `app` | a class or struct a platform starts, recognized by what it implements: an Android `Activity`, `Application` or `BroadcastReceiver`, a SwiftUI `App` or an application delegate, a XAML `Application`. It is walked through its own calls and its methods |
 | `job`, `mailer`, `hook`, `task` | a method a framework invokes, as the `root` prop records it |
+| `metal` | a Metal function the host loads by name: a kernel, a vertex or fragment function, a stitchable one, as the C/C++ extractor marks it (`root`) |
+| `macro` | a C or C++ function whose definition a macro writes, such as a registration macro's body |
+| `registry` | a member of a class a registry hook in the repository hands to whatever consumes the registry |
+| `nextjs` | a function a Next.js file exports by one of the framework's reserved names |
+| `k6` | a k6 script's default export, its lifecycle functions and the functions its scenarios name |
 
 A `root` of `callback` is not an entry: a callback runs inside a request a route
 already entered, so it is a step of that flow. Symbols in test code are never

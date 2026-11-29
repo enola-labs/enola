@@ -225,6 +225,31 @@ A value typed by a generic parameter is a value of its constraint: in
 `func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
 `class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.
 
+## Calls into Kotlin
+
+A call on a Kotlin file's facade, `Main_iosKt.MainViewController()`, binds to the Kotlin
+function when the file imports the Kotlin Multiplatform framework that exports it. The rule
+is in [Kotlin](kotlin.md#functions-exported-to-swift).
+
+## Metal functions
+
+```swift
+library.makeFunction(name: "scale_values")            // makeScaler names Sources/Lib.scale_values
+ShaderLibrary.bundle(.module).ripple(.float(t))       // names the stitchable ripple
+Operation(fragmentFunctionName: "sepia")              // names sepia, if the init passes it on
+```
+
+A symbol that gives a [Metal](cpp.md#metal) function's name to `makeFunction(name:)`,
+`ShaderFunction(library:name:)` or `ShaderLibrary` records it in `metal_functions`, and a
+`names` edge joins it to the function, so `impact` on a kernel reaches the Swift code that
+loads it. A name binds to the one function of that name in the symbol's module, or else in
+the repository; with several, or none, there is no edge.
+
+The name may pass through parameters on the way: a function, an init, `super.init`, or a
+shader library of one's own (`subscript(dynamicMember:)` over `ShaderLibrary`). The edge
+starts where the literal is written. A string that only equals a kernel's name, in no call
+that reaches Metal, is no link.
+
 ## Attributes
 
 ```swift
@@ -247,8 +272,8 @@ evaluate.
   binding is not guessed.
 - **Objective-C interop.** `@objc` selectors and bridged call sites are not traced, and a
   Swift call into an Objective-C target is not bound (a C target's is).
-- **Metal.** `.metal` shaders are not parsed, and `makeFunction(name:)` is not linked to the
-  kernel it names.
+- **Metal names composed at run time.** A name built by interpolation, stored in a property
+  first, or chosen by an expression (`name ?? fallback`) is not followed to its shader.
 - **Unmatched initializer labels.** A construction whose labels match none of a type's
   several inits (a defaulted parameter left out, a trailing closure) keeps the
   `instantiates` edge alone. `Outer.Inner.init(…)` binds the rooted type, not the init.

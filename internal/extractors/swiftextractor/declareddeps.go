@@ -120,9 +120,10 @@ func mergeDeclaredImports(all []facts.Fact) []facts.Fact {
 
 // AffectsKey implements plugin.KeyDependent: whether a SwiftPM target has its module
 // from the C/C++ extractor depends on the C files in it, and, for a target of
-// headers alone, on whether that extractor runs.
+// headers alone, on whether that extractor runs. Whether Swift is read for shader
+// names depends on there being shaders.
 func (e *SwiftExtractor) AffectsKey(relFile string) bool {
-	return cfamily.IsC(relFile) || cfamily.IsCpp(relFile) || cfamily.IsBareHeader(relFile) ||
+	return cfamily.IsMetal(relFile) || cfamily.IsC(relFile) || cfamily.IsCpp(relFile) || cfamily.IsBareHeader(relFile) ||
 		cfamily.IsBuildFile(path.Base(relFile))
 }
 

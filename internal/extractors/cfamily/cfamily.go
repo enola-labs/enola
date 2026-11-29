@@ -37,6 +37,10 @@ func IsC(name string) bool { return strings.ToLower(path.Ext(name)) == ".c" }
 // IsBareHeader reports whether a filename is a .h, C or C++ by its directory.
 func IsBareHeader(name string) bool { return strings.ToLower(path.Ext(name)) == ".h" }
 
+// IsMetal reports whether a filename is a Metal Shading Language source. It is no
+// part of Detect: shaders do not make a repository a C project.
+func IsMetal(name string) bool { return strings.ToLower(path.Ext(name)) == ".metal" }
+
 // IsBuildFile reports whether a filename is a build file that, beside any header,
 // makes a repository a C/C++ project.
 func IsBuildFile(name string) bool {

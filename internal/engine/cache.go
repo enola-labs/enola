@@ -4294,7 +4294,19 @@ import (
 // v770: C/C++: a directory a SwiftPM target's sources: or exclude: leaves out is not
 // folded into the target's module. Swift: an Objective-C SwiftPM target the C/C++
 // extractor reads nothing of keeps its module.
-const cacheVersion = "v770"
+// v771: C/C++: Metal (.metal) functions, types, includes and the calls between them,
+// with their stage and host names, in a pass of their own.
+// v772: C/C++: a header only Metal compiles or only shaders reach is Metal; one the
+// host includes too stays C, and a shader's call into it resolves.
+// v773: C/C++: a name several .metal files of one module declare is qualified with its
+// file, and a reference binds to the one its file declares or includes.
+// v774: C/C++: a Metal function with a stage is a framework root; a function given to a
+// kernel's instantiation is called by it, and functions and types name the types used.
+// v775: Swift: the Metal function names a symbol gives to makeFunction(name:),
+// ShaderFunction or ShaderLibrary are recorded, in a repository with shaders.
+// v776: Swift: a Metal function name given to a parameter that is passed on to Metal's
+// API is recorded where it is written.
+const cacheVersion = "v776"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

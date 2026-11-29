@@ -1,21 +1,24 @@
 # enola
 
-**Architectural regression testing for AI-assisted development.**
+**A code graph and architecture check for your whole software system, with an MCP
+server for coding agents.** Built from the code, on your machine.
 
-Catch structural regressions that builds and tests cannot see: new dependency
-cycles, violated layer boundaries, undeclared service dependencies, and changes
-that spread beyond their intended scope.
+Enola resolves every import, call, route and database table to what it really refers
+to, links your services where one calls another, and checks the result: what a change
+breaks, what nothing uses, where the architecture drifts. Your coding agent gets
+answers instead of source to reason over.
 
-Enola maps your codebase before a change and compares it with the structure
-afterward. The result is about *this change*, not every problem already in the
-repository, and only the rules you choose can fail the build.
-
-- **Exact, local measurement.** Parsed source and graph algorithms. No model, no
-  embeddings, no upload, no account, no license check.
-- **One graph across the repository.** 23 languages and formats, detected
-  automatically and combined into one baseline and verdict.
-- **One loop everywhere.** Your coding agent reads the graph before it edits and
-  receives the verdict afterward. The same check runs from the CLI or in CI.
+- **Exact and local.** Parsed source and graph algorithms. No AI model, no embeddings,
+  no upload, no account. The same commit produces the same graph, byte for byte.
+- **More than thirty languages and formats**, detected automatically: Go, Java, Kotlin,
+  Scala, TypeScript and JavaScript with Vue, Svelte, Ember and Angular, Python, Ruby,
+  PHP, Swift, Dart, Rust, C and C++, Metal, .NET, Terraform, Kubernetes, Helm, OpenAPI,
+  gRPC, GraphQL and more.
+- **One graph across repositories.** A client's call is linked to the route that serves
+  it, and a call Enola cannot resolve is reported as unresolved, not guessed.
+- **A change is graded, not the backlog.** Pin a baseline, edit, and see what the change
+  did: new dependency cycles, broken layers, coupling nobody asked for. Nothing that was
+  already there is repeated, and only the rules you choose can fail a build.
 
 ## Install
 
@@ -29,17 +32,38 @@ Python dependency at run time and nothing is importable from Python.
 Got this package with Cognee? You already have all of enola. See
 <https://github.com/enola-labs/enola/blob/main/docs/COGNEE.md>.
 
-## Try it read-only
+## Try it
 
 ```bash
 enola --explain /path/to/your/repo
 ```
 
-No baseline, config file or MCP client, and nothing is written to disk. Enola
-prints the architecture it measured (patterns, cycles, layer violations,
-hotspots, blast radius and structural outliers) and exits.
+This needs no config file, baseline or MCP client, and writes nothing to disk. It prints
+the architecture it measured (patterns, cycles, layer violations, hotspots and structural
+outliers) and exits.
+
+## Connect your coding agent
+
+```bash
+cd /path/to/your/repo
+enola install
+```
+
+This registers the MCP server with the agents you use. Ask your agent "What breaks if I
+change `X`?" or "What does nothing use?", and it answers from the graph.
+
+## Grade a change
+
+```bash
+enola baseline pin .             # freeze the architecture
+#   make a change
+enola check --fail-on=cycles .   # exits 1 on a new cycle
+```
+
+The same check runs in CI.
 
 ## Documentation
 
-Full documentation, including the CLI reference and architecture internals,
-lives at <https://github.com/enola-labs/enola>.
+- [Documentation and CLI reference](https://github.com/enola-labs/enola)
+- [Supported languages](https://github.com/enola-labs/enola/blob/main/docs/LANGUAGES.md)
+- [Benchmarks, with method and limits](https://github.com/enola-labs/enola/blob/main/docs/BENCHMARKS.md)
