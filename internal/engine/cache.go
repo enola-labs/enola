@@ -4343,7 +4343,10 @@ import (
 // v781: A C/C++ include records the header it lands on in the import's TargetFile,
 // with a file_ref standing for that header, on the one relation that names the
 // directory module, in place of a second imports relation.
-const cacheVersion = "v781"
+// v782: A C/C++ file that includes a header relays the include to the header's
+// file_ref from its own file_ref, so a header's includers are found and impact
+// crosses a chain of includes. The include dependency keeps its one relation.
+const cacheVersion = "v782"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
