@@ -624,6 +624,8 @@ func (e *TSExtractor) extractImports(kinds *tsutil.KindTable, root *sitter.Node,
 			importSource = "external"
 		} else if file, ok := files.fileBesideDir(resolved); ok {
 			resolved = file
+		} else {
+			resolved = esmSourceStem(resolved, files)
 		}
 		if isSvelteKit && isSvelteKitVirtualImport(importPath) {
 			importSource = facts.DepSourceFramework
@@ -681,6 +683,8 @@ func (e *TSExtractor) extractImports(kinds *tsutil.KindTable, root *sitter.Node,
 						}
 						if file, ok := files.fileBesideDir(resolved); ok && !isExternal {
 							resolved = file
+						} else if !isExternal {
+							resolved = esmSourceStem(resolved, files)
 						}
 						name := dir + " -> " + resolved
 						if !seenDep[name] {
@@ -2214,6 +2218,23 @@ func isModuleSpecifier(spec string) bool {
 		return true
 	}
 	return false
+}
+
+// esmSourceStem maps the specifier TypeScript ESM spells with a script extension
+// (`./settings.js`) onto the extensionless stem a plain import of the same module
+// resolves to, when the file indexed under it is a TypeScript source. A real .js file
+// is left as written, and so is any specifier the indexed set cannot vouch for.
+func esmSourceStem(resolved string, files *tsFileIndex) string {
+	known := files.knownFiles()
+	if known == nil || known[resolved] {
+		return resolved
+	}
+	for js, ts := range map[string]string{".js": ".ts", ".jsx": ".tsx", ".mjs": ".mts", ".cjs": ".cts"} {
+		if stem, ok := strings.CutSuffix(resolved, js); ok && known[stem+ts] {
+			return stem
+		}
+	}
+	return resolved
 }
 
 // moduleIndexed reports whether a resolved import path names an indexed module: a

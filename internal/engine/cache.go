@@ -4313,7 +4313,13 @@ import (
 // v778: a Python import keeps the module it names as its target and records the
 // source file it lands on in target_file, which the exporter resolves to the
 // file_ref endpoint's target_id, so module coupling matches by name as before.
-const cacheVersion = "v778"
+// v779: a TypeScript import spelled with a script extension (`./settings.js`) whose
+// indexed file is the TypeScript source (`settings.ts`) targets the extensionless
+// stem a plain import of that module does. An internal import of a module stem or
+// folder records the source file it resolves to on the relation (target_file), and a
+// file_ref stands for that file, so the exported relation carries a target_id naming
+// it. Target stays the stem.
+const cacheVersion = "v779"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

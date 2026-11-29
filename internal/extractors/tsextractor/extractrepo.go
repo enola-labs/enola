@@ -53,7 +53,7 @@ func (e *TSExtractor) Extract(ctx context.Context, repoPath string, files []stri
 		a.facts = append(a.facts, extractPrismaStorage(repoPath, tsRoot)...)
 	}
 	a.facts = append(a.facts, moduleFacts(repoPath, a.modules, pkgNames, publishedPkgs, fw.isAngular, packageDocs(tsFiles, sources))...)
-	return a.facts, nil
+	return bindImportFiles(a.facts, knownFiles), nil
 }
 
 // repoAliasRoots builds the import aliases of a repository, one root per package
