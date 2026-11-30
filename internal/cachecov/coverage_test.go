@@ -383,6 +383,7 @@ var versionCoverage = map[int][]string{
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited", "TestMacroBeforeReturnTypeIsNoScope", "TestFunctionBehindMacroIsALowConfidenceOrphan", "TestMacroAfterTheNameIsNotTheName", "TestCallWithDependentTypeArgument"},
 	793: {"TestSwiftReceiverConstructedWithTypeArgumentsIsTyped"},
 	792: {"TestClosureParameterHidesTheOuterVariable", "TestPropertyAndReturnTypesAreTypeUses"},
+	795: {"TestDefaultImport_ReachesDeclaration", "TestDefaultImport_UnreadDefaultKeepsLocalName", "TestDefaultImport_InstanceMembersAreItsClass", "TestDefaultImport_LoadedModule", "TestDefaultImport_ReadModuleIsNotItsDefault", "TestDefaultImport_BaseTypes", "TestDefaultImport_PackagesAndTests", "TestGolden"},
 	794: {"TestCutFactDir", "TestFunctionInDottedDirectoryIsCalledFromAnother", "TestFlattenedFunctionIsRecovered", "TestFlattenedFunctionDoesNotSwallowTheRestOfTheFile", "TestFlattenedFunctionUnderGuardKeepsItsNeighbour", "TestReferencedIdents", "TestMacroExpansionDoesNotReferenceWordsOfStrings"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
 	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts", "TestDartMixinOnIsASupertype", "TestDartMixinOnDoesNotOverrideTheSuperclass", "TestDartMixinOnGivesNoFrameworkRole"},

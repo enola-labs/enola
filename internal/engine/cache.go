@@ -4407,7 +4407,9 @@ import (
 // class written with a scope binds to the type that scope names, or to none. A macro
 // before a return type does not make a function a method of that type, and a call with
 // an argument that constructs a dependent type is a call.
-const cacheVersion = "v799"
+// type implemented under an imported alias is the declaration. A dynamic import a function
+// hands on whole is a use of the module's default.
+const cacheVersion = "v795"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

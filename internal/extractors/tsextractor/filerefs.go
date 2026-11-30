@@ -411,6 +411,39 @@ func (r *fileRefs) memberRef(n *sitter.Node) bool {
 	return false
 }
 
+// handedOnModuleRef records a module a function hands on whole (`lazy(() =>
+// import('./view'))`, a loader map) as a use of its default export, which is what a
+// loader reads off it. One a member is read or destructured off says what it uses.
+func (r *fileRefs) handedOnModuleRef(call *sitter.Node) {
+	if kindOf(r.kinds, call.ChildByFieldName("function")) != "import" {
+		return
+	}
+	value := call
+	for {
+		p := value.Parent()
+		switch kindOf(r.kinds, p) {
+		case "await_expression", "parenthesized_expression", "as_expression":
+			value = p
+			continue
+		case "arrow_function":
+			if body := p.ChildByFieldName("body"); body == nil || !sameTSNode(body, value) {
+				return
+			}
+		case "return_statement":
+		default:
+			return
+		}
+		break
+	}
+	spec, _ := loadedModule(r.kinds, call, r.src)
+	if spec == "" {
+		return
+	}
+	if t, ok := r.ctx.files.defaultImport(r.ctx.files.moduleFileOf(spec, r.ctx.relFile, r.aliases), ""); ok {
+		r.add(t)
+	}
+}
+
 // moduleOf is the file of the module an expression holds: a namespace import, a local
 // bound to a loaded module, or the load itself.
 func (r *fileRefs) moduleOf(obj *sitter.Node) string {
@@ -434,6 +467,7 @@ func (r *fileRefs) moduleOf(obj *sitter.Node) string {
 // symbol used only that way is falsely reported dead.
 func (r *fileRefs) callRefs(n *sitter.Node) {
 	r.loadedComponentRef(n)
+	r.handedOnModuleRef(n)
 	if fn := n.ChildByFieldName("function"); fn != nil && kindOf(r.kinds, fn) == "identifier" {
 		r.add(r.bareName(fn))
 	}

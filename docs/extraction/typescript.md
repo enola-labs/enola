@@ -115,6 +115,11 @@ The same holds for `import { default as Other }`, `export { default as Other } f
 `{ default: Other }`). A class that implements an imported type under another name
 implements the declaration.
 
+A module a function hands on whole, as a loader takes one (`lazy(() => import('./view'))`,
+`dynamic`, a route's `component`, a map of loaders), is a use of its default export,
+recorded on the `file_ref`. One a member is read or destructured off, or that is loaded
+for its side effects, is not.
+
 `module.exports = widget` is not read: a module that exports nothing as ES modules do
 keeps the import's local name.
 

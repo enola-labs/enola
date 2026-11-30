@@ -159,6 +159,9 @@ func TestDefaultImport_LoadedModule(t *testing.T) {
 		}
 	}
 	for name, body := range map[string]string{
+		"arrow body":        `export const view = lazy(() => import('../lib/w'))`,
+		"loader map":        `export const views = { a: () => import(/* webpackChunkName: 'a' */ '../lib/w'), b: async () => (await import('../lib/x')) }`,
+		"returned":          `export function load() { return import('../lib/w') }`,
 		"then member":       `export const view = lazy(() => import('../lib/w').then((m) => m.default))`,
 		"then bare param":   `export const view = lazy(() => import('../lib/w').then(m => ({ default: m.default })))`,
 		"load member":       `export const view = async () => ({ c: (await import('../lib/w')).default })`,
@@ -175,6 +178,24 @@ func TestDefaultImport_LoadedModule(t *testing.T) {
 		}
 		if hasCallTo(ff, "app/u.ts", "lib.W") {
 			t.Errorf("%s: the file-named guess is still drawn", name)
+		}
+	}
+}
+
+// TestDefaultImport_ReadModuleIsNotItsDefault pins that a dynamic import something is
+// read off, or that is not handed on, is no use of the module's default.
+func TestDefaultImport_ReadModuleIsNotItsDefault(t *testing.T) {
+	for name, body := range map[string]string{
+		"then member":       `export const view = lazy(() => import('../lib/w').then((m) => m.other))`,
+		"then destructured": `export const view = lazy(() => import('../lib/w').then(({ other }) => ({ default: other })))`,
+		"destructured":      `export async function go() { const { other } = await import('../lib/w'); return other }`,
+		"member":            `export const view = async () => (await import('../lib/w')).other`,
+		"side effect":       `export async function go() { await import('../lib/w') }`,
+		"required":          `export const view = () => require('../lib/w')`,
+	} {
+		ff := extractAll(t, map[string]string{"lib/w.ts": "export const other = 1\nexport default function widget() {}", "app/u.ts": body}, false)
+		if hasCallTo(ff, "app/u.ts", "lib.widget") {
+			t.Errorf("%s: credited with the default", name)
 		}
 	}
 }
