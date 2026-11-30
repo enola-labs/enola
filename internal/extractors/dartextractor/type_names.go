@@ -31,6 +31,7 @@ func disambiguateDartTypes(all []facts.Fact) {
 		return
 	}
 	renamed := map[string]map[string]string{}
+	taken := map[string]bool{}
 	for i := range all {
 		f := &all[i]
 		if !dartTypeSymbol(f) || !shared[f.Name] {
@@ -43,14 +44,16 @@ func disambiguateDartTypes(all []facts.Fact) {
 		if renamed[f.File] == nil {
 			renamed[f.File] = map[string]string{}
 		}
-		renamed[f.File][short] = strings.TrimSuffix(f.File, ".dart") + "." + short
+		name := strings.TrimSuffix(f.File, ".dart") + "." + short
+		renamed[f.File][short], taken[name] = name, false
 	}
 	// `lib/a.Box`, the Box of lib/a.dart, is also what a Box in the directory lib/a is
 	// named; where one is, the file name keeps its extension.
-	taken := map[string]bool{}
 	for i := range all {
 		if f := &all[i]; f.Kind == facts.KindSymbol && !shared[f.Name] {
-			taken[f.Name] = true
+			if _, wanted := taken[f.Name]; wanted {
+				taken[f.Name] = true
+			}
 		}
 	}
 	for file, names := range renamed {
