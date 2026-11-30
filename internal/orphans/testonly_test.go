@@ -257,3 +257,29 @@ func TestTestsDirectoryInsideAProjectIsItsSource(t *testing.T) {
 		}
 	}
 }
+
+// A C# property is matched by its bare name, so a test reading `args.Reason` says nothing
+// about a type whose Reason is one of several. A name only one type has still does.
+func TestSharedPropertyNameIsNoTestUseOfAType(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"src/Omnibar.ChangedArgs","file":"src/Omnibar/ChangedArgs.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"}]}
+{"kind":"symbol","name":"src/Omnibar.ChangedArgs.Reason","file":"src/Omnibar/ChangedArgs.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"}]}
+{"kind":"symbol","name":"src/Omnibar.Bar.Raise","file":"src/Omnibar/Bar.cs","props":{"symbol_kind":"method","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"},{"kind":"instantiates","target":"src/Omnibar.ChangedArgs"}]}
+{"kind":"symbol","name":"src/Data.SearchArgs","file":"src/Data/SearchArgs.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.SearchArgs.Reason","file":"src/Data/SearchArgs.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.Limits","file":"src/Data/Limits.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.Limits.Ceiling","file":"src/Data/Limits.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"test_ref","name":"tests/BarTests.cs","file":"tests/BarTests.cs","relations":[{"kind":"calls","target":"args.Reason"},{"kind":"calls","target":"limits.Ceiling"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+
+	if o := got["src/Data.SearchArgs"]; o.Class != classIsolated {
+		t.Errorf("a class nothing names: class %q, want %s", o.Class, classIsolated)
+	}
+	if o, ok := got["src/Omnibar.ChangedArgs"]; ok {
+		t.Errorf("a class production constructs is reported as %s", o.Class)
+	}
+	if o := got["src/Data.Limits"]; o.Class != classTestOnly {
+		t.Errorf("a class whose own property a test reads: class %q, want %s", o.Class, classTestOnly)
+	}
+}

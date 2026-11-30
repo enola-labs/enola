@@ -1247,6 +1247,10 @@ finding.
 | csharp-sdk | 261 | 4,032 | 2,191 (54%) |
 | eShop | 34 | 330 | 170 (52%) |
 
+A property or field a test reads (`args.Reason`) is matched by its bare name, so it counts
+as a test's use of the type that declares it only where one type declares that name. A
+published library's exported type is the exception: tests are no evidence either way there.
+
 The remainder are BCL and framework calls (`Activator.CreateInstance`,
 `AddLogging`, `AddDays`) that match nothing and cost nothing.
 

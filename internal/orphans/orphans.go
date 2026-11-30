@@ -2073,6 +2073,7 @@ func Register(srv *mcp.Server, store func() *facts.Store) {
 // foldMemberUseIntoOwner marks a type as referenced by whoever references one of
 // its members. See the call site for why.
 func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSources refIndex) {
+	shared := sharedMemberNames(order, byName, refSources)
 	for _, name := range order {
 		m := byName[name]
 		if m == nil {
@@ -2097,10 +2098,14 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 			for _, side := range []struct {
 				srcs []string
 				add  func(name, source string)
+				test bool
 			}{
-				{refSources.sources(cand), refSources.add},
-				{refSources.testSources(cand), refSources.addTest},
+				{refSources.sources(cand), refSources.add, false},
+				{refSources.testSources(cand), refSources.addTest, true},
 			} {
+				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[cand] && !(o.Exported && o.Published) {
+					continue
+				}
 				for _, src := range side.srcs {
 					// External use only. A member referencing its own type, the type
 					// referencing itself, or a SIBLING member of the same type, is all
@@ -2117,6 +2122,32 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 			}
 		}
 	}
+}
+
+// sharedMemberNames returns the bare names test code reads that members of several C#
+// types carry. A field or property is matched by that name alone, so a test's
+// `args.Reason` is no evidence for any one of the types with a Reason: the type the test
+// holds is also constructed or named somewhere, and the others may be dead. A published
+// library's API is not judged by its tests at all, so it is left as it was.
+func sharedMemberNames(order []string, byName map[string]*symInput, refSources refIndex) map[string]bool {
+	ownerWith := map[string]string{}
+	shared := map[string]bool{}
+	for _, name := range order {
+		dot := strings.LastIndexByte(name, '.')
+		if dot <= 0 || shared[name[dot+1:]] || len(refSources.testSources(name[dot+1:])) == 0 {
+			continue
+		}
+		owner, bare := name[:dot], name[dot+1:]
+		if o := byName[owner]; o == nil || o.Language != "csharp" || !isOwnerTypeKind(o.Kind) {
+			continue
+		}
+		if first, ok := ownerWith[bare]; !ok {
+			ownerWith[bare] = owner
+		} else if first != owner {
+			shared[bare] = true
+		}
+	}
+	return shared
 }
 
 // ownerOf returns a symbol's declaring type, or "" when it has none.
