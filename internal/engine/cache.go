@@ -4376,7 +4376,11 @@ import (
 // v790: Dart: a type whose name another file of its directory declares too is named for
 // its file, members included, and a navigation route's handler binds in its file's scope.
 // A mixin's on types are supertypes, and the mixin's calls and fields bind through them.
-const cacheVersion = "v790"
+// v791: TS/JS: a name a function binds (a parameter, a local, a destructured or caught
+// binding, a nested declaration) is no longer the directory's function of that name, nor
+// is one the directory only passes on; a name taken off a module the function loads is
+// that module's.
+const cacheVersion = "v791"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

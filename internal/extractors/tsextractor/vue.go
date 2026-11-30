@@ -764,6 +764,8 @@ func (e *TSExtractor) extractVueScriptBlock(kinds *tsutil.KindTable, block *vueS
 	}
 
 	importMap, internalImports := buildImportBindings(kinds, root, block.Content, relFile, aliases, files)
+	values := moduleValues(kinds, root, block.Content, factpath.Dir(relFile), importMap, internalImports)
+	roots := memberCallRoots(kinds, root, block.Content, factpath.Dir(relFile), internalImports)
 	ctx := &extractCtx{
 		src:          block.Content,
 		relFile:      relFile,
@@ -771,8 +773,10 @@ func (e *TSExtractor) extractVueScriptBlock(kinds *tsutil.KindTable, block *vueS
 		isTSX:        isTSX,
 		tsFrameworks: tsFrameworks{isVue: true, isNuxt: isNuxt},
 		importMap:    importMap,
-		values:       moduleValues(kinds, root, block.Content, factpath.Dir(relFile), importMap, internalImports),
-		memberRoots:  memberCallRoots(kinds, root, block.Content, factpath.Dir(relFile), internalImports),
+		values:       values,
+		memberRoots:  roots,
+		bound:        newLocalNames(kinds, root, block.Content, relFile, aliases, files, roots, values),
+		files:        files,
 		imports:      buildEmberImportBindings(kinds, root, block.Content, relFile, aliases),
 		knownFiles:   files.knownFiles(),
 	}

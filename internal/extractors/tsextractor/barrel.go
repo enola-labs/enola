@@ -151,6 +151,17 @@ func (s *starExports) folderDeclares(folder, name string) bool {
 	return d[name]
 }
 
+// passedOn returns the keys of barrels whose folder declares no such name itself.
+func (s *starExports) passedOn(barrels map[string]string) map[string]bool {
+	out := make(map[string]bool, len(barrels))
+	for key := range barrels {
+		if dot := strings.LastIndexByte(key, '.'); !s.folderDeclares(key[:dot], key[dot+1:]) {
+			out[key] = true
+		}
+	}
+	return out
+}
+
 // folderDeclarations reports whether a file of a folder declares a name at its top
 // level, over every file given: unlike folderDeclares it reads test support folders
 // (`testing/`), whose helpers are symbols a test reaches through a barrel.

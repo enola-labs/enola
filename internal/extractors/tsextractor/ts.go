@@ -231,6 +231,9 @@ type extractCtx struct {
 	// values are the names the file binds at module scope, for a value reference
 	// (moduleValues).
 	values map[string]string
+	// bound are the names the file's functions bind, which name nothing at module
+	// scope (localnames.go).
+	bound *localNames
 	// memberRoots are the names `<name>.<member>()` resolves through (see
 	// memberCallRoots), for a component's script block as for a file.
 	memberRoots map[string]string
@@ -413,6 +416,8 @@ func newFileCtx(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile 
 	if !fw.isSvelteKit && inPackageDir(relFile, fw.svelteKitDirs) {
 		fw.isSvelteKit = true
 	}
+	values := moduleValues(kinds, root, src, dir, importMap, internalImports)
+	roots := memberCallRoots(kinds, root, src, dir, internalImports)
 	return &extractCtx{
 		tsFrameworks: fw,
 		src:          src,
@@ -420,8 +425,9 @@ func newFileCtx(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile 
 		dir:          dir,
 		isTSX:        isTSX,
 		importMap:    importMap,
-		values:       moduleValues(kinds, root, src, dir, importMap, internalImports),
-		memberRoots:  memberCallRoots(kinds, root, src, dir, internalImports),
+		values:       values,
+		memberRoots:  roots,
+		bound:        newLocalNames(kinds, root, src, relFile, aliases, rc.files, roots, values),
 		returnTypes:  fileReturnTypes(kinds, root, src, dir, importMap),
 		imports:      buildEmberImportBindings(kinds, root, src, relFile, aliases),
 		ioBindings:   buildIOImportBindings(kinds, root, src),
@@ -2930,7 +2936,9 @@ func (e *TSExtractor) ExtractTestRefs(ctx context.Context, repoPath string, file
 	index.root = repoPath
 	index.probe = plugin.DiskProber(ctx)
 	read := cachedSourceReader(repoPath)
-	barrels := newStarExports(prodTS, read, known).barrels(prodTS)
+	stars := newStarExports(prodTS, read, known)
+	barrels := stars.barrels(prodTS)
+	index.passedOn = stars.passedOn(barrels)
 
 	perFile := parallel.MapFiles(ctx, testFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
@@ -3035,6 +3043,7 @@ func (e *TSExtractor) testRefsFromFile(src []byte, relFile string, aliases map[s
 		isTSX:      isTSX,
 		knownFiles: known,
 		files:      index,
+		bound:      newLocalNames(kinds, tree.RootNode(), src, relFile, aliases, index, nil, nil),
 	}
 	out := e.collectTSFileRefs(kinds, tree.RootNode(), ctx, aliases, facts.KindTestRef)
 	return applyTestCalls(out, relFile, collectTestCalls(kinds, tree.RootNode(), src))
@@ -3063,18 +3072,19 @@ func componentScripts(src []byte, relFile string) ([]byte, bool) {
 // canonical symbol target: the imported binding when it is one, otherwise the
 // same-module declaration "<dir>.<name>". A name that matches neither yields a target
 // no symbol fact will match (harmless), so this only ever adds real references.
-func resolveLocalOrImport(name, dir string, internal map[string]string) string {
-	if t, ok := internal[name]; ok {
+func (r *fileRefs) resolveLocalOrImport(name string) string {
+	if t, ok := r.internal[name]; ok {
 		return t
 	}
-	return dir + "." + name
+	return r.ctx.files.directoryName(r.ctx.dir, name, r.ctx.values)
 }
 
 // resolveJSXTag resolves a JSX element's tag name to a canonical symbol target, or ""
 // when it is a host element (`<div>`) or an unresolvable/external component. A bare
 // PascalCase tag that is not an import is resolved same-module (`<dir>.<Name>`) so a
 // component rendered only by a sibling in the same file is not flagged dead.
-func resolveJSXTag(kinds *tsutil.KindTable, nameNode *sitter.Node, src []byte, dir string, internal, namespaces map[string]string) string {
+func (r *fileRefs) resolveJSXTag(nameNode *sitter.Node) string {
+	kinds, src, internal, namespaces := r.kinds, r.src, r.internal, r.namespaces
 	switch kindOf(kinds, nameNode) {
 	case "identifier":
 		name := nodeText(nameNode, src)
@@ -3082,7 +3092,7 @@ func resolveJSXTag(kinds *tsutil.KindTable, nameNode *sitter.Node, src []byte, d
 			return t
 		}
 		if isComponentName(name) {
-			return dir + "." + name
+			return r.ctx.files.directoryName(r.ctx.dir, name, r.ctx.values)
 		}
 	case "member_expression", "nested_identifier":
 		// <Foo.Bar/> — resolve via the root object Foo.
@@ -4199,11 +4209,14 @@ func (s callScope) resolve(call *sitter.Node) string {
 	}
 	switch kindOf(kinds, fn) {
 	case "identifier":
+		if target, ok := s.bound.call(fn); ok {
+			return target
+		}
 		name := nodeText(fn, src)
 		if target, ok := importMap[name]; ok {
 			return target
 		}
-		return dir + "." + name
+		return s.files.directoryName(dir, name, s.values)
 	case "member_expression":
 		object := fn.ChildByFieldName("object")
 		property := fn.ChildByFieldName("property")

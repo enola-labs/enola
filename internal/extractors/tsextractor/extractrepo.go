@@ -178,6 +178,9 @@ func newRepoCtx(fw tsFrameworks, tsFiles []string, sources map[string][]byte, kn
 		stars:          newStarExports(tsFiles, func(f string) []byte { return sources[f] }, knownFiles),
 	}
 	rc.barrels = rc.stars.barrels(tsFiles)
+	if !fw.isNuxt { // which puts what a folder exports in scope without an import
+		rc.files.passedOn = rc.stars.passedOn(rc.barrels)
+	}
 	if fw.isNuxt {
 		rc.nuxtAutoComponents = nuxtAutoComponentIndex(knownFiles)
 	}
