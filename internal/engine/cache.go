@@ -4384,7 +4384,9 @@ import (
 // v792: PHP: a closure or arrow function is a scope for receiver typing (its parameters
 // hide outer variables, a closure sees only what it captures); property types and return
 // types name the classes they declare, as parameter types do.
-const cacheVersion = "v792"
+// v793: Swift: a local or stored property constructed with explicit type arguments
+// (Box<Int>(value:)) is a value of the constructed type.
+const cacheVersion = "v793"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
