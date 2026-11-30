@@ -378,6 +378,7 @@ var versionCoverage = map[int][]string{
 	791: {"TestLocalNames_CallToALocalBindsNothing", "TestLocalNames_CallOutsideTheScopeStillBinds", "TestLocalNames_LoadedModuleBindings", "TestLocalNames_HandedOnValueKeepsItsCall", "TestLocalNames_PassedOnNameIsNotTheDirectorys", "TestBarrelExports_LocalExportListFollowed", "TestExtractTestRefs_RenamedExportListFollowed", "TestBarrelExports_PackageSpecifierFollowed", "TestBarrelExports_UnimportedNameIsNotRewritten"},
 	793: {"TestSwiftReceiverConstructedWithTypeArgumentsIsTyped"},
 	792: {"TestClosureParameterHidesTheOuterVariable", "TestPropertyAndReturnTypesAreTypeUses"},
+	794: {"TestCutFactDir", "TestFunctionInDottedDirectoryIsCalledFromAnother"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
 	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts", "TestDartMixinOnIsASupertype", "TestDartMixinOnDoesNotOverrideTheSuperclass", "TestDartMixinOnGivesNoFrameworkRole"},
 	787: {"TestPythonImportersOwnSourceRootWins"},

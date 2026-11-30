@@ -342,10 +342,8 @@ func newInternalIndex(allFacts []facts.Fact, includedSources map[string]bool) in
 		indexUniqueName(idx.headers, base, f.Name)
 		short := lastScopeComponent(base)
 		idx.headerDecls[short] = append(idx.headerDecls[short], internalDecl{name: f.Name, file: f.File})
-		if dot := strings.IndexByte(base, '.'); dot >= 0 {
-			if i := strings.LastIndex(base, "::"); i > dot {
-				indexUniqueName(idx.headersLeaf, base[:dot+1]+base[i+2:], f.Name)
-			}
+		if dir, scoped, ok := cutFactDir(base); ok && strings.Contains(scoped, "::") {
+			indexUniqueName(idx.headersLeaf, dir+"."+short, f.Name)
 		}
 	}
 	return idx

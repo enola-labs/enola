@@ -75,6 +75,10 @@ symbol drivers.omap_reserve   drivers/board.c:12
               has_body=true, cyclomatic=1
 ```
 
+A directory may have dots in its own name: `isp/xnr_1.0.encode` is the function
+`encode` of the directory `isp/xnr_1.0`. The dot that ends the directory is the last
+one before the name's first `::` or `<`, since an identifier has none.
+
 A header declaration and its definition are the same entity. Merging them means the
 symbol has one location — the definition — and one set of callers, instead of a phantom
 zero-caller declaration sitting next to the real thing.

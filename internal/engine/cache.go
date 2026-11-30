@@ -4386,7 +4386,9 @@ import (
 // types name the classes they declare, as parameter types do.
 // v793: Swift: a local or stored property constructed with explicit type arguments
 // (Box<Int>(value:)) is a value of the constructed type.
-const cacheVersion = "v793"
+// v794: C/C++: a fact name is split at the end of its directory, dots in the directory's
+// name included.
+const cacheVersion = "v794"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
