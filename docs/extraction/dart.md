@@ -51,6 +51,35 @@ imports between libraries are legal**, compile, and are ordinary in practice. A 
 cycle is therefore a coupling signal and never a build-order defect, and reporting one
 as something that "can cause initialization issues" would simply be untrue.
 
+## Names
+
+A symbol is named for its directory: `class Order` in `lib/models/order.dart` is
+`lib/models.Order`, and its members follow (`lib/models.Order.total`). A directory is no
+Dart namespace, though, and two libraries in it may declare the same name: a private
+`_PageState` per screen, the alternatives of a conditional import, a class that implements
+its namesake behind a prefix. Those declarations are named for their files instead:
+
+```dart
+// lib/api/common.dart
+abstract class Verifier { void check(); }
+// lib/api/native.dart
+import 'common.dart' as common;
+class Verifier implements common.Verifier { ... }
+```
+```
+class  lib/api/common.Verifier   file=lib/api/common.dart
+class  lib/api/native.Verifier   file=lib/api/native.dart   implements lib/api/common.Verifier
+```
+
+This holds for classes, mixins, enums, extensions, extension types and typedefs. Every
+declaration of a shared name is renamed, so the names do not depend on file order, and
+only another declaration of that name changes them. Where `lib/api/native/` itself
+declares a `Verifier`, which is `lib/api/native.Verifier` already, the file name keeps
+its extension (`lib/api/native.dart.Verifier`).
+
+A use binds in its own library first, then to what the library's imports reach through
+their exports, as Dart does; a private name is visible in its own library alone.
+
 ## Imports map onto exactly three classes
 
 Dart has three URI schemes and they line up with enola's three dependency classes with

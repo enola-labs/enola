@@ -258,10 +258,10 @@ func TestDartTypeFlowInheritedDynamicContract(t *testing.T) {
 
 func TestDartTypeFlowInterfaceContract(t *testing.T) {
 	all := dartReviewFacts(t, map[string]string{"lib/common.dart": `abstract class Contract {void load();} abstract class Other {void load();}`, "lib/run.dart": `import 'common.dart' as common; abstract class Contract implements common.Contract {} abstract class Ambiguous implements common.Contract,common.Other {} void run(Contract value){value.load();} void unknown(Ambiguous value){value.load();}`})
-	if f := findFact(all, facts.KindSymbol, "lib.run"); !hasReviewCall(f, "lib.Contract.load") {
+	if f := findFact(all, facts.KindSymbol, "lib.run"); !hasReviewCall(f, "lib/common.Contract.load") {
 		t.Fatalf("interface member lost: %+v", f)
 	}
-	if f := findFact(all, facts.KindSymbol, "lib.unknown"); hasReviewCall(f, "lib.Contract.load") || hasReviewCall(f, "lib.Other.load") {
+	if f := findFact(all, facts.KindSymbol, "lib.unknown"); hasReviewCall(f, "lib/common.Contract.load") || hasReviewCall(f, "lib.Other.load") {
 		t.Fatalf("competing interfaces guessed: %+v", f)
 	}
 }

@@ -21,6 +21,7 @@ import (
 func resolveCallTargets(all []facts.Fact) []facts.Fact {
 	disambiguateDartGetters(all)
 	disambiguateConditionalFunctions(all)
+	disambiguateDartTypes(all)
 	all, count := withSDKIndex(all)
 	r := newDartMemberResolver(all)
 	repoFiles := map[string]bool{}
@@ -90,6 +91,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 					if len(r.canonicalTypes[rel.Target]) > 0 {
 						rel.Target = "(" + rel.Target + ")"
 					}
+				}
+			case facts.RelHandledBy:
+				// A navigation route names its widget as its file writes it.
+				if typ := r.typeNamed(rel.Target, f.File); typ != nil && repoFiles[typ.File] {
+					rel.Target = typ.Name
 				}
 			case relDartPrefixedCtor:
 				// Bound classes become constructions; the rest stay this kind and are

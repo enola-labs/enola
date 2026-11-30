@@ -4373,7 +4373,9 @@ import (
 // creation's type arguments) is a names edge from what declares it. Names bind as C#
 // looks them up: nested and inherited types, global usings, aliases, arity, and between
 // copies of one full name the referencing project's own.
-const cacheVersion = "v789"
+// v790: Dart: a type whose name another file of its directory declares too is named for
+// its file, members included, and a navigation route's handler binds in its file's scope.
+const cacheVersion = "v790"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

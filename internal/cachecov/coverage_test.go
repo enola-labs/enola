@@ -376,6 +376,7 @@ var versionCoverage = map[int][]string{
 	781: {"TestCppIncludeHasPhysicalHeaderEndpoint", "TestSPMCTargetIsOneModule", "TestGolden"},
 	789: {"TestExtract_DeclarationTypesAreNamed", "TestExtract_BodyTypesAreNamed", "TestExtract_TypeNameScopes", "TestExtract_TypeNamePrefersOwnProject", "TestExtract_TypeNameThroughSharedProject", "TestExtract_PartialHalvesKeepTheirUsings"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
+	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts"},
 	787: {"TestPythonImportersOwnSourceRootWins"},
 	786: {"TestWriteJSONLKeepsTheFileOfImportsThatShareATarget", "TestWriteJSONLTargetIDNamesTheTargetFileEndpoint", "TestBindImportFilesRecordsTheFileBesideTheStem", "TestGolden"},
 	785: {"TestRustStoredFunctionsAreNotRun"},
