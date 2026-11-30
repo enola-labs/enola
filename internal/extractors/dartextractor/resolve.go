@@ -1,6 +1,7 @@
 package dartextractor
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -24,6 +25,7 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 	disambiguateDartTypes(all)
 	all, count := withSDKIndex(all)
 	r := newDartMemberResolver(all)
+	alts := r.alternativeResolvers()
 	repoFiles := map[string]bool{}
 	for i := 0; i < count; i++ {
 		repoFiles[all[i].File] = true
@@ -31,6 +33,13 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 	for i := 0; i < count; i++ {
 		f := &all[i]
 		r.currentValues, _ = f.Props["_dart_value_bindings"].(map[string]dartLocalValue)
+		for _, alt := range alts {
+			alt.currentValues = r.currentValues
+			// Its keys are the fact's own, so nothing in it is read again.
+			if len(alt.valueTypeCache) > 0 {
+				alt.valueTypeCache = map[dartValueCacheKey]dartValueType{}
+			}
+		}
 		implicit := dartCallSet(f.Props["_dart_implicit_calls"])
 		explicit := dartCallSet(f.Props["_dart_this_calls"])
 		instances := dartCallSet(f.Props["_dart_instance_calls"])
@@ -54,6 +63,8 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 			}
 			alsoCalls[first] = append(alsoCalls[first], further)
 		}
+		// altNamed is the named constructions each alternative alone resolves.
+		var altNamed []map[string]*facts.Fact
 		for j, rel := range f.Relations {
 			if rel.Kind != facts.RelCalls {
 				continue
@@ -75,6 +86,34 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 					}
 				}
 			}
+			if r.members[target].count == 0 {
+				if found := inEachAlternative(alts, func(alt *dartMemberResolver, _ int) string {
+					return alt.call(rel.Target, f, implicit[rel.Target], instances[rel.Target], nil)
+				}); len(found) > 0 {
+					target = found[0].Name
+					for i, member := range found {
+						if member.Name != target {
+							also(target, member.Name)
+						}
+						recordInheritedCall(alts[i], f, rel.Target, member.Name)
+						if !member.PropBool("constructor") {
+							continue
+						}
+						if typ := alts[i].lexicalOwner(member); typ != nil {
+							if altNamed == nil {
+								altNamed = make([]map[string]*facts.Fact, len(alts))
+							}
+							if altNamed[i] == nil {
+								altNamed[i] = map[string]*facts.Fact{}
+							}
+							altNamed[i][rel.Target+"()"] = typ
+							if built := r.namedConstruction(rel.Target, typ, repoFiles); built != "" {
+								builds = append(builds, built)
+							}
+						}
+					}
+				}
+			}
 			// `f()` and `this.f()` in one body are one spelling and may be two callees.
 			if implicit[rel.Target] && explicit[rel.Target] {
 				if member := r.call(rel.Target, f, false, true, nil); member != rel.Target && member != target {
@@ -90,6 +129,28 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 					}
 				}
 			}
+		}
+		// constructedIn is constructed as each alternative reads it.
+		var altConstructed []map[string]*facts.Fact
+		constructedIn := func(i int) map[string]*facts.Fact {
+			if altConstructed == nil {
+				altConstructed = make([]map[string]*facts.Fact, len(alts))
+			}
+			if altConstructed[i] != nil {
+				return altConstructed[i]
+			}
+			in := maps.Clone(constructed)
+			names, _ := f.Props["_dart_constructed_types"].([]string)
+			for _, name := range names {
+				if typ := alts[i].typeNamed(name, f.File); typ != nil {
+					in[name+"()"] = typ
+				}
+			}
+			if altNamed != nil {
+				maps.Copy(in, altNamed[i])
+			}
+			altConstructed[i] = in
+			return in
 		}
 		// alsoTypes are the further alternatives of a type one conditional import's
 		// files each declare; the relation itself goes to the first.
@@ -141,11 +202,24 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 			case relDartCtorRef:
 				// Bound constructors become calls of them; the rest stay this kind and
 				// are dropped below.
-				target := r.call(rel.Target, f, false, false, nil)
-				if ctor := r.members[target].fact; ctor != nil && ctor.PropBool("constructor") {
+				spelled := rel.Target
+				ctors := []*facts.Fact{r.members[r.call(spelled, f, false, false, nil)].fact}
+				if ctors[0] == nil {
+					ctors = inEachAlternative(alts, func(alt *dartMemberResolver, _ int) string {
+						return alt.call(spelled, f, false, false, nil)
+					})
+				}
+				for _, ctor := range ctors {
+					if ctor == nil || !ctor.PropBool("constructor") {
+						continue
+					}
 					if typ := r.lexicalOwner(ctor); typ != nil {
-						if built := r.namedConstruction(rel.Target, typ, repoFiles); built != "" {
-							rel.Kind, rel.Target = facts.RelCalls, target
+						if built := r.namedConstruction(spelled, typ, repoFiles); built != "" {
+							if rel.Kind == relDartCtorRef {
+								rel.Kind, rel.Target = facts.RelCalls, ctor.Name
+							} else if ctor.Name != rel.Target {
+								also(rel.Target, ctor.Name)
+							}
 							builds = append(builds, built)
 						}
 					}
@@ -160,6 +234,18 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				// construction index. Ordinary calls reuse the first pass's result.
 				if dot := strings.LastIndexByte(before, '.'); dot >= 0 && constructed[before[:dot]] != nil {
 					rel.Target = r.call(before, f, implicit[before], instances[before], constructed)
+				} else if dot >= 0 && len(alts) > 0 && r.members[rel.Target].count == 0 && constructedIn(0)[before[:dot]] != nil {
+					found := inEachAlternative(alts, func(alt *dartMemberResolver, i int) string {
+						return alt.call(before, f, implicit[before], instances[before], constructedIn(i))
+					})
+					for i, member := range found {
+						if i == 0 {
+							rel.Target = member.Name
+						} else if member.Name != rel.Target {
+							also(rel.Target, member.Name)
+						}
+						recordInheritedCall(alts[i], f, before, member.Name)
+					}
 				}
 				if rel.Target != before {
 					if replacements == nil {
@@ -192,7 +278,12 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				read := reads[candidate]
 				targets := []*facts.Fact{r.members[r.valueTarget(candidate, f, constructed)].fact}
 				if targets[0] == nil || targets[0].PropString("accessor") != "getter" {
-					targets = r.conditionalTargets(candidate, f)
+					bound := targets[0] != nil
+					if targets = r.conditionalTargets(candidate, f); len(targets) == 0 && !bound {
+						targets = inEachAlternative(alts, func(alt *dartMemberResolver, i int) string {
+							return alt.valueTarget(candidate, f, constructedIn(i))
+						})
+					}
 				}
 				for _, getter := range targets {
 					if getter.PropString("accessor") != "getter" {
@@ -219,7 +310,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				kind, name, _ := strings.Cut(use, ":")
 				targets := []*facts.Fact{r.members[r.valueTarget(name, f, nil)].fact}
 				if targets[0] == nil {
-					targets = r.conditionalTargets(name, f)
+					if targets = r.conditionalTargets(name, f); len(targets) == 0 {
+						targets = inEachAlternative(alts, func(alt *dartMemberResolver, _ int) string {
+							return alt.valueTarget(name, f, nil)
+						})
+					}
 				}
 				for _, fn := range targets {
 					// A static method torn off through its class (`p.K.sm`) is a method.
@@ -237,6 +332,16 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 		if writes, ok := f.Props["_dart_setter_writes"].([]string); ok {
 			for _, name := range writes {
 				targets := []string{r.setterWrite(name, f)}
+				if targets[0] == "" {
+					if found := inEachAlternative(alts, func(alt *dartMemberResolver, _ int) string {
+						return alt.setterWrite(name, f)
+					}); len(found) > 0 {
+						targets = nil
+						for _, setter := range found {
+							targets = append(targets, setter.Name)
+						}
+					}
+				}
 				if targets[0] == "" && !dartStaticSpelling(name) && !strings.HasPrefix(name, "this.") {
 					targets = nil
 					for _, fn := range r.conditionalTargets(name, f) {

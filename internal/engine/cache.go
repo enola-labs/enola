@@ -4426,7 +4426,10 @@ import (
 // typealias is followed, a function type is no supertype. Java and Kotlin: a class named
 // in spring.factories, a Spring .imports file or a whole string literal is used; Kotlin
 // classes in META-INF/services are.
-const cacheVersion = "v803"
+// v804: Dart: a member, static or named constructor of a type behind a conditional import,
+// and what is inherited through one, is each alternative's. A variable hides an SDK
+// function of its name.
+const cacheVersion = "v804"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
