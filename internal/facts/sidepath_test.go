@@ -32,7 +32,7 @@ func TestIsSidePath_XcodePreviews(t *testing.T) {
 		"Sources/CubePreview/CubePreview.swift":                                  false,
 		"web/src/previews/LinkPreview.tsx":                                       false,
 		"src/Files.App/ViewModels/UserControls/Previews/TextPreviewViewModel.cs": false,
-		"App/iOS/App.swift":                                                      false,
+		"App/iOS/App.swift": false,
 	} {
 		if got := IsSidePath(file); got != want {
 			t.Errorf("IsSidePath(%q) = %v, want %v", file, got, want)
