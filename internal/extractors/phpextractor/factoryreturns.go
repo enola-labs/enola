@@ -38,21 +38,27 @@ const (
 )
 
 // callableLocalTypes maps the locals a callable body assigns to the type of what
-// they are assigned.
-func (w *phpWalker) callableLocalTypes(body *sitter.Node) map[string]string {
+// they are assigned. held are those it starts with, a closure's captured variables.
+func (w *phpWalker) callableLocalTypes(body *sitter.Node, held map[string]string) map[string]string {
 	out := map[string]string{}
 	if body == nil {
 		return out
 	}
-	// assigned holds what assignments give a local, and bound what a foreach, a
-	// callback or a closure parameter binds it to. A binding never displaces an
+	// assigned holds what assignments give a local, and bound what a foreach binds
+	// it to. A binding never displaces an
 	// assignment: `$x = $this->make(); foreach ($xs as $x)` keeps make's type, and
 	// a name bound to two types has none.
 	assigned, bound := localTypeSet{types: map[string]string{}}, localTypeSet{types: map[string]string{}}
+	// A foreach variable bound to nothing known takes the one type the closures of
+	// the body write for a parameter of its name: `array_filter($xs, fn(X $x) => …)`
+	// beside `foreach ($xs as $x)` is how PHP, which types no array, says what it holds.
+	looped, written := map[string]bool{}, localTypeSet{types: map[string]string{}}
 	view := func(name string) {
 		if t, ok := assigned.types[name]; ok {
 			out[name] = t
 		} else if t, ok := bound.types[name]; ok && !assigned.conflict[name] {
+			out[name] = t
+		} else if t, ok := written.types[name]; ok && looped[name] && !assigned.conflict[name] && !bound.conflict[name] {
 			out[name] = t
 		} else {
 			delete(out, name)
@@ -70,18 +76,19 @@ func (w *phpWalker) callableLocalTypes(body *sitter.Node) map[string]string {
 			view(name)
 		}
 	}
+	for name, t := range held {
+		assign(name, t)
+	}
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {
 		switch kindOf(n) {
 		case "function_definition", "class_declaration":
 			return // another scope
 		case "anonymous_function", "arrow_function":
-			// Another scope, whose code the enclosing callable's walk reads: a
-			// parameter of declared type is that type.
-			if params := n.ChildByFieldName("parameters"); params != nil {
-				for name, t := range w.parameterTypes(params, nil) {
-					bind(name, t)
-				}
+			// Another scope (closurescope.go).
+			for name, t := range w.parameterTypes(n.ChildByFieldName("parameters"), nil) {
+				written.set(name, t)
+				view(name)
 			}
 			return
 		case "assignment_expression":
@@ -90,18 +97,12 @@ func (w *phpWalker) callableLocalTypes(body *sitter.Node) map[string]string {
 			}
 		case "foreach_statement":
 			if v := foreachValue(n); v != nil {
+				name := variableName(v, w.src)
+				looped[name] = true
 				if t := w.valueType(n.NamedChild(0), out); t != "" {
-					bind(variableName(v, w.src), t+elementMark)
-				}
-			}
-		case "member_call_expression", "nullsafe_member_call_expression":
-			// `$models->each(function ($m) { … })`: the callback's first parameter,
-			// when undeclared, is an element of what the call runs on.
-			if name := n.ChildByFieldName("name"); name != nil && elementCallbacks[phpText(name, w.src)] {
-				if p := firstCallbackParam(n); p != nil && p.ChildByFieldName("type") == nil {
-					if t := w.chainReceiver(n.ChildByFieldName("object"), out); t != "" {
-						bind(variableName(p.ChildByFieldName("name"), w.src), t+elementMark)
-					}
+					bind(name, t+elementMark)
+				} else {
+					view(name)
 				}
 			}
 		}

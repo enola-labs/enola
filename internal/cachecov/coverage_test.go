@@ -377,6 +377,7 @@ var versionCoverage = map[int][]string{
 	789: {"TestExtract_DeclarationTypesAreNamed", "TestExtract_BodyTypesAreNamed", "TestExtract_TypeNameScopes", "TestExtract_TypeNamePrefersOwnProject", "TestExtract_TypeNameThroughSharedProject", "TestExtract_PartialHalvesKeepTheirUsings"},
 	791: {"TestLocalNames_CallToALocalBindsNothing", "TestLocalNames_CallOutsideTheScopeStillBinds", "TestLocalNames_LoadedModuleBindings", "TestLocalNames_HandedOnValueKeepsItsCall", "TestLocalNames_PassedOnNameIsNotTheDirectorys"},
 	791: {"TestLocalNames_CallToALocalBindsNothing", "TestLocalNames_CallOutsideTheScopeStillBinds", "TestLocalNames_LoadedModuleBindings", "TestLocalNames_HandedOnValueKeepsItsCall", "TestLocalNames_PassedOnNameIsNotTheDirectorys", "TestBarrelExports_LocalExportListFollowed", "TestExtractTestRefs_RenamedExportListFollowed", "TestBarrelExports_PackageSpecifierFollowed", "TestBarrelExports_UnimportedNameIsNotRewritten"},
+	792: {"TestClosureParameterHidesTheOuterVariable", "TestPropertyAndReturnTypesAreTypeUses"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
 	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts", "TestDartMixinOnIsASupertype", "TestDartMixinOnDoesNotOverrideTheSuperclass", "TestDartMixinOnGivesNoFrameworkRole"},
 	787: {"TestPythonImportersOwnSourceRootWins"},

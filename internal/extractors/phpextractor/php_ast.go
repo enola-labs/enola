@@ -83,8 +83,11 @@ type phpWalker struct {
 	paramTypes map[string]string
 	// localTypes of the enclosing callable's locals (factoryreturns.go).
 	localTypes map[string]string
-	selfName   string // enclosing callable's qualified name (for recursion detection)
-	selfShort  string // enclosing callable's short name
+	// closureElement is the type of the element a collection callback's parameter is
+	// given, by where the callback starts (closurescope.go).
+	closureElement map[uint]string
+	selfName       string // enclosing callable's qualified name (for recursion detection)
+	selfShort      string // enclosing callable's short name
 	// fileScope is set while walking the code outside any declaration onto the
 	// file's reference fact (emitFileScopeNames).
 	fileScope bool
@@ -288,6 +291,7 @@ func (w *phpWalker) declareClassLike(node *sitter.Node, kind, fqn string) {
 		w.out[classIdx].SetProp(facts.PropFieldTypes, maps.Clone(w.propTypes))
 	}
 	w.walkProgram(node.ChildByFieldName("body"))
+	w.namePropertyTypes(classIdx, node.ChildByFieldName("body"))
 	w.nameClassesInBody(classIdx, node.ChildByFieldName("attributes"), node.ChildByFieldName("body"))
 	w.propTypes = outer
 	w.typeStack = w.typeStack[:len(w.typeStack)-1]
@@ -396,6 +400,7 @@ func (w *phpWalker) handleCallable(node *sitter.Node, isMethod bool) {
 	if name != "__construct" { // a constructor's types are the class's injects
 		w.nameParameterTypes(ownerIdx, node.ChildByFieldName("parameters"))
 	}
+	w.nameType(ownerIdx, node.ChildByFieldName("return_type"))
 	if isMethod {
 		w.noteNextcloudRouteAttributes(ownerIdx, node.ChildByFieldName("attributes"))
 	}
@@ -416,9 +421,9 @@ func (w *phpWalker) handleCallable(node *sitter.Node, isMethod bool) {
 	if isMethod {
 		w.markUntypedParams(fullName, node.ChildByFieldName("parameters"), node.ChildByFieldName("body"))
 	}
-	w.localTypes = w.callableLocalTypes(node.ChildByFieldName("body"))
+	w.localTypes = w.callableLocalTypes(node.ChildByFieldName("body"), nil)
 	w.walkForCalls(node.ChildByFieldName("body"), ownerIdx, seen)
-	w.paramTypes, w.localTypes = nil, nil
+	w.paramTypes, w.localTypes, w.closureElement = nil, nil, nil
 	props["cyclomatic"] = 1 + w.metrics.decisions
 	if w.metrics.loopDepth > 0 {
 		props["loop_depth"] = w.metrics.loopDepth
@@ -477,6 +482,12 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 	case "function_definition", "method_declaration", "class_declaration",
 		"interface_declaration", "trait_declaration", "enum_declaration":
 		return
+	case "anonymous_function", "arrow_function":
+		// File-scope code and a template type no variable.
+		if w.metrics != nil {
+			params, locals := w.enterClosure(node)
+			defer w.leaveClosure(params, locals)
+		}
 	case "anonymous_class", "namespace_use_declaration":
 		// At file scope an anonymous class is a declaration of its own (its body is
 		// walked onto its symbol), and a use statement names what it imports.
@@ -624,6 +635,7 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 			w.recordRelationMethod(node, ownerIdx, target)
 			w.recordEagerLoads(node, ownerIdx, target, w.chainReceiver(node.ChildByFieldName("object"), w.localTypes))
 			w.recordReceiverCall(node, ownerIdx, target)
+			w.noteClosureElement(node, target)
 			w.recordCallSite(node, target, w.chainReceiver(node.ChildByFieldName("object"), w.localTypes))
 			// The edge is the bare method name, because the receiver's type is
 			// unknown. Only `$this->m()` is known to be this class's m: a
