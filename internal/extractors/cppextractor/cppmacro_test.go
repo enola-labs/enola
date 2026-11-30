@@ -160,3 +160,52 @@ func TestAssignedIdentsReadsWholeAssignedValues(t *testing.T) {
 func expandCall(name string, argTexts []string, table macroTable) []token {
 	return (&expander{table: table}).call(name, argTexts)
 }
+
+// A file-scope expansion refers to the functions its code names, not to what it
+// spells in a string or as a member.
+func TestReferencedIdents(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{`static struct attr dev_attr = { .name = "reset", .show = a_show, .store = &a_store };`, "static,struct,attr,dev_attr,a_show,a_store"},
+		{`static int x_open(struct inode *inode) { return single_open(f, x_show, i->i_private); }`, "static,int,x_open,struct,inode,inode,return,single_open,f,x_show,i"},
+		{`static bool added = Register(make()); int after(void);`, "static,bool,added,Register,make,int,after,void"},
+		{`table.Release(x); y->len;`, "table,Release,x,y"},
+		{"", "x_u8,current"},
+		{`.len = 0x1fl, a->reset = x`, "a,x"},
+	} {
+		toks := lex(c.text)
+		if c.text == "" {
+			toks = []token{{tkIdent, `x_u8"lock; name"`}, {tkIdent, ",current"}}
+		}
+		if got := strings.Join(referencedIdents(toks), ","); got != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.text, got, c.want)
+		}
+	}
+}
+
+// A string's words and a designator are not used, a name # made a string of is.
+func TestMacroExpansionDoesNotReferenceWordsOfStrings(t *testing.T) {
+	ff := extractProject(t, map[string]string{"drv/a.c": `
+#define SYSFS_RO(_name, _doc) struct attr dev_attr_##_name = { .doc = "attr: " _doc, .show = _name##_show }
+#define ENTER(id, fn) { #id, #fn }
+#define EVENT(args...) = { #args }
+static int reset(int x) { return x; }
+static int state_show(int x) { return x; }
+static int show(int x) { return x; }
+static int entered(int x) { return x; }
+static int printed(int x) { return x; }
+SYSFS_RO(state, "what to reset");
+static ENTER(one, entered);
+EVENT("%d reset", printed(1));
+`})
+	mod := mustFact(t, ff, "drv")
+	for _, fn := range []string{"drv.state_show@a_c", "drv.entered@a_c", "drv.printed@a_c"} {
+		if !hasRelation(mod, facts.RelCalls, fn) {
+			t.Errorf("an expansion names %s: %+v", fn, mod.Relations)
+		}
+	}
+	for _, fn := range []string{"drv.reset@a_c", "drv.show@a_c"} {
+		if hasRelation(mod, facts.RelCalls, fn) {
+			t.Errorf("no expansion uses %s", fn)
+		}
+	}
+}

@@ -1948,11 +1948,7 @@ func (w *astWalker) emitExpandedMacroRefs(name string, args []string) {
 	if toks == nil {
 		return
 	}
-	// Scan every identifier in the expanded text: a referenced function may appear
-	// in any position (a designated-init value, a call, or a call argument like
-	// single_open(file, name_show, ...) from DEFINE_SHOW_ATTRIBUTE). funcNames drops
-	// the non-functions.
-	for _, ref := range allIdents([]byte(tokensText(toks))) {
+	for _, ref := range referencedIdents(toks) {
 		w.emitFuncPtrRef(ref)
 	}
 }

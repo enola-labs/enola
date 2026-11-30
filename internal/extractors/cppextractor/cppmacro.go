@@ -53,6 +53,7 @@ const (
 	tkPunct
 	tkSpace
 	tkString
+	tkStringized // what # makes of an argument
 	tkOther
 )
 
@@ -120,25 +121,56 @@ func lex(src string) []token {
 	return out
 }
 
-// allIdents returns every identifier in src. Used on fully-expanded macro text,
-// where any identifier may name a referenced function (including a function passed
-// as a call argument, e.g. single_open(file, name_show, ...) from
-// DEFINE_SHOW_ATTRIBUTE). The funcNames filter in resolveFuncPtrRefs drops every
-// non-function (types, field names, other macros), so over-collecting is safe.
-func allIdents(src []byte) []string {
-	var out []string
-	for i, n := 0, len(src); i < n; {
-		if isIdentStart(src[i]) {
-			s := i
-			for i < n && isIdentPart(src[i]) {
-				i++
+// referencedIdents returns the identifiers of a file-scope macro's expansion that may
+// name a function it refers to, in any position: a value, a callee, an argument
+// (single_open(file, name_show, ...) from DEFINE_SHOW_ATTRIBUTE). What a string
+// literal says and a data member (`.show = `, `->show`) are none. What # made a string of is
+// code all the same: a table entered by name, or a trace event's print arguments, may
+// expand to nothing else. The funcNames filter in resolveFuncPtrRefs drops the types,
+// variables and macros among them.
+func referencedIdents(toks []token) []string { return appendReferenced(nil, toks) }
+
+func appendReferenced(out []string, toks []token) []string {
+	prev, before := "", "" // the last two tokens that are not space
+	for i, t := range toks {
+		switch t.kind {
+		case tkSpace:
+			continue
+		case tkStringized:
+			out = appendReferenced(out, lex(t.text[1:len(t.text)-1]))
+		case tkIdent:
+			member := prev == "." || prev == ">" && before == "-"
+			switch {
+			case member && !nextIsParen(toks[i+1:]):
+			case isIdent(t.text):
+				out = append(out, t.text)
+			default: // ## pasted something other than names
+				out = appendReferenced(out, lex(t.text))
 			}
-			out = append(out, string(src[s:i]))
-		} else {
-			i++
 		}
+		before, prev = prev, t.text
 	}
 	return out
+}
+
+// nextIsParen reports whether the first token of toks that is not space is `(`.
+func nextIsParen(toks []token) bool {
+	for _, t := range toks {
+		if t.kind != tkSpace {
+			return t.text == "("
+		}
+	}
+	return false
+}
+
+// isIdent reports whether s is one identifier.
+func isIdent(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !isIdentPart(s[i]) {
+			return false
+		}
+	}
+	return s != "" && isIdentStart(s[0])
 }
 
 func tokensText(toks []token) string {
@@ -459,7 +491,7 @@ func (e *expander) substitute(name string, def macroDef, args [][]token) []token
 			}
 			if k < len(bt) && bt[k].kind == tkIdent {
 				if a, ok := argOf(bt[k].text); ok {
-					out = append(out, token{tkString, "\"" + tokensText(a) + "\""})
+					out = append(out, token{tkStringized, "\"" + tokensText(a) + "\""})
 					j = k
 					continue
 				}
