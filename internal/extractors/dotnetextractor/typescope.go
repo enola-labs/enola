@@ -434,8 +434,8 @@ func (s *typeScopes) mayUse(at refSite, d typeDecl) bool {
 // site's own project wins, then a file elsewhere the project names, then a project it
 // references or a shared one it imports, then any shared project's, then a declaration
 // in no project's directory, then whatever is left. Implementations win over reference
-// assemblies. Between several in one tier, none, and none where the one is in no
-// project's directory and is known to be compiled by other projects only.
+// assemblies. Between several in one tier, none, and none where a project has its own
+// and the one in no project's directory is known to be compiled by other projects only.
 func (s *typeScopes) pick(fqn string, at refSite) string {
 	dups := s.dups[fqn]
 	if len(dups) == 0 {
@@ -460,12 +460,13 @@ func (s *typeScopes) pick(fqn string, at refSite) string {
 			in[5] = append(in[5], d)
 		}
 	}
-	for _, tier := range in {
+	const unowned, others = 4, 5
+	for i, tier := range in {
 		if len(tier) == 0 {
 			continue
 		}
-		if len(tier) == 1 && s.projectDir(tier[0].file) == "" && !s.mayLink(at, tier[0]) {
-			return "" // compiled into other projects
+		if i == unowned && len(tier) == 1 && len(in[others]) > 0 && !s.mayLink(at, tier[0]) {
+			return "" // as foreign to the site as the others
 		}
 		if name := s.oneDecl(tier, at.file); name != "" {
 			return name
