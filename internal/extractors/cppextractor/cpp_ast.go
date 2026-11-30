@@ -1149,7 +1149,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	w.noteInternal(&f, receiver)
 	w.callableSignature(&f, node, fdecl)
 	returnType := returnTypeName(node, w.src)
-	if named != nil {
+	if named != nil && !isAllCapsConst(nodeText(misreadType, w.src)) {
 		returnType = simpleReturnType(misreadType, w.src) // node's type is the macro
 	}
 	if returnType != "" {
@@ -3200,8 +3200,9 @@ func findFunctionDeclarator(kinds *tsutil.KindTable, node *sitter.Node) *sitter.
 
 // misreadScope tells a return type from a scope. A macro before a declaration's type
 // (`LIB_API Result solve(int);`) can be read as the type, and the type and the name
-// as one qualified name whose `::` the parser had to supply. It returns the type and
-// what it is the type of, nil for a name that is qualified as written. A name in
+// as one qualified name whose `::` the parser had to supply, as can a macro between
+// the two (`Result LIB_CALL solve(int);`). It returns the type or the macro and
+// what follows it, nil for a name that is qualified as written. A name in
 // capitals is itself a macro, written after the function's name
 // (`int solve ARGS((int));`).
 func misreadScope(kinds *tsutil.KindTable, node *sitter.Node, src []byte) (typ, named *sitter.Node) {
