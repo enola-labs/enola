@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	sitter "github.com/enola-labs/enola/internal/treesitter"
+	c "github.com/tree-sitter/tree-sitter-c/bindings/go"
 )
 
 // The parser gives up on a function with an `else if` behind a conditional, and on
@@ -118,6 +120,37 @@ func TestFlattenedFunctionFallsBackToFirstBranches(t *testing.T) {
 		t.Error("struct_ptr calls what #if 0 leaves out")
 	}
 	mustFact(t, ff, "fs.first_show@sysfs_c")
+}
+
+// The file is walked without the function only where that loses no definition.
+func TestDefinitionsCountsWhatTheWalkReaches(t *testing.T) {
+	count := func(src string, skip string) int {
+		parser := sitter.NewParser()
+		defer parser.Close()
+		if err := parser.SetLanguage(sitter.NewLanguage(c.Language())); err != nil {
+			t.Fatal(err)
+		}
+		w := &astWalker{src: []byte(src), kinds: kindsFor(langC), lang: langC}
+		tree := parser.Parse(w.src, nil)
+		defer tree.Close()
+		var without []recoveredTree
+		for i := uint(0); i < tree.RootNode().ChildCount(); i++ {
+			if n := tree.RootNode().Child(i); skip != "" && strings.HasPrefix(nodeText(n, w.src), skip) {
+				without = append(without, recoveredTree{def: n})
+			}
+		}
+		return w.definitions(tree.RootNode(), without)
+	}
+	src := "int f(void) { return 1; }\n#ifdef A\nint g(void) { return 2; }\n#endif\nint h(void);\n"
+	if n := count(src, ""); n != 2 {
+		t.Errorf("%d definitions, want 2", n)
+	}
+	if n := count(src, "int f"); n != 1 {
+		t.Errorf("%d definitions without f, want 1", n)
+	}
+	if n := count(flattenedSource, ""); n >= 2 {
+		t.Errorf("%d definitions in a flattened file, want fewer than its 2 others", n)
+	}
 }
 
 func TestFileBlocks(t *testing.T) {

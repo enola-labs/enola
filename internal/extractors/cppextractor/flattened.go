@@ -3,6 +3,7 @@ package cppextractor
 import (
 	"bytes"
 	"regexp"
+	"slices"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -58,6 +59,7 @@ func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (
 			blocks = fileBlocks(w.src, w.lang)
 		}
 		rest := src
+		var round []recoveredTree
 		for _, f := range found {
 			end, ok := blocks[f.brace]
 			if !ok || closesEarlier(w.src[f.brace:end]) {
@@ -73,20 +75,47 @@ func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (
 			if !ok {
 				continue
 			}
-			out = append(out, r)
+			round = append(round, r)
 			rest = blank(rest, f.start, end+1)
 		}
-		if &rest[0] == &src[0] {
-			break // none of them is a whole function
+		if len(round) == 0 {
+			break
 		}
+		out = append(out, round...)
 		next := parser.Parse(rest, nil)
 		if next == nil {
+			break
+		}
+		if w.definitions(next.RootNode(), nil) < w.definitions(root, round) {
+			next.Close() // recovery took another turn and lost some of the rest
 			break
 		}
 		tree.Close()
 		tree, src = next, rest
 	}
 	return tree, out
+}
+
+// definitions counts the function definitions under node that walkDecl would reach at
+// file scope, without those that lie in one of the functions taken out of it.
+func (w *astWalker) definitions(node *sitter.Node, without []recoveredTree) int {
+	n := 0
+	for i := uint(0); i < node.ChildCount(); i++ {
+		child := node.Child(i)
+		switch kindOf(w.kinds, child) {
+		case "function_definition":
+			taken := slices.ContainsFunc(without, func(r recoveredTree) bool {
+				return r.def.StartByte() <= child.StartByte() && child.StartByte() < r.def.EndByte()
+			})
+			if !taken && !w.isMisreadStatement(child, false) {
+				n++
+			}
+		case "ERROR", "preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef",
+			"linkage_specification", "declaration_list", "namespace_definition":
+			n += w.definitions(child, without)
+		}
+	}
+	return n
 }
 
 // flattenedFunction is one candidate: where its first specifier and the comment run
