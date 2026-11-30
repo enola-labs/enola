@@ -222,3 +222,38 @@ func TestGeneratorTemplatesAreNotOrphans(t *testing.T) {
 		}
 	}
 }
+
+// A directory named with Tests inside a .NET project is that project's own code; a project
+// directory so named, one the build says is a test project and a project of shared test
+// infrastructure hold tests.
+func TestTestsDirectoryInsideAProjectIsItsSource(t *testing.T) {
+	jsonl := `{"kind":"module","name":"tools/Monitor/src","file":"tools/Monitor/src/Monitor.csproj","props":{"msbuild":true,"language":"csharp"}}
+{"kind":"module","name":"src/Viewer.Test.Common","file":"src/Viewer.Test.Common/V.csproj","props":{"msbuild":true,"language":"csharp"}}
+{"kind":"module","name":"src/UnitTests","file":"src/UnitTests/U.csproj","props":{"msbuild":true,"language":"csharp"}}
+{"kind":"symbol","name":"core/Helpers.Parse","file":"core/Helpers/Parse.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"core/Helpers"}]}
+{"kind":"symbol","name":"core/Helpers.Shared","file":"core/Helpers/Shared.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"core/Helpers"}]}
+{"kind":"symbol","name":"core/Helpers.Unit","file":"core/Helpers/Unit.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"core/Helpers"}]}
+{"kind":"symbol","name":"tools/Monitor/src/Commands/WebTests.Create","file":"tools/Monitor/src/Commands/WebTests/Create.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"tools/Monitor/src/Commands/WebTests"},{"kind":"instantiates","target":"core/Helpers.Parse"}]}
+{"kind":"symbol","name":"src/Viewer.Test.Common/RerenderTests.Case","file":"src/Viewer.Test.Common/RerenderTests/Case.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Viewer.Test.Common/RerenderTests"},{"kind":"instantiates","target":"core/Helpers.Shared"}]}
+{"kind":"symbol","name":"src/UnitTests.Case","file":"src/UnitTests/Case.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/UnitTests"},{"kind":"instantiates","target":"core/Helpers.Unit"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+
+	if o, ok := got["core/Helpers.Parse"]; ok {
+		t.Errorf("used by a command of a production project, reported as %s", o.Class)
+	}
+	if _, ok := got["tools/Monitor/src/Commands/WebTests.Create"]; !ok {
+		t.Error("an unreferenced command is not a candidate: its directory read as tests")
+	}
+	for _, name := range []string{"core/Helpers.Shared", "core/Helpers.Unit"} {
+		if o := got[name]; o.Class != classTestOnly {
+			t.Errorf("%s: class %q, want %s", name, o.Class, classTestOnly)
+		}
+	}
+	for _, name := range []string{"src/Viewer.Test.Common/RerenderTests.Case", "src/UnitTests.Case"} {
+		if o, ok := got[name]; ok {
+			t.Errorf("test code %s reported as %s", name, o.Class)
+		}
+	}
+}

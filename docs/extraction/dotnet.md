@@ -1200,6 +1200,12 @@ own. jellyfin keeps its real 420-endpoint API and loses two test-only routes.
 happens to ship (`Microsoft.Extensions.DependencyInjection.Specification.Tests`) is
 excluded along with real tests.
 
+A directory whose name ends in Tests is indexed, and everywhere else in enola it counts as
+test code (`MyApp.UITests/`). For the dead-code question one inside a project is that
+project's source, so a command under `Monitor/src/Commands/WebTests/` uses what it calls.
+That holds when the project file sits above the directory, declares no test SDK, and has no
+"Test" in its own path.
+
 ### …but what a test *references* is kept
 
 Excluding a test project has a cost: a production symbol whose only caller is a

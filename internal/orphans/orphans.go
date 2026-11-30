@@ -228,6 +228,9 @@ type symInput struct {
 	// (facts.PropPublished). Its exported surface is written for callers outside
 	// the repository, so tests may be its only in-repo callers by design.
 	Published bool
+	// ProjectSource: the file's path reads as test code and its project says otherwise
+	// (msbuildProjects.ownSource).
+	ProjectSource bool
 	// QualifiedOnly: a Swift type nested in another type. Swift names it by its
 	// bare name only inside its outer type, and the extractor binds every such use
 	// to the full name, so only a reference to the full name is a use of it; its
@@ -291,6 +294,46 @@ type options struct {
 // already claim, so those two rules only ever removed production code from the
 // analysis. See internal/facts/testpath.go for the measurements.
 func isTestPath(p string) bool { return facts.IsTestPath(p) }
+
+// msbuildProjects holds the MSBuild projects of a snapshot by repository and directory,
+// true for one that is not a test project.
+type msbuildProjects map[[2]string]bool
+
+func msbuildProjectsOf(store *facts.Store) msbuildProjects {
+	var out msbuildProjects
+	for f := range store.OfKind(facts.KindModule) {
+		if !f.PropBool("msbuild") {
+			continue
+		}
+		if out == nil {
+			out = msbuildProjects{}
+		}
+		// A project of test code need not say so: shared test infrastructure and test
+		// tools carry the word in their path and no test SDK.
+		out[[2]string{f.Repo, f.Name}] = f.PropString(facts.PropModuleRole) != facts.ModuleRoleTest &&
+			!strings.Contains(f.Name, "Test")
+	}
+	return out
+}
+
+// ownSource reports whether a .NET file whose path reads as test code only by a directory
+// named with Tests is source of the project it is inside of.
+func (m msbuildProjects) ownSource(f *facts.Fact) bool {
+	if len(m) == 0 || !isTestPath(f.File) {
+		return false
+	}
+	switch f.PropString(propLanguage) {
+	case "csharp", "vbnet", "fsharp":
+	default:
+		return false
+	}
+	for dir := factpath.Dir(f.File); dir != "" && dir != "."; dir = factpath.Dir(dir) {
+		if production, ok := m[[2]string{f.Repo, dir}]; ok {
+			return production && !facts.IsTestPathBelow(dir, f.File)
+		}
+	}
+	return false
+}
 
 // isDunder reports whether a bare name is a Python dunder (e.g. "__init__",
 // "__enter__"). Dunders are invoked implicitly by the runtime, never referenced
@@ -816,7 +859,7 @@ func isExcluded(sym symInput, opts options) bool {
 		return true
 	}
 	if !opts.IncludeTests {
-		if isTestPath(sym.File) {
+		if isTestPath(sym.File) && !sym.ProjectSource {
 			return true
 		}
 		if isTestEntryName(sym.File, bn) {
@@ -1265,13 +1308,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	}
 
 	swiftNested := swiftNestedTypes(symbols)
+	projects := msbuildProjectsOf(store)
 
 	// recordRefs records what symbol f uses, as candidate si's outgoing use when f is
 	// one (si is nil for a symbol that is never a candidate).
 	recordRefs := func(f facts.Fact, si *symInput) {
 		// A symbol declared in test code (when tests are indexed at all) is a test
 		// source: what it calls is test use, not production use.
-		add := refAdder(refSources, isTestPath(f.File))
+		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f))
 		for _, r := range f.Relations {
 			switch {
 			case r.Kind == facts.RelDeclares && si != nil && si.Package == "":
@@ -1335,7 +1379,8 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		si := byName[f.Name]
 		if si == nil {
 			_, isClaimed := claimed[f.Name]
-			si = &symInput{Name: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Claimed: isClaimed}
+			si = &symInput{Name: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Claimed: isClaimed,
+				ProjectSource: projects.ownSource(&f)}
 			if mp := modulePaths[f.Repo]; mp != "" && strings.HasSuffix(f.File, ".go") {
 				si.ImportName = goImportName(f.Name, mp)
 			}
