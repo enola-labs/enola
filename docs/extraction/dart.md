@@ -78,7 +78,11 @@ declares a `Verifier`, which is `lib/api/native.Verifier` already, the file name
 its extension (`lib/api/native.dart.Verifier`).
 
 A use binds in its own library first, then to what the library's imports reach through
-their exports, as Dart does; a private name is visible in its own library alone.
+their exports, as Dart does; a private name is visible in its own library alone. Where the name
+comes through a conditional import or export, every alternative that declares it is used:
+the class extends, builds or takes each `Verifier` the build may select. A name that one
+alternative declares and another does not, or that two plain imports both supply, is not
+read as alternatives.
 
 ## Imports map onto exactly three classes
 

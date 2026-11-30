@@ -91,14 +91,37 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				}
 			}
 		}
+		// alsoTypes are the further alternatives of a type one conditional import's
+		// files each declare; the relation itself goes to the first.
+		var alsoTypes []facts.Relation
+		typesOf := func(rel *facts.Relation, kind string, usable func(*facts.Fact) bool) bool {
+			if typ := r.typeNamed(rel.Target, f.File); typ != nil {
+				if usable == nil || usable(typ) {
+					rel.Kind, rel.Target = kind, typ.Name
+					return true
+				}
+				return false
+			}
+			bound := false
+			for _, typ := range r.conditionalTypes(rel.Target, f.File) {
+				if usable != nil && !usable(typ) {
+					continue
+				}
+				if bound {
+					alsoTypes = append(alsoTypes, facts.Relation{Kind: kind, Target: typ.Name})
+					continue
+				}
+				rel.Kind, rel.Target, bound = kind, typ.Name, true
+			}
+			return bound
+		}
+		inRepo := func(typ *facts.Fact) bool { return repoFiles[typ.File] }
 		var replacements map[string]string
 		for j := range f.Relations {
 			rel := &f.Relations[j]
 			switch rel.Kind {
 			case facts.RelImplements, facts.RelInjects, facts.RelInstantiates:
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil {
-					rel.Target = typ.Name
-				} else {
+				if !typesOf(rel, rel.Kind, nil) {
 					// A construction, parameter type or supertype through a prefix
 					// that binds nothing keeps the bare class name, never the prefix.
 					if prefix, short, ok := strings.Cut(rel.Target, "."); ok && r.importPrefix(prefix, f.File) {
@@ -110,15 +133,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				}
 			case facts.RelHandledBy:
 				// A navigation route names its widget as its file writes it.
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil && repoFiles[typ.File] {
-					rel.Target = typ.Name
-				}
+				typesOf(rel, rel.Kind, inRepo)
 			case relDartPrefixedCtor:
 				// Bound classes become constructions; the rest stay this kind and are
 				// dropped below.
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil && repoFiles[typ.File] {
-					rel.Kind, rel.Target = facts.RelInstantiates, typ.Name
-				}
+				typesOf(rel, facts.RelInstantiates, inRepo)
 			case relDartCtorRef:
 				// Bound constructors become calls of them; the rest stay this kind and
 				// are dropped below.
@@ -133,9 +152,7 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				}
 			case relDartTypeRef:
 				// Bound names become uses; the rest stay this kind and are dropped below.
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil {
-					rel.Kind, rel.Target = facts.RelNames, typ.Name
-				}
+				typesOf(rel, facts.RelNames, nil)
 			case facts.RelCalls:
 				before := rel.Target
 				rel.Target = resolved[j]
@@ -151,6 +168,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 					replacements[before] = rel.Target
 					recordInheritedCall(r, f, before, rel.Target)
 				}
+			}
+		}
+		for _, rel := range alsoTypes {
+			if !slices.Contains(f.Relations, rel) {
+				f.Relations = append(f.Relations, rel)
 			}
 		}
 		rewriteDartCallMetrics(f, replacements)
