@@ -83,6 +83,15 @@ A header declaration and its definition are the same entity. Merging them means 
 symbol has one location — the definition — and one set of callers, instead of a phantom
 zero-caller declaration sitting next to the real thing.
 
+A preprocessor conditional inside an expression, or an `else if` behind one, can make
+the parser give up on the function and on the file after it: the definition comes back
+as loose pieces in one error. The function is then parsed from its own text, and the
+file again with that text blanked, so the function has its symbol and calls, and the
+file-scope code after it (`module_init(fn);`, tables, later functions) is read as file
+scope. That is done only for text that is a whole function: its braces, counted with
+each conditional's branches apart, close before any line starting with `}`, and alone
+it parses as that one definition.
+
 ## The three ways a C callback gets its only caller
 
 C code wires behaviour through function pointers, and none of it looks like a call. All

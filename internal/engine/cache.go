@@ -4387,7 +4387,8 @@ import (
 // v793: Swift: a local or stored property constructed with explicit type arguments
 // (Box<Int>(value:)) is a value of the constructed type.
 // v794: C/C++: a fact name is split at the end of its directory, dots in the directory's
-// name included.
+// name included. A function whose preprocessor conditionals break the parse is read from
+// its own text, and the rest of its file without it.
 const cacheVersion = "v794"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
