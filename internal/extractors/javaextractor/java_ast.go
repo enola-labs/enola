@@ -1318,6 +1318,8 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		w.relateAnnotation(node, w.currentOwner())
 	case "class_literal":
 		w.relateClassLiteral(node, w.currentOwner())
+	case "string_literal":
+		w.relateNamedClass(node, w.currentOwner())
 	case "field_access":
 		w.relateStaticRead(node, w.currentOwner())
 	case "object_creation_expression":

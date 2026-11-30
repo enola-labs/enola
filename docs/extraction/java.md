@@ -20,7 +20,8 @@ Fixture: [`java_sample`](../../internal/engine/testdata/repos/java_sample/)
 | `@Repository`, `@Service`, `@Controller` | `framework=spring`, `component=repository` | props |
 | a JPA repository method | `performs_io=true`, `io_direct=true` | props |
 | `@Component` / `@Module` (Dagger, Hilt) | `di_component=true` / `di_module=true` | props |
-| a Dubbo SPI entry in `META-INF/` | a `file_ref` with a call edge to the implementation | `file_ref` |
+| a class a `META-INF` file registers (ServiceLoader, Dubbo SPI, Spring) | a `file_ref` with a call edge to the class | `file_ref` |
+| `"com.example.Type"`, the whole literal | a `names` edge to the class | `symbol` |
 | `restTemplate.exchange(url, GET, …)` | a client route | `route` |
 | `@FeignClient` + `@GetMapping` | a client route with a `target_hint` | `route` |
 
@@ -61,7 +62,14 @@ unreferenced function. Lombok-generated members are recognised for the same reas
 otherwise every `@Builder` and `@RequiredArgsConstructor` class looks like it has no
 constructor.
 
-## Dubbo SPI — a caller that is not code
+## Registration files, a caller that is not code
+
+| File | Lists |
+|---|---|
+| `META-INF/services/<interface>` | a class per line (the JDK `ServiceLoader`) |
+| `META-INF/dubbo[/internal]/<interface>` | `key=class` per line (Dubbo SPI) |
+| `META-INF/spring.factories`, `META-INF/spring/aot.factories` | `key=class,class`, continued with a backslash (Spring) |
+| `META-INF/spring/<annotation>.imports` | a class per line (Spring Boot auto-configuration) |
 
 ```
 # src/main/resources/META-INF/dubbo/internal/com.example.spi.Strategy
@@ -74,10 +82,27 @@ file_ref  src/main/resources/META-INF/dubbo/internal/com.example.spi.Strategy
 ```
 
 `RandomStrategy` is loaded by name through the `ExtensionLoader` and has no Java caller
-at all. Reading the SPI resource file gives it one. This is the same class of problem as
+at all. Reading the resource file gives it one. This is the same class of problem as
 [WordPress hooks](php.md#routes--wordpress-hooks) and
 [C macro callbacks](cpp.md#the-three-ways-a-c-callback-gets-its-only-caller): the
 framework is the caller, and the framework's registry is a file.
+
+Java and Kotlin classes bind, nested ones (`Outer$Inner`) included. The key of a Spring
+entry and the interface a service file is named after are the extension point, not a
+class the file registers. A Spring file in a test source set wires the tests' own context
+and is not read.
+
+## Classes named in a string
+
+```java
+static final String PROCESSOR = "com.example.aot.Processor";   // names com.example.aot.Processor
+Class.forName("com.example.Outer$Inner")                        // names com.example.Outer.Inner
+```
+
+A literal that is exactly the qualified name of a class the repository declares in the
+same language is a use of it. Left out: test code, a class naming itself, an annotation's
+argument (`@ConditionalOnClass(name = …)` is a condition, not a use), a part of a longer
+string, and a logger's name.
 
 ## Outbound HTTP
 
@@ -120,8 +145,8 @@ class-level prefix composed onto each method, the same shape as
 
 - **Runtime proxies and AOP.** A call intercepted by a Spring proxy resolves to the
   declared method.
-- **Reflection.** `Class.forName(name)` resolves to nothing; the SPI file above is read
-  because it is a *declared* registry, not because reflection is traced.
+- **Reflection.** `Class.forName(name)` resolves to nothing. A registration file is read
+  because it is a declared registry, and a literal because it spells the whole name.
 - **Non-literal paths.** A `@RequestMapping` built from a constant expression is not
   evaluated.
 - **Interface dispatch** resolves to the interface method, not to every implementation.

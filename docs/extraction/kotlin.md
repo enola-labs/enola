@@ -40,6 +40,13 @@ The declared type of a property, a parameter or a return follows the same rule: 
 `Provider`, a `Lazy` or a multibound collection hands over what it holds, and a library's
 generic type (`DataStore<Settings>`) hands over both.
 
+## Classes named by their qualified name
+
+A class a `META-INF` file registers has that file as its caller, as in
+[Java](java.md#registration-files-a-caller-that-is-not-code). A string literal that is
+exactly the qualified name of a class the repository declares
+(`Class.forName("com.acme.MainActivity")`) is a `names` edge to it, under the same limits.
+
 ## Retrofit — the client half of a mobile-to-backend edge
 
 Both argument forms are read. Kotlin lets any single-argument annotation be written

@@ -1383,6 +1383,9 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 	}
 	w.noteValueRef(node)
 	w.noteOperatorUse(node, kind)
+	if kind == "string_literal" {
+		w.noteNamedClass(node)
+	}
 
 	// A lambda is a deferred scope: its body runs when the lambda is invoked, NOT
 	// per-iteration of the enclosing loops — so reset the loop depth for its

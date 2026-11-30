@@ -3,6 +3,8 @@ package javaextractor
 import (
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
+	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
 
@@ -88,6 +90,36 @@ func (w *astWalker) relateClassLiteral(n *sitter.Node, owner int) {
 	if t := firstNamedChild(n); t != nil {
 		w.relateTypeUses(t, owner)
 	}
+}
+
+// relateNamedClass records a string literal that is exactly the fully qualified name
+// of a class as a use of it by owner: production code loads the class by that name
+// (`Class.forName`, a name handed to a class loader or compared with one). Test code, a
+// class naming itself, an annotation's argument (a condition or an ordering over
+// classes, not a use of them) and a logger's name are left out.
+func (w *astWalker) relateNamedClass(n *sitter.Node, owner int) {
+	text, _ := stringLiteralValue(n, w.src)
+	fqn, ok := jvmsrc.QualifiedClassName(text)
+	if !ok || jvmsrc.IsTestSource(w.relFile) || facts.IsTestPath(w.relFile) {
+		return
+	}
+	if self := qualifyIn(w.pkg, strings.Join(w.typeStack, ".")); self == fqn || strings.HasPrefix(self, fqn+".") {
+		return
+	}
+	if p := n.Parent(); p != nil && kindOf(p) == "binary_expression" {
+		return // `"a.b.Type" + suffix` is another string
+	}
+	for p := n.Parent(); p != nil && kindOf(p) != "block" && !strings.HasSuffix(kindOf(p), "_body"); p = p.Parent() {
+		switch kindOf(p) {
+		case "annotation":
+			return
+		case "method_invocation":
+			if m := p.ChildByFieldName("name"); m != nil && strings.HasPrefix(nodeText(m, w.src), "getLog") {
+				return
+			}
+		}
+	}
+	w.relateCandidates(owner, []string{fqn})
 }
 
 // relateStaticRead records the qualifier of `Q.member` as a use of the type Q by

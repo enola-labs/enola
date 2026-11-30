@@ -4423,7 +4423,9 @@ import (
 // after a byte order mark.
 // v803: Kotlin: a supertype, a declared type and a return type are the type written, not
 // its type argument; a nested supertype is found in the type its path starts with, a
-// typealias is followed, a function type is no supertype.
+// typealias is followed, a function type is no supertype. Java and Kotlin: a class named
+// in spring.factories, a Spring .imports file or a whole string literal is used; Kotlin
+// classes in META-INF/services are.
 const cacheVersion = "v803"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
