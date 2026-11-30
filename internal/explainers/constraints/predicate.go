@@ -438,7 +438,7 @@ const superclassProp = "superclass"
 //
 // A link is recorded only where BOTH halves are measured and agree — the class
 // fact carries the superclass property AND carries an implements edge to that
-// same name. The corroboration is what keeps mixins and interfaces out: Ruby
+// same name, or to the full name that spelling stands for. The corroboration is what keeps mixins and interfaces out: Ruby
 // puts include/extend/prepend on dependency facts, and a Java class's
 // implements clause targets an interface its superclass property never names,
 // so requiring the pair narrows the index to inheritance without any rule about
@@ -455,7 +455,7 @@ func newAncestry(store *facts.Store) *ancestry {
 			continue
 		}
 		for _, rel := range f.Relations {
-			if rel.Kind == facts.RelImplements && rel.Target == parent {
+			if rel.Kind == facts.RelImplements && facts.SpellsSuperclass(parent, rel.Target) {
 				a.childrenOf[parent] = append(a.childrenOf[parent], f.Name)
 				break
 			}

@@ -4412,7 +4412,10 @@ import (
 // component's, and the script has its file reference. A tool's config file marks what it
 // exports for the tool (tool_config), which is an entry point for dead code. Laravel's
 // Vite plugin aliases @ to resources/js.
-const cacheVersion = "v800"
+// v801: Ruby: a constant is looked up through the scopes it is written in, then the
+// ancestors of the innermost one, then the top level, and every relation carries the name
+// it is declared under.
+const cacheVersion = "v801"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

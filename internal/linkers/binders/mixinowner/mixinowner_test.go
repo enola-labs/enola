@@ -111,3 +111,33 @@ func TestBind_ResolvesTheModuleLexicallyFromTheIncluder(t *testing.T) {
 		t.Fatalf("Orderable names no module fact yet projected %v", owned)
 	}
 }
+
+// The relation names the module the extractor found from the scopes the include is
+// written in, which the includer's name does not carry: `class Shop::Cart` does not see
+// Shop's constants.
+func TestMixinBindsToTheModuleTheRelationNames(t *testing.T) {
+	store := facts.NewStore()
+	resolved := mixin("Shop::Order", "Traits::Priced", "include")
+	resolved.Relations[0].Target = "Shared::Traits::Priced"
+	store.Add(
+		symbol("Priced", facts.SymbolInterface),
+		symbol("Priced#price", facts.SymbolMethod),
+		symbol("Shop::Priced", facts.SymbolInterface),
+		symbol("Shop::Priced#shop_price", facts.SymbolMethod),
+		symbol("Shared::Traits::Priced", facts.SymbolInterface),
+		symbol("Shared::Traits::Priced#shared", facts.SymbolMethod),
+		symbol("Shop::Cart", facts.SymbolClass),
+		symbol("Shop::Order", facts.SymbolClass),
+		mixin("Shop::Cart", "Priced", "include"),
+		resolved,
+	)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	if owned, _ := hasMethods(store, "Shop::Cart"); !owned["Priced#price"] || owned["Shop::Priced#shop_price"] {
+		t.Errorf("Shop::Cart owns %v", owned)
+	}
+	if owned, _ := hasMethods(store, "Shop::Order"); !owned["Shared::Traits::Priced#shared"] {
+		t.Errorf("Shop::Order owns %v", owned)
+	}
+}

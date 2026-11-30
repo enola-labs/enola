@@ -640,6 +640,13 @@ func isRubyImplicitHook(file, bareName string) bool {
 	return strings.HasSuffix(file, ".rb") && (rubyImplicitHooks[bareName] || rubyFrameworkHooks[bareName])
 }
 
+// insideRubyType reports whether name is typ, one of its members, or declared in a type
+// nested in it.
+func insideRubyType(name, typ string) bool {
+	rest, ok := strings.CutPrefix(name, typ)
+	return ok && (rest == "" || rest[0] == '#' || rest[0] == '.' || strings.HasPrefix(rest, "::"))
+}
+
 // phpMagicMethods are the methods PHP itself calls.
 var phpMagicMethods = map[string]bool{
 	"__construct": true, "__destruct": true, "__call": true, "__callStatic": true,
@@ -1361,7 +1368,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 				// Fold the constant receiver of a "Foo.bar" call in as a use of Foo,
 				// so a class referenced only via a call (e.g. Ruby PostCreator.create)
 				// is not mis-reported as an unreferenced orphan.
-				for _, recv := range constReceiverRefs(r.Target) {
+				recvs := constReceiverRefs(r.Target)
+				// A Ruby type reading its own constant (`Shop::Cart::LIMIT`) uses itself, not
+				// every type of its last name.
+				if len(recvs) > 1 && f.PropString(propLanguage) == "ruby" && !strings.Contains(r.Target, ".") &&
+					insideRubyType(f.Name, recvs[0]) {
+					recvs = recvs[:1]
+				}
+				for _, recv := range recvs {
 					// A member calling a sibling through its own type is internal use,
 					// the rule foldMemberUseIntoOwner applies. Recorded, the type's
 					// full name would count as referenced by its own method, since

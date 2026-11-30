@@ -109,3 +109,30 @@ func TestMemberUse_ControllerRescuedByRoutedAction(t *testing.T) {
 		t.Error("a controller whose action is routed is not dead")
 	}
 }
+
+// A Ruby class reading its own constant is neither a use of itself nor of another class
+// of its last name; another class reading it is a use of the class that holds it.
+func TestRubyOwnConstantIsNoUseOfANamesake(t *testing.T) {
+	rb := func(name, kind string, rels ...facts.Relation) facts.Fact {
+		f := symRel(name, kind, rels...)
+		f.File = "app/models/a.rb"
+		f.Props["language"] = "ruby"
+		return f
+	}
+	calls := func(target string) facts.Relation { return facts.Relation{Kind: facts.RelCalls, Target: target} }
+	got := orphanNames(storeOf(
+		rb("Shop::Cart", facts.SymbolClass),
+		rb("Shop::Cart::LIMIT", facts.SymbolConstant),
+		rb("Shop::Cart#full?", facts.SymbolMethod, calls("Shop::Cart::LIMIT")),
+		rb("Other::Cart", facts.SymbolClass),
+		rb("Tax::Rate", facts.SymbolClass),
+		rb("Bill", facts.SymbolClass),
+		rb("Bill#total", facts.SymbolMethod, calls("Tax::Rate::DEFAULT")),
+	))
+	if !got["Shop::Cart"] || !got["Other::Cart"] {
+		t.Errorf("orphans = %v, want both Carts", got)
+	}
+	if got["Tax::Rate"] {
+		t.Error("a class whose constant another class reads is not dead")
+	}
+}

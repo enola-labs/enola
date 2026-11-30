@@ -14,7 +14,7 @@ recipes, pinning a baseline and grading a change — see [RAILS.md](../RAILS.md)
 | You write | enola stores | Kind |
 |---|---|---|
 | `app/services`, `app/models/concerns`, … | one module per directory, `framework=rails` | `module` |
-| `class Foo < Bar` | a symbol with `superclass` | `symbol` |
+| `class Foo < Bar` | a symbol with `superclass`, and an `implements` relation | `symbol` |
 | `module Foo` | a symbol with `symbol_kind=interface` and an `abstract` verdict | `symbol` |
 | `def x` / `def self.x` | `Foo#x` (instance) / `Foo.x` (class) | `symbol` |
 | `STOP_WORDS = …` | a `constant` symbol | `symbol` |
@@ -97,6 +97,44 @@ symbol Reporting::ReportWorker  props: symbol_kind=class, superclass=BaseWorker
 `abstract` feeds package-metrics abstractness. A Concern that defines instance methods is
 never instantiated on its own and *is* an abstraction; a Rails namespace module is not,
 and counting it as one skews every module's abstractness score.
+
+## Constants are named in full
+
+A constant is looked up the way Ruby does it, and a relation carries the name it is
+declared under:
+
+```ruby
+module Reporting
+  class Fetch < Base                    # implements Reporting::Base
+    include Traits::Dated               # implements and calls Reporting::Traits::Dated
+    SOURCES = [Action::Daily]           # calls Reporting::Action::Daily
+
+    def run
+      Action::Daily.new(1)              # instantiates Reporting::Action::Daily
+      ::Action::Daily                   # calls Action::Daily
+      Zip::File.open("x")               # calls Zip::File.open, as written
+    end
+  end
+end
+```
+
+- The first segment is looked up in each scope around the reference, innermost first,
+  then in the ancestors of the innermost one (its superclasses and the modules they
+  include or prepend), then at the top level. Every later segment is looked up in what
+  the one before it names, and in its ancestors.
+- `module A::B` is one scope, so A's constants are not visible in it. `class << self`
+  sees the scopes around it and not the ancestors of its class.
+- A superclass is looked up where the `class` line stands. The `superclass` prop keeps
+  the source's spelling; the `implements` relation has the full name.
+- A namespace only a directory declares (Zeitwerk) is a namespace.
+- `Name = Other::Name` in a class or module body is that other constant. Any other
+  value assigned to a constant that is no symbol (`Result = Struct.new(:a)`) is named
+  in full and hides a namesake further out.
+- A name the repository does not declare keeps its spelling. So do test references, and
+  symbols and strings that name a constant (`autoload :Foo`, `const_get("Foo")`).
+- A module written under the same path in a namespace around the caller (`module Pro;
+  module Mailer` for `::Mailer`) is taken to be mixed into it when only the module
+  declares the method or constant.
 
 ## DSL macros, delegation and dynamic dispatch
 

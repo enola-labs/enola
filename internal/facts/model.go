@@ -236,6 +236,18 @@ func IsDocument(f Fact) bool {
 	return false
 }
 
+// SpellsSuperclass reports whether a superclass prop, which is the source's spelling,
+// stands for the class an implements relation names: the same name, or the name with
+// the namespaces a relative spelling leaves out.
+func SpellsSuperclass(written, target string) bool {
+	written = strings.TrimPrefix(written, "::")
+	if written == "" {
+		return false
+	}
+	head, ok := strings.CutSuffix(strings.TrimPrefix(target, "::"), written)
+	return ok && (head == "" || strings.HasSuffix(head, "::"))
+}
+
 // PropMixinMembers is the prop on a Ruby includer naming each member it gained
 // from a mixin (a has_method edge to the mixin's own node) and the mixin kind
 // that brought it, so a reader can tell a declared member from a projected one.

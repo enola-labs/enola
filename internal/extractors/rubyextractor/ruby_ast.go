@@ -842,6 +842,10 @@ func (w *rubyWalker) handleModule(node *sitter.Node) {
 	})
 
 	modIdx := len(w.out) - 1
+	// ActiveSupport::Concern extends what includes it with the module of this name.
+	if s := w.cur(); s != nil && s.symFactIdx >= 0 && name == "ClassMethods" && w.out[s.symFactIdx].PropBool("concern") {
+		w.addNames(s.symFactIdx, map[string]bool{}, qual)
+	}
 	w.push(rubyScope{name: name, kind: "module", visibility: "public", symFactIdx: modIdx})
 	w.walkBody(body)
 	// Capture executable calls made directly in the module body (see handleClass).
@@ -1041,6 +1045,9 @@ func (w *rubyWalker) handleMethod(node *sitter.Node, isClassMethod bool) {
 	}
 	if w.isRails {
 		props["framework"] = "rails"
+	}
+	if w.inEigenclass() {
+		props[propSingletonBody] = true
 	}
 
 	w.out = append(w.out, facts.Fact{
@@ -1297,8 +1304,14 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 	}
 
 	switch kindOf(node) {
-	case "method", "singleton_method", "class", "module", "singleton_class":
+	case "method", "singleton_method", "class", "module":
 		return
+	case "singleton_class":
+		// A `class << base` in a method runs with the method, and no other pass reads
+		// it. One in a class body has its own.
+		if w.metrics == nil {
+			return
+		}
 	case "super":
 		// `super` invokes the same-named method in an ancestor (superclass or mixin),
 		// so it references that base method. Only meaningful inside a method body
@@ -1363,12 +1376,15 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 		if method != nil && recv != nil && rubyText(method, w.src) == "new" {
 			switch kindOf(recv) {
 			case "constant", "scope_resolution":
-				w.addInstantiation(ownerIdx, stripLeadingColons(rubyText(recv, w.src)), oneShotCallOn(node, w.src))
+				w.addInstantiation(ownerIdx, rubyText(recv, w.src), oneShotCallOn(node, w.src))
 			}
 		}
 		w.noteTypedCall(node, ownerIdx)
 		if target := w.callTarget(node); target != "" {
 			w.addCall(ownerIdx, seen, target)
+			if strings.Contains(target, "#") {
+				target = stripLeadingColons(target)
+			}
 			// Recursion only for a same-object self dispatch. callTarget returns a bare
 			// method name for both plain `self.foo` (recv kind "self" — genuine
 			// recursion) and `self.class.foo` (recv kind "call" — the instance method
@@ -1536,6 +1552,11 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 				w.metrics.recordLocalChain(rubyText(left, w.src), receiverChain(right, w.src))
 			}
 		}
+		if left := node.ChildByFieldName("left"); left != nil && left.Kind() == "constant" {
+			// `LIMIT = 3` declares the constant and is no use of it.
+			w.walkForCalls(node.ChildByFieldName("right"), ownerIdx, seen, locals)
+			return
+		}
 		if left := node.ChildByFieldName("left"); left != nil && left.Kind() == "instance_variable" {
 			name := rubyText(left, w.src)
 			w.metrics.recordFieldAccess(name, true)
@@ -1573,7 +1594,8 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 		// unaffected; it is not a method invocation, so perf metrics are untouched.
 		// scope_resolution is recorded whole (e.g. "Chat::Message") and not
 		// descended into, so the qualified path is matched rather than its segments.
-		if name := stripLeadingColons(rubyText(node, w.src)); name != "" && !rubyBuiltinConsts[name] {
+		// A leading "::" stays until resolveRubyCalls, which reads it.
+		if name := rubyText(node, w.src); name != "" && !rubyBuiltinConsts[stripLeadingColons(name)] {
 			w.addCall(ownerIdx, seen, name)
 		}
 		return
@@ -1809,7 +1831,7 @@ func (w *rubyWalker) walkTestRefs(node *sitter.Node, add func(string)) {
 // about one-shot objects selects on; the provider records the same two things
 // with better receiver resolution.
 func (w *rubyWalker) addInstantiation(ownerIdx int, class, oneShot string) {
-	if class == "" || rubyBuiltinConsts[class] {
+	if class == "" || rubyBuiltinConsts[stripLeadingColons(class)] {
 		return
 	}
 	for _, r := range w.out[ownerIdx].Relations {
@@ -1826,7 +1848,7 @@ func (w *rubyWalker) addInstantiation(ownerIdx int, class, oneShot string) {
 		w.out[ownerIdx].Props = map[string]any{}
 	}
 	existing, _ := w.out[ownerIdx].PropAny(OneShotCallProp).(string)
-	entry := class + "." + oneShot
+	entry := stripLeadingColons(class) + "." + oneShot
 	for _, seen := range strings.Fields(existing) {
 		if seen == entry {
 			return
@@ -2171,7 +2193,7 @@ func (w *rubyWalker) callTarget(node *sitter.Node) string {
 			case innerRecv == nil:
 				return "#" + methodName
 			case kindOf(innerRecv) == "constant" || kindOf(innerRecv) == "scope_resolution":
-				return stripLeadingColons(rubyText(innerRecv, w.src)) + "#" + methodName
+				return rubyText(innerRecv, w.src) + "#" + methodName
 			}
 		}
 		// `self.class.perform_when_readonly?`: the inner call is `self.class`
@@ -2213,6 +2235,7 @@ func (w *rubyWalker) handleAssignment(node *sitter.Node) {
 	if kindOf(left) == "constant" {
 		constName := rubyText(left, w.src)
 		if !isAllCaps(constName) {
+			w.noteAssignedConst(constName, node.ChildByFieldName("right"))
 			return
 		}
 		scope := w.scopeQual()
@@ -2253,6 +2276,22 @@ func (w *rubyWalker) handleAssignment(node *sitter.Node) {
 			}
 		}
 	}
+}
+
+// noteAssignedConst records on the enclosing class or module a constant its body
+// assigns, which hides a namesake further out.
+func (w *rubyWalker) noteAssignedConst(name string, value *sitter.Node) {
+	s := w.cur()
+	if s == nil || s.symFactIdx < 0 {
+		return
+	}
+	to := ""
+	if value != nil && (kindOf(value) == "constant" || kindOf(value) == "scope_resolution") {
+		to = rubyText(value, w.src)
+	}
+	f := &w.out[s.symFactIdx]
+	list, _ := f.PropAny(propAssignedConsts).([]string)
+	f.SetProp(propAssignedConsts, append(list, name+"="+to))
 }
 
 // --- body-level DSL calls ---

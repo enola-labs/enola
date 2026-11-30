@@ -70,8 +70,17 @@ func Build(fs []facts.Fact) *Index {
 		if f.PropString("symbol_kind") == facts.SymbolInterface || f.PropBool("abstract") {
 			ix.abstract[k] = true
 		}
-		if s := f.PropString("superclass"); s != "" {
-			rawBases[k] = appendUnique(rawBases[k], s)
+		super := f.PropString("superclass")
+		for _, r := range f.Relations {
+			// The relation may carry the full name of the superclass the prop spells
+			// as the source does, and one base is not two.
+			if super != "" && r.Kind == facts.RelImplements && facts.SpellsSuperclass(super, r.Target) {
+				super = r.Target
+				break
+			}
+		}
+		if super != "" {
+			rawBases[k] = appendUnique(rawBases[k], super)
 		}
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelImplements {
