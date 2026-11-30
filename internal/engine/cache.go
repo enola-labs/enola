@@ -4421,7 +4421,10 @@ import (
 // hides the type of its name; enum values are read. Relative and implicit usings, global
 // aliases and extern aliases are read, and a conditional namespace part and a directive
 // after a byte order mark.
-const cacheVersion = "v802"
+// v803: Kotlin: a supertype, a declared type and a return type are the type written, not
+// its type argument; a nested supertype is found in the type its path starts with, a
+// typealias is followed, a function type is no supertype.
+const cacheVersion = "v803"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

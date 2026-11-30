@@ -754,7 +754,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		}
 	}
 
-	supertypes := supertypeNamesFromDelegationSpecifiers(node, w.src)
+	supertypes := supertypesFromDelegationSpecifiers(node, w.src)
 
 	symbolKind := facts.SymbolClass
 	if keyword == "interface" {
@@ -803,7 +803,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		f.SetProp("annotation_class", true)
 	}
 
-	for _, st := range supertypes {
+	for _, st := range supertypeNames(supertypes) {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImplements, Target: st})
 	}
 	if cands := w.superCandidates(supertypes); len(cands) > 0 {
@@ -814,7 +814,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	if w.isAndroid {
 		// addAndroidProps uses the raw supertype clause text; reconstruct as a comma-joined
 		// string so its supertypeMatches helper continues to work.
-		addAndroidProps(&f, name, annotations, strings.Join(supertypes, ", "))
+		addAndroidProps(&f, name, annotations, strings.Join(supertypeNames(supertypes), ", "))
 		if sf := detectRoomStorage(name, annotations, w.relFile, int(node.StartPosition().Row)+1, w.dir); sf != nil {
 			w.out = append(w.out, *sf)
 		}
@@ -888,7 +888,7 @@ func (w *astWalker) handleObjectDeclaration(node *sitter.Node) {
 		annotations = append(annotations, split.names...)
 	}
 
-	supertypes := supertypeNamesFromDelegationSpecifiers(node, w.src)
+	supertypes := supertypesFromDelegationSpecifiers(node, w.src)
 	exported := !privateOrInternalRe.MatchString(modifierText)
 
 	f := facts.Fact{
@@ -910,7 +910,7 @@ func (w *astWalker) handleObjectDeclaration(node *sitter.Node) {
 	if doc := kotlinDoc(node, w.src); doc != "" {
 		facts.SetDoc(&f, doc)
 	}
-	for _, st := range supertypes {
+	for _, st := range supertypeNames(supertypes) {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImplements, Target: st})
 	}
 	if cands := w.superCandidates(supertypes); len(cands) > 0 {
@@ -918,7 +918,7 @@ func (w *astWalker) handleObjectDeclaration(node *sitter.Node) {
 	}
 	w.addDIContainerProps(&f, annotations)
 	if w.isAndroid {
-		addAndroidProps(&f, name, annotations, strings.Join(supertypes, ", "))
+		addAndroidProps(&f, name, annotations, strings.Join(supertypeNames(supertypes), ", "))
 	}
 
 	w.out = append(w.out, f)
@@ -1319,8 +1319,16 @@ func (w *astWalker) handleTypeAlias(node *sitter.Node) {
 			{Kind: facts.RelDeclares, Target: w.dir},
 		},
 	})
+	f := &w.out[len(w.out)-1]
 	if doc := kotlinDoc(node, w.src); doc != "" {
-		facts.SetDoc(&w.out[len(w.out)-1], doc)
+		facts.SetDoc(f, doc)
+	}
+	if ut := namedType(firstTypeChild(node)); ut != nil {
+		if segs := kotlinTypeSegments(ut, w.src); len(segs) > 0 {
+			if cands := w.superCandidates([][]string{segs}); len(cands) > 0 {
+				f.SetProp(propAliasOf, cands[0])
+			}
+		}
 	}
 }
 
@@ -1352,9 +1360,10 @@ func (w *astWalker) handleClassParameters(pc *sitter.Node, classInjected bool) {
 		}
 		// Resolve the parameter type. `type` is inlined (supertype rule), so
 		// look for one of its concrete child kinds.
-		typeName := lastTypeIdentifier(firstTypeChild(cp), w.src)
-		if paramInjected && typeName != "" {
-			w.relate(owner, facts.RelInjects, typeName)
+		if paramInjected {
+			for _, name := range w.injectedTypes(firstTypeChild(cp)) {
+				w.relate(owner, facts.RelInjects, name)
+			}
 		}
 		// Walk default expression (anything after `=`) for constructor calls.
 		w.walkForCalls(cp)
@@ -1895,8 +1904,9 @@ func isCapitalized(s string) bool {
 	return unicode.IsUpper(r)
 }
 
-// supertypeNamesFromDelegationSpecifiers walks the delegation_specifiers child
-// of a class/object declaration and returns the simple type name of each.
+// supertypesFromDelegationSpecifiers reads the supertypes a class or object
+// declaration writes, each as the segments of its path: `Base<D>()` is [Base],
+// `Outer.Inner<D>` is [Outer Inner]. A function type has no name and is left out.
 //
 // Grammar:
 //
@@ -1907,34 +1917,38 @@ func isCapitalized(s string) bool {
 // Because `type` is declared as a tree-sitter supertype rule, it gets inlined:
 // instead of a literal `type` node we see one of its choices (most commonly
 // `user_type`) directly under the parent.
-func supertypeNamesFromDelegationSpecifiers(decl *sitter.Node, src []byte) []string {
+func supertypesFromDelegationSpecifiers(decl *sitter.Node, src []byte) [][]string {
 	ds := findChildByKind(decl, "delegation_specifiers")
 	if ds == nil {
 		return nil
 	}
-	var names []string
+	var out [][]string
 	for i := uint(0); i < uint(ds.ChildCount()); i++ {
 		spec := ds.Child(i)
 		if kindOf(spec) != "delegation_specifier" {
 			continue
 		}
-		var typeNode *sitter.Node
-		for j := uint(0); j < uint(spec.ChildCount()); j++ {
-			c := spec.Child(j)
-			switch kindOf(c) {
-			case "constructor_invocation", "explicit_delegation":
-				// Both contain a `type` (inlined as user_type/nullable_type/etc.)
-				typeNode = firstTypeChild(c)
-			case "user_type", "nullable_type", "non_nullable_type", "function_type", "parenthesized_type":
-				typeNode = c
-			}
-			if typeNode != nil {
-				break
+		typ := firstTypeChild(spec)
+		if typ == nil {
+			typ = firstTypeChild(findChildByKind(spec, "constructor_invocation"))
+		}
+		if typ == nil {
+			typ = firstTypeChild(findChildByKind(spec, "explicit_delegation"))
+		}
+		if ut := namedType(typ); ut != nil {
+			if segs := kotlinTypeSegments(ut, src); len(segs) > 0 {
+				out = append(out, segs)
 			}
 		}
-		if name := lastTypeIdentifier(typeNode, src); name != "" {
-			names = append(names, name)
-		}
+	}
+	return out
+}
+
+// supertypeNames returns the simple names of the supertypes.
+func supertypeNames(supertypes [][]string) []string {
+	names := make([]string, 0, len(supertypes))
+	for _, segs := range supertypes {
+		names = append(names, segs[len(segs)-1])
 	}
 	return names
 }
@@ -1955,64 +1969,66 @@ func firstTypeChild(parent *sitter.Node) *sitter.Node {
 	return nil
 }
 
-// lastTypeIdentifier returns the simple (rightmost) identifier of a type node,
-// stripping generic arguments. For `com.example.Foo<Bar>` it returns "Foo".
-// Accepts user_type / nullable_type / non_nullable_type / etc. (the inlined
-// children of the grammar's `type` supertype).
+// namedType unwraps `T?`, `(T)` and `T & Any` to the user_type they hold; nil for a
+// type without a name (a function type, `dynamic`).
+func namedType(typeNode *sitter.Node) *sitter.Node {
+	for typeNode != nil {
+		switch kindOf(typeNode) {
+		case "user_type":
+			return typeNode
+		case "nullable_type", "non_nullable_type", "parenthesized_type":
+			typeNode = firstTypeChild(typeNode)
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// lastTypeIdentifier returns the simple (rightmost) name of a type node: "Foo" for
+// `com.example.Foo<Bar>`. A user_type holds the segments of its path as identifiers,
+// with the annotations before them and each segment's type arguments beside it, so a
+// name inside the arguments is never the type's own.
 func lastTypeIdentifier(typeNode *sitter.Node, src []byte) string {
-	if typeNode == nil {
+	ut := namedType(typeNode)
+	if ut == nil {
 		return ""
 	}
-	ut := typeNode
-	// Unwrap nullable_type to its inner user_type.
-	if kindOf(ut) == "nullable_type" {
-		if inner := firstTypeChild(ut); inner != nil {
-			ut = inner
-		}
-	}
-	if kindOf(ut) != "user_type" {
-		// Fall back to text parsing for function/parenthesized/non_nullable types.
-		t := nodeText(ut, src)
-		if i := strings.IndexAny(t, "<?"); i >= 0 {
-			t = t[:i]
-		}
-		if i := strings.LastIndex(t, "."); i >= 0 {
-			t = t[i+1:]
-		}
-		return strings.TrimSpace(t)
-	}
-	// user_type is `sep1(_simple_user_type, '.')` — its named children are
-	// hidden simple_user_type nodes (each containing an identifier and optional
-	// type_arguments). Take the last one.
-	var last *sitter.Node
-	for i := uint(0); i < uint(ut.ChildCount()); i++ {
-		c := ut.Child(i)
-		if c.IsNamed() {
-			last = c
-		}
-	}
-	if last == nil {
-		// User type with no named children: take its text.
-		t := nodeText(ut, src)
-		if i := strings.IndexAny(t, "<?"); i >= 0 {
-			t = t[:i]
-		}
-		if i := strings.LastIndex(t, "."); i >= 0 {
-			t = t[i+1:]
-		}
-		return strings.TrimSpace(t)
-	}
-	if id := findFirstIdentifier(last, src); id != nil {
+	if id := lastIdentifierChild(ut); id != nil {
 		return nodeText(id, src)
 	}
-	t := nodeText(last, src)
-	if i := strings.IndexAny(t, "<?"); i >= 0 {
-		t = t[:i]
+	return ""
+}
+
+// kotlinInjectedContainers are the types a dependency injection framework fills with
+// instances of their last type argument.
+var kotlinInjectedContainers = map[string]bool{
+	"Provider": true, "Lazy": true, "Optional": true, "MembersInjector": true, "Producer": true,
+	"Set": true, "List": true, "Collection": true, "Iterable": true, "Map": true, "Function0": true,
+}
+
+// injectedTypes returns the names of the types a class is given through a declared
+// type: the type itself, or what a container of the framework holds, or, of a generic
+// type imported from a library (`DataStore<Settings>`), both, since the library hands
+// over instances of its argument.
+func (w *astWalker) injectedTypes(typeNode *sitter.Node) []string {
+	ut := namedType(typeNode)
+	name := lastTypeIdentifier(ut, w.src)
+	if name == "" {
+		return nil
 	}
-	if i := strings.LastIndex(t, "."); i >= 0 {
-		t = t[i+1:]
+	var held []string
+	if proj := lastNamedChild(findChildByKind(ut, "type_arguments")); proj != nil {
+		held = w.injectedTypes(firstTypeChild(proj))
 	}
-	return strings.TrimSpace(t)
+	_, library := w.extImports[kotlinTypeSegments(ut, w.src)[0]]
+	switch {
+	case len(held) > 0 && kotlinInjectedContainers[name]:
+		return held
+	case library:
+		return append([]string{name}, held...)
+	}
+	return []string{name}
 }
 
 // annotationNames extracts the annotation simple-names from a `modifiers` node.

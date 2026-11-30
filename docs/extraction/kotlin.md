@@ -12,6 +12,7 @@ Fixture: [`kotlin_sample`](../../internal/engine/testdata/repos/kotlin_sample/)
 |---|---|---|
 | a Gradle module / source directory | one module with `module_role` | `module` |
 | `class`, `interface`, `object` | a symbol with `symbol_kind` | `symbol` |
+| `: Base<T>()`, `: Listener<T>`, `by` delegation | an `implements` edge to the type, never to its type argument | `symbol` |
 | `data class` | `data_class=true` | props |
 | `override fun` | `override=true` | props |
 | a function that calls itself | `recursive_self=true` | props |
@@ -20,6 +21,24 @@ Fixture: [`kotlin_sample`](../../internal/engine/testdata/repos/kotlin_sample/)
 | a `@Query`/`@Insert` DAO method | `io_direct=true`, `performs_io=true` | props |
 | `@Module` / `@Component` / `@Binds` (Dagger, Hilt) | `di_module`, `di_component`, `di_provider` | props |
 | `@HiltViewModel`, repositories, … | `android_component=…`, `framework=android` | props |
+
+## Supertypes
+
+```kotlin
+class Screen : Base<State>(), Holder.Listener<State>      // implements Base and Holder.Listener
+class Cached(inner: Store<State>) : Store<State> by inner  // implements Store
+```
+
+A supertype is the type written: annotations before it and type arguments after it are
+read as uses of their own types. A nested type is looked up inside the type its path
+starts with, and a supertype written by a `typealias` is the type the alias stands for. A
+function type has no name and draws no edge. A path that starts with a package
+(`com.acme.Base`) keeps its simple name and is not bound.
+
+The declared type of a property, a parameter or a return follows the same rule: a
+`List<Item>` is not an `Item`. What a class is injected with is the exception: a
+`Provider`, a `Lazy` or a multibound collection hands over what it holds, and a library's
+generic type (`DataStore<Settings>`) hands over both.
 
 ## Retrofit — the client half of a mobile-to-backend edge
 
