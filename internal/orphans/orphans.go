@@ -2103,7 +2103,8 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 				{refSources.sources(cand), refSources.add, false},
 				{refSources.testSources(cand), refSources.addTest, true},
 			} {
-				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[cand] && !(o.Exported && o.Published) {
+				publishedAPI := o.Exported && o.Published
+				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[cand] && !publishedAPI {
 					continue
 				}
 				for _, src := range side.srcs {
