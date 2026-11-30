@@ -4389,8 +4389,7 @@ import (
 // v794: C/C++: a fact name is split at the end of its directory, dots in the directory's
 // name included. A function whose preprocessor conditionals break the parse is read from
 // its own text, and the rest of its file without it. A file-scope macro's expansion does
-// not reference what its string literals say or the data members it names. A .h its
-// directory leaves as C is read as C++ when its content is.
+// not reference what its string literals say or the data members it names.
 const cacheVersion = "v794"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
