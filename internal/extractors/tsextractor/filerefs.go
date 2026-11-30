@@ -184,13 +184,14 @@ func (r *fileRefs) bindImport(child *sitter.Node) {
 		case "identifier": // default import: `import Foo from './x'`
 			local := nodeText(c, r.src)
 			r.bind(local, moduleDir, local)
-			// A default import IS a use of the module's default export, whose
-			// symbol is named by fileSymbolName (an anonymous
-			// `export default connect(...)(X)` in a folder index becomes
-			// "<Folder>Index" — unmatchable by the local name). Record it so the
-			// wrapper symbol is not falsely reported dead.
-			if indexPath != "" {
-				r.defaultRefs = append(r.defaultRefs, moduleDir+"."+fileSymbolName(indexPath))
+			file := r.defaultFile(child, indexPath)
+			r.bindDefault(local, file)
+			// A default import IS a use of the module's default export, whatever
+			// the local name: an anonymous `export default connect(...)(X)` in a
+			// folder index is "<Folder>Index". Record it so the wrapper symbol is
+			// not falsely reported dead.
+			if file != "" {
+				r.defaultRefs = append(r.defaultRefs, r.ctx.files.defaultUse(file))
 			}
 		case "namespace_import": // `import * as ns from './x'`
 			if id := findChildByKind(r.kinds, c, "identifier"); id != nil {
@@ -200,12 +201,27 @@ func (r *fileRefs) bindImport(child *sitter.Node) {
 				}
 			}
 		case "named_imports":
-			r.bindNamedImports(c, moduleDir)
+			r.bindNamedImports(c, moduleDir, r.defaultFile(child, indexPath))
 		}
 	}
 }
 
-func (r *fileRefs) bindNamedImports(named *sitter.Node, moduleDir string) {
+// bindDefault binds a local name to what file default-exports, when that was read.
+func (r *fileRefs) bindDefault(local, file string) {
+	if t, ok := r.ctx.files.defaultImport(file, local); ok {
+		r.internal[local] = t
+	}
+}
+
+// defaultFile is the file a statement's module names, for what it default-exports.
+func (r *fileRefs) defaultFile(stmt *sitter.Node, indexPath string) string {
+	if source := findChildByKind(r.kinds, stmt, "string"); indexPath == "" && source != nil {
+		return r.ctx.files.moduleFileOf(strings.Trim(nodeText(source, r.src), `"'`), r.ctx.relFile, r.aliases)
+	}
+	return indexPath
+}
+
+func (r *fileRefs) bindNamedImports(named *sitter.Node, moduleDir, file string) {
 	for k := range named.ChildCount() {
 		spec := named.Child(k)
 		if kindOf(r.kinds, spec) != "import_specifier" {
@@ -221,6 +237,9 @@ func (r *fileRefs) bindNamedImports(named *sitter.Node, moduleDir string) {
 			local = nodeText(a, r.src)
 		}
 		r.bind(local, moduleDir, exportName)
+		if exportName == "default" {
+			r.bindDefault(local, file)
+		}
 	}
 }
 
@@ -236,6 +255,7 @@ func (r *fileRefs) bindReexport(child *sitter.Node) {
 	if clause == nil {
 		return
 	}
+	file := r.defaultFile(child, indexPath)
 	for k := range clause.ChildCount() {
 		spec := clause.Child(k)
 		if kindOf(r.kinds, spec) != "export_specifier" {
@@ -246,10 +266,10 @@ func (r *fileRefs) bindReexport(child *sitter.Node) {
 			continue
 		}
 		// `export { default as X } from './y'` re-exports y's default; the
-		// literal name "default" matches no symbol, so resolve it to y's
-		// default-export name (fileSymbolName) instead.
-		if name := nodeText(nameNode, r.src); name == "default" && indexPath != "" {
-			r.reexports = append(r.reexports, moduleDir+"."+fileSymbolName(indexPath))
+		// literal name "default" matches no symbol, so resolve it to what y
+		// default-exports instead.
+		if name := nodeText(nameNode, r.src); name == "default" && file != "" {
+			r.reexports = append(r.reexports, r.ctx.files.defaultUse(file))
 		} else {
 			r.reexports = append(r.reexports, moduleDir+"."+name)
 		}
@@ -264,6 +284,11 @@ func (r *fileRefs) bindRequires(child *sitter.Node) {
 			continue
 		}
 		val := d.ChildByFieldName("value")
+		ofDefault := false // `require('./y').default`
+		if val != nil && kindOf(r.kinds, val) == "member_expression" && nodeText(val.ChildByFieldName("property"), r.src) == "default" {
+			ofDefault = true
+			val = val.ChildByFieldName("object")
+		}
 		if val == nil || kindOf(r.kinds, val) != "call_expression" {
 			continue
 		}
@@ -271,10 +296,12 @@ func (r *fileRefs) bindRequires(child *sitter.Node) {
 		if fn == nil || nodeText(fn, r.src) != "require" {
 			continue
 		}
-		moduleDir, _, ok := r.resolveModule(findChildByKind(r.kinds, val.ChildByFieldName("arguments"), "string"))
+		args := val.ChildByFieldName("arguments")
+		moduleDir, indexPath, ok := r.resolveModule(findChildByKind(r.kinds, args, "string"))
 		if !ok {
 			continue
 		}
+		file := r.defaultFile(args, indexPath)
 		nameNode := d.ChildByFieldName("name")
 		if nameNode == nil {
 			continue
@@ -283,11 +310,23 @@ func (r *fileRefs) bindRequires(child *sitter.Node) {
 		case "identifier":
 			local := nodeText(nameNode, r.src)
 			r.bind(local, moduleDir, local)
+			if ofDefault {
+				r.bindDefault(local, file)
+			}
 		case "object_pattern":
+			if ofDefault {
+				continue
+			}
 			for k := range nameNode.ChildCount() {
-				if p := nameNode.Child(k); kindOf(r.kinds, p) == "shorthand_property_identifier_pattern" {
+				p := nameNode.Child(k)
+				switch kindOf(r.kinds, p) {
+				case "shorthand_property_identifier_pattern":
 					nm := nodeText(p, r.src)
 					r.bind(nm, moduleDir, nm)
+				case "pair_pattern": // `{ default: X }`
+					if v := p.ChildByFieldName("value"); kindOf(r.kinds, v) == "identifier" && nodeText(p.ChildByFieldName("key"), r.src) == "default" {
+						r.bindDefault(nodeText(v, r.src), file)
+					}
 				}
 			}
 		}
@@ -345,11 +384,18 @@ func (r *fileRefs) walk(n *sitter.Node) {
 	}
 }
 
-// memberRef records `ns.foo` and `Foo.bar` on an imported name, and reports whether
-// the member expression is fully handled (a namespace member).
+// memberRef records `ns.foo` and `Foo.bar` on an imported name, and the default of a
+// module the code loads where it is written, and reports whether the member expression
+// is fully handled (a namespace member).
 func (r *fileRefs) memberRef(n *sitter.Node) bool {
 	obj := n.ChildByFieldName("object")
 	prop := n.ChildByFieldName("property")
+	if prop != nil && nodeText(prop, r.src) == "default" {
+		if t, ok := r.ctx.files.defaultImport(r.moduleOf(obj), ""); ok {
+			r.add(t)
+			return true
+		}
+	}
 	if obj == nil || kindOf(r.kinds, obj) != "identifier" {
 		return false
 	}
@@ -362,6 +408,21 @@ func (r *fileRefs) memberRef(n *sitter.Node) bool {
 		r.add(t) // Foo.bar on imported Foo marks Foo used
 	}
 	return false
+}
+
+// moduleOf is the file of the module an expression holds: a namespace import, a local
+// bound to a loaded module, or the load itself.
+func (r *fileRefs) moduleOf(obj *sitter.Node) string {
+	if kindOf(r.kinds, obj) == "identifier" {
+		if file := r.ctx.bound.loaded(obj); file != "" {
+			return file
+		}
+		return r.nsFiles[nodeText(obj, r.src)]
+	}
+	if spec, _ := loadedModule(r.kinds, obj, r.src); spec != "" {
+		return r.ctx.files.moduleFileOf(spec, r.ctx.relFile, r.aliases)
+	}
+	return ""
 }
 
 // A bare callee and identifier arguments are USE positions (never

@@ -4390,7 +4390,10 @@ import (
 // name included. A function whose preprocessor conditionals break the parse is read from
 // its own text, and the rest of its file without it. A file-scope macro's expansion does
 // not reference what its string literals say or the data members it names.
-const cacheVersion = "v794"
+// v795: TS/JS: a default import binds to what its module default-exports, whatever the
+// import calls it, through re-exports, and the members of an instance one to its class; a
+// type implemented under an imported alias is the declaration.
+const cacheVersion = "v795"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

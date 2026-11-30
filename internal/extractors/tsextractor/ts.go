@@ -429,7 +429,7 @@ func newFileCtx(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile 
 		memberRoots:  roots,
 		bound:        newLocalNames(kinds, root, src, relFile, aliases, rc.files, roots, values),
 		returnTypes:  fileReturnTypes(kinds, root, src, dir, importMap),
-		imports:      buildEmberImportBindings(kinds, root, src, relFile, aliases),
+		imports:      buildEmberImportBindings(kinds, root, src, relFile, aliases, rc.files),
 		ioBindings:   buildIOImportBindings(kinds, root, src),
 		knownFiles:   rc.knownFiles,
 		files:        rc.files,
@@ -496,14 +496,14 @@ func (e *TSExtractor) frameworkPasses(kinds *tsutil.KindTable, root *sitter.Node
 		// Ember: classify component/service/model classes, attach strict-mode
 		// template references, record @service injections for the ember-resolver
 		// binder, and emit the router map's page routes.
-		result = emberEnrich(kinds, result, root, src, relFile, aliases, emberSegments)
+		result = emberEnrich(kinds, result, root, src, relFile, aliases, ctx.files, emberSegments)
 	}
 	if ctx.isReactNav && !facts.IsTestPath(relFile) {
-		result = append(result, extractReactNavScreens(kinds, root, src, relFile, aliases)...)
+		result = append(result, extractReactNavScreens(kinds, root, src, relFile, aliases, ctx.files)...)
 		result = attachReactNavLinks(kinds, result, root, src, relFile)
 	}
 	if !facts.IsTestPath(relFile) {
-		result = append(result, extractReactRouterRoutes(kinds, root, src, relFile, aliases)...)
+		result = append(result, extractReactRouterRoutes(kinds, root, src, relFile, aliases, ctx.files)...)
 	}
 	if ctx.isEmber {
 		result = append(result, emberRouteFacts(kinds, root, src, relFile)...)
@@ -547,7 +547,7 @@ func (e *TSExtractor) frameworkPasses(kinds *tsutil.KindTable, root *sitter.Node
 	}
 
 	if ctx.isVue || ctx.isNuxt {
-		result = append(result, vueRouterFacts(kinds, root, src, relFile, aliases)...)
+		result = append(result, vueRouterFacts(kinds, root, src, relFile, aliases, ctx.files)...)
 	}
 	// Nuxt accepts render-function pages in addition to .vue SFCs. Vue pages take
 	// the early SFC return above and are emitted by extractVueSFC; emit the other
@@ -574,7 +574,7 @@ func emberRouteFacts(kinds *tsutil.KindTable, root *sitter.Node, src []byte, rel
 	return result
 }
 
-func vueRouterFacts(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias) []facts.Fact {
+func vueRouterFacts(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex) []facts.Fact {
 	if !containsCreateRouterCall(kinds, root, src) {
 		return nil
 	}
@@ -590,7 +590,7 @@ func vueRouterFacts(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relF
 			"framework": "vue",
 		},
 	}
-	return append([]facts.Fact{config}, extractVueRouterRoutes(kinds, root, src, relFile, aliases)...)
+	return append([]facts.Fact{config}, extractVueRouterRoutes(kinds, root, src, relFile, aliases, files)...)
 }
 
 func (e *TSExtractor) extractImports(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, isSvelteKit bool, files *tsFileIndex) []facts.Fact {
@@ -895,7 +895,7 @@ func (e *TSExtractor) classSymbol(kinds *tsutil.KindTable, node, classBody *sitt
 	if doc := tsDoc(kinds, node, src); doc != "" {
 		facts.SetDoc(&f, doc)
 	}
-	f.Relations = append(f.Relations, implementsRelations(kinds, node, src)...)
+	f.Relations = append(f.Relations, implementsRelations(kinds, node, ctx)...)
 	classifySymbol(kinds, &f, symbolName, classBody, ctx, facts.SymbolClass)
 	if names := classDecoratorNames(kinds, node, src); names != "" {
 		f.SetProp("decorators", names)
@@ -903,13 +903,23 @@ func (e *TSExtractor) classSymbol(kinds *tsutil.KindTable, node, classBody *sitt
 	return f
 }
 
+// baseName is how a base a class names is recorded: as the source writes it, unless the
+// name is the file's own for a declaration of this repository (`import Other from
+// './w'`), which the bare name would not find.
+func (c *extractCtx) baseName(name string) string {
+	if t := c.values[name]; t != "" && lastDotSeg(t) != name {
+		return t
+	}
+	return name
+}
+
 // implementsRelations reads the implements clause, nested under class_heritage.
-func implementsRelations(kinds *tsutil.KindTable, node *sitter.Node, src []byte) []facts.Relation {
+func implementsRelations(kinds *tsutil.KindTable, node *sitter.Node, ctx *extractCtx) []facts.Relation {
 	var out []facts.Relation
 	for _, heritage := range childrenOfKind(kinds, node, "class_heritage") {
 		for _, clause := range childrenOfKind(kinds, heritage, "implements_clause") {
 			for _, t := range childrenOfKind(kinds, clause, "type_identifier") {
-				out = append(out, facts.Relation{Kind: facts.RelImplements, Target: nodeText(t, src)})
+				out = append(out, facts.Relation{Kind: facts.RelImplements, Target: ctx.baseName(nodeText(t, ctx.src))})
 			}
 		}
 	}
@@ -2711,10 +2721,9 @@ func resolveModuleFile(resolved string, knownFiles map[string]bool) (indexPath, 
 //
 // The second map holds the local names bound from a module of this repository (a
 // relative, aliased or baseUrl path) rather than from a package, each qualified:
-// the ones whose members can name this repository's symbols. A default import is
-// qualified by its local name, the name a default-exported declaration nearly
-// always carries; it is left out of the import map, where it would change what a
-// bare call to it resolves to.
+// the ones whose members can name this repository's symbols. A default import of an
+// instance is its class there, whose members its own are. A default import is
+// the symbol its module default-exports (defaultexport.go), whatever it is bound as.
 func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex) (map[string]string, map[string]string) {
 	fileDir := factpath.Dir(relFile)
 	m := make(map[string]string)
@@ -2741,15 +2750,19 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 			qualifier = resolved
 		}
 		fromRepo := !isExternal
+		file := "" // the module's, for what it default-exports
 		if isExternal {
 			// A framework alias or a baseUrl path is a file of this repository that
 			// resolveImportPath could not see; anything else is a package.
-			if file, ok := files.resolve(importPath, relFile); ok {
-				qualifier = factpath.Dir(file)
+			if found, ok := files.resolve(importPath, relFile); ok {
+				qualifier = factpath.Dir(found)
+				file = found
 				fromRepo = true
 			} else {
 				qualifier = importPath
 			}
+		} else {
+			file, _, _ = resolveReexportSource(resolved, files.knownFiles())
 		}
 
 		clause := findChildByKind(kinds, child, "import_clause")
@@ -2758,16 +2771,19 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 		}
 		if def := findChildByKind(kinds, clause, "identifier"); def != nil && fromRepo {
 			local := nodeText(def, src)
-			internal[local] = qualifier + "." + local
-			// A default import is bound under its local name in the module it comes
-			// from. The exported declaration is not looked up, so this is right
-			// where the import keeps the declaration's name (`import callApi from
-			// './callApi'`), which is the convention, and names nothing otherwise.
-			// Unbound, a call to it fell through to "a function of this directory",
-			// which is right only when the two files are siblings: across
-			// directories the edge named a symbol that does not exist.
+			// Where what the module default-exports was not read, its local name in the
+			// module stands for it. Unbound, a call to it would fall through to "a
+			// function of this directory", a symbol that does not exist.
+			target, ok := files.defaultImport(file, local)
+			if !ok {
+				target = qualifier + "." + local
+			}
+			internal[local] = target
+			if class := files.defaultClass(file); class != "" {
+				internal[local] = class
+			}
 			if _, bound := m[local]; !bound {
-				m[local] = qualifier + "." + local
+				m[local] = target
 			}
 		}
 		// `import * as api from '$lib/api'`: a member of the namespace is the module's
@@ -2797,8 +2813,16 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 				local = nodeText(aliasNode, src)
 			}
 			m[local] = qualifier + "." + exportName
+			if exportName == "default" {
+				if t, ok := files.defaultImport(file, local); ok {
+					m[local] = t
+				}
+			}
 			if fromRepo {
 				internal[local] = m[local]
+				if class := files.defaultClass(file); class != "" && exportName == "default" {
+					internal[local] = class
+				}
 			}
 		}
 	}
@@ -2937,6 +2961,7 @@ func (e *TSExtractor) ExtractTestRefs(ctx context.Context, repoPath string, file
 	index.probe = plugin.DiskProber(ctx)
 	read := cachedSourceReader(repoPath)
 	stars := newStarExports(prodTS, read, known, packageModules(aliasRoots, known))
+	index.defaults = stars.readDefaults(ctx, prodTS)
 	barrels := stars.barrels(prodTS)
 	index.passedOn = stars.passedOn(barrels)
 

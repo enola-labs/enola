@@ -26,8 +26,8 @@ import (
 // variables only those that stay symbols count (see withoutPlainVariables).
 func moduleValues(kinds *tsutil.KindTable, root *sitter.Node, src []byte, dir string, importMap, internal map[string]string) map[string]string {
 	out := map[string]string{}
-	for local, target := range internal {
-		if importMap[local] == target {
+	for local := range internal {
+		if target := importMap[local]; target != "" {
 			out[local] = target
 		}
 	}

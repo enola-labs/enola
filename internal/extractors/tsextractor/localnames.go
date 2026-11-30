@@ -50,8 +50,8 @@ type localNames struct {
 
 // localBinding is one binding of a name: the bytes it covers, the symbol it stands
 // for if it stands for one, and the name's previous binding (-1 for none). A name bound
-// to a whole loaded module stands for none, and keeps the directory that names the
-// module's symbols, to read members off.
+// to a whole loaded module stands for none, and keeps the module's file, to read members
+// off.
 type localBinding struct {
 	start, end uint
 	target     string
@@ -108,6 +108,18 @@ func (l *localNames) member(n *sitter.Node) string {
 	l.build()
 	if i := l.innermost(l.src[n.StartByte():n.EndByte()], n.StartByte()); i >= 0 {
 		return l.bindings[i].member
+	}
+	return ""
+}
+
+// loaded returns the file of the module a local is bound to, "" when it is none.
+func (l *localNames) loaded(n *sitter.Node) string {
+	if l == nil {
+		return ""
+	}
+	l.build()
+	if i := l.innermost(l.src[n.StartByte():n.EndByte()], n.StartByte()); i >= 0 {
+		return l.bindings[i].module
 	}
 	return ""
 }
@@ -378,17 +390,17 @@ func (l *localNames) bound(name, value *sitter.Node, over span) {
 		return
 	}
 	if spec, require := loadedModule(l.kinds, value, l.src); spec != "" {
-		dir := l.loads(spec)
+		file := l.loads(spec)
 		switch {
-		case dir == "":
+		case file == "":
 			l.pattern(name, over)
 		case kind == "object_pattern":
-			l.members(name, over, dir)
+			l.members(name, over, factpath.Dir(file), file)
 		case require:
 			// As a require at module scope is bound (fileRefs.bindRequires).
-			l.bind(name, over, localBinding{target: dir + "." + nodeText(name, l.src), module: dir})
+			l.bind(name, over, localBinding{target: factpath.Dir(file) + "." + nodeText(name, l.src), module: file})
 		default:
-			l.bind(name, over, localBinding{module: dir})
+			l.bind(name, over, localBinding{module: file})
 		}
 		return
 	}
@@ -400,11 +412,11 @@ func (l *localNames) bound(name, value *sitter.Node, over span) {
 		obj := nodeText(value, l.src)
 		if i := l.innermost([]byte(obj), value.StartByte()); i >= 0 {
 			if m := l.bindings[i].module; m != "" {
-				l.members(name, over, m)
+				l.members(name, over, factpath.Dir(m), m)
 				return
 			}
 		} else if root, ok := l.roots[obj]; ok {
-			l.members(name, over, root)
+			l.members(name, over, root, "")
 			return
 		}
 	}
@@ -413,7 +425,7 @@ func (l *localNames) bound(name, value *sitter.Node, over span) {
 
 // loadedMember returns the symbol a member of a loaded module names, "" for any other
 // value: `(await import('./run')).run`, `require('./run').run`, and `mod.run` where mod
-// is bound to the module. The default export goes by the local name it is given.
+// is bound to the module. A default export that was not read goes by the local name.
 func (l *localNames) loadedMember(value *sitter.Node, local string) string {
 	if kindOf(l.kinds, value) != "member_expression" {
 		return ""
@@ -423,22 +435,25 @@ func (l *localNames) loadedMember(value *sitter.Node, local string) string {
 	if prop == nil {
 		return ""
 	}
-	var dir string
+	var file string
 	if kindOf(l.kinds, obj) == "identifier" {
 		if i := l.innermost([]byte(nodeText(obj, l.src)), obj.StartByte()); i >= 0 && l.bindings[i].module != "" {
-			dir = l.bindings[i].module
+			file = l.bindings[i].module
 		}
 	} else if spec, _ := loadedModule(l.kinds, obj, l.src); spec != "" {
-		dir = l.loads(spec)
+		file = l.loads(spec)
 	}
-	if dir == "" {
+	if file == "" {
 		return ""
 	}
 	member := nodeText(prop, l.src)
 	if member == "default" {
+		if t, ok := l.files.defaultImport(file, local); ok {
+			return t
+		}
 		member = local
 	}
-	return dir + "." + member
+	return factpath.Dir(file) + "." + member
 }
 
 // assigned reads `({ run } = await import('./run'))` on a variable a function declared
@@ -480,13 +495,13 @@ func (l *localNames) assigned(n *sitter.Node) {
 }
 
 // members binds what an object pattern takes off owner, a module or an object whose
-// members are symbols, each name to the member it is. A module's default export goes
-// by the local name, as a default import's does. A nested pattern or a rest names no
-// member.
-func (l *localNames) members(pattern *sitter.Node, over span, owner string) {
+// members are symbols, each name to the member it is. file is the module's, for what it
+// default-exports. A nested pattern or a rest names no member.
+func (l *localNames) members(pattern *sitter.Node, over span, owner, file string) {
 	for i := range pattern.NamedChildCount() {
 		p, _ := pattern.NamedChildAt(i)
 		local, key := &p, &p
+		target := ""
 		switch kindOf(l.kinds, &p) {
 		case "pair_pattern":
 			key, local = p.ChildByFieldName("key"), p.ChildByFieldName("value")
@@ -499,6 +514,7 @@ func (l *localNames) members(pattern *sitter.Node, over span, owner string) {
 			}
 			if nodeText(key, l.src) == "default" {
 				key = local
+				target, _ = l.files.defaultImport(file, nodeText(local, l.src))
 			}
 		case "object_assignment_pattern":
 			local = p.ChildByFieldName("left")
@@ -506,7 +522,10 @@ func (l *localNames) members(pattern *sitter.Node, over span, owner string) {
 		}
 		switch kindOf(l.kinds, local) {
 		case "identifier", "shorthand_property_identifier_pattern":
-			l.bind(local, over, localBinding{target: owner + "." + nodeText(key, l.src)})
+			if target == "" {
+				target = owner + "." + nodeText(key, l.src)
+			}
+			l.bind(local, over, localBinding{target: target})
 		default:
 			l.pattern(local, over)
 		}
@@ -534,16 +553,25 @@ func (l *localNames) thenBinding(call *sitter.Node) {
 	if !isFunctionValue(l.kinds, cb) {
 		return
 	}
-	params := cb.ChildByFieldName("parameters")
-	if params == nil || params.NamedChildCount() == 0 {
+	pattern := cb.ChildByFieldName("parameter") // `m => …`
+	if pattern == nil {
+		params := cb.ChildByFieldName("parameters")
+		if params == nil || params.NamedChildCount() == 0 {
+			return
+		}
+		pattern = params.NamedChild(0).ChildByFieldName("pattern")
+	}
+	kind := kindOf(l.kinds, pattern)
+	if kind != "object_pattern" && kind != "identifier" {
 		return
 	}
-	pattern := params.NamedChild(0).ChildByFieldName("pattern")
-	if kindOf(l.kinds, pattern) != "object_pattern" {
-		return
-	}
-	if dir := l.loads(spec); dir != "" {
-		l.members(pattern, spanOf(cb), dir)
+	file := l.loads(spec)
+	switch {
+	case file == "":
+	case kind == "identifier": // `.then((m) => m.default)`
+		l.bind(pattern, spanOf(cb), localBinding{module: file})
+	default:
+		l.members(pattern, spanOf(cb), factpath.Dir(file), file)
 	}
 }
 
@@ -586,20 +614,10 @@ func loadedModule(kinds *tsutil.KindTable, value *sitter.Node, src []byte) (spec
 	return strings.Trim(nodeText(arg, src), "\"'`"), require
 }
 
-// loads returns the directory that names the symbols of the module spec names, or ""
-// when spec names no file of this repository.
+// loads returns the file of the module spec names, or "" when spec names no file of
+// this repository.
 func (l *localNames) loads(spec string) string {
-	resolved, external := resolveImportPath(spec, l.dir, l.aliases)
-	if !external {
-		if _, dir, ok := resolveReexportSource(resolved, l.files.knownFiles()); ok {
-			return dir
-		}
-		return ""
-	}
-	if f, ok := l.files.resolve(spec, l.relFile); ok {
-		return factpath.Dir(f)
-	}
-	return ""
+	return l.files.moduleFileOf(spec, l.relFile, l.aliases)
 }
 
 // allLoaded binds `const [{ a }, { b }] = await Promise.all([import('./a'), import('./b')])`,

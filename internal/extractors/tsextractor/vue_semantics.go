@@ -251,7 +251,7 @@ func vueTopLevelKeys(shape string) []string {
 }
 
 // extractVueRouterRoutes reads literal Vue Router route records from createRouter.
-func extractVueRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias) []facts.Fact {
+func extractVueRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex) []facts.Fact {
 	arrays := make(map[string]*sitter.Node)
 	var indexArrays func(*sitter.Node)
 	indexArrays = func(n *sitter.Node) {
@@ -269,7 +269,7 @@ func extractVueRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []by
 		}
 	}
 	indexArrays(root)
-	bindings := buildVueImportBindings(kinds, root, src, relFile, aliases, nil)
+	bindings := buildVueImportBindings(kinds, root, src, relFile, aliases, files)
 	var out []facts.Fact
 	seen := make(map[string]bool)
 	var walkArray func(*sitter.Node, string)
@@ -288,7 +288,7 @@ func extractVueRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []by
 			}
 			fragment := strings.Trim(nodeText(pathNode, src), `"'`)
 			full := facts.JoinRoutePath(parent, fragment)
-			component := vueRouterComponentTarget(kinds, vueObjectValue(kinds, obj, src, "component"), src, relFile, aliases, bindings)
+			component := vueRouterComponentTarget(kinds, vueObjectValue(kinds, obj, src, "component"), src, relFile, aliases, files, bindings)
 			children := vueObjectValue(kinds, obj, src, "children")
 			if children != nil && (kindOf(kinds, children) == "identifier" || kindOf(kinds, children) == "shorthand_property_identifier") {
 				children = arrays[nodeText(children, src)]
@@ -350,7 +350,7 @@ func vueObjectValue(kinds *tsutil.KindTable, obj *sitter.Node, src []byte, key s
 	return nil
 }
 
-func vueRouterComponentTarget(kinds *tsutil.KindTable, value *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, bindings emberImportBindings) string {
+func vueRouterComponentTarget(kinds *tsutil.KindTable, value *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex, bindings emberImportBindings) string {
 	if value == nil {
 		return ""
 	}
@@ -383,6 +383,9 @@ func vueRouterComponentTarget(kinds *tsutil.KindTable, value *sitter.Node, src [
 	resolved, external := resolveImportPath(importPath, factpath.Dir(relFile), aliases)
 	if external {
 		return ""
+	}
+	if t, ok := files.defaultImport(files.moduleFileOf(importPath, relFile, aliases), ""); ok {
+		return t
 	}
 	return factpath.Dir(resolved) + "." + fileSymbolName(resolved)
 }

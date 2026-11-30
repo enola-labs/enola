@@ -89,6 +89,35 @@ source may be a relative path, a workspace package or a tsconfig path; a re-expo
 an external package stays as written. A name two sources declare differently moves for
 neither.
 
+## Default imports
+
+A default import takes whatever name the importer chooses, so it binds to what the
+module default-exports and not to its local name:
+
+| The module writes | `import Other from './w'` names |
+|---|---|
+| `export default function widget`, `class Widget`, `interface Widget` | `widget`, `Widget` |
+| `export default widget`, `export { widget as default }` of a declaration or an import | `widget`, where it is declared |
+| `export { default } from './v'`, `export { v as default } from './v'` | what `./v` exports, through any number of modules |
+| an unnamed function or class, a `.vue` or `.svelte` component | the symbol named after the file |
+| a call, `export default connect(...)(View)` | the symbol named after the file |
+| an object, a construction, any other expression | its local name in the module, which usually names nothing |
+
+A value made from a declaration of the module, by a call or a construction, stands for it
+when the import is called by the declaration's name: `import View` names `View` above, and
+`import Svc` names the class where the module has `const svc = new Svc(); export default
+svc`. A member called on an imported instance (`svc.run()`) is the class's, whatever the
+import is called.
+
+The same holds for `import { default as Other }`, `export { default as Other } from`,
+`ns.default` of a namespace import, and the default of a module loaded where it is used
+(`(await import('./w')).default`, `.then((m) => m.default)`, `require('./w').default`,
+`{ default: Other }`). A class that implements an imported type under another name
+implements the declaration.
+
+`module.exports = widget` is not read: a module that exports nothing as ES modules do
+keeps the import's local name.
+
 ## Routes — NestJS controller prefixes
 
 ```ts

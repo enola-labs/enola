@@ -12,8 +12,8 @@ import (
 var (
 	barrelExportFromRe = regexp.MustCompile(`export\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
 	barrelExportRe     = regexp.MustCompile(`export\s*(?:type\s*)?\{([^}]*)\}\s*;?\s*(?:\n|$)`)
-	barrelDefaultImpRe = regexp.MustCompile(`import\s+(` + jsIdent + `)\s+from\s*['"]([^'"]+)['"]`)
-	barrelNamedImpRe   = regexp.MustCompile(`import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
+	barrelDefaultImpRe = regexp.MustCompile(`import\s+(?:type\s+)?(` + jsIdent + `)\s*(?:,\s*(?:\{[^}]*\}|\*\s*as\s+` + jsIdent + `)\s*)?\bfrom\s*['"]([^'"]+)['"]`)
+	barrelNamedImpRe   = regexp.MustCompile(`import\s*(?:type\s*)?(?:\s` + jsIdent + `\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
 	barrelStarRe       = regexp.MustCompile(`export\s*\*\s*from\s*['"]([^'"]+)['"]`)
 	barrelCommentRe    = regexp.MustCompile(`//[^\n]*|(?s:/\*.*?\*/)`)
 	// barrelDeclRe reads a top-level declaration: group 1 is its export keyword,
@@ -59,6 +59,9 @@ func (s *starExports) barrels(tsFiles []string) map[string]string {
 				continue
 			}
 			for name, e := range s.exportsOf(file) {
+				if name == "default" {
+					continue // no import names it: the importer says which (defaultImport)
+				}
 				key := folder + "." + name
 				if e.target == key || s.folderDeclares(folder, name) {
 					continue
@@ -71,6 +74,9 @@ func (s *starExports) barrels(tsFiles []string) map[string]string {
 			continue
 		}
 		for name, e := range s.exportsOf(file) {
+			if name == "default" {
+				continue
+			}
 			key := folder + "." + name
 			if e.target == key || (e.viaStar && (out[key] != "" || s.folderDeclares(folder, name))) {
 				continue
@@ -104,21 +110,26 @@ func resolveReexportSource(resolved string, known map[string]bool) (idx, dir str
 type starExport struct {
 	target, file string
 	viaStar      bool
+	class        string // of a default that is an instance
+	guess        bool   // the module it comes from declares no such name that was read
 }
 
 // starExports reads what modules export, following `export * from`, for the index
 // files a folder import goes through. It reads sources, not facts, so the test-ref
 // pass, which has no symbols, binds the same names the production pass does.
 type starExports struct {
-	read    func(string) []byte
-	known   map[string]bool
-	modules func(from, spec string) string // the file a package specifier names, "" for an external package
-	byDir   map[string][]string
-	memo    map[string]map[string]starExport
-	decls   map[string]map[string]bool
-	busy    map[string]bool
-	cutting int // counts the cycles cut; a module read across one is not memoised
-	steps   int // modules read; past maxStarSteps every result is memoised
+	read        func(string) []byte
+	known       map[string]bool
+	modules     func(from, spec string) string // the file a package specifier names, "" for an external package
+	byDir       map[string][]string
+	memo        map[string]map[string]starExport
+	decls       map[string]map[string]bool
+	busy        map[string]bool
+	own         map[string]ownDefault    // what each file default-exports itself
+	defaults    map[string]moduleDefault // what each file default-exports, "" for nothing
+	busyDefault map[string]bool
+	cutting     int // counts the cycles cut; a module read across one is not memoised
+	steps       int // modules read; past maxStarSteps every result is memoised
 }
 
 // packageModules resolves a package specifier as the import pass does, through the
@@ -141,7 +152,8 @@ const maxStarSteps = 100000
 
 func newStarExports(tsFiles []string, read func(string) []byte, known map[string]bool, modules func(from, spec string) string) *starExports {
 	s := &starExports{read: read, known: known, modules: modules, byDir: map[string][]string{},
-		memo: map[string]map[string]starExport{}, decls: map[string]map[string]bool{}, busy: map[string]bool{}}
+		memo: map[string]map[string]starExport{}, decls: map[string]map[string]bool{}, busy: map[string]bool{},
+		own: map[string]ownDefault{}, defaults: map[string]moduleDefault{}, busyDefault: map[string]bool{}}
 	for _, f := range tsFiles {
 		if !facts.IsTestPath(f) {
 			s.byDir[factpath.Dir(f)] = append(s.byDir[factpath.Dir(f)], f)
@@ -247,22 +259,13 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 			out[m[3]] = starExport{target: dir + "." + m[3], file: file}
 		}
 	}
-	named := func(source, name string) starExport {
-		if name == "default" {
-			return starExport{target: factpath.Dir(source) + "." + fileSymbolName(source), file: source}
-		}
-		if e, ok := s.exportsOf(source)[name]; ok {
-			return starExport{target: e.target, file: e.file}
-		}
-		return starExport{target: factpath.Dir(source) + "." + name, file: source}
-	}
 	for _, m := range barrelExportFromRe.FindAllStringSubmatch(src, -1) {
 		source := s.resolve(file, m[2])
 		if source == "" {
 			continue
 		}
 		for _, spec := range splitSpecifiers(m[1]) {
-			out[spec[1]] = named(source, spec[0])
+			out[spec[1]] = s.exported(source, spec[0])
 		}
 	}
 	var listed [][2]string // what the export lists name, the alias second
@@ -272,8 +275,8 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 	imported := s.importsOf(file, src, listed)
 	for _, spec := range listed {
 		if imp, ok := imported[spec[0]]; ok {
-			out[spec[1]] = named(imp[0], imp[1])
-		} else if declared[spec[0]] && spec[1] != "default" {
+			out[spec[1]] = s.exported(imp[0], imp[1])
+		} else if declared[spec[0]] {
 			out[spec[1]] = starExport{target: dir + "." + spec[0], file: file}
 		}
 	}
@@ -304,6 +307,21 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 		s.memo[file] = out
 	}
 	return out
+}
+
+// exported returns where the name source exports is declared. One it was not read to
+// export is taken to be its own declaration of that name.
+func (s *starExports) exported(source, name string) starExport {
+	if name == "default" {
+		if d, ok := s.defaultOf(source); ok {
+			return starExport{target: d.target, file: d.file, class: d.class}
+		}
+		return starExport{target: fileNamedDefault(source).target, file: source, guess: true}
+	}
+	if e, ok := s.exportsOf(source)[name]; ok {
+		return starExport{target: e.target, file: e.file, class: e.class, guess: e.guess}
+	}
+	return starExport{target: factpath.Dir(source) + "." + name, file: source, guess: true}
 }
 
 // importsOf maps the imported names among listed, as file binds them, to the source
