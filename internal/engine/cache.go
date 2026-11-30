@@ -4368,7 +4368,12 @@ import (
 // v788: Python: a bare module of another project (a directory with a pyproject.toml,
 // setup.py or setup.cfg that does not hold the importer) is importable only from that
 // project's root, src, lib or python; elsewhere the name is a library's.
-const cacheVersion = "v788"
+// v789: C#: a type written in a declaration or a body (a field, property, parameter or
+// return type, a constraint, a base type's arguments, a local, a cast, a pattern, a
+// creation's type arguments) is a names edge from what declares it. Names bind as C#
+// looks them up: nested and inherited types, global usings, aliases, arity, and between
+// copies of one full name the referencing project's own.
+const cacheVersion = "v789"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

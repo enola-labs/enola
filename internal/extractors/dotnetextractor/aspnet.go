@@ -48,6 +48,9 @@ type aspnetScaffold struct {
 	// registrations but could not be resolved — kept so the gap stays visible.
 	conventional        []conventionalRoute
 	conventionalSkipped int
+	// typeArity holds, by full name, how many type parameters the file's types take:
+	// bit n for n (typescope.go).
+	typeArity map[string]uint64
 }
 
 func (s *aspnetScaffold) empty() bool {
@@ -64,6 +67,12 @@ func (s *aspnetScaffold) merge(o aspnetScaffold) {
 	s.clients = append(s.clients, o.clients...)
 	s.conventional = append(s.conventional, o.conventional...)
 	s.conventionalSkipped += o.conventionalSkipped
+	if s.typeArity == nil {
+		s.typeArity = make(map[string]uint64, len(o.typeArity))
+	}
+	for fqn, bits := range o.typeArity {
+		s.typeArity[fqn] |= bits
+	}
 }
 
 // controllerDecl is a type that may serve routes: it carries a [Route] template, an

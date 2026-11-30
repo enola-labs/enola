@@ -1,5 +1,5 @@
 {
-  "cache_version": "v788",
+  "cache_version": "v789",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -23,7 +23,7 @@
     },
     "csharp_sample": {
       "input": "d9b325a999c41b344ae43dfd47a3bc398cf2b09ed8bca8d383ab28d0f20bbb4c",
-      "facts": "9db0edd12139722146fe7d32bbb80ba3ed8b515bfdeae78cd95bb157f71a2c4b"
+      "facts": "0119330d79064ff04c0ad98f6d91facf655b1542ef8758f583b8c9413777bd57"
     },
     "dart_multirepo": {
       "input": "8fc1b71d26622f86607860432381ecfc577feb69edd0cd756fd667f8a12d02f5",
