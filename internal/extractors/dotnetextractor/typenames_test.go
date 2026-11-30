@@ -259,6 +259,7 @@ func TestExtract_TypeNameThroughSharedProject(t *testing.T) {
 		"src/None/None.csproj":           `<Project></Project>`,
 		"src/None/Use.cs":                strings.ReplaceAll(use, "%s", "None"),
 		"src/App/Adapt/WidgetAdapter.cs": "namespace Acme;\npublic partial class Widget {}\n",
+		"src/App/Core/Widget.Alpha.cs":   "namespace Acme;\npublic partial class Widget {}\n",
 		"src/App/Core/Widget.cs":         "namespace Acme;\npublic partial class Widget {}\n",
 		"src/App/Zed/WidgetZed.cs":       "namespace Acme;\npublic partial class Widget {}\n",
 		"src/App/Holder.cs":              "namespace Acme;\npublic class Holder { private Widget _w; }\n",

@@ -96,6 +96,9 @@ type refSite struct {
 type typeDecl struct {
 	name, file string // the symbol, and the first file declaring it
 	partial    bool
+	// main marks a symbol one of whose files is named for the type, as against
+	// Type.Feature.cs.
+	main bool
 	// internal marks a type only its own assembly, and friends that reference it, see.
 	// In a System namespace it is a copy of a runtime type, for a framework without it.
 	internal, stdlib bool
@@ -174,15 +177,21 @@ func (s *typeScopes) addDecl(f *facts.Fact) {
 	d := typeDecl{name: f.Name, file: f.File, partial: f.PropBool("partial")}
 	d.internal = !f.PropBool("exported")
 	d.stdlib = ns == "System" || strings.HasPrefix(ns, "System.")
+	d.main = strings.HasSuffix(fqn, "."+strings.TrimSuffix(path.Base(f.File), ".cs"))
 	switch first, dup := s.decls[fqn]; {
 	case !dup:
 		s.decls[fqn] = d
-	case first.name != d.name:
-		if len(s.dups[fqn]) == 0 {
-			s.dups[fqn] = []typeDecl{first}
-		}
-		if !slices.ContainsFunc(s.dups[fqn], func(x typeDecl) bool { return x.name == d.name }) {
-			s.dups[fqn] = append(s.dups[fqn], d)
+	case first.name != d.name && len(s.dups[fqn]) == 0:
+		s.dups[fqn] = []typeDecl{first, d}
+	default:
+		all := s.dups[fqn]
+		if i := slices.IndexFunc(all, func(x typeDecl) bool { return x.name == d.name }); i >= 0 {
+			all[i].main = all[i].main || d.main
+		} else if first.name != d.name {
+			s.dups[fqn] = append(all, d)
+		} else if d.main && !first.main {
+			first.main = true
+			s.decls[fqn] = first
 		}
 	}
 	if f.PropAny("symbol_kind") == facts.SymbolInterface {
@@ -423,8 +432,8 @@ func (s *typeScopes) pick(fqn string, at refSite) string {
 }
 
 // oneDecl chooses among equally visible declarations: the only one, the one in the
-// file's directory, or, when all are halves of a partial type, the one half in a file
-// named for the type, else the last declared in the one project, which is the half
+// file's directory, or, when all are halves of a partial type, the one half with a
+// file named for the type, else the last declared in the one project, which is the half
 // every other edge binds to (resolveCSharpTargets).
 func (s *typeScopes) oneDecl(in []typeDecl, file string) string {
 	if len(in) == 1 {
@@ -443,7 +452,7 @@ func (s *typeScopes) oneDecl(in []typeDecl, file string) string {
 		}
 	}
 	for _, d := range in {
-		if strings.HasSuffix(d.name, "."+strings.TrimSuffix(path.Base(d.file), ".cs")) {
+		if d.main {
 			if main != "" {
 				main = ""
 				break
