@@ -17,7 +17,7 @@ is copied from the golden the test suite asserts against.
 | method, getter, setter, constructor (a primary constructor too, with `primary_constructor`) | `symbol` (`method`) |
 | top-level function | `symbol` (`function`) |
 | **public** field (a primary constructor's `final`/`var` parameter included), enum constant | `symbol` (`variable` / `constant`) |
-| `extends` / `with` / `implements` | `implements` edge |
+| `extends` / `with` / `implements`, a mixin's `on` | `implements` edge |
 | constructor parameter of a declared type | `injects` edge |
 | `import` / `export` | `dependency` (`stdlib` / `internal` / `external`) |
 | `GoRoute`, `AutoRoute`, `routes:` map | `route` (`type: page`) |
@@ -245,6 +245,14 @@ declares **exactly one callable** with it.
   child sequence of the closure node; a walk that descends past it without scanning
   loses the call entirely. Arrow closures are pervasive in Flutter, and while this was
   missing, functions plainly in use were reported as dead.
+
+- **A mixin calls through its `on` types.** In `mixin M on Base`, `super.f()`, a bare
+  `f()` and a field of Base bind to what Base declares or inherits, and so does a call on
+  a receiver typed `M`. Several `on` types that declare the name differently bind
+  nothing. A class applying `M` does not inherit through the constraint: its own
+  superclass answers, which may override what Base declares. The constraint gives the
+  mixin no framework role either, so a mixin on `State` is no widget state and a mixin
+  on drift's `Table` is no table.
 
 ## Complexity metrics
 

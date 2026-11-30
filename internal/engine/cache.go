@@ -4375,6 +4375,7 @@ import (
 // copies of one full name the referencing project's own.
 // v790: Dart: a type whose name another file of its directory declares too is named for
 // its file, members included, and a navigation route's handler binds in its file's scope.
+// A mixin's on types are supertypes, and the mixin's calls and fields bind through them.
 const cacheVersion = "v790"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

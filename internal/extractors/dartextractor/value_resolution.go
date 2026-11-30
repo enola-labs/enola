@@ -122,6 +122,7 @@ func (r *dartMemberResolver) fieldType(owner *facts.Fact, name string, namespace
 		return dartValueType{}
 	}
 	visited[owner] = true
+	asked := len(visited) == 1
 	if sub != nil && sub.Owner != owner {
 		sub = nil
 	}
@@ -144,6 +145,13 @@ func (r *dartMemberResolver) fieldType(owner *facts.Fact, name string, namespace
 	for i := len(mixins) - 1; i >= 0; i-- {
 		if t := r.fieldType(r.typeNamed(mixins[i], owner.File), name, namespace, seen, visited, nil); t.Name != "" {
 			return t
+		}
+	}
+	if asked {
+		for _, on := range r.mixinConstraints(owner) {
+			if t := r.fieldType(on, name, namespace, seen, visited, nil); t.Name != "" {
+				return t
+			}
 		}
 	}
 	return r.fieldType(r.typeNamed(owner.PropString("extends_type"), owner.File), name, namespace, seen, visited, nil)
@@ -309,7 +317,11 @@ func (r *dartMemberResolver) expressionType(expr string, from *facts.Fact, local
 	} else if root == "this" || root == "super" {
 		owner := r.lexicalOwner(from)
 		if root == "super" && owner != nil {
-			owner = r.typeNamed(owner.PropString("extends_type"), owner.File)
+			parent := owner.PropString("extends_type")
+			if on, _ := owner.Props["mixin_on"].([]string); len(on) == 1 {
+				parent = on[0]
+			}
+			owner = r.typeNamed(parent, owner.File)
 		}
 		if owner != nil {
 			typ = dartValueType{Name: owner.Name, File: owner.File, Owner: owner}
@@ -475,6 +487,13 @@ func (r *dartMemberResolver) hasValueField(owner *facts.Fact, name string, seen 
 	seen[owner] = true
 	if _, ok := r.fieldValues[dartMemberKey{owner, name}]; ok {
 		return true
+	}
+	if len(seen) == 1 {
+		for _, on := range r.mixinConstraints(owner) {
+			if r.hasValueField(on, name, seen) {
+				return true
+			}
+		}
 	}
 	mixins, _ := owner.Props["mixin_types"].([]string)
 	for i := len(mixins) - 1; i >= 0; i-- {

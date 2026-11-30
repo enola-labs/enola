@@ -1,6 +1,7 @@
 package dartextractor
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -447,6 +448,14 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 	if names := w.inheritedTypeNames(childOfKind(n, "interfaces")); len(names) > 0 {
 		props["interface_types"] = names
 	}
+	// `mixin M on Base` names Base as a direct child: M implements Base's interface and
+	// its `super` is a Base.
+	var on []string
+	if construct == "mixin" {
+		if on = w.inheritedTypeNames(n); len(on) > 0 {
+			props["mixin_on"] = on
+		}
+	}
 	if w.pkg != nil {
 		props["pub_package"] = w.pkg.Name
 	}
@@ -463,6 +472,12 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 	for _, super := range supers {
 		rels = append(rels, facts.Relation{Kind: facts.RelImplements, Target: super})
 	}
+	for _, super := range on {
+		if !slices.Contains(supers, super) {
+			rels = append(rels, facts.Relation{Kind: facts.RelImplements, Target: super})
+		}
+	}
+	// The role reads what the type is, never what a mixin applies to.
 	if w.isFlutterFile() {
 		if role := flutterRole(dartBareTypeNames(supers)); role != "" {
 			props["flutter_role"] = role
