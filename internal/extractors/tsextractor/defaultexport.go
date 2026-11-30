@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"bytes"
 	"context"
 	"regexp"
 	"strings"
@@ -284,21 +285,24 @@ func parseDefaultValue(file, tail string) ownDefaultKind {
 // readDefaults resolves what each file default-exports.
 func (s *starExports) readDefaults(ctx context.Context, files []string) map[string]moduleDefault {
 	var exporting []string
-	var srcs []string
+	srcs := map[string][]byte{}
 	for _, f := range files {
 		if isVueFile(f) || isSvelteFile(f) {
 			continue
 		}
-		if src := string(s.read(f)); strings.Contains(src, "export") && strings.Contains(src, "default") {
+		src := s.read(f)
+		switch writes, passes := exportsDefault(src); {
+		case writes:
 			exporting = append(exporting, f)
-			srcs = append(srcs, src)
+			srcs[f] = src
+		case passes:
+			s.own[f] = ownDefault{}
+		default:
+			s.own[f] = ownDefault{}
+			s.defaults[f] = moduleDefault{}
 		}
 	}
-	at := make(map[string]int, len(exporting))
-	for i, f := range exporting {
-		at[f] = i
-	}
-	own := parallel.MapFiles(ctx, exporting, func(f string) ownDefault { return readOwnDefault(f, srcs[at[f]]) })
+	own := parallel.MapFiles(ctx, exporting, func(f string) ownDefault { return readOwnDefault(f, string(srcs[f])) })
 	for i, f := range exporting {
 		s.own[f] = own[i]
 	}
@@ -309,6 +313,27 @@ func (s *starExports) readDefaults(ctx context.Context, files []string) map[stri
 		}
 	}
 	return out
+}
+
+// exportsDefault reports whether a module may write `export default`, and whether one of
+// its export lists names default.
+func exportsDefault(src []byte) (writes, passes bool) {
+	for {
+		i := bytes.Index(src, []byte("export"))
+		if i < 0 {
+			return writes, passes
+		}
+		src = bytes.TrimLeft(src[i+len("export"):], " \t\r\n")
+		if bytes.HasPrefix(src, []byte("default")) {
+			return true, true
+		}
+		src = bytes.TrimLeft(bytes.TrimPrefix(src, []byte("type")), " \t\r\n")
+		if len(src) > 0 && src[0] == '{' {
+			if end := bytes.IndexByte(src, '}'); end > 0 && bytes.Contains(src[:end], []byte("default")) {
+				passes = true
+			}
+		}
+	}
 }
 
 // defaultOf returns what file default-exports, followed into the modules it passes the
@@ -337,7 +362,7 @@ func (s *starExports) defaultOf(file string) (moduleDefault, bool) {
 func (s *starExports) readDefault(file string) moduleDefault {
 	src := string(s.read(file))
 	own, ok := s.own[file]
-	if !ok {
+	if !ok { // a file outside the set readDefaults was given
 		own = readOwnDefault(file, src)
 		s.own[file] = own
 	}
@@ -362,9 +387,6 @@ func (s *starExports) readDefault(file string) moduleDefault {
 		d.wraps = topLevelNames(src)
 		return d
 	case noDefault:
-		if !strings.Contains(src, "default") || (!barrelExportRe.MatchString(src) && !barrelExportFromRe.MatchString(src)) {
-			return moduleDefault{}
-		}
 		if e, ok := s.exportsOf(file)["default"]; ok && !e.guess {
 			d := moduleDefault{target: e.target, file: e.file, class: e.class}
 			if e.file == file && d.class == "" {

@@ -236,9 +236,11 @@ func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []by
 				moduleDir = dir
 			}
 		}
-		defaultFile := ""
-		if !external {
-			defaultFile = files.moduleFileOf(importPath, relFile, aliases)
+		defaultImport := func(local string) (string, bool) {
+			if external {
+				return "", false
+			}
+			return files.defaultImport(files.moduleFileOf(importPath, relFile, aliases), local)
 		}
 		bind := func(local, target string) {
 			if local == "" {
@@ -256,7 +258,7 @@ func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []by
 			switch kindOf(kinds, child) {
 			case "identifier":
 				local := nodeText(child, src)
-				target, ok := files.defaultImport(defaultFile, local)
+				target, ok := defaultImport(local)
 				if !ok {
 					target = moduleDir + "." + fileSymbolName(resolved)
 				}
@@ -278,7 +280,7 @@ func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []by
 					}
 					target := moduleDir + "." + exported
 					if exported == "default" {
-						if t, ok := files.defaultImport(defaultFile, local); ok {
+						if t, ok := defaultImport(local); ok {
 							target = t
 						}
 					}

@@ -2750,7 +2750,7 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 			qualifier = resolved
 		}
 		fromRepo := !isExternal
-		file := "" // the module's, for what it default-exports
+		file := "" // the module's, when resolve found it
 		if isExternal {
 			// A framework alias or a baseUrl path is a file of this repository that
 			// resolveImportPath could not see; anything else is a package.
@@ -2761,8 +2761,13 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 			} else {
 				qualifier = importPath
 			}
-		} else {
-			file, _, _ = resolveReexportSource(resolved, files.knownFiles())
+		}
+		// The module's file, for what it default-exports.
+		moduleFile := func() string {
+			if file == "" && !isExternal {
+				file, _, _ = resolveReexportSource(resolved, files.knownFiles())
+			}
+			return file
 		}
 
 		clause := findChildByKind(kinds, child, "import_clause")
@@ -2774,7 +2779,7 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 			// Where what the module default-exports was not read, its local name in the
 			// module stands for it. Unbound, a call to it would fall through to "a
 			// function of this directory", a symbol that does not exist.
-			target, ok := files.defaultImport(file, local)
+			target, ok := files.defaultImport(moduleFile(), local)
 			if !ok {
 				target = qualifier + "." + local
 			}
@@ -2814,14 +2819,16 @@ func buildImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte,
 			}
 			m[local] = qualifier + "." + exportName
 			if exportName == "default" {
-				if t, ok := files.defaultImport(file, local); ok {
+				if t, ok := files.defaultImport(moduleFile(), local); ok {
 					m[local] = t
 				}
 			}
 			if fromRepo {
 				internal[local] = m[local]
-				if class := files.defaultClass(file); class != "" && exportName == "default" {
-					internal[local] = class
+				if exportName == "default" {
+					if class := files.defaultClass(moduleFile()); class != "" {
+						internal[local] = class
+					}
 				}
 			}
 		}

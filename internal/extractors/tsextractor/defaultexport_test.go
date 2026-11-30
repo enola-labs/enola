@@ -39,6 +39,7 @@ func TestDefaultImport_ReachesDeclaration(t *testing.T) {
 		"named as default": {map[string]string{"lib/w.ts": `export { widget as default } from '../src/w'`, "src/w.ts": `export function widget() {}`}, "src.widget"},
 		"import, listed":   {map[string]string{"lib/w.ts": "import w, { other } from '../src/w'\nexport { w as default, other }", "src/w.ts": "export const other = 1\nexport default function widget() {}"}, "src.widget"},
 		"chain":            {map[string]string{"lib/w.ts": `export { default } from '../a'`, "a/index.ts": `export { default } from '../src/w'`, "src/w.ts": "export class Widget {}\nexport { Widget as default }"}, "src.Widget"},
+		"type list":        {map[string]string{"lib/w.ts": "interface Widget {}\nexport type { Widget as default }"}, "lib.Widget"},
 		"emitted ext":      {map[string]string{"lib/w.ts": `export { default } from '../src/w.js'`, "src/w.ts": `export default function widget() {}`}, "src.widget"},
 		"vue":              {map[string]string{"lib/w.ts": `export { default } from '../src/panel.vue'`, "src/panel.vue": "<script setup lang=\"ts\">\n</script>\n<template><p/></template>"}, "src.Panel"},
 		// Names bind through what the module says, not through what its folder declares.

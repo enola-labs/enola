@@ -201,7 +201,7 @@ func (r *fileRefs) bindImport(child *sitter.Node) {
 				}
 			}
 		case "named_imports":
-			r.bindNamedImports(c, moduleDir, r.defaultFile(child, indexPath))
+			r.bindNamedImports(c, child, moduleDir, indexPath)
 		}
 	}
 }
@@ -221,7 +221,7 @@ func (r *fileRefs) defaultFile(stmt *sitter.Node, indexPath string) string {
 	return indexPath
 }
 
-func (r *fileRefs) bindNamedImports(named *sitter.Node, moduleDir, file string) {
+func (r *fileRefs) bindNamedImports(named, stmt *sitter.Node, moduleDir, indexPath string) {
 	for k := range named.ChildCount() {
 		spec := named.Child(k)
 		if kindOf(r.kinds, spec) != "import_specifier" {
@@ -238,7 +238,7 @@ func (r *fileRefs) bindNamedImports(named *sitter.Node, moduleDir, file string) 
 		}
 		r.bind(local, moduleDir, exportName)
 		if exportName == "default" {
-			r.bindDefault(local, file)
+			r.bindDefault(local, r.defaultFile(stmt, indexPath))
 		}
 	}
 }
@@ -255,7 +255,6 @@ func (r *fileRefs) bindReexport(child *sitter.Node) {
 	if clause == nil {
 		return
 	}
-	file := r.defaultFile(child, indexPath)
 	for k := range clause.ChildCount() {
 		spec := clause.Child(k)
 		if kindOf(r.kinds, spec) != "export_specifier" {
@@ -268,11 +267,14 @@ func (r *fileRefs) bindReexport(child *sitter.Node) {
 		// `export { default as X } from './y'` re-exports y's default; the
 		// literal name "default" matches no symbol, so resolve it to what y
 		// default-exports instead.
-		if name := nodeText(nameNode, r.src); name == "default" && file != "" {
-			r.reexports = append(r.reexports, r.ctx.files.defaultUse(file))
-		} else {
-			r.reexports = append(r.reexports, moduleDir+"."+name)
+		name := nodeText(nameNode, r.src)
+		if name == "default" {
+			if file := r.defaultFile(child, indexPath); file != "" {
+				r.reexports = append(r.reexports, r.ctx.files.defaultUse(file))
+				continue
+			}
 		}
+		r.reexports = append(r.reexports, moduleDir+"."+name)
 	}
 }
 
@@ -301,7 +303,6 @@ func (r *fileRefs) bindRequires(child *sitter.Node) {
 		if !ok {
 			continue
 		}
-		file := r.defaultFile(args, indexPath)
 		nameNode := d.ChildByFieldName("name")
 		if nameNode == nil {
 			continue
@@ -311,7 +312,7 @@ func (r *fileRefs) bindRequires(child *sitter.Node) {
 			local := nodeText(nameNode, r.src)
 			r.bind(local, moduleDir, local)
 			if ofDefault {
-				r.bindDefault(local, file)
+				r.bindDefault(local, r.defaultFile(args, indexPath))
 			}
 		case "object_pattern":
 			if ofDefault {
@@ -325,7 +326,7 @@ func (r *fileRefs) bindRequires(child *sitter.Node) {
 					r.bind(nm, moduleDir, nm)
 				case "pair_pattern": // `{ default: X }`
 					if v := p.ChildByFieldName("value"); kindOf(r.kinds, v) == "identifier" && nodeText(p.ChildByFieldName("key"), r.src) == "default" {
-						r.bindDefault(nodeText(v, r.src), file)
+						r.bindDefault(nodeText(v, r.src), r.defaultFile(args, indexPath))
 					}
 				}
 			}
@@ -390,7 +391,7 @@ func (r *fileRefs) walk(n *sitter.Node) {
 func (r *fileRefs) memberRef(n *sitter.Node) bool {
 	obj := n.ChildByFieldName("object")
 	prop := n.ChildByFieldName("property")
-	if prop != nil && nodeText(prop, r.src) == "default" {
+	if prop != nil && string(r.src[prop.StartByte():prop.EndByte()]) == "default" {
 		if t, ok := r.ctx.files.defaultImport(r.moduleOf(obj), ""); ok {
 			r.add(t)
 			return true
