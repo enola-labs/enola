@@ -1062,7 +1062,7 @@ otherwise binds nothing. A partial type whose halves lie in several directories 
 project is bound to the half with a file named for it.
 
 References come from `ProjectReference`, followed transitively, without analyzers and
-`ReferenceOutputAssembly="false"`. They, `<Using>` and `<Compile Include>` are read from the
+`ReferenceOutputAssembly="false"`, and not past one with `PrivateAssets="all"`. They, `<Using>` and `<Compile Include>` are read from the
 project file, from the `.props`, `.targets` and `.projitems` files it imports and from the
 `Directory.Build` files above it. A path rooted in an MSBuild property
 (`$(LibrariesRoot)\Acme\Acme.csproj`) is read as the one file that ends that way. Conditions

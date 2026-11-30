@@ -17,7 +17,7 @@ import (
 type compileItems struct {
 	// refs are the project references whose assembly the compiler is given: not an
 	// analyzer, and not one kept for build order (ReferenceOutputAssembly false).
-	refs []string
+	refs []refItem
 	// sources are its <Compile Include> items. One under a Condition is often a
 	// polyfill linked for .NET Framework: it is not what the name means in the
 	// project's other builds.
@@ -26,6 +26,13 @@ type compileItems struct {
 	imports []string // <Import Project>
 	inRef   bool     // inside a ProjectReference counted in refs
 	cond    bool     // inside a conditional ItemGroup
+}
+
+// refItem is a project reference. A private one (PrivateAssets="all") does not pass on
+// to the projects that reference this one.
+type refItem struct {
+	path    string
+	private bool
 }
 
 type sourceItem struct {
@@ -39,7 +46,7 @@ func (c *compileItems) start(t xml.StartElement) {
 		inc := attr(t, "Include")
 		if inc != "" && !strings.EqualFold(attr(t, "ReferenceOutputAssembly"), "false") &&
 			!strings.EqualFold(attr(t, "OutputItemType"), "Analyzer") {
-			c.refs = append(c.refs, inc)
+			c.refs = append(c.refs, refItem{inc, keepsPrivate(attr(t, "PrivateAssets"))})
 			c.inRef = true
 		}
 	case "ItemGroup":
@@ -62,7 +69,20 @@ func (c *compileItems) start(t xml.StartElement) {
 	}
 }
 
+// keepsPrivate reports whether a PrivateAssets value holds back the assembly.
+func keepsPrivate(assets string) bool {
+	for _, a := range strings.Split(assets, ";") {
+		if a = strings.TrimSpace(a); strings.EqualFold(a, "all") || strings.EqualFold(a, "compile") {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *compileItems) text(element, v string) {
+	if element == "PrivateAssets" && c.inRef {
+		c.refs[len(c.refs)-1].private = keepsPrivate(v)
+	}
 	if (element == "ReferenceOutputAssembly" || element == "OutputItemType") && c.inRef &&
 		(strings.EqualFold(v, "false") || strings.EqualFold(v, "Analyzer")) {
 		c.refs = c.refs[:len(c.refs)-1]
@@ -127,6 +147,7 @@ type projectScopes struct {
 	projectDirs map[string]bool     // directories holding a project or a shared project
 	shared      map[string]bool     // of those, the shared projects
 	refs        map[string][]string // directory -> directories it references or imports
+	privateRefs map[string][]string // directory -> those it references for itself alone
 	importers   map[string][]string // shared project -> the projects compiling it
 	usings      map[string][]string // directory -> namespaces its <Using> items open
 	rootNS      map[string]string   // directory -> the namespace its Razor components fall in
@@ -137,7 +158,7 @@ type projectScopes struct {
 
 func newProjectScopes(repoPath string, projects []*msbuildProject, importFiles, csFiles []string) projectScopes {
 	s := projectScopes{
-		projectDirs: map[string]bool{}, shared: map[string]bool{}, refs: map[string][]string{},
+		projectDirs: map[string]bool{}, shared: map[string]bool{}, refs: map[string][]string{}, privateRefs: map[string][]string{},
 		importers: map[string][]string{}, usings: map[string][]string{},
 		rootNS: map[string]string{}, linkers: map[string][]linker{},
 		reach: map[string]map[string]bool{}, dirOf: map[string]string{},
@@ -253,7 +274,12 @@ func (r *msbuildReader) readProject(s *projectScopes, p *msbuildProject) {
 		dir := path.Dir(file)
 		s.usings[p.dir] = append(s.usings[p.dir], c.usings...)
 		for _, inc := range c.refs {
-			if f := r.resolve(r.files, p.dir, dir, inc); f != "" {
+			f := r.resolve(r.files, p.dir, dir, inc.path)
+			switch {
+			case f == "":
+			case inc.private:
+				s.privateRefs[p.dir] = append(s.privateRefs[p.dir], path.Dir(f))
+			default:
 				s.refs[p.dir] = append(s.refs[p.dir], path.Dir(f))
 			}
 		}
@@ -418,7 +444,10 @@ func (s *projectScopes) reaches(dir string) map[string]bool {
 	}
 	out := map[string]bool{}
 	todo := append([]string(nil), s.refs[dir]...)
-	todo = append(todo, s.importers[dir]...)
+	todo = append(todo, s.privateRefs[dir]...)
+	for _, by := range s.importers[dir] {
+		todo = append(append(todo, by), s.privateRefs[by]...)
+	}
 	for len(todo) > 0 {
 		d := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]

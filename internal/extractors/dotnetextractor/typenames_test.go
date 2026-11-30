@@ -224,6 +224,10 @@ func TestExtract_TypeNamePrefersOwnProject(t *testing.T) {
 // internal to a project the file's does not reference, and the search goes on past it.
 func TestExtract_TypeNameSkipsInternalPolyfill(t *testing.T) {
 	ff := extractRepo(t, map[string]string{
+		"src/Pack/Pack.csproj":   `<Project><ItemGroup><ProjectReference Include="..\Tasks\Tasks.csproj" PrivateAssets="all" /></ItemGroup></Project>`,
+		"src/Pack/Direct.cs":     "using System;\nnamespace Acme.Pack;\npublic class Direct { private ReadOnlySpan<int> _s; }\n",
+		"src/App3/App3.csproj":   `<Project><ItemGroup><ProjectReference Include="..\Pack\Pack.csproj" /></ItemGroup></Project>`,
+		"src/App3/Use.cs":        "using System;\nnamespace Acme.App3;\npublic class Use3 { private ReadOnlySpan<int> _s; }\n",
 		"src/Tasks/Tasks.csproj": `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
 		"src/Tasks/Span.cs":      "namespace System;\nstruct ReadOnlySpan<T> {}\n",
 		"src/Tasks/Own.cs":       "using System;\nnamespace Acme.Tasks;\npublic class Own { private ReadOnlySpan<int> _s; }\n",
@@ -239,6 +243,8 @@ func TestExtract_TypeNameSkipsInternalPolyfill(t *testing.T) {
 	})
 	wantNames(t, ff, "src/App.Use", "src/Lib.Buffer")
 	wantNames(t, ff, "src/App2.Use2")
+	wantNames(t, ff, "src/Pack.Direct", "src/Tasks.ReadOnlySpan")
+	wantNames(t, ff, "src/App3.Use3")
 	wantNames(t, ff, "src/Tasks.Own", "src/Tasks.ReadOnlySpan")
 }
 
