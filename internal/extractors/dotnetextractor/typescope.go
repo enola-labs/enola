@@ -332,6 +332,14 @@ func (s *typeScopes) links(at refSite, d typeDecl) bool {
 	return at.project != "" && slices.Contains(d.linked, linker{project: at.project})
 }
 
+// mayLink reports whether a file in no project's directory may be compiled with the
+// site: no project is known to name it, or the site's or one it references does.
+func (s *typeScopes) mayLink(at refSite, d typeDecl) bool {
+	reach := s.reaches(at.project)
+	return len(d.linked) == 0 || at.project == "" ||
+		slices.ContainsFunc(d.linked, func(l linker) bool { return l.project == at.project || reach[l.project] })
+}
+
 // linkedBelow reports whether a referenced project compiles a public declaration by
 // naming its file. An internal one compiled there is that assembly's own.
 func (s *typeScopes) linkedBelow(at refSite, d typeDecl) bool {
@@ -424,9 +432,10 @@ func (s *typeScopes) mayUse(at refSite, d typeDecl) bool {
 // symbols have one full name when projects each declare their own copy, when a
 // reference assembly restates it, and when a partial type spans directories. The
 // site's own project wins, then a file elsewhere the project names, then a project it
-// references or a shared one it imports, then any shared project's, then a declaration in no project's directory (a file
-// compiled by linking), then whatever is left. Implementations win over reference
-// assemblies. Between several in one tier, none.
+// references or a shared one it imports, then any shared project's, then a declaration
+// in no project's directory, then whatever is left. Implementations win over reference
+// assemblies. Between several in one tier, none, and none where the one is in no
+// project's directory and is known to be compiled by other projects only.
 func (s *typeScopes) pick(fqn string, at refSite) string {
 	dups := s.dups[fqn]
 	if len(dups) == 0 {
@@ -454,6 +463,9 @@ func (s *typeScopes) pick(fqn string, at refSite) string {
 	for _, tier := range in {
 		if len(tier) == 0 {
 			continue
+		}
+		if len(tier) == 1 && s.projectDir(tier[0].file) == "" && !s.mayLink(at, tier[0]) {
+			return "" // compiled into other projects
 		}
 		if name := s.oneDecl(tier, at.file); name != "" {
 			return name

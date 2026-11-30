@@ -1055,7 +1055,8 @@ project that names it in a `<Compile Include>`. An internal type of a project th
 project does not reference is skipped and the search goes on past it, which is what keeps
 `ReadOnlySpan<byte>` off a build task's private copy of it. Where several projects declare
 one full name, the file's own wins, then a file elsewhere its project names, then a project
-it references, then a shared project (`.projitems`), then a file in no project's directory.
+it references, then a shared project (`.projitems`), then a file in no project's directory
+(nothing, if only unrelated projects are known to name that file).
 A tie goes to a public declaration that a referenced project compiles by naming it, and
 otherwise binds nothing. A partial type whose halves lie in several directories of one
 project is bound to the half with a file named for it.

@@ -337,6 +337,13 @@ func TestExtract_TypeNameThroughLinksAndImports(t *testing.T) {
 <ItemGroup Condition="'$(TargetFramework)' == 'net48'"><Compile Include="..\shim\Span.cs" /></ItemGroup></Project>`,
 		"pub/App/Use.cs": "using System;\nnamespace Acme.Pub;\npublic class App { private Span2 _s; }\n",
 
+		"pub/Stub/Stub.csproj": `<Project><ItemGroup><Compile Include="..\stubs\Kind.cs" /></ItemGroup></Project>`,
+		"pub/stubs/Kind.cs":    "namespace System;\npublic class Kind {}\n",
+		"pub/Impl/Impl.csproj": `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"pub/Impl/Kind.cs":     "namespace System;\npublic class Kind {}\n",
+		"pub/Free/Free.csproj": `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"pub/Free/Use.cs":      "using System;\nnamespace Acme.Free;\npublic class Free { private Kind _k; }\n",
+
 		"gather/all.csproj":       `<Project Sdk="Microsoft.Build.NoTargets/3.7.0"></Project>`,
 		"gather/Common/Helper.cs": "namespace Acme.Gather;\ninternal class Helper {}\n",
 		"gather/Lib/Lib.csproj":   `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
@@ -347,6 +354,7 @@ func TestExtract_TypeNameThroughLinksAndImports(t *testing.T) {
 	}
 	wantNames(t, ff, "src/None.None.M")
 	wantNames(t, ff, "pub/App.App", "pub/Core.Span2")
+	wantNames(t, ff, "pub/Free.Free")
 	wantNames(t, ff, "gather/Lib.Lib", "gather/Common.Helper")
 }
 
