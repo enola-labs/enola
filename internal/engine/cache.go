@@ -4410,7 +4410,8 @@ import (
 // an argument that constructs a dependent type is a call.
 // v800: TS/JS: what the top level of a Svelte script calls, constructs and hands on is the
 // component's, and the script has its file reference. A tool's config file marks what it
-// exports for the tool (tool_config), which is an entry point for dead code.
+// exports for the tool (tool_config), which is an entry point for dead code. Laravel's
+// Vite plugin aliases @ to resources/js.
 const cacheVersion = "v800"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

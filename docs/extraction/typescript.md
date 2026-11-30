@@ -123,6 +123,11 @@ for its side effects, is not.
 `module.exports = widget` is not read: a module that exports nothing as ES modules do
 keeps the import's local name.
 
+## Laravel's Vite alias
+
+An `@/` import with no alias in the Vite config is `resources/js` where the config uses
+`laravel-vite-plugin`, which is the plugin's default; an alias the config declares wins.
+
 ## Svelte scripts
 
 The top level of a component's `<script>` runs as part of the component, so what it calls,

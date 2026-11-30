@@ -429,3 +429,27 @@ func TestTSConfigPathsRelativeTargetsUseBaseURL(t *testing.T) {
 		}
 	}
 }
+
+// Laravel's Vite plugin aliases @ to resources/js where the config does not say.
+func TestLaravelVitePluginAlias(t *testing.T) {
+	main := "import { u } from '@/util'\n"
+	for name, c := range map[string]struct{ config, want, via string }{
+		"default":    {"import laravel from 'laravel-vite-plugin';\nexport default { plugins: [laravel({ input: 'resources/js/app.js' })] }\n", "resources/js/util", "vite-alias"},
+		"configured": {"import laravel from 'laravel-vite-plugin';\nimport path from 'node:path';\nexport default { plugins: [laravel({})], resolve: { alias: { '@': path.resolve(__dirname, 'resources/ts') } } }\n", "resources/ts/util", "vite-alias"},
+		"no plugin":  {"// not from 'laravel-vite-plugin'\nexport default {}\n", "@/util", ""},
+	} {
+		ff := extractAll(t, map[string]string{
+			"vite.config.js":       c.config,
+			"resources/js/util.js": "export const u = 1\n",
+			"resources/ts/util.js": "export const u = 1\n",
+			"resources/js/app.js":  main,
+		}, false)
+		dep := depAt(t, ff, "resources/js/app.js", 1)
+		if got := depTarget(dep); got != c.want {
+			t.Errorf("%s: target %q, want %q", name, got, c.want)
+		}
+		if got := dep.PropString("resolved_via"); got != c.via {
+			t.Errorf("%s: resolved_via %q, want %q", name, got, c.via)
+		}
+	}
+}
