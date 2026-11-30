@@ -4392,7 +4392,8 @@ import (
 // not reference what its string literals say or the data members it names.
 // v795: TS/JS: a default import binds to what its module default-exports, whatever the
 // import calls it, through re-exports, and the members of an instance one to its class; a
-// type implemented under an imported alias is the declaration.
+// type implemented under an imported alias is the declaration. A dynamic import a function
+// hands on whole is a use of the module's default.
 // v796: Go: the importable packages of a library module (a path with a host name, in a
 // repository that builds no program) are published.
 // v797: C#: attributes are read on every target (type parameters, enums, delegates,
@@ -4407,9 +4408,7 @@ import (
 // class written with a scope binds to the type that scope names, or to none. A macro
 // before a return type does not make a function a method of that type, and a call with
 // an argument that constructs a dependent type is a call.
-// type implemented under an imported alias is the declaration. A dynamic import a function
-// hands on whole is a use of the module's default.
-const cacheVersion = "v795"
+const cacheVersion = "v799"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
