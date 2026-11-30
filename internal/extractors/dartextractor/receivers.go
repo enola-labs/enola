@@ -206,6 +206,7 @@ func (w *walker) scopedCallTarget(receiver string, direct bool, name string, b *
 			if w.callOwner != "" {
 				target := "this." + name
 				b.instanceCalls[target] = true
+				b.thisCalls[target] = true
 				return target
 			}
 		} else {

@@ -103,6 +103,7 @@ type dartMemberResolver struct {
 	exportedTypeCache     map[dartTypeKey][]*facts.Fact
 	exportedFunctionCache map[dartTypeKey][]*facts.Fact
 	importedFunctionCache map[dartImportedFunctionKey][]*facts.Fact
+	globalNames           map[string]bool
 	globalValues          map[dartGlobalValueKey][]dartDeclaredValue
 	fieldValues           map[dartMemberKey][]dartDeclaredValue
 	currentValues         map[string]dartLocalValue
@@ -605,6 +606,14 @@ func (r *dartMemberResolver) call(target string, from *facts.Fact, implicit, ins
 			owner = constructed[ownerName]
 			instance = true
 		}
+		if implicit && owner != nil && !r.declaresMember(owner, member) {
+			if fn, declared := r.libraryScope(member, from.File); declared {
+				if fn != nil {
+					return fn.Name
+				}
+				return member
+			}
+		}
 		if owner != nil {
 			if implicit && member == owner.Name[strings.LastIndexByte(owner.Name, '.')+1:] {
 				if ctor := r.members[owner.Name+"."+member].fact; ctor != nil && ctor.PropBool("constructor") && r.sameDartLibrary(ctor, owner) {
@@ -817,10 +826,8 @@ func (r *dartMemberResolver) conditionalTargets(spelled string, from *facts.Fact
 		if r.hasLibraryDeclaration(name, from) {
 			return nil
 		}
-		if owner := r.lexicalOwner(from); owner != nil {
-			if _, found := r.lookupMember(owner, name); found || r.hasValueField(owner, name, map[*facts.Fact]bool{}) {
-				return nil
-			}
+		if owner := r.lexicalOwner(from); owner != nil && r.declaresMember(owner, name) {
+			return nil
 		}
 	}
 	var out []*facts.Fact
@@ -830,6 +837,57 @@ func (r *dartMemberResolver) conditionalTargets(spelled string, from *facts.Fact
 		}
 	}
 	return out
+}
+
+// declaresMember reports a member owner declares itself, which a bare name in its
+// body means before any other declaration.
+func (r *dartMemberResolver) declaresMember(owner *facts.Fact, name string) bool {
+	if entry, ok := r.members[owner.Name+"."+name]; ok && (entry.fact == nil || r.sameDartLibrary(entry.fact, owner)) {
+		return true
+	}
+	if r.enumConstants[owner.Name+"."+name] {
+		return true
+	}
+	_, field := r.fieldValues[dartMemberKey{owner, name}]
+	return field
+}
+
+// libraryScope is what a bare name means in a library's own scope or, where that
+// declares nothing, in its import scope. Dart looks a name up in both before it reads
+// it as an inherited member of the enclosing class. The fact is nil for a top-level
+// variable, and for a name only the alternatives of a conditional import declare. A
+// name several declarations compete for is not declared: no program can use it, so one
+// of them is not what the build sees.
+func (r *dartMemberResolver) libraryScope(name, file string) (*facts.Fact, bool) {
+	if len(r.functions[name]) == 0 && !r.globalNames[name] {
+		return nil, false
+	}
+	host := r.libraryFile(file)
+	if len(r.globalValues[dartGlobalValueKey{host, name}]) > 0 {
+		return nil, true
+	}
+	var local []*facts.Fact
+	for _, f := range r.functions[name] {
+		if r.libraryFile(f.File) == host {
+			local = append(local, f)
+		}
+	}
+	if len(local) > 0 {
+		f := uniqueDartFact(local)
+		return f, f != nil
+	}
+	imported, values := r.importedFunctions("", name, file), r.importedValues("", name, file)
+	if len(values) > 0 && (len(imported) == 0 || r.sdkHosts[r.libraryFile(imported[0].File)]) {
+		_, unique := uniqueDartValue(values)
+		return nil, unique
+	}
+	if len(imported) == 0 || len(values) > 0 {
+		return nil, false
+	}
+	if f := uniqueDartFact(imported); f != nil {
+		return f, true
+	}
+	return nil, len(r.conditionalAlternatives("", name, file)) > 0
 }
 
 // hasLibraryDeclaration reports a top-level function or value the reading

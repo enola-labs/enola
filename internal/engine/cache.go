@@ -4400,7 +4400,9 @@ import (
 // constructor initializers, a primary constructor's base arguments and parameter defaults
 // are walked. A type these name is bound where it is written, not by simple name.
 // v798: Dart: class App = Base with M; is a class with its supertypes, and an enum calls
-// through its mixins.
+// through its mixins. A bare name in a class body is an own member, then what the library
+// declares or imports, then an inherited member; a function behind a conditional import is
+// called from methods too.
 const cacheVersion = "v798"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

@@ -246,6 +246,12 @@ declares **exactly one callable** with it.
   loses the call entirely. Arrow closures are pervasive in Flutter, and while this was
   missing, functions plainly in use were reported as dead.
 
+- **A bare name is looked up lexically first.** Inside a class, `f()` is a member the
+  class itself declares, then a declaration of the library or of what it imports, and only
+  then an inherited member, as in Dart: an imported top-level `f` hides the superclass's.
+  `show`, `hide`, prefixes and exports decide what is imported, and the same order types
+  the receiver of `f().g()` and `x.g()`. `this.f()` and `super.f()` never leave the class.
+  A name that several imports supply hides nothing.
 - **An enum inherits what its mixins declare**, as a class does.
 - **A mixin calls through its `on` types.** In `mixin M on Base`, `super.f()`, a bare
   `f()` and a field of Base bind to what Base declares or inherits, and so does a call on
