@@ -453,6 +453,7 @@ func (e *TSExtractor) fileDeclarations(kinds *tsutil.KindTable, root *sitter.Nod
 		markNextConventionExports(kinds, root, ctx, decls)
 	}
 	markK6Entrypoints(ctx, decls)
+	markToolConfig(kinds, root, ctx, decls)
 	return applyMCPTools(kinds, root, ctx, decls)
 }
 

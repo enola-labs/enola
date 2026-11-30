@@ -245,6 +245,8 @@ type symInput struct {
 	// ReachedDynamically: the files of the computed namespace lookups that may read
 	// this export (propReachedDynamicallyFrom).
 	ReachedDynamically []string
+	// ToolConfig: what a tool's config file exports for the tool (facts.PropToolConfig).
+	ToolConfig bool
 	// BehindMacro: declared behind a macro (propBehindMacro).
 	BehindMacro bool
 }
@@ -935,6 +937,11 @@ func isExcluded(sym symInput, opts options) bool {
 		if sym.FrameworkReg {
 			return true
 		}
+		// A tool loads its config file by name and takes the default export (Vite,
+		// ESLint, Next.js); no code of the repository names it.
+		if sym.ToolConfig {
+			return true
+		}
 	}
 	return false
 }
@@ -1431,6 +1438,9 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		}
 		if from := f.PropStrings(propReachedDynamicallyFrom); len(from) > 0 && len(si.ReachedDynamically) == 0 {
 			si.ReachedDynamically = from
+		}
+		if f.PropString(facts.PropToolConfig) != "" {
+			si.ToolConfig = true
 		}
 		if f.PropBool(propBehindMacro) {
 			si.BehindMacro = true

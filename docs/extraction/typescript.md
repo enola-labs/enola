@@ -147,6 +147,15 @@ and names nothing, and a name a function binds is not the import of that name. T
 other references, such as a type it imports, are on the file's `file_ref`, with the names
 the markup uses.
 
+## Tool configuration files
+
+A tool that finds its config file by name (`vite.config.ts`, `eslint.config.mjs`,
+`next.config.js`, `.prettierrc.js`, `.storybook/main.ts`) takes the file's default export,
+or what `module.exports` is assigned, and no code names it. That symbol carries
+`tool_config` with the tool's name, and dead-code analysis leaves it out as an entry point.
+Only the names the tools document as their defaults count: `vite.lib.config.ts`, passed
+with `--config`, is an ordinary module, and so is any other export of a config file.
+
 ## Routes — NestJS controller prefixes
 
 ```ts

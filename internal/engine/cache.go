@@ -4409,7 +4409,8 @@ import (
 // before a return type does not make a function a method of that type, and a call with
 // an argument that constructs a dependent type is a call.
 // v800: TS/JS: what the top level of a Svelte script calls, constructs and hands on is the
-// component's, and the script has its file reference.
+// component's, and the script has its file reference. A tool's config file marks what it
+// exports for the tool (tool_config), which is an entry point for dead code.
 const cacheVersion = "v800"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
