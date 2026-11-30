@@ -160,7 +160,10 @@ func interfaceMethods(store *facts.Store, graph *facts.Graph) (impls map[string]
 	}
 	impls = map[string][]string{}
 	ifaceOf := map[string]string{} // interface method -> its interface
-	for iface, types := range implementers {
+	// In interface order: a method implementing several interfaces lists theirs in the
+	// order they are met, and a walk crosses them in the order listed.
+	for _, iface := range slices.Sorted(maps.Keys(implementers)) {
+		types := implementers[iface]
 		slices.Sort(types)
 		types = slices.Compact(types)
 		for _, e := range graph.ForwardEdges(iface) {
@@ -466,7 +469,11 @@ func endpointsReaching(store *facts.Store, graph *facts.Graph, seeds []string, p
 		if c := strings.Compare(a.Method, b.Method); c != 0 {
 			return c
 		}
-		return strings.Compare(a.Handler, b.Handler)
+		if c := strings.Compare(a.Handler, b.Handler); c != 0 {
+			return c
+		}
+		// The same endpoint served by two repositories.
+		return strings.Compare(a.Repo, b.Repo)
 	})
 	return out, truncated
 }

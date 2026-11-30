@@ -1,6 +1,7 @@
 package impact
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -487,5 +488,85 @@ func TestAnalyze_ImplementationReachesCallersThroughTheInterface(t *testing.T) {
 	}
 	if report.TotalDependents < len(names) {
 		t.Errorf("count %d below the %d listed", report.TotalDependents, len(names))
+	}
+}
+
+// A method implementing several interfaces crosses them in one order, so the same
+// question has the same answer every time: the edges listed, the nodes a cap admits
+// and the order they are in.
+func TestAnalyze_MethodOfSeveralInterfacesAnswersTheSameEveryTime(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "lib.Disk", File: "lib/disk.go",
+			Props: map[string]any{"symbol_kind": facts.SymbolStruct}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "lib.Disk.Flush", File: "lib/disk.go",
+			Props: map[string]any{"symbol_kind": facts.SymbolMethod, "receiver": "Disk"}},
+	)
+	ifaces := []string{"lib.Cache", "lib.Queue", "lib.Store", "lib.Table"}
+	for _, iface := range ifaces {
+		s.Add(
+			facts.Fact{Kind: facts.KindSymbol, Name: iface, File: "lib/iface.go",
+				Props: map[string]any{"symbol_kind": facts.SymbolInterface, "implementers": []string{"lib.Disk"}}},
+			facts.Fact{Kind: facts.KindSymbol, Name: iface + ".Flush", File: "lib/iface.go",
+				Props: map[string]any{"symbol_kind": facts.SymbolMethod, "receiver": iface}},
+		)
+	}
+	s.BuildGraph()
+	r := resolve.Resolver{Store: s}
+	for range 50 {
+		report, err := Analyze(r, Request{Target: "lib.Disk.Flush", MaxNodes: 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var listed, crossed []string
+		for _, n := range report.ByDepth[1] {
+			listed = append(listed, n.Name)
+		}
+		for _, e := range report.Edges {
+			if e.Kind == facts.RelImplements && e.Source == "lib.Disk.Flush" {
+				crossed = append(crossed, e.Target)
+			}
+		}
+		if want := []string{"lib.Cache.Flush", "lib.Queue.Flush"}; !slices.Equal(listed, append([]string{"lib.Disk"}, want...)) || !slices.Equal(crossed, want) {
+			t.Fatalf("listed %v, crossed %v, want %v", listed, crossed, want)
+		}
+		if got := InterfaceDispatch(s, s.Graph())["lib.Disk.Flush"]; !slices.IsSorted(got) || len(got) != len(ifaces) {
+			t.Fatalf("interface methods %v are not all four in name order", got)
+		}
+	}
+}
+
+// One endpoint served by two repositories is listed in repository order, however many
+// other endpoints the list holds.
+func TestEndpointsOf_SameEndpointInTwoRepositories(t *testing.T) {
+	s := facts.NewStore()
+	var seeds []string
+	add := func(repo, handler, path string) {
+		s.Add(
+			facts.Fact{Kind: facts.KindSymbol, Name: handler, Repo: repo, File: "app/list.go",
+				Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+			facts.Fact{Kind: facts.KindRoute, Name: path, Repo: repo, File: "app/routes.go",
+				Props:     map[string]any{"method": "GET"},
+				Relations: []facts.Relation{{Kind: facts.RelHandledBy, Target: handler}}},
+		)
+		seeds = append(seeds, handler)
+	}
+	add("shop", "app.list", "/items")
+	add("api", "app.list", "/items")
+	for i := range 40 {
+		add("api", fmt.Sprintf("app.h%02d", i), fmt.Sprintf("/h%02d", i))
+	}
+	s.BuildGraph()
+	for range 50 {
+		out, _ := endpointsOf(s, s.Graph(), seeds, nil)
+		var got []string
+		for _, e := range out {
+			if e.Path == "/items" {
+				got = append(got, e.Repo)
+			}
+		}
+		if !slices.Equal(got, []string{"api", "shop"}) {
+			t.Fatalf("/items listed for %v", got)
+		}
 	}
 }
