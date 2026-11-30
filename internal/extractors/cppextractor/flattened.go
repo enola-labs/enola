@@ -49,7 +49,7 @@ func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (
 		}
 		var found []flattenedFunction
 		if kindOf(w.kinds, root) == "ERROR" {
-			found = w.flattenedIn(root, found)
+			found = w.flattenedIn(root, childrenOf(root), found)
 		}
 		found = w.flattenedFunctions(root, found)
 		if len(found) == 0 {
@@ -100,8 +100,9 @@ func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (
 // file scope, without those that lie in one of the functions taken out of it.
 func (w *astWalker) definitions(node *sitter.Node, without []recoveredTree) int {
 	n := 0
-	for i := uint(0); i < node.ChildCount(); i++ {
-		child := node.Child(i)
+	children := childrenOf(node)
+	for i := range children {
+		child := &children[i]
 		switch kindOf(w.kinds, child) {
 		case "function_definition":
 			taken := slices.ContainsFunc(without, func(r recoveredTree) bool {
@@ -125,11 +126,12 @@ type flattenedFunction struct{ comments, start, brace uint }
 // flattenedFunctions finds the function declarators that an ERROR node at file scope
 // (a preprocessor guard or an extern "C" block included) holds directly before a `{`.
 func (w *astWalker) flattenedFunctions(node *sitter.Node, out []flattenedFunction) []flattenedFunction {
-	for i := uint(0); i < node.ChildCount(); i++ {
-		child := node.Child(i)
+	children := childrenOf(node)
+	for i := range children {
+		child := &children[i]
 		switch kindOf(w.kinds, child) {
 		case "ERROR":
-			out = w.flattenedIn(child, out)
+			out = w.flattenedIn(child, childrenOf(child), out)
 			out = w.flattenedFunctions(child, out)
 		case "preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef",
 			"linkage_specification":
@@ -145,27 +147,37 @@ func (w *astWalker) flattenedFunctions(node *sitter.Node, out []flattenedFunctio
 	return out
 }
 
-func (w *astWalker) flattenedIn(node *sitter.Node, out []flattenedFunction) []flattenedFunction {
-	n := node.ChildCount()
-	for i := uint(1); i+1 < n; i++ {
-		if kindOf(w.kinds, findDeclarator(w, node.Child(i))) != "function_declarator" {
+// childrenOf lists node's children. Child(i) counts from the first one, which is
+// quadratic over the hundreds of thousands an ERROR node of table data holds.
+func childrenOf(node *sitter.Node) []sitter.Node {
+	if node.ChildCount() == 0 {
+		return nil
+	}
+	cursor := node.Walk()
+	defer cursor.Close()
+	return node.Children(cursor)
+}
+
+func (w *astWalker) flattenedIn(node *sitter.Node, children []sitter.Node, out []flattenedFunction) []flattenedFunction {
+	for i := 1; i+1 < len(children); i++ {
+		if kindOf(w.kinds, findDeclarator(w, &children[i])) != "function_declarator" {
 			continue
 		}
 		open := i + 1
-		for open < n && kindOf(w.kinds, node.Child(open)) == "comment" {
+		for open < len(children) && kindOf(w.kinds, &children[open]) == "comment" {
 			open++
 		}
-		if open >= n || kindOf(w.kinds, node.Child(open)) != "{" {
+		if open >= len(children) || kindOf(w.kinds, &children[open]) != "{" {
 			continue
 		}
-		first := w.firstSpecifier(node, i)
+		first := w.firstSpecifier(children, i)
 		if first == i {
 			continue
 		}
-		f := flattenedFunction{start: node.Child(first).StartByte(), brace: node.Child(open).StartByte()}
+		f := flattenedFunction{start: children[first].StartByte(), brace: children[open].StartByte()}
 		above := node.PrevSibling()
 		if first > 0 {
-			above = node.Child(first - 1)
+			above = &children[first-1]
 		}
 		f.comments = f.start
 		for above != nil && kindOf(w.kinds, above) == "comment" {
@@ -181,12 +193,12 @@ func (w *astWalker) flattenedIn(node *sitter.Node, out []flattenedFunction) []fl
 	return out
 }
 
-// firstSpecifier is the index of the first of the specifiers written before node's
-// child i, its declarator, or i when no type is among them.
-func (w *astWalker) firstSpecifier(node *sitter.Node, i uint) uint {
+// firstSpecifier is the index of the first of the specifiers written before
+// children[i], their declarator, or i when no type is among them.
+func (w *astWalker) firstSpecifier(children []sitter.Node, i int) int {
 	first, typed := i, false
 	for first > 0 {
-		switch child := node.Child(first - 1); kindOf(w.kinds, child) {
+		switch child := &children[first-1]; kindOf(w.kinds, child) {
 		case "primitive_type", "type_identifier", "sized_type_specifier", "struct_specifier",
 			"union_specifier", "enum_specifier", "macro_type_specifier", "qualified_identifier", "template_type":
 			typed = true
@@ -203,7 +215,7 @@ func (w *astWalker) firstSpecifier(node *sitter.Node, i uint) uint {
 	return specifiersFrom(first, i, typed)
 }
 
-func specifiersFrom(first, i uint, typed bool) uint {
+func specifiersFrom(first, i int, typed bool) int {
 	if !typed {
 		return i
 	}
