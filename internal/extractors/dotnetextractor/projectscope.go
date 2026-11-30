@@ -1,12 +1,124 @@
 package dotnetextractor
 
 import (
+	"encoding/xml"
+	"io"
+	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/factpath"
 )
+
+// compileItems is what one MSBuild file says about what is compiled with what, paths as
+// written.
+type compileItems struct {
+	// refs are the project references whose assembly the compiler is given: not an
+	// analyzer, and not one kept for build order (ReferenceOutputAssembly false).
+	refs []string
+	// sources are its <Compile Include> items. One under a Condition is often a
+	// polyfill linked for .NET Framework: it is not what the name means in the
+	// project's other builds.
+	sources []sourceItem
+	usings  []string // namespaces <Using Include> opens in every file
+	imports []string // <Import Project>
+	inRef   bool     // inside a ProjectReference counted in refs
+	cond    bool     // inside a conditional ItemGroup
+}
+
+type sourceItem struct {
+	path        string
+	conditional bool
+}
+
+func (c *compileItems) start(t xml.StartElement) {
+	switch t.Name.Local {
+	case "ProjectReference":
+		inc := attr(t, "Include")
+		if inc != "" && !strings.EqualFold(attr(t, "ReferenceOutputAssembly"), "false") &&
+			!strings.EqualFold(attr(t, "OutputItemType"), "Analyzer") {
+			c.refs = append(c.refs, inc)
+			c.inRef = true
+		}
+	case "ItemGroup":
+		c.cond = attr(t, "Condition") != ""
+	case "Compile":
+		conditional := c.cond || attr(t, "Condition") != ""
+		for _, inc := range strings.Split(attr(t, "Include"), ";") {
+			if inc = strings.TrimSpace(inc); inc != "" {
+				c.sources = append(c.sources, sourceItem{inc, conditional})
+			}
+		}
+	case "Using":
+		if ns := attr(t, "Include"); ns != "" && attr(t, "Alias") == "" {
+			c.usings = append(c.usings, ns)
+		}
+	case "Import":
+		if p := attr(t, "Project"); p != "" {
+			c.imports = append(c.imports, p)
+		}
+	}
+}
+
+func (c *compileItems) text(element, v string) {
+	if (element == "ReferenceOutputAssembly" || element == "OutputItemType") && c.inRef &&
+		(strings.EqualFold(v, "false") || strings.EqualFold(v, "Analyzer")) {
+		c.refs = c.refs[:len(c.refs)-1]
+		c.inRef = false
+	}
+}
+
+func (c *compileItems) end(t xml.EndElement) {
+	if t.Name.Local == "ProjectReference" {
+		c.inRef = false
+	}
+}
+
+// parseCompileItems reads a file a project imports.
+func parseCompileItems(repoPath, relFile string) compileItems {
+	var c compileItems
+	f, err := os.Open(filepath.Join(repoPath, relFile))
+	if err != nil {
+		return c
+	}
+	defer func() { _ = f.Close() }()
+	dec := xml.NewDecoder(f)
+	dec.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	cur := ""
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return c // includes io.EOF; a truncated file yields what was read so far
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			cur = t.Name.Local
+			c.start(t)
+		case xml.CharData:
+			if v := strings.TrimSpace(string(t)); v != "" {
+				c.text(cur, v)
+			}
+		case xml.EndElement:
+			c.end(t)
+			cur = ""
+		}
+	}
+}
+
+// isMSBuildImport reports whether a file holds MSBuild items a project imports.
+func isMSBuildImport(relFile string) bool {
+	ext := strings.ToLower(filepath.Ext(relFile))
+	return ext == ".props" || ext == ".targets"
+}
+
+// compilesNothing reports whether a project's SDK only gathers other projects or runs
+// targets. What lies below its directory is not its source.
+func compilesNothing(sdk string) bool {
+	name, _, _ := strings.Cut(sdk, "/")
+	return strings.EqualFold(name, "Microsoft.Build.NoTargets") || strings.EqualFold(name, "Microsoft.Build.Traversal")
+}
 
 // projectScopes says which project compiles a file, and whose declarations that
 // project's sources see: those of the projects it references, transitively as MSBuild
@@ -18,37 +130,37 @@ type projectScopes struct {
 	importers   map[string][]string // shared project -> the projects compiling it
 	usings      map[string][]string // directory -> namespaces its <Using> items open
 	rootNS      map[string]string   // directory -> the namespace its Razor components fall in
+	linkers     map[string][]linker // source file -> projects elsewhere that name it
 	reach       map[string]map[string]bool
 	dirOf       map[string]string // file directory -> project directory
-	below       map[string]int    // directory -> project directories under it
 }
 
-func newProjectScopes(projects []*msbuildProject, sharedItems []string) projectScopes {
+func newProjectScopes(repoPath string, projects []*msbuildProject, importFiles, csFiles []string) projectScopes {
 	s := projectScopes{
 		projectDirs: map[string]bool{}, shared: map[string]bool{}, refs: map[string][]string{},
 		importers: map[string][]string{}, usings: map[string][]string{},
-		rootNS: map[string]string{},
-		reach:  map[string]map[string]bool{}, dirOf: map[string]string{}, below: map[string]int{},
+		rootNS: map[string]string{}, linkers: map[string][]linker{},
+		reach: map[string]map[string]bool{}, dirOf: map[string]string{},
 	}
-	byBase := map[string][]string{} // lower-case file name -> paths
-	note := func(file string) {
-		base := strings.ToLower(path.Base(file))
-		byBase[base] = append(byBase[base], file)
-		s.projectDirs[path.Dir(file)] = true
-	}
+	r := &msbuildReader{repoPath: repoPath, files: newPathIndex(), sources: newPathIndex(), parsed: map[string]compileItems{}}
 	for _, p := range projects {
-		note(p.file)
-	}
-	for _, f := range sharedItems {
-		f = filepath.ToSlash(f)
-		note(f)
-		s.shared[path.Dir(f)] = true
-	}
-	for dir := range s.projectDirs {
-		for up := path.Dir(dir); up != dir; dir, up = up, path.Dir(up) {
-			s.below[up]++
+		r.files.add(p.file)
+		if !compilesNothing(p.sdk) {
+			s.projectDirs[p.dir] = true
 		}
 	}
+	for _, f := range importFiles {
+		f = filepath.ToSlash(f)
+		r.files.add(f)
+		if isSharedProjectItems(f) {
+			s.projectDirs[path.Dir(f)] = true
+			s.shared[path.Dir(f)] = true
+		}
+	}
+	for _, f := range csFiles {
+		r.sources.add(filepath.ToSlash(f))
+	}
+	sort.Strings(r.sources.paths)
 	for _, p := range projects {
 		if s.rootNS[p.dir] == "" {
 			s.rootNS[p.dir] = p.rootNS
@@ -56,38 +168,51 @@ func newProjectScopes(projects []*msbuildProject, sharedItems []string) projectS
 				s.rootNS[p.dir] = strings.TrimSuffix(path.Base(p.file), path.Ext(p.file))
 			}
 		}
-		s.usings[p.dir] = append(s.usings[p.dir], p.usings...)
-		for _, inc := range p.compileRefs {
-			if d := projectFileDir(p.dir, inc, byBase); d != "" {
-				s.refs[p.dir] = append(s.refs[p.dir], d)
-			}
-		}
-		for _, inc := range p.imports {
-			if d := projectFileDir(p.dir, inc, byBase); d != "" {
-				s.refs[p.dir] = append(s.refs[p.dir], d)
-				s.importers[d] = append(s.importers[d], p.dir)
-			}
-		}
+		r.readProject(&s, p)
 	}
 	return s
 }
 
-// projectFileDir resolves a path an MSBuild item writes to the directory of the project
-// file it names. A path rooted in a property (`$(LibrariesRoot)\Acme\Acme.csproj`) names
-// the one project file that ends as it does.
-func projectFileDir(from, inc string, byBase map[string][]string) string {
-	inc = strings.ReplaceAll(inc, `\`, "/")
-	inc = strings.TrimPrefix(inc, "$(MSBuildThisFileDirectory)")
-	i := strings.LastIndex(inc, ")")
-	if i < 0 {
-		return path.Dir(path.Join(from, inc))
+// linker is a project that compiles a file by naming it.
+type linker struct {
+	project     string
+	conditional bool
+}
+
+// siteProject is the project a file's names are looked up in: the one whose directory
+// holds it, or the one project elsewhere that names it.
+func (s *projectScopes) siteProject(file string) string {
+	if dir := s.projectDir(file); dir != "" {
+		return dir
 	}
-	tail := strings.TrimLeft(inc[i+1:], "/")
-	if tail == "" || strings.HasPrefix(tail, "..") {
-		return ""
+	if by := s.linkers[file]; len(by) == 1 {
+		return by[0].project
 	}
+	return ""
+}
+
+// pathIndex finds a repository file by the end of its path.
+type pathIndex struct {
+	known  map[string]bool
+	byBase map[string][]string // lower-case file name -> paths
+	paths  []string
+}
+
+func newPathIndex() *pathIndex {
+	return &pathIndex{known: map[string]bool{}, byBase: map[string][]string{}}
+}
+
+func (x *pathIndex) add(file string) {
+	base := strings.ToLower(path.Base(file))
+	x.byBase[base] = append(x.byBase[base], file)
+	x.known[file] = true
+	x.paths = append(x.paths, file)
+}
+
+// ending returns the one path that ends with tail, or "".
+func (x *pathIndex) ending(tail string) string {
 	found := ""
-	for _, f := range byBase[strings.ToLower(path.Base(tail))] {
+	for _, f := range x.byBase[strings.ToLower(path.Base(tail))] {
 		if f != tail && !strings.HasSuffix(f, "/"+tail) {
 			continue
 		}
@@ -96,10 +221,151 @@ func projectFileDir(from, inc string, byBase map[string][]string) string {
 		}
 		found = f
 	}
-	if found == "" {
+	return found
+}
+
+// msbuildReader follows what projects import. Conditions are ignored, as in
+// parseProjectFile.
+type msbuildReader struct {
+	repoPath       string
+	files, sources *pathIndex
+	parsed         map[string]compileItems
+}
+
+// readProject reads a project file and everything it imports whose path can be read,
+// with the Directory.Build files MSBuild imports on its own.
+func (r *msbuildReader) readProject(s *projectScopes, p *msbuildProject) {
+	seen := map[string]bool{p.file: true}
+	var read func(file string, c compileItems)
+	follow := func(file string) {
+		if file == "" || seen[file] {
+			return
+		}
+		seen[file] = true
+		c, ok := r.parsed[file]
+		if !ok {
+			c = parseCompileItems(r.repoPath, file)
+			r.parsed[file] = c
+		}
+		read(file, c)
+	}
+	read = func(file string, c compileItems) {
+		dir := path.Dir(file)
+		s.usings[p.dir] = append(s.usings[p.dir], c.usings...)
+		for _, inc := range c.refs {
+			if f := r.resolve(r.files, p.dir, dir, inc); f != "" {
+				s.refs[p.dir] = append(s.refs[p.dir], path.Dir(f))
+			}
+		}
+		for _, inc := range c.sources {
+			r.link(s, p.dir, dir, inc.path, inc.conditional)
+		}
+		for _, inc := range c.imports {
+			f := r.resolve(r.files, dir, dir, inc)
+			if isSharedProjectItems(f) {
+				shared := path.Dir(f)
+				s.refs[p.dir] = append(s.refs[p.dir], shared)
+				s.importers[shared] = append(s.importers[shared], p.dir)
+			}
+			follow(f)
+		}
+	}
+	read(p.file, p.compile)
+	follow(r.above(p.dir, "Directory.Build.props"))
+	follow(r.above(p.dir, "Directory.Build.targets"))
+}
+
+// above returns the nearest file of a name in a directory or one above it, or "".
+func (r *msbuildReader) above(dir, name string) string {
+	for {
+		if f := path.Join(dir, name); r.files.known[f] {
+			return f
+		}
+		up := path.Dir(dir)
+		if up == dir {
+			return ""
+		}
+		dir = up
+	}
+}
+
+// resolve returns the repository file a path in an MSBuild file names, or "". base is
+// where a relative path starts, dir the directory of the file that writes it. A path
+// rooted in a property (`$(LibrariesRoot)\Acme\Acme.csproj`) names the one file that ends
+// as it does.
+func (r *msbuildReader) resolve(x *pathIndex, base, dir, inc string) string {
+	inc = strings.ReplaceAll(inc, `\`, "/")
+	if strings.Contains(inc, "GetPathOfFileAbove") {
+		// The idiom that chains a Directory.Build file to the one above it.
+		if up := path.Dir(dir); up != dir {
+			for _, name := range []string{"Directory.Build.props", "Directory.Build.targets"} {
+				if strings.Contains(inc, name) {
+					return r.above(up, name)
+				}
+			}
+		}
 		return ""
 	}
-	return path.Dir(found)
+	if rest, ok := strings.CutPrefix(inc, "$(MSBuildThisFileDirectory)"); ok {
+		base, inc = dir, strings.TrimLeft(rest, "/")
+	}
+	i := strings.LastIndexByte(inc, ')')
+	if i < 0 {
+		if f := path.Join(base, inc); x.known[f] {
+			return f
+		}
+		return ""
+	}
+	tail := strings.TrimLeft(inc[i+1:], "/")
+	if tail == "" || strings.HasPrefix(tail, "..") || strings.ContainsAny(tail, "*%@") {
+		return ""
+	}
+	return x.ending(path.Clean(tail))
+}
+
+// link records the sources a <Compile Include> names outside the project's directory.
+// A wildcard is read where its directory is spelled out: `dir/*.cs`, `dir/**/*.cs`.
+func (r *msbuildReader) link(s *projectScopes, project, dir, inc string, conditional bool) {
+	note := func(f string) {
+		if s.projectDir(f) == project {
+			return
+		}
+		by := s.linkers[f]
+		if n := len(by); n > 0 && by[n-1].project == project {
+			by[n-1].conditional = by[n-1].conditional && conditional
+			return
+		}
+		s.linkers[f] = append(by, linker{project, conditional})
+	}
+	star := strings.IndexByte(inc, '*')
+	if star < 0 {
+		if f := r.resolve(r.sources, project, dir, inc); f != "" {
+			note(f)
+		}
+		return
+	}
+	inc = strings.ReplaceAll(inc, `\`, "/")
+	base := project
+	if rest, ok := strings.CutPrefix(inc, "$(MSBuildThisFileDirectory)"); ok {
+		base, inc = dir, strings.TrimLeft(rest, "/")
+	}
+	if strings.ContainsAny(inc, "$%@") {
+		return
+	}
+	slash := strings.LastIndexByte(inc[:strings.IndexByte(inc, '*')], '/')
+	if slash < 0 {
+		return // in the project's own directory
+	}
+	from, pattern := path.Join(base, inc[:slash])+"/", inc[slash+1:]
+	deep := pattern == "**/*.cs" || pattern == "**"
+	if !deep && pattern != "*.cs" {
+		return
+	}
+	for i := sort.SearchStrings(r.sources.paths, from); i < len(r.sources.paths) && strings.HasPrefix(r.sources.paths[i], from); i++ {
+		if f := r.sources.paths[i]; deep || !strings.Contains(f[len(from):], "/") {
+			note(f)
+		}
+	}
 }
 
 // componentNamespace returns the namespace the Razor SDK gives a component that writes
@@ -120,11 +386,6 @@ func (s *projectScopes) componentNamespace(file string) string {
 	return root + "." + strings.ReplaceAll(rel, "/", ".")
 }
 
-// maxNestedProjects is how many projects may lie below a project's directory before
-// it is read as one that gathers them (a build driver beside `src/*`) and compiles
-// nothing of the folders below it.
-const maxNestedProjects = 10
-
 // projectDir returns the directory of the project a file belongs to: the nearest one
 // up its path, or "".
 func (s *projectScopes) projectDir(file string) string {
@@ -134,7 +395,7 @@ func (s *projectScopes) projectDir(file string) string {
 	}
 	found := ""
 	for dir := start; ; {
-		if s.projectDirs[dir] && (dir == start || s.below[dir] < maxNestedProjects) {
+		if s.projectDirs[dir] {
 			found = dir
 			break
 		}

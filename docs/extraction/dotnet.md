@@ -1050,21 +1050,29 @@ file's project references. Each half of a partial type is read through its own f
 usings. A Razor component that writes no `@namespace` is in its project's root namespace
 plus the directories below it.
 
-What a file can see also depends on its project. An internal type of a project the file's
+What a file can see also depends on its project: the nearest one up its path, or the one
+project that names it in a `<Compile Include>`. An internal type of a project the file's
 project does not reference is skipped and the search goes on past it, which is what keeps
 `ReadOnlySpan<byte>` off a build task's private copy of it. Where several projects declare
-one full name, the file's own wins, then a project it references, then a shared project
-(`.projitems`), then a file in no project's directory, which is compiled by linking; a tie
-binds nothing. References come from `ProjectReference`, followed transitively, without
-analyzers and `ReferenceOutputAssembly="false"`. A path rooted in an MSBuild property
-(`$(LibrariesRoot)\Acme\Acme.csproj`) is read as the one project file that ends that way.
-A partial type whose halves lie in several directories of one project is bound to the half
-in the file named for it.
+one full name, the file's own wins, then a file elsewhere its project names, then a project
+it references, then a shared project (`.projitems`), then a file in no project's directory.
+A tie goes to a public declaration that a referenced project compiles by naming it, and
+otherwise binds nothing. A partial type whose halves lie in several directories of one
+project is bound to the half with a file named for it.
 
-Not read: references and usings from an imported `.props` file or `Directory.Build.props`,
-`<Compile Include>` links, `InternalsVisibleTo` (a referenced project's internal types
-count as visible), a `@namespace` in `_Imports.razor`, and extension blocks' own type
-parameters.
+References come from `ProjectReference`, followed transitively, without analyzers and
+`ReferenceOutputAssembly="false"`. They, `<Using>` and `<Compile Include>` are read from the
+project file, from the `.props`, `.targets` and `.projitems` files it imports and from the
+`Directory.Build` files above it. A path rooted in an MSBuild property
+(`$(LibrariesRoot)\Acme\Acme.csproj`) is read as the one file that ends that way. Conditions
+are ignored, except that a source linked under one is not preferred over another
+declaration: it is usually a polyfill for one target framework. A project with the NoTargets
+or Traversal SDK compiles nothing of what lies below it.
+
+Not read: a project reference that is only a property (`$(CoreLibProject)`), an import in an
+ignored directory (`build/` by default), wildcards other than `dir/*.cs` and `dir/**/*.cs`,
+`InternalsVisibleTo` (a referenced project's internal types count as visible), a
+`@namespace` in `_Imports.razor`, and extension blocks' own type parameters.
 
 ## Dead code, and why the bare edge matters
 

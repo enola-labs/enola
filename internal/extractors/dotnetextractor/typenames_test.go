@@ -305,6 +305,51 @@ func TestExtract_TopLevelForeignTypesLeaveNoFact(t *testing.T) {
 	}
 }
 
+// A project compiles the files it names as well as those under it, and what it imports
+// counts: a props file beside it, and the Directory.Build.props above it. A link under a
+// Condition does not outrank the public declaration. A traversal or NoTargets project
+// compiles nothing of what lies below it.
+func TestExtract_TypeNameThroughLinksAndImports(t *testing.T) {
+	const polyfill = "namespace System;\ninternal class HintAttribute : Attribute {}\n"
+	use := func(name string) string {
+		return "using System;\nnamespace Acme;\npublic class " + name + " { public void M([Hint] object o) {} }\n"
+	}
+	ff := extractRepo(t, map[string]string{
+		"src/Base/Base.csproj":       `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"src/Base/Hint.cs":           polyfill,
+		"src/Linked/Linked.csproj":   `<Project><ItemGroup><Compile Include="..\Base\Hint.cs" /></ItemGroup></Project>`,
+		"src/Linked/Use.cs":          use("Linked"),
+		"src/Globbed/Globbed.csproj": `<Project><ItemGroup><Compile Include="..\Base\*.cs" LinkBase="x" /></ItemGroup></Project>`,
+		"src/Globbed/Use.cs":         use("Globbed"),
+		"src/Props/Props.csproj":     `<Project><Import Project="..\..\eng\Shared.props" /></Project>`,
+		"src/Props/Use.cs":           use("Props"),
+		"eng/Shared.props":           `<Project><ItemGroup><Compile Include="$(MSBuildThisFileDirectory)..\src\Base\Hint.cs" /></ItemGroup></Project>`,
+		"mid/Directory.Build.props":  `<Project><ItemGroup><ProjectReference Include="$(MSBuildThisFileDirectory)..\src\Base\Base.csproj" /></ItemGroup></Project>`,
+		"mid/Auto/Auto.csproj":       `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"mid/Auto/Use.cs":            use("Auto"),
+		"src/None/None.csproj":       `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"src/None/Use.cs":            use("None"),
+
+		"pub/Core/Core.csproj": `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"pub/Core/Span.cs":     "namespace System;\npublic class Span2 {}\n",
+		"pub/shim/Span.cs":     "namespace System;\ninternal class Span2 {}\n",
+		"pub/App/App.csproj": `<Project><ItemGroup><ProjectReference Include="..\Core\Core.csproj" /></ItemGroup>
+<ItemGroup Condition="'$(TargetFramework)' == 'net48'"><Compile Include="..\shim\Span.cs" /></ItemGroup></Project>`,
+		"pub/App/Use.cs": "using System;\nnamespace Acme.Pub;\npublic class App { private Span2 _s; }\n",
+
+		"gather/all.csproj":       `<Project Sdk="Microsoft.Build.NoTargets/3.7.0"></Project>`,
+		"gather/Common/Helper.cs": "namespace Acme.Gather;\ninternal class Helper {}\n",
+		"gather/Lib/Lib.csproj":   `<Project Sdk="Microsoft.NET.Sdk"></Project>`,
+		"gather/Lib/Lib.cs":       "namespace Acme.Gather;\npublic class Lib { private Helper _h; }\n",
+	})
+	for _, sym := range []string{"src/Linked.Linked.M", "src/Globbed.Globbed.M", "src/Props.Props.M", "mid/Auto.Auto.M"} {
+		wantNames(t, ff, sym, "src/Base.HintAttribute")
+	}
+	wantNames(t, ff, "src/None.None.M")
+	wantNames(t, ff, "pub/App.App", "pub/Core.Span2")
+	wantNames(t, ff, "gather/Lib.Lib", "gather/Common.Helper")
+}
+
 // Each half of a partial type reads its types through its own file's usings, not
 // through those of the file the merged symbol is recorded at.
 func TestExtract_PartialHalvesKeepTheirUsings(t *testing.T) {

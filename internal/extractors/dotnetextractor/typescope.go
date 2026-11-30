@@ -29,8 +29,8 @@ import (
 //
 // A file reference left with no relation, one whose statements named nothing but types
 // from outside the repository, is dropped.
-func bindTypeNames(all []facts.Fact, arity map[string]uint64, projects []*msbuildProject, sharedItems []string) []facts.Fact {
-	s := newTypeScopes(all, arity, newProjectScopes(projects, sharedItems))
+func bindTypeNames(all []facts.Fact, arity map[string]uint64, projects projectScopes) []facts.Fact {
+	s := newTypeScopes(all, arity, projects)
 	emptied := map[string]bool{}
 	for i := range all {
 		f := &all[i]
@@ -96,6 +96,8 @@ type refSite struct {
 type typeDecl struct {
 	name, file string // the symbol, and the first file declaring it
 	partial    bool
+	// linked are the projects that compile one of its files by naming it.
+	linked []linker
 	// main marks a symbol one of whose files is named for the type, as against
 	// Type.Feature.cs.
 	main bool
@@ -175,6 +177,7 @@ func (s *typeScopes) addDecl(f *facts.Fact) {
 		return
 	}
 	d := typeDecl{name: f.Name, file: f.File, partial: f.PropBool("partial")}
+	d.linked = s.linkers[f.File]
 	d.internal = !f.PropBool("exported")
 	d.stdlib = ns == "System" || strings.HasPrefix(ns, "System.")
 	d.main = strings.HasSuffix(fqn, "."+strings.TrimSuffix(path.Base(f.File), ".cs"))
@@ -186,11 +189,11 @@ func (s *typeScopes) addDecl(f *facts.Fact) {
 	default:
 		all := s.dups[fqn]
 		if i := slices.IndexFunc(all, func(x typeDecl) bool { return x.name == d.name }); i >= 0 {
-			all[i].main = all[i].main || d.main
+			all[i].merge(d)
 		} else if first.name != d.name {
 			s.dups[fqn] = append(all, d)
-		} else if d.main && !first.main {
-			first.main = true
+		} else {
+			first.merge(d)
 			s.decls[fqn] = first
 		}
 	}
@@ -205,7 +208,17 @@ func (s *typeScopes) addDecl(f *facts.Fact) {
 	}
 	for _, r := range f.Relations {
 		if r.Kind == facts.RelImplements {
-			s.bases[fqn] = append(s.bases[fqn], baseRef{r.Target, refSite{file: f.File, ns: ns, encl: outer, project: s.projectDir(f.File)}})
+			s.bases[fqn] = append(s.bases[fqn], baseRef{r.Target, refSite{file: f.File, ns: ns, encl: outer, project: s.siteProject(f.File)}})
+		}
+	}
+}
+
+// merge folds in another file of the same symbol.
+func (d *typeDecl) merge(o typeDecl) {
+	d.main = d.main || o.main
+	for _, l := range o.linked {
+		if !slices.Contains(d.linked, l) {
+			d.linked = append(slices.Clip(d.linked), l)
 		}
 	}
 }
@@ -213,7 +226,7 @@ func (s *typeScopes) addDecl(f *facts.Fact) {
 // site is where the names on a fact are written. A type's own names are written
 // inside it, a member's inside the type that receives it.
 func (s *typeScopes) site(f *facts.Fact) refSite {
-	at := refSite{file: f.File, ns: f.PropString("namespace"), project: s.projectDir(f.File)}
+	at := refSite{file: f.File, ns: f.PropString("namespace"), project: s.siteProject(f.File)}
 	if fqn := f.PropString("fqn"); fqn != "" {
 		at.encl = fqn
 	} else if recv := f.PropString("receiver"); recv != "" {
@@ -310,7 +323,20 @@ func (s *typeScopes) referenced(fqn string, at refSite, also func(typeDecl) bool
 // that does. One in no project's directory is a shared file, compiled by linking.
 func (s *typeScopes) sees(at refSite, d typeDecl) bool {
 	dir := s.projectDir(d.file)
-	return dir == at.project || dir == "" || s.reaches(at.project)[dir]
+	return dir == "" || dir == at.project || s.links(at, d) || s.reaches(at.project)[dir]
+}
+
+// links reports whether the site's project compiles a declaration by naming its file,
+// in every build.
+func (s *typeScopes) links(at refSite, d typeDecl) bool {
+	return at.project != "" && slices.Contains(d.linked, linker{project: at.project})
+}
+
+// linkedBelow reports whether a referenced project compiles a public declaration by
+// naming its file. An internal one compiled there is that assembly's own.
+func (s *typeScopes) linkedBelow(at refSite, d typeDecl) bool {
+	reach := s.reaches(at.project)
+	return !d.internal && slices.ContainsFunc(d.linked, func(l linker) bool { return reach[l.project] })
 }
 
 // maxBaseDepth bounds the climb through base classes.
@@ -397,8 +423,8 @@ func (s *typeScopes) mayUse(at refSite, d typeDecl) bool {
 // pick returns the symbol that declares a full name, as a site sees it. Several
 // symbols have one full name when projects each declare their own copy, when a
 // reference assembly restates it, and when a partial type spans directories. The
-// site's own project wins, then a project it references or a shared one it imports,
-// then any shared project's, then a declaration in no project's directory (a file
+// site's own project wins, then a file elsewhere the project names, then a project it
+// references or a shared one it imports, then any shared project's, then a declaration in no project's directory (a file
 // compiled by linking), then whatever is left. Implementations win over reference
 // assemblies. Between several in one tier, none.
 func (s *typeScopes) pick(fqn string, at refSite) string {
@@ -406,27 +432,38 @@ func (s *typeScopes) pick(fqn string, at refSite) string {
 	if len(dups) == 0 {
 		return s.decls[fqn].name
 	}
-	const tiers = 5
+	const tiers = 6
 	var in [tiers][]typeDecl
 	for _, d := range dups {
 		switch dir := s.projectDir(d.file); {
 		case dir != "" && dir == at.project:
 			in[0] = append(in[0], d)
 		case inReferenceAssembly(d.file), !s.mayUse(at, d):
-		case s.reaches(at.project)[dir]:
+		case s.links(at, d):
 			in[1] = append(in[1], d)
-		case s.shared[dir]:
+		case s.reaches(at.project)[dir]:
 			in[2] = append(in[2], d)
-		case dir == "":
+		case s.shared[dir]:
 			in[3] = append(in[3], d)
-		default:
+		case dir == "":
 			in[4] = append(in[4], d)
+		default:
+			in[5] = append(in[5], d)
 		}
 	}
 	for _, tier := range in {
-		if len(tier) > 0 {
-			return s.oneDecl(tier, at.file)
+		if len(tier) == 0 {
+			continue
 		}
+		if name := s.oneDecl(tier, at.file); name != "" {
+			return name
+		}
+		// A tie goes to the one a referenced project compiles.
+		below := slices.DeleteFunc(tier, func(d typeDecl) bool { return !s.linkedBelow(at, d) })
+		if len(below) == 1 {
+			return below[0].name
+		}
+		return ""
 	}
 	return ""
 }

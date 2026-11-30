@@ -75,20 +75,16 @@ type msbuildProject struct {
 	assembly string   // AssemblyName, defaulting to the file's base name
 	language string   // from the extension, via projectLanguages
 	refs     []string // directories of referenced projects, repo-relative
-	// compileRefs are the references whose assembly the compiler is given, as written:
-	// not an analyzer, and not one kept for build order (ReferenceOutputAssembly
-	// false). imports are the shared projects (.projitems) it compiles in.
-	compileRefs []string
-	imports     []string
-	packages    []nugetRef
-	rootNS      string   // RootNamespace, if it sets one
-	usings      []string // namespaces its <Using Include> items open in every file
-	tfm         string
-	outputType  string
-	isTest      bool
-	solution    string // the solution that lists it, if any
-	sdk         string // the Sdk attribute of <Project>; empty for a legacy project
-	packs       bool   // IsPackable or GeneratePackageOnBuild true, or a PackageId set
+	// compile is what the project file itself says about its compilation.
+	compile    compileItems
+	packages   []nugetRef
+	rootNS     string // RootNamespace, if it sets one
+	tfm        string
+	outputType string
+	isTest     bool
+	solution   string // the solution that lists it, if any
+	sdk        string // the Sdk attribute of <Project>; empty for a legacy project
+	packs      bool   // IsPackable or GeneratePackageOnBuild true, or a PackageId set
 	// aspireHost marks a .NET Aspire AppHost: its project references are the
 	// services it launches, each in its own process, not code it links.
 	aspireHost bool
@@ -150,9 +146,8 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 	// declare it; without a charset reader the decoder stops at the declaration.
 	dec.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
 
-	cur := ""      // local name of the element whose chardata is being read
-	inPkg := -1    // index into p.packages while inside a PackageReference element
-	inRef := false // inside a ProjectReference counted in p.compileRefs
+	cur := ""   // local name of the element whose chardata is being read
+	inPkg := -1 // index into p.packages while inside a PackageReference element
 	for {
 		tok, err := dec.Token()
 		if err != nil {
@@ -161,6 +156,7 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			cur = t.Name.Local
+			p.compile.start(t)
 			switch cur {
 			case "Project":
 				if p.sdk == "" {
@@ -174,19 +170,6 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 					if d := resolveProjectRef(p.dir, inc); d != "" {
 						p.refs = append(p.refs, d)
 					}
-					if !strings.EqualFold(attr(t, "ReferenceOutputAssembly"), "false") &&
-						!strings.EqualFold(attr(t, "OutputItemType"), "Analyzer") {
-						p.compileRefs = append(p.compileRefs, inc)
-						inRef = true
-					}
-				}
-			case "Import":
-				if inc := attr(t, "Project"); isSharedProjectItems(inc) {
-					p.imports = append(p.imports, inc)
-				}
-			case "Using":
-				if ns := attr(t, "Include"); ns != "" && attr(t, "Alias") == "" {
-					p.usings = append(p.usings, ns)
 				}
 			case "PackageReference":
 				id := attr(t, "Include")
@@ -203,6 +186,7 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 			if v == "" {
 				break
 			}
+			p.compile.text(cur, v)
 			switch cur {
 			case "AssemblyName":
 				p.assembly = v
@@ -218,11 +202,6 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 				p.aspireHost = p.aspireHost || strings.EqualFold(v, "true")
 			case "IsPackable", "GeneratePackageOnBuild":
 				p.packs = p.packs || strings.EqualFold(v, "true")
-			case "ReferenceOutputAssembly", "OutputItemType":
-				if inRef && (strings.EqualFold(v, "false") || strings.EqualFold(v, "Analyzer")) {
-					p.compileRefs = p.compileRefs[:len(p.compileRefs)-1]
-					inRef = false
-				}
 			case "PackageId":
 				p.packs = true
 			case "Version":
@@ -235,9 +214,7 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 			if t.Name.Local == "PackageReference" {
 				inPkg = -1
 			}
-			if t.Name.Local == "ProjectReference" {
-				inRef = false
-			}
+			p.compile.end(t)
 			cur = ""
 		}
 	}
