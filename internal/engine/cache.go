@@ -4379,7 +4379,8 @@ import (
 // v791: TS/JS: a name a function binds (a parameter, a local, a destructured or caught
 // binding, a nested declaration) is no longer the directory's function of that name, nor
 // is one the directory only passes on; a name taken off a module the function loads is
-// that module's.
+// that module's. Re-exports are followed through lists of a module's own declarations
+// (export {A as B}) and through packages of the repository.
 const cacheVersion = "v791"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

@@ -79,6 +79,16 @@ Any other name taken off an object (`({ onSave }) => onSave()`) is recorded on t
 `file_ref` as `<file>.onSave`. It names no symbol, and `find_orphans` matches it by its
 last part, so a member used only that way is not reported as dead.
 
+## Re-exports
+
+An import that goes through a module which only passes a name on binds to the
+declaration. Followed, through any number of modules: `export { A as B } from`,
+`export * from`, `import { A } from …; export { A }`, and a list of the module's own
+declarations (`export { NgForOf, NgForOf as NgFor }`), so `NgFor` names `NgForOf`. The
+source may be a relative path, a workspace package or a tsconfig path; a re-export from
+an external package stays as written. A name two sources declare differently moves for
+neither.
+
 ## Routes — NestJS controller prefixes
 
 ```ts

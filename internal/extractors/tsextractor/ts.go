@@ -2936,7 +2936,7 @@ func (e *TSExtractor) ExtractTestRefs(ctx context.Context, repoPath string, file
 	index.root = repoPath
 	index.probe = plugin.DiskProber(ctx)
 	read := cachedSourceReader(repoPath)
-	stars := newStarExports(prodTS, read, known)
+	stars := newStarExports(prodTS, read, known, packageModules(aliasRoots, known))
 	barrels := stars.barrels(prodTS)
 	index.passedOn = stars.passedOn(barrels)
 
@@ -2989,8 +2989,8 @@ func cachedSourceReader(repoPath string) func(string) []byte {
 // instead: the new folder must declare the name, or the reference stays as written
 // rather than move from one name nothing declares to another. A same-name re-export
 // from another directory cannot be declared in the folder as well; a default or
-// renamed re-export can (`export { default as Route } from './route'` beside `export
-// default class Route`), so those are left as written.
+// renamed one can (`export { default as Route } from './route'` beside `export default
+// class Route`), and moves only when the folder does not declare the name.
 func resolveTestRefBarrels(all []facts.Fact, barrels map[string]string, declares func(folder, name string) bool) {
 	if len(barrels) == 0 {
 		return
@@ -3002,15 +3002,24 @@ func resolveTestRefBarrels(all []facts.Fact, barrels map[string]string, declares
 				continue
 			}
 			t := barrels[r.Target]
-			if t == "" || lastDotSeg(t) != lastDotSeg(r.Target) || t == r.Target {
+			if t == "" || t == r.Target {
 				continue
 			}
-			if dot := strings.LastIndexByte(t, '.'); !declares(t[:dot], t[dot+1:]) {
+			if renamed := lastDotSeg(t) != lastDotSeg(r.Target); renamed && declaresSymbol(declares, r.Target) {
+				continue
+			}
+			if !declaresSymbol(declares, t) {
 				continue
 			}
 			r.Target = t
 		}
 	}
+}
+
+// declaresSymbol reports whether the folder a symbol's name holds declares it.
+func declaresSymbol(declares func(folder, name string) bool, symbol string) bool {
+	dot := strings.LastIndexByte(symbol, '.')
+	return declares(symbol[:dot], symbol[dot+1:])
 }
 
 // testRefsFromFile parses one TS test file and returns its single KindTestRef fact
