@@ -1021,8 +1021,18 @@ traversal and read by the dead-code question, and is not counted as coupling.
 | a base type's arguments, a constraint on the type's parameters | the type |
 | a method, constructor, operator or indexer parameter; a return type; a constraint on a method's parameters | the member |
 | a delegate's parameters, return type and constraints | the delegate |
+| an attribute: its class, its type arguments, a `typeof` in its arguments | what it is written on: the type (a type's own, a field's or an enum member's, and on type and primary-constructor parameters), the member (its own, its parameters', its type parameters', `return:`), the delegate |
+| an `assembly:` or `module:` attribute | the file, as a file reference |
 | a local, a cast, `as` and `is`, a pattern, a `catch`, an `out` variable, an array creation, a local function or a typed lambda parameter | the enclosing member |
 | a type argument: `new List<T>()`, `Request<T>()`, `Comparer<T>.Default`, `typeof`, `default` | the enclosing member |
+
+A constructor's `: base(...)` and `: this(...)` arguments are part of the constructor: what
+they call, create and name are its edges, and they count for its complexity. The arguments
+a primary constructor passes to its base are the type's. A parameter's default value is
+read by the member that declares the parameter. A static member or a created type written
+there, or in an attribute on one of these, is looked up as described below; in a body it is
+bound by simple name (see *Resolution*). `[assembly: TypeForwardedTo(typeof(T))]` is a use of
+`T` by the file.
 
 Type arguments, array elements, nullables, tuple elements and pointers are followed inward.
 The created type of `new T()` stays an `instantiates` edge and a base type an `implements`

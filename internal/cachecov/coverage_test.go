@@ -381,6 +381,7 @@ var versionCoverage = map[int][]string{
 	795: {"TestDefaultImport_ReachesDeclaration", "TestDefaultImport_UnreadDefaultKeepsLocalName", "TestDefaultImport_InstanceMembersAreItsClass", "TestDefaultImport_LoadedModule", "TestDefaultImport_BaseTypes", "TestDefaultImport_PackagesAndTests", "TestGolden"},
 	796: {"TestPublishedLibraryModules", "TestTestOnlyGoInternalIsNotPublished"},
 	794: {"TestCutFactDir", "TestFunctionInDottedDirectoryIsCalledFromAnother", "TestFlattenedFunctionIsRecovered", "TestFlattenedFunctionDoesNotSwallowTheRestOfTheFile", "TestFlattenedFunctionUnderGuardKeepsItsNeighbour", "TestReferencedIdents", "TestMacroExpansionDoesNotReferenceWordsOfStrings"},
+	797: {"TestExtract_AttributesOfEveryTargetAreNamed", "TestExtract_ConstructorInitializersAreWalked", "TestExtract_ParameterDefaultsAreWalked", "TestExtract_SignatureReferencesBindInScope"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
 	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts", "TestDartMixinOnIsASupertype", "TestDartMixinOnDoesNotOverrideTheSuperclass", "TestDartMixinOnGivesNoFrameworkRole"},
 	787: {"TestPythonImportersOwnSourceRootWins"},

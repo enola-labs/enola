@@ -4395,7 +4395,11 @@ import (
 // type implemented under an imported alias is the declaration.
 // v796: Go: the importable packages of a library module (a path with a host name, in a
 // repository that builds no program) are published.
-const cacheVersion = "v796"
+// v797: C#: attributes are read on every target (type parameters, enums, delegates,
+// indexer and primary-constructor parameters, the assembly), with their type arguments;
+// constructor initializers, a primary constructor's base arguments and parameter defaults
+// are walked. A type these name is bound where it is written, not by simple name.
+const cacheVersion = "v797"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

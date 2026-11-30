@@ -32,6 +32,7 @@ import (
 func bindTypeNames(all []facts.Fact, arity map[string]uint64, projects projectScopes) []facts.Fact {
 	s := newTypeScopes(all, arity, projects)
 	emptied := map[string]bool{}
+	var receivers []string
 	for i := range all {
 		f := &all[i]
 		if f.Kind != facts.KindSymbol && f.Kind != facts.KindFileRef {
@@ -40,13 +41,27 @@ func bindTypeNames(all []facts.Fact, arity map[string]uint64, projects projectSc
 		at, ready := refSite{}, false
 		kept := f.Relations[:0]
 		dropped := 0
+		receivers = receivers[:0]
 		for _, r := range f.Relations {
-			if r.Kind != facts.RelNames {
+			scoped, isScoped := strings.CutPrefix(r.Target, scopedPrefix)
+			if r.Kind != facts.RelNames && !isScoped {
 				kept = append(kept, r)
 				continue
 			}
 			if !ready {
 				at, ready = s.site(f), true
+			}
+			if isScoped {
+				canon, member := s.bindScoped(f, r.Kind, scoped, at)
+				if canon != "" && member != "" {
+					receivers = append(receivers, canon)
+				}
+				if r.Target = canon + member; canon == "" || r.Target == f.Name || hasRelation(kept, r.Kind, r.Target) {
+					dropped++
+					continue
+				}
+				kept = append(kept, r)
+				continue
 			}
 			canon := s.bind(r.Target, at)
 			if canon == "" || canon == f.Name || hasRelation(kept, r.Kind, canon) {
@@ -55,6 +70,12 @@ func bindTypeNames(all []facts.Fact, arity map[string]uint64, projects projectSc
 			}
 			r.Target = canon
 			kept = append(kept, r)
+		}
+		// The type beside each of its members, as resolveCSharpTargets has it.
+		for _, canon := range receivers {
+			if canon != f.Name && !hasRelation(kept, facts.RelCalls, canon) {
+				kept = append(kept, facts.Relation{Kind: facts.RelCalls, Target: canon})
+			}
 		}
 		f.Relations = kept
 		if dropped > len(kept) {
@@ -71,6 +92,22 @@ func bindTypeNames(all []facts.Fact, arity map[string]uint64, projects projectSc
 	return slices.DeleteFunc(all, func(f facts.Fact) bool {
 		return f.Kind == facts.KindFileRef && len(f.Relations) == 0 && emptied[f.Name]
 	})
+}
+
+// bindScoped binds a reference a signature makes (scopedPrefix) to the type a `new`
+// creates, or to the receiver of a static member and the member. It returns "" for one
+// the body writes too, which is left to resolveCSharpTargets.
+func (s *typeScopes) bindScoped(f *facts.Fact, kind, written string, at refSite) (canon, member string) {
+	typ := written
+	if kind == facts.RelCalls {
+		dot := strings.LastIndexByte(written, '.')
+		typ, member = written[:dot], written[dot:]
+	}
+	bare, _, _ := strings.Cut(typ, "`")
+	if f.HasRelation(kind, bare+member) {
+		return "", ""
+	}
+	return s.bind(typ, at), member
 }
 
 func hasRelation(rels []facts.Relation, kind, target string) bool {
