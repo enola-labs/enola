@@ -161,7 +161,8 @@ func extractC(ctx context.Context, repoPath string, files, testFiles []string, r
 	// Per-directory grammar attribution for bare .h headers: a header is C++ only
 	// when its own directory subtree contains C++ sources. This localises a handful
 	// of stray .cpp files (e.g. tools/ in a kernel tree) instead of flipping every
-	// .h in the repo to the C++ grammar.
+	// .h in the repo to the C++ grammar. One that stays C there and holds C++ is
+	// read as C++ by its content (headerlang.go).
 	hdrLang := buildHeaderLangIndex(withTests(files, testFiles))
 
 	units := unitSet{
@@ -210,15 +211,15 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// macro invocation (CONFIGFS_ATTR, DEVICE_ATTR_RO, …) can be expanded using the
 	// definition that lives in a header, recovering the token-pasted callbacks it
 	// references. Merged in file order for deterministic last-write-wins.
-	perFileMacros := parallel.MapFiles(ctx, cppFiles, func(relFile string) macroTable {
-		src, err := units.read(relFile)
-		if err != nil {
-			return nil
-		}
-		t := macroTable{}
-		collectMacros(src, t)
-		return t
+	// The same read settles the language of a header its directory leaves as C.
+	perFileMacros, isCpp := collectFileMacros(ctx, cppFiles, units.read, func(relFile string) bool {
+		return langByFile[relFile] == langC && undecidedHeader(relFile, hdrLang)
 	})
+	for i, f := range cppFiles {
+		if isCpp[i] {
+			langByFile[f] = langCpp
+		}
+	}
 	macros := macroTable{}
 	for _, t := range perFileMacros {
 		for name, def := range t {
@@ -347,6 +348,29 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile)
 
 	return append(allFacts, testRefs...)
+}
+
+// collectFileMacros reads each file's #defines and, where undecided, whether it
+// reads as C++ (headerlang.go), both in file order.
+func collectFileMacros(ctx context.Context, files []string, read readFile, undecided func(relFile string) bool) ([]macroTable, []bool) {
+	type prepass struct {
+		macros macroTable
+		isCpp  bool
+	}
+	perFile := parallel.MapFiles(ctx, files, func(relFile string) prepass {
+		src, err := read(relFile)
+		if err != nil {
+			return prepass{}
+		}
+		p := prepass{macros: macroTable{}, isCpp: undecided(relFile) && readsAsCpp(src)}
+		collectMacros(src, p.macros)
+		return p
+	})
+	macros, isCpp := make([]macroTable, len(files)), make([]bool, len(files))
+	for i, p := range perFile {
+		macros[i], isCpp[i] = p.macros, p.isCpp
+	}
+	return macros, isCpp
 }
 
 // dedupeSymbols merges duplicate symbol facts that share a canonical name — most
@@ -1467,13 +1491,20 @@ func parsedLanguage(path string, hdrLang map[string]string) string {
 // subtrees instead of flipping every .h in the repo to the C++ grammar.
 //
 // The returned map holds langCpp for directories whose subtree contains C++
-// sources; directories absent from the map default to langC at lookup time.
+// sources, and langC for others that hold an Objective-C source: a C++ class
+// declared there is implemented and used in files that are not read, so its header
+// stays C. Directories absent from the map default to langC at lookup time, unless
+// a header's own content says C++ (headerlang.go).
 func buildHeaderLangIndex(files []string) map[string]string {
-	// Directories that directly contain an unambiguous C++ source.
+	// Directories that directly contain an unambiguous C++ or an Objective-C source.
 	cppDirs := make(map[string]bool)
+	objcDirs := make(map[string]bool)
 	for _, f := range files {
 		if cfamily.IsCpp(f) {
 			cppDirs[factpath.Dir(f)] = true
+		}
+		if ext := filepath.Ext(f); ext == ".m" || ext == ".mm" {
+			objcDirs[factpath.Dir(f)] = true
 		}
 	}
 	// A header's directory is C++ if it, or any ancestor directory, directly
@@ -1486,6 +1517,9 @@ func buildHeaderLangIndex(files []string) map[string]string {
 		dir := factpath.Dir(f)
 		if _, done := hdrLang[dir]; done {
 			continue
+		}
+		if objcDirs[dir] {
+			hdrLang[dir] = langC
 		}
 		for d := dir; ; d = factpath.Dir(d) {
 			if cppDirs[d] {
