@@ -687,6 +687,8 @@ func (w *astWalker) walkDecl(node *sitter.Node) {
 		w.handleTypedef(node)
 	case "alias_declaration":
 		w.handleUsing(node)
+	case "using_declaration", "namespace_alias_definition":
+		w.recordScopeAlias(node)
 	case "linkage_specification":
 		// extern "C" { ... } — recurse into the wrapped body.
 		w.walkDeclList(findChildByKind(w.kinds, node, "declaration_list"))
@@ -3244,9 +3246,10 @@ func splitQualified(kinds *tsutil.KindTable, node *sitter.Node, src []byte) (sco
 	return scopes, nodeText(cur, src)
 }
 
-// baseClassNames returns the simple base-class names from a class/struct's
+// baseClassNames returns the base-class names from a class/struct's
 // base_class_clause (access specifiers and virtual keywords are anonymous tokens
-// and are skipped; template arguments and namespaces are stripped).
+// and are skipped; template arguments are stripped). A qualified base keeps the scope
+// it is written with, for qualifyBases.
 func baseClassNames(kinds *tsutil.KindTable, node *sitter.Node, src []byte) []string {
 	bc := findChildByKind(kinds, node, "base_class_clause")
 	if bc == nil {
@@ -3256,7 +3259,11 @@ func baseClassNames(kinds *tsutil.KindTable, node *sitter.Node, src []byte) []st
 	for i := uint(0); i < bc.ChildCount(); i++ {
 		c := bc.Child(i)
 		switch kindOf(kinds, c) {
-		case "type_identifier", "qualified_identifier", "template_type", "qualified_type":
+		case "qualified_identifier":
+			if name := writtenBase(c, src); name != "" {
+				names = append(names, name)
+			}
+		case "type_identifier", "template_type", "qualified_type":
 			if name := simpleTypeName(c, src); name != "" {
 				names = append(names, name)
 			}

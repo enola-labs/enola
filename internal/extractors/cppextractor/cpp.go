@@ -560,6 +560,7 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 			}
 		}
 	}
+	qualifyBases(allFacts, types, visibility)
 	returns := newReturnIndex(allFacts, known, functions, types, visibility)
 	bases := classBases(allFacts, types, visibility)
 	fields := newCppFieldIndex(allFacts)

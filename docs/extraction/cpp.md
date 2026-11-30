@@ -59,6 +59,10 @@ simple wrapper inheriting a type parameter, such as `Wrapper<WriteBuffer>`, can
 expose that concrete base's members; unresolved arguments and conflicting bases
 do not select a target, and that holds for an overloaded member as for any other:
 two bases that both declare the name leave the call unresolved. This is declared-member lookup, without runtime dispatch.
+A base class written with a scope (`public ns::Base`, `Outer::Inner`, `::Base`) is
+looked up as C++ does, from the innermost scope of the class outwards, through
+using-declarations and namespace aliases. When the project declares no such type the
+relation keeps the name as written, and is never bound by its last part alone.
 Fluent chains follow the methods' declared return types. Smart-pointer aliases
 expose their pointee for `->` calls; a `.` call keeps the wrapper's identity.
 Nested classes can name an outer static field, with local/member shadows respected.

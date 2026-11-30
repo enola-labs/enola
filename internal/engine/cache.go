@@ -4404,6 +4404,8 @@ import (
 // declares or imports, then an inherited member; a function behind a conditional import is
 // called from methods too. A type behind a conditional import is each alternative.
 // v799: C/C++: a type declared beside a function read from its own text stays.
+// v799: C/C++: a type declared beside a function read from its own text stays. A base
+// class written with a scope binds to the type that scope names, or to none.
 const cacheVersion = "v799"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
