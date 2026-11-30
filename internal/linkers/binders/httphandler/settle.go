@@ -27,14 +27,16 @@ import (
 func settleTargets(store *facts.Store) {
 	// Routes are few and symbols are many, so the routes are read first and the
 	// symbols are scanned only for the names the routes left unresolved.
-	type pending struct{ repo, short string }
-	wanted := map[pending][]string{} // -> candidate type symbols
+	type pending struct{ repo, name string }
+	dangling := map[pending]bool{}   // by the handler's full name
+	wanted := map[pending][]string{} // by its short name -> candidate type symbols
 	for _, f := range store.ByKind(facts.KindRoute) {
 		if f.PropString(facts.PropRouteType) == facts.RouteTypeGRPC {
 			continue // grpcimpl's to bind, as in Bind
 		}
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelHandledBy && len(store.ByName(r.Target)) == 0 {
+				dangling[pending{f.Repo, r.Target}] = true
 				wanted[pending{f.Repo, facts.ShortName(r.Target)}] = nil
 			}
 		}
@@ -70,13 +72,14 @@ func settleTargets(store *facts.Store) {
 				kept = append(kept, r)
 				continue
 			}
-			candidates, unresolved := wanted[pending{f.Repo, facts.ShortName(r.Target)}]
-			if !unresolved || hasName(candidates, r.Target) {
+			// A handler that names a fact stays, though another route's dangling one
+			// may share its short name.
+			if !dangling[pending{f.Repo, r.Target}] {
 				kept = append(kept, r)
 				continue
 			}
 			changed = true
-			if t := pickTarget(r.Target, f.File, candidates); t != "" {
+			if t := pickTarget(r.Target, f.File, wanted[pending{f.Repo, facts.ShortName(r.Target)}]); t != "" {
 				r.Target = t
 				kept = append(kept, r)
 				rebound++
@@ -139,11 +142,6 @@ func pickTarget(target, routeFile string, candidates []string) string {
 		found = c
 	}
 	return found
-}
-
-func hasName(names []string, name string) bool {
-	i := sort.SearchStrings(names, name)
-	return i < len(names) && names[i] == name
 }
 
 func dedupe(sorted []string) []string {
