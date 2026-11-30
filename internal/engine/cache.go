@@ -4403,7 +4403,8 @@ import (
 // through its mixins. A bare name in a class body is an own member, then what the library
 // declares or imports, then an inherited member; a function behind a conditional import is
 // called from methods too. A type behind a conditional import is each alternative.
-const cacheVersion = "v798"
+// v799: C/C++: a type declared beside a function read from its own text stays.
+const cacheVersion = "v799"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

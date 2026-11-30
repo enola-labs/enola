@@ -91,7 +91,8 @@ file-scope code after it (`module_init(fn);`, tables, later functions) is read a
 scope. That is done only for text that is a whole function: its braces, counted with
 each conditional's branches apart, close before any line starting with `}`, and alone
 it parses as that one definition, with all branches or, failing that, with the first
-of each conditional.
+of each conditional. A type declaration of the first parse that the second reads as
+error debris is kept.
 
 ## The three ways a C callback gets its only caller
 

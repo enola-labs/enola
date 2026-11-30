@@ -56,7 +56,7 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		moduleOwnerIdx: -1,
 		macros:         macros,
 	}
-	tree, recovered := w.recoverFlattened(parser, tree)
+	tree, recovered, kept := w.recoverFlattened(parser, tree)
 	defer tree.Close()
 	w.fileMethods = buildFileMethodIndex(kinds, tree.RootNode(), src)
 	w.root = tree.RootNode()
@@ -64,6 +64,12 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 	for _, r := range recovered {
 		w.walkDecl(r.def)
 		defer r.tree.Close()
+	}
+	for _, k := range kept {
+		for i := range k.nodes {
+			w.walkDecl(&k.nodes[i])
+		}
+		defer k.tree.Close()
 	}
 	// Recover callbacks from macro-opened struct initializers (machine_desc), which
 	// tree-sitter can't parse and scatters as `.field = fn` assignment debris.

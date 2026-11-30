@@ -36,10 +36,12 @@ type recoveredTree struct {
 }
 
 // recoverFlattened takes the functions of tree that the parser flattened out of it:
-// the tree to walk for the rest of the file, and each function's own parse. All
-// keep src's offsets. tree is closed when another replaces it.
-func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (*sitter.Tree, []recoveredTree) {
+// the tree to walk for the rest of the file, each function's own parse, and what that
+// tree lost of the type declarations an earlier one held (keptTypes). All keep src's
+// offsets. A tree that another replaces is closed unless a type is kept in it.
+func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (*sitter.Tree, []recoveredTree, []keptTypes) {
 	var out []recoveredTree
+	var kept []keptTypes
 	var blocks map[uint]uint
 	src := w.src
 	for range maxFlattenedRounds {
@@ -90,10 +92,76 @@ func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (
 			next.Close() // recovery took another turn and lost some of the rest
 			break
 		}
-		tree.Close()
+		if lost := w.lostTypes(root, next.RootNode(), round); len(lost) > 0 {
+			kept = append(kept, keptTypes{tree, lost})
+		} else {
+			tree.Close()
+		}
 		tree, src = next, rest
 	}
-	return tree, out
+	return tree, out, kept
+}
+
+// keptTypes are the type declarations of a tree that the tree parsed next lost:
+// blanking a function can turn the code beside it into an error's debris.
+type keptTypes struct {
+	tree  *sitter.Tree
+	nodes []sitter.Node
+}
+
+// lostTypes lists the type declarations at file scope in before, outside the
+// functions taken out of it, whose name after declares no type by. One the parser had
+// to recover inside is left out.
+func (w *astWalker) lostTypes(before, after *sitter.Node, without []recoveredTree) []sitter.Node {
+	var lost []sitter.Node
+	var names map[string]bool
+	w.fileTypeDecls(before, false, func(n *sitter.Node, name string) {
+		if n.HasError() || slices.ContainsFunc(without, func(r recoveredTree) bool {
+			return r.def.StartByte() <= n.StartByte() && n.StartByte() < r.def.EndByte()
+		}) {
+			return
+		}
+		if names == nil {
+			names = map[string]bool{}
+			w.fileTypeDecls(after, false, func(_ *sitter.Node, name string) { names[name] = true })
+		}
+		if !names[name] {
+			lost = append(lost, *n)
+		}
+	})
+	return lost
+}
+
+// fileTypeDecls calls visit for the typedefs, aliases and defined classes, structs,
+// unions and enums that walkDecl would reach under node without entering a namespace.
+func (w *astWalker) fileTypeDecls(node *sitter.Node, debris bool, visit func(n *sitter.Node, name string)) {
+	children := childrenOf(node)
+	for i := range children {
+		child := &children[i]
+		switch kind := kindOf(w.kinds, child); kind {
+		case "type_definition":
+			if !debris {
+				visit(child, declaratorLeafName(w.kinds, child.ChildByFieldName("declarator"), w.src))
+			}
+		case "alias_declaration", "class_specifier", "struct_specifier", "union_specifier", "enum_specifier":
+			name := child.ChildByFieldName("name")
+			if name != nil && (kind == "alias_declaration" && !debris || child.ChildByFieldName("body") != nil) {
+				visit(child, simpleTypeName(name, w.src))
+			}
+		case "declaration":
+			if !debris {
+				if typ := child.ChildByFieldName("type"); typ != nil && typ.ChildByFieldName("body") != nil {
+					w.fileTypeDecls(child, false, visit)
+				}
+			}
+		case "ERROR":
+			w.fileTypeDecls(child, true, visit)
+		case "preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef":
+			w.fileTypeDecls(child, debris, visit)
+		case "linkage_specification":
+			w.fileTypeDecls(findChildByKind(w.kinds, child, "declaration_list"), false, visit)
+		}
+	}
 }
 
 // definitions counts the function definitions under node that walkDecl would reach at
@@ -150,7 +218,7 @@ func (w *astWalker) flattenedFunctions(node *sitter.Node, out []flattenedFunctio
 // childrenOf lists node's children. Child(i) counts from the first one, which is
 // quadratic over the hundreds of thousands an ERROR node of table data holds.
 func childrenOf(node *sitter.Node) []sitter.Node {
-	if node.ChildCount() == 0 {
+	if node == nil || node.ChildCount() == 0 {
 		return nil
 	}
 	cursor := node.Walk()
