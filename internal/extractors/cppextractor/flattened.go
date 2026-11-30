@@ -21,7 +21,8 @@ import (
 // that text blanked parses as if the function were not there. recoverFlattened does
 // that split. It takes only text that is a whole function: its `{` opens a block at
 // file scope (fileBlocks) which no line starting with `}` closes earlier, and its
-// text alone parses as that one definition.
+// text alone parses as that one definition, or does with each conditional's first
+// branch only.
 
 // maxFlattenedRounds bounds how often a file is parsed again: blanking one function
 // may show another that its error region hid.
@@ -64,16 +65,15 @@ func (w *astWalker) recoverFlattened(parser *sitter.Parser, tree *sitter.Tree) (
 			}
 			only := blank(w.src, 0, f.comments)
 			copy(only[end+1:], blank(w.src, end+1, uint(len(w.src)))[end+1:])
-			t := parser.Parse(only, nil)
-			if t == nil {
+			r, ok := w.parseSole(parser, only, f.start, end+1)
+			if !ok {
+				keepFirstBranches(only[f.start : end+1])
+				r, ok = w.parseSole(parser, only, f.start, end+1)
+			}
+			if !ok {
 				continue
 			}
-			def := w.soleDefinition(t.RootNode(), f.start, end+1)
-			if def == nil {
-				t.Close()
-				continue
-			}
-			out = append(out, recoveredTree{t, def})
+			out = append(out, r)
 			rest = blank(rest, f.start, end+1)
 		}
 		if &rest[0] == &src[0] {
@@ -194,6 +194,65 @@ func findDeclarator(w *astWalker, node *sitter.Node) *sitter.Node {
 		}
 	}
 	return nil
+}
+
+// parseSole parses src, which holds only the function from start to end.
+func (w *astWalker) parseSole(parser *sitter.Parser, src []byte, start, end uint) (recoveredTree, bool) {
+	tree := parser.Parse(src, nil)
+	if tree == nil {
+		return recoveredTree{}, false
+	}
+	if def := w.soleDefinition(tree.RootNode(), start, end); def != nil {
+		return recoveredTree{tree, def}, true
+	}
+	tree.Close()
+	return recoveredTree{}, false
+}
+
+// keepFirstBranches blanks, in place, the conditional directives of text and every
+// branch but the first of each (the second of an `#if 0`): one configuration, for a
+// function that none of the branches together parse as.
+func keepFirstBranches(text []byte) {
+	type cond struct{ outer, taken bool } // outer: the code around it is kept
+	var conds []cond
+	keep := true
+	for off := 0; off < len(text); {
+		start := off
+		line, next := physicalLine(text, off)
+		off = next
+		directive := startsDirective(line)
+		for directive && len(line) > 0 && line[len(line)-1] == '\\' && off < len(text) {
+			line, off = physicalLine(text, off)
+		}
+		if directive {
+			head := bytes.TrimSpace(text[start:off])
+			switch directiveWord(head) {
+			case "if", "ifdef", "ifndef":
+				conds = append(conds, cond{keep, !bytes.Equal(bytes.Join(bytes.Fields(head), nil), []byte("#if0"))})
+				keep = keep && conds[len(conds)-1].taken
+			case "else", "elif", "elifdef", "elifndef":
+				if n := len(conds); n > 0 {
+					keep = conds[n-1].outer && !conds[n-1].taken
+					conds[n-1].taken = true
+				}
+			case "endif":
+				if n := len(conds); n > 0 {
+					keep = conds[n-1].outer
+					conds = conds[:n-1]
+				}
+			default:
+				directive = false // a #define or the like stays
+			}
+		}
+		if !directive && keep {
+			continue
+		}
+		for i := start; i < off; i++ {
+			if text[i] != '\n' {
+				text[i] = ' '
+			}
+		}
+	}
 }
 
 // soleDefinition is the function definition that is all of root from start to end,

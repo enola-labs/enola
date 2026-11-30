@@ -90,6 +90,36 @@ func TestFlattenedFunctionUnderGuardKeepsItsNeighbour(t *testing.T) {
 	mustFact(t, ff, "fs.first_show@sysfs_c")
 }
 
+// A brace each branch opens leaves no parse of all the branches together.
+func TestFlattenedFunctionFallsBackToFirstBranches(t *testing.T) {
+	src := strings.Replace(flattenedSource, "	else if (type == CPRC)\n", `#ifdef CONFIG_AO
+	if (is_ao(type)) {
+#else
+	if (0) {
+#endif
+		first(type);
+#if 0
+	} else if (old(type)) {
+#else
+	} else if (second(type)) {
+#endif
+		third(type);
+	}
+	if (type == CPRC)
+`, 1)
+	ff := extractProject(t, map[string]string{"fs/sysfs.c": src})
+	f := mustFact(t, ff, "fs.struct_ptr@sysfs_c")
+	for _, callee := range []string{"fs.opt", "fs.is_ao", "fs.first", "fs.second", "fs.third", "fs.cprc"} {
+		if !hasRelation(f, facts.RelCalls, callee) {
+			t.Errorf("struct_ptr calls %s: %+v", callee, f.Relations)
+		}
+	}
+	if hasRelation(f, facts.RelCalls, "fs.old") {
+		t.Error("struct_ptr calls what #if 0 leaves out")
+	}
+	mustFact(t, ff, "fs.first_show@sysfs_c")
+}
+
 func TestFileBlocks(t *testing.T) {
 	text := func(lang, src string) (out []string) {
 		blocks := fileBlocks([]byte(src), lang)

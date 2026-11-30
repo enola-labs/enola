@@ -90,7 +90,8 @@ file again with that text blanked, so the function has its symbol and calls, and
 file-scope code after it (`module_init(fn);`, tables, later functions) is read as file
 scope. That is done only for text that is a whole function: its braces, counted with
 each conditional's branches apart, close before any line starting with `}`, and alone
-it parses as that one definition.
+it parses as that one definition, with all branches or, failing that, with the first
+of each conditional.
 
 ## The three ways a C callback gets its only caller
 
