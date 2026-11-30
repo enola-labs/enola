@@ -189,6 +189,25 @@ func TestTestOnlySkipsPublishedLibraryAPI(t *testing.T) {
 	}
 }
 
+// A Go package is published or not by itself: every one has a module fact of its own,
+// and the packages below a published one that its internal/ directories hide are not.
+func TestTestOnlyGoInternalIsNotPublished(t *testing.T) {
+	jsonl := `{"kind":"module","name":"acme.dev/lib","file":".","props":{"language":"go","published":true}}
+{"kind":"module","name":"acme.dev/lib/internal/x","file":"internal/x","props":{"language":"go"}}
+{"kind":"symbol","name":"acme.dev/lib.Do","file":"lib.go","props":{"symbol_kind":"function","exported":true,"language":"go"},"relations":[{"kind":"declares","target":"acme.dev/lib"}]}
+{"kind":"symbol","name":"acme.dev/lib/internal/x.Hidden","file":"internal/x/x.go","props":{"symbol_kind":"function","exported":true,"language":"go"},"relations":[{"kind":"declares","target":"acme.dev/lib/internal/x"}]}
+{"kind":"test_ref","name":"lib_test.go","file":"lib_test.go","relations":[{"kind":"calls","target":"acme.dev/lib.Do"},{"kind":"calls","target":"acme.dev/lib/internal/x.Hidden"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o, reported := got["acme.dev/lib.Do"]; reported {
+		t.Errorf("exported API of a published package reported as %s", o.Class)
+	}
+	if got["acme.dev/lib/internal/x.Hidden"].Class != classTestOnly {
+		t.Errorf("exported code under internal/: want %s, got %+v", classTestOnly, got["acme.dev/lib/internal/x.Hidden"])
+	}
+}
+
 // A generator's templates are copied into applications and never run where they
 // live, so they are not orphans; a templates/ directory elsewhere is ordinary code.
 func TestGeneratorTemplatesAreNotOrphans(t *testing.T) {
@@ -201,5 +220,66 @@ func TestGeneratorTemplatesAreNotOrphans(t *testing.T) {
 		if got := isFrameworkLoadedPath(p); got != want {
 			t.Errorf("isFrameworkLoadedPath(%q) = %v, want %v", p, got, want)
 		}
+	}
+}
+
+// A directory named with Tests inside a .NET project is that project's own code; a project
+// directory so named, one the build says is a test project and a project of shared test
+// infrastructure hold tests.
+func TestTestsDirectoryInsideAProjectIsItsSource(t *testing.T) {
+	jsonl := `{"kind":"module","name":"tools/Monitor/src","file":"tools/Monitor/src/Monitor.csproj","props":{"msbuild":true,"language":"csharp"}}
+{"kind":"module","name":"src/Viewer.Test.Common","file":"src/Viewer.Test.Common/V.csproj","props":{"msbuild":true,"language":"csharp"}}
+{"kind":"module","name":"src/UnitTests","file":"src/UnitTests/U.csproj","props":{"msbuild":true,"language":"csharp"}}
+{"kind":"symbol","name":"core/Helpers.Parse","file":"core/Helpers/Parse.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"core/Helpers"}]}
+{"kind":"symbol","name":"core/Helpers.Shared","file":"core/Helpers/Shared.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"core/Helpers"}]}
+{"kind":"symbol","name":"core/Helpers.Unit","file":"core/Helpers/Unit.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"core/Helpers"}]}
+{"kind":"symbol","name":"tools/Monitor/src/Commands/WebTests.Create","file":"tools/Monitor/src/Commands/WebTests/Create.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"tools/Monitor/src/Commands/WebTests"},{"kind":"instantiates","target":"core/Helpers.Parse"}]}
+{"kind":"symbol","name":"src/Viewer.Test.Common/RerenderTests.Case","file":"src/Viewer.Test.Common/RerenderTests/Case.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Viewer.Test.Common/RerenderTests"},{"kind":"instantiates","target":"core/Helpers.Shared"}]}
+{"kind":"symbol","name":"src/UnitTests.Case","file":"src/UnitTests/Case.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/UnitTests"},{"kind":"instantiates","target":"core/Helpers.Unit"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+
+	if o, ok := got["core/Helpers.Parse"]; ok {
+		t.Errorf("used by a command of a production project, reported as %s", o.Class)
+	}
+	if _, ok := got["tools/Monitor/src/Commands/WebTests.Create"]; !ok {
+		t.Error("an unreferenced command is not a candidate: its directory read as tests")
+	}
+	for _, name := range []string{"core/Helpers.Shared", "core/Helpers.Unit"} {
+		if o := got[name]; o.Class != classTestOnly {
+			t.Errorf("%s: class %q, want %s", name, o.Class, classTestOnly)
+		}
+	}
+	for _, name := range []string{"src/Viewer.Test.Common/RerenderTests.Case", "src/UnitTests.Case"} {
+		if o, ok := got[name]; ok {
+			t.Errorf("test code %s reported as %s", name, o.Class)
+		}
+	}
+}
+
+// A C# property is matched by its bare name, so a test reading `args.Reason` says nothing
+// about a type whose Reason is one of several. A name only one type has still does.
+func TestSharedPropertyNameIsNoTestUseOfAType(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"src/Omnibar.ChangedArgs","file":"src/Omnibar/ChangedArgs.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"}]}
+{"kind":"symbol","name":"src/Omnibar.ChangedArgs.Reason","file":"src/Omnibar/ChangedArgs.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"}]}
+{"kind":"symbol","name":"src/Omnibar.Bar.Raise","file":"src/Omnibar/Bar.cs","props":{"symbol_kind":"method","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"},{"kind":"instantiates","target":"src/Omnibar.ChangedArgs"}]}
+{"kind":"symbol","name":"src/Data.SearchArgs","file":"src/Data/SearchArgs.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.SearchArgs.Reason","file":"src/Data/SearchArgs.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.Limits","file":"src/Data/Limits.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.Limits.Ceiling","file":"src/Data/Limits.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"test_ref","name":"tests/BarTests.cs","file":"tests/BarTests.cs","relations":[{"kind":"calls","target":"args.Reason"},{"kind":"calls","target":"limits.Ceiling"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+
+	if o := got["src/Data.SearchArgs"]; o.Class != classIsolated {
+		t.Errorf("a class nothing names: class %q, want %s", o.Class, classIsolated)
+	}
+	if o, ok := got["src/Omnibar.ChangedArgs"]; ok {
+		t.Errorf("a class production constructs is reported as %s", o.Class)
+	}
+	if o := got["src/Data.Limits"]; o.Class != classTestOnly {
+		t.Errorf("a class whose own property a test reads: class %q, want %s", o.Class, classTestOnly)
 	}
 }

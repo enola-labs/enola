@@ -103,6 +103,7 @@ type dartMemberResolver struct {
 	exportedTypeCache     map[dartTypeKey][]*facts.Fact
 	exportedFunctionCache map[dartTypeKey][]*facts.Fact
 	importedFunctionCache map[dartImportedFunctionKey][]*facts.Fact
+	globalNames           map[string]bool
 	globalValues          map[dartGlobalValueKey][]dartDeclaredValue
 	fieldValues           map[dartMemberKey][]dartDeclaredValue
 	currentValues         map[string]dartLocalValue
@@ -350,23 +351,12 @@ func resolveDartLibraryHost(file string, parents, hosts map[string]string) {
 func (r *dartMemberResolver) lookupType(name, file string) *facts.Fact {
 	host := r.libraryFile(file)
 	if prefix, short, ok := strings.Cut(name, "."); ok {
-		var candidates []*facts.Fact
-		prefixed := false
-		for _, dep := range r.imports[host] {
-			if !dep.PropBool("reexport") && dep.PropString("import_prefix") == prefix {
-				prefixed = true
-				if dartImportAllows(dep, short) {
-					for _, file := range r.importTargets(dep) {
-						candidates = append(candidates, r.exportedTypeFacts(file, short)...)
-					}
-				}
-			}
-		}
-		if prefixed {
-			return uniqueDartFact(r.preferNonSDKFacts(candidates))
+		if r.importPrefix(prefix, file) {
+			return uniqueDartFact(r.importedTypes(prefix, short, host))
 		}
 		// Canonical owners emitted for this/implicit calls are usable only inside
 		// their own library. A directory name does not create a Dart namespace.
+		var candidates []*facts.Fact
 		for _, typ := range r.canonicalTypes[name] {
 			if r.libraryFile(typ.File) == host {
 				candidates = append(candidates, typ)
@@ -374,16 +364,27 @@ func (r *dartMemberResolver) lookupType(name, file string) *facts.Fact {
 		}
 		return uniqueDartFact(candidates)
 	}
+	if local := r.libraryTypes(name, host); len(local) > 0 {
+		return uniqueDartFact(local)
+	}
+	return uniqueDartFact(r.importedTypes("", name, host))
+}
+
+// libraryTypes is the declarations of name in the library host's own files.
+func (r *dartMemberResolver) libraryTypes(name, host string) []*facts.Fact {
 	var local []*facts.Fact
 	for _, member := range r.libraryFiles[host] {
 		local = append(local, r.fileTypes[member][name]...)
 	}
-	if len(local) > 0 {
-		return uniqueDartFact(local)
-	}
+	return local
+}
+
+// importedTypes is the declarations of name the library host imports, under prefix
+// where there is one.
+func (r *dartMemberResolver) importedTypes(prefix, name, host string) []*facts.Fact {
 	var imported, implicit []*facts.Fact
 	for _, dep := range r.imports[host] {
-		if !dep.PropBool("reexport") && dep.PropString("import_prefix") == "" && dartImportAllows(dep, name) {
+		if !dep.PropBool("reexport") && dep.PropString("import_prefix") == prefix && dartImportAllows(dep, name) {
 			for _, file := range r.importTargets(dep) {
 				if dep.PropBool("implicit") {
 					implicit = append(implicit, r.exportedTypeFacts(file, name)...)
@@ -396,7 +397,7 @@ func (r *dartMemberResolver) lookupType(name, file string) *facts.Fact {
 	if len(imported) == 0 {
 		imported = implicit
 	}
-	return uniqueDartFact(r.preferNonSDKFacts(imported))
+	return r.preferNonSDKFacts(imported)
 }
 
 func (r *dartMemberResolver) member(owner *facts.Fact, name string, seen map[*facts.Fact]bool) (*facts.Fact, bool) {
@@ -605,6 +606,14 @@ func (r *dartMemberResolver) call(target string, from *facts.Fact, implicit, ins
 			owner = constructed[ownerName]
 			instance = true
 		}
+		if implicit && owner != nil && !r.declaresMember(owner, member) {
+			if fn, declared := r.libraryScope(member, from.File); declared {
+				if fn != nil {
+					return fn.Name
+				}
+				return member
+			}
+		}
 		if owner != nil {
 			if implicit && member == owner.Name[strings.LastIndexByte(owner.Name, '.')+1:] {
 				if ctor := r.members[owner.Name+"."+member].fact; ctor != nil && ctor.PropBool("constructor") && r.sameDartLibrary(ctor, owner) {
@@ -742,15 +751,32 @@ func (r *dartMemberResolver) importedFunctions(prefix, name, file string) []*fac
 	return out
 }
 
-// conditionalAlternatives is what a top-level name read or called through one
-// conditional import (`import 'a.dart' if (dart.library.io) 'b.dart' as p`)
-// means: each file of that import declaring it once, since the build selects
-// one of them by platform. A plain import of a library that conditionally
-// re-exports the name (`export 'a.dart' if (...) 'b.dart'`) means the same. It
-// is nil unless the candidates the imports give are exactly those, so any
-// other ambiguity stays unbound.
+// conditionalAlternatives is what a top-level function's or getter's name means
+// through one conditional import (`import 'a.dart' if (dart.library.io) 'b.dart' as
+// p`): each file of that import declaring it once, since the build selects one of them
+// by platform. A plain import of a library that conditionally re-exports the name
+// (`export 'a.dart' if (...) 'b.dart'`), itself or through its exports, means the same.
+// It is nil unless the candidates the imports give are exactly those, so any other
+// ambiguity stays unbound.
 func (r *dartMemberResolver) conditionalAlternatives(prefix, name, file string) []*facts.Fact {
-	candidates := r.importedFunctions(prefix, name, file)
+	return r.alternativesOf(r.importedFunctions(prefix, name, file), r.exportedFunctionFacts, prefix, name, file)
+}
+
+// conditionalTypes is conditionalAlternatives for a type the file spells, whose lookup
+// as one declaration found none.
+func (r *dartMemberResolver) conditionalTypes(spelled, file string) []*facts.Fact {
+	prefix, name, qualified := strings.Cut(spelled, ".")
+	host := r.libraryFile(file)
+	if !qualified {
+		prefix, name = "", spelled
+		if len(r.libraryTypes(name, host)) > 0 {
+			return nil
+		}
+	}
+	return r.alternativesOf(r.importedTypes(prefix, name, host), r.exportedTypeFacts, prefix, name, file)
+}
+
+func (r *dartMemberResolver) alternativesOf(candidates []*facts.Fact, exported func(file, name string) []*facts.Fact, prefix, name, file string) []*facts.Fact {
 	if len(candidates) < 2 {
 		return nil
 	}
@@ -758,21 +784,8 @@ func (r *dartMemberResolver) conditionalAlternatives(prefix, name, file string) 
 		if dep.PropBool("reexport") || dep.PropString("import_prefix") != prefix || !dartImportAllows(dep, name) {
 			continue
 		}
-		conditionals := []*facts.Fact{dep}
-		if !dep.PropBool("conditional_import") {
-			targets := r.importTargets(dep)
-			if len(targets) != 1 {
-				continue
-			}
-			conditionals = nil
-			for _, export := range r.imports[r.libraryFile(targets[0])] {
-				if export.PropBool("reexport") && export.PropBool("conditional_import") && dartImportAllows(export, name) {
-					conditionals = append(conditionals, export)
-				}
-			}
-		}
-		for _, conditional := range conditionals {
-			if alternatives := r.conditionalFiles(conditional, name); len(alternatives) > 0 && sameDartFacts(alternatives, candidates) {
+		for _, conditional := range r.conditionalsOf(dep, name, map[string]bool{}) {
+			if alternatives := r.conditionalFiles(conditional, name, exported); len(alternatives) > 0 && sameDartFacts(alternatives, candidates) {
 				return alternatives
 			}
 		}
@@ -780,16 +793,38 @@ func (r *dartMemberResolver) conditionalAlternatives(prefix, name, file string) 
 	return nil
 }
 
+// conditionalsOf is dep itself when it is conditional, else the conditional exports of
+// name its library reaches through its exports.
+func (r *dartMemberResolver) conditionalsOf(dep *facts.Fact, name string, seen map[string]bool) []*facts.Fact {
+	if dep.PropBool("conditional_import") {
+		return []*facts.Fact{dep}
+	}
+	var out []*facts.Fact
+	for _, target := range r.importTargets(dep) {
+		host := r.libraryFile(target)
+		if seen[host] {
+			continue
+		}
+		seen[host] = true
+		for _, export := range r.imports[host] {
+			if export.PropBool("reexport") && dartImportAllows(export, name) {
+				out = append(out, r.conditionalsOf(export, name, seen)...)
+			}
+		}
+	}
+	return out
+}
+
 // conditionalFiles is name as each file of a conditional import or export
 // declares it once, or nil when one of them does not.
-func (r *dartMemberResolver) conditionalFiles(dep *facts.Fact, name string) []*facts.Fact {
+func (r *dartMemberResolver) conditionalFiles(dep *facts.Fact, name string, exported func(file, name string) []*facts.Fact) []*facts.Fact {
 	targets := r.importTargets(dep)
 	if len(targets) < 2 {
 		return nil
 	}
 	alternatives := make([]*facts.Fact, 0, len(targets))
 	for _, target := range targets {
-		f := uniqueDartFact(r.exportedFunctionFacts(target, name))
+		f := uniqueDartFact(exported(target, name))
 		if f == nil || r.sdkHosts[r.libraryFile(f.File)] {
 			return nil
 		}
@@ -817,10 +852,8 @@ func (r *dartMemberResolver) conditionalTargets(spelled string, from *facts.Fact
 		if r.hasLibraryDeclaration(name, from) {
 			return nil
 		}
-		if owner := r.lexicalOwner(from); owner != nil {
-			if _, found := r.lookupMember(owner, name); found || r.hasValueField(owner, name, map[*facts.Fact]bool{}) {
-				return nil
-			}
+		if owner := r.lexicalOwner(from); owner != nil && r.declaresMember(owner, name) {
+			return nil
 		}
 	}
 	var out []*facts.Fact
@@ -830,6 +863,57 @@ func (r *dartMemberResolver) conditionalTargets(spelled string, from *facts.Fact
 		}
 	}
 	return out
+}
+
+// declaresMember reports a member owner declares itself, which a bare name in its
+// body means before any other declaration.
+func (r *dartMemberResolver) declaresMember(owner *facts.Fact, name string) bool {
+	if entry, ok := r.members[owner.Name+"."+name]; ok && (entry.fact == nil || r.sameDartLibrary(entry.fact, owner)) {
+		return true
+	}
+	if r.enumConstants[owner.Name+"."+name] {
+		return true
+	}
+	_, field := r.fieldValues[dartMemberKey{owner, name}]
+	return field
+}
+
+// libraryScope is what a bare name means in a library's own scope or, where that
+// declares nothing, in its import scope. Dart looks a name up in both before it reads
+// it as an inherited member of the enclosing class. The fact is nil for a top-level
+// variable, and for a name only the alternatives of a conditional import declare. A
+// name several declarations compete for is not declared: no program can use it, so one
+// of them is not what the build sees.
+func (r *dartMemberResolver) libraryScope(name, file string) (*facts.Fact, bool) {
+	if len(r.functions[name]) == 0 && !r.globalNames[name] {
+		return nil, false
+	}
+	host := r.libraryFile(file)
+	if len(r.globalValues[dartGlobalValueKey{host, name}]) > 0 {
+		return nil, true
+	}
+	var local []*facts.Fact
+	for _, f := range r.functions[name] {
+		if r.libraryFile(f.File) == host {
+			local = append(local, f)
+		}
+	}
+	if len(local) > 0 {
+		f := uniqueDartFact(local)
+		return f, f != nil
+	}
+	imported, values := r.importedFunctions("", name, file), r.importedValues("", name, file)
+	if len(values) > 0 && (len(imported) == 0 || r.sdkHosts[r.libraryFile(imported[0].File)]) {
+		_, unique := uniqueDartValue(values)
+		return nil, unique
+	}
+	if len(imported) == 0 || len(values) > 0 {
+		return nil, false
+	}
+	if f := uniqueDartFact(imported); f != nil {
+		return f, true
+	}
+	return nil, len(r.conditionalAlternatives("", name, file)) > 0
 }
 
 // hasLibraryDeclaration reports a top-level function or value the reading

@@ -190,12 +190,19 @@ var resolutionProps = []string{
 }
 
 // resolutionView copies the production facts test resolution reads: each
-// declaration with those props and its base classes, and each include. The copy
+// declaration with those props and its base classes, each include, and the names
+// namespaces take from other scopes. The copy
 // is what resolution rewrites; the originals stay as pass one left them.
 func resolutionView(prod []facts.Fact) []facts.Fact {
 	out := make([]facts.Fact, 0, len(prod))
 	for i := range prod {
 		f := &prod[i]
+		if f.Kind == facts.KindModule {
+			if aliases := scopeAliases(f); len(aliases) > 0 {
+				out = append(out, facts.Fact{Kind: f.Kind, Name: f.Name, File: f.File, Relations: aliases})
+			}
+			continue
+		}
 		if f.Kind != facts.KindSymbol && f.Kind != facts.KindDependency {
 			continue
 		}

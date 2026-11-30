@@ -19,7 +19,10 @@ type bodyWalk struct {
 	selfName         string
 	callReceivers    map[string]map[string]bool
 	ioCalls          map[string]bool
+	// implicitCalls are bare calls in a class body, and thisCalls those spelled
+	// `this.f()`; both are recorded as `this.f`.
 	implicitCalls    map[string]bool
+	thisCalls        map[string]bool
 	instanceCalls    map[string]bool
 	constructedTypes map[string]bool
 	getterReads      map[string]dartGetterRead
@@ -75,6 +78,9 @@ func (b *bodyWalk) applyTo(props map[string]any) {
 	}
 	if len(b.implicitCalls) > 0 {
 		props["_dart_implicit_calls"] = sortedKeys(b.implicitCalls)
+	}
+	if len(b.thisCalls) > 0 {
+		props["_dart_this_calls"] = sortedKeys(b.thisCalls)
 	}
 	if len(b.instanceCalls) > 0 {
 		props["_dart_instance_calls"] = sortedKeys(b.instanceCalls)
@@ -134,7 +140,7 @@ func (w *walker) walkBody(body *sitter.Node, selfName string, signature *sitter.
 		seenRel:            map[string]bool{},
 		callReceivers:      map[string]map[string]bool{},
 		ioCalls:            map[string]bool{},
-		implicitCalls:      map[string]bool{}, instanceCalls: map[string]bool{}, constructedTypes: map[string]bool{},
+		implicitCalls:      map[string]bool{}, thisCalls: map[string]bool{}, instanceCalls: map[string]bool{}, constructedTypes: map[string]bool{},
 		getterReads: map[string]dartGetterRead{}, valueBindings: map[string]dartLocalValue{},
 	}
 	selfShort := selfName

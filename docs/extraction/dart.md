@@ -11,7 +11,7 @@ is copied from the golden the test suite asserts against.
 | Source construct | Becomes |
 |---|---|
 | a directory holding `.dart` | `module`, carrying `pub_package` |
-| `class` / `enum` | `symbol` (`class` / `enum`) |
+| `class` (`class App = Base with M;` too) / `enum` | `symbol` (`class` / `enum`) |
 | `mixin` | `symbol` (`interface`) |
 | `extension`, `extension type`, `typedef` | `symbol` (`type`) |
 | method, getter, setter, constructor (a primary constructor too, with `primary_constructor`) | `symbol` (`method`) |
@@ -78,7 +78,11 @@ declares a `Verifier`, which is `lib/api/native.Verifier` already, the file name
 its extension (`lib/api/native.dart.Verifier`).
 
 A use binds in its own library first, then to what the library's imports reach through
-their exports, as Dart does; a private name is visible in its own library alone.
+their exports, as Dart does; a private name is visible in its own library alone. Where the name
+comes through a conditional import or export, every alternative that declares it is used:
+the class extends, builds or takes each `Verifier` the build may select. A name that one
+alternative declares and another does not, or that two plain imports both supply, is not
+read as alternatives.
 
 ## Imports map onto exactly three classes
 
@@ -246,6 +250,13 @@ declares **exactly one callable** with it.
   loses the call entirely. Arrow closures are pervasive in Flutter, and while this was
   missing, functions plainly in use were reported as dead.
 
+- **A bare name is looked up lexically first.** Inside a class, `f()` is a member the
+  class itself declares, then a declaration of the library or of what it imports, and only
+  then an inherited member, as in Dart: an imported top-level `f` hides the superclass's.
+  `show`, `hide`, prefixes and exports decide what is imported, and the same order types
+  the receiver of `f().g()` and `x.g()`. `this.f()` and `super.f()` never leave the class.
+  A name that several imports supply hides nothing.
+- **An enum inherits what its mixins declare**, as a class does.
 - **A mixin calls through its `on` types.** In `mixin M on Base`, `super.f()`, a bare
   `f()` and a field of Base bind to what Base declares or inherits, and so does a call on
   a receiver typed `M`. Several `on` types that declare the name differently bind

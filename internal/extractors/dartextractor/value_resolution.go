@@ -39,6 +39,7 @@ func (r *dartMemberResolver) declarationContext(owner, file string) *facts.Fact 
 }
 
 func (r *dartMemberResolver) initializeValues(all []facts.Fact) {
+	r.globalNames = map[string]bool{}
 	r.globalValues = map[dartGlobalValueKey][]dartDeclaredValue{}
 	r.importedValueCache = map[dartImportedFunctionKey][]dartDeclaredValue{}
 	r.exportedValueCache = map[dartTypeKey][]dartDeclaredValue{}
@@ -49,6 +50,7 @@ func (r *dartMemberResolver) initializeValues(all []facts.Fact) {
 		for _, decl := range decls {
 			value := dartDeclaredValue{decl, f.File}
 			if decl.Owner == "" {
+				r.globalNames[decl.Name] = true
 				key := dartGlobalValueKey{r.libraryFile(f.File), decl.Name}
 				r.globalValues[key] = append(r.globalValues[key], value)
 			} else {
@@ -335,7 +337,7 @@ func (r *dartMemberResolver) expressionType(expr string, from *facts.Fact, local
 			typ = r.bareCallType(name, construct, from, seen)
 
 		} else {
-			if owner := r.lexicalOwner(from); owner != nil {
+			if owner := r.lexicalOwner(from); owner != nil && !r.hidesInherited(owner, name, from) {
 				typ = r.fieldType(owner, name, false, seen, map[*facts.Fact]bool{}, nil)
 			}
 			if typ.Name == "" {
@@ -511,9 +513,19 @@ func (r *dartMemberResolver) callableValueType(typ dartValueType, seen map[strin
 	}
 	return dartValueType{}
 }
+
+// hidesInherited reports a bare name in owner's body that means a declaration of the
+// library or import scope, so that no member owner inherits answers to it.
+func (r *dartMemberResolver) hidesInherited(owner *facts.Fact, name string, from *facts.Fact) bool {
+	if r.declaresMember(owner, name) {
+		return false
+	}
+	_, declared := r.libraryScope(name, from.File)
+	return declared
+}
 func (r *dartMemberResolver) bareCallType(name string, construct bool, from *facts.Fact, seen map[string]bool) dartValueType {
 	if !construct {
-		if owner := r.lexicalOwner(from); owner != nil {
+		if owner := r.lexicalOwner(from); owner != nil && !r.hidesInherited(owner, name, from) {
 			if r.hasValueField(owner, name, map[*facts.Fact]bool{}) {
 				return r.callableValueType(r.fieldType(owner, name, false, seen, map[*facts.Fact]bool{}, nil), seen)
 			}

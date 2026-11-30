@@ -1,5 +1,5 @@
 {
-  "cache_version": "v794",
+  "cache_version": "v799",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -203,7 +203,7 @@
     },
     "ts_reactnav_sample": {
       "input": "8fc6ddd167f01b9b4589a3f1661a23f556700ec1d55f6df5222abaf6537c0944",
-      "facts": "5509e44fefba54670535a3340f3f51854d4d125d99b17f0039ca061996feef54"
+      "facts": "734c77184b523eda2438c467264aad4e5d7b055ebe9c4cf4bafe36b5cdd4ff8b"
     },
     "ts_sample": {
       "input": "864a7ff537edccdd3639f8f680aa3f78919da28b68a1b971fb4ded748ed6d613",

@@ -61,6 +61,27 @@ module count; a method value, a variable, and anything from another module do no
 `find_orphans` matches a Go package-level function by its package path for that reason,
 so a same-named function or method elsewhere does not keep it alive.
 
+### Published libraries
+
+A Go module says nothing about who requires it, so a library is recognised by its path
+and by what the repository builds. The packages of a module are marked `published` when:
+
+- the module path starts with a host name (`github.com/acme/lib`, `acme.dev`). The names
+  reserved for documentation and local use (`example.com`, `.local`) do not count;
+- no module of the repository has a `main` in a directory of the program. A `main` in an
+  examples, tools, scripts or test directory does not count, nor does one in a directory
+  the go command leaves out (`_examples/`, `testdata/`, `vendor/`) or in a file that needs
+  the build tag `ignore`. A module without a `main` beside or below one that has one is
+  part of that program, and its callers are in the repository;
+- no other module of the repository requires it at `v0.0.0` or at the version
+  `go mod tidy` writes for a module found only through `replace`.
+
+Packages under `internal/` at any depth, and those in the directories above, are not
+published. `find_orphans` and the dead-code findings do not report an exported symbol of a
+published package as used only by tests. A library that keeps a command in the same
+repository is not recognised, and a repository whose ignore globs hide its only `main`
+reads as a library.
+
 ### Cycles
 
 `go_sample` closes an `a` → `b` → `a` import loop on purpose. Tarjan's SCC over the

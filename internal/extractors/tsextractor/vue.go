@@ -213,7 +213,7 @@ var vueCompilerMacroNames = map[string]bool{
 // buildVueImportBindings maps a template's local import spelling to the symbol
 // the imported file actually declares. Default imports may be freely renamed,
 // while a named import may have a different local alias.
-func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, knownFiles map[string]bool) emberImportBindings {
+func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex) emberImportBindings {
 	b := emberImportBindings{internal: map[string]string{}, external: map[string]string{}, modules: map[string]string{}}
 	fileDir := factpath.Dir(relFile)
 	for i := range root.ChildCount() {
@@ -232,9 +232,15 @@ func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []by
 		if !external {
 			// A folder module (`~/composables/settings` -> settings/index.ts) owns
 			// its symbols under the folder itself, not under its parent.
-			if _, dir, ok := resolveModuleFile(resolved, knownFiles); ok {
+			if _, dir, ok := resolveModuleFile(resolved, files.knownFiles()); ok {
 				moduleDir = dir
 			}
+		}
+		defaultImport := func(local string) (string, bool) {
+			if external {
+				return "", false
+			}
+			return files.defaultImport(files.moduleFileOf(importPath, relFile, aliases), local)
 		}
 		bind := func(local, target string) {
 			if local == "" {
@@ -251,7 +257,12 @@ func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []by
 			child := clause.Child(j)
 			switch kindOf(kinds, child) {
 			case "identifier":
-				bind(nodeText(child, src), moduleDir+"."+fileSymbolName(resolved))
+				local := nodeText(child, src)
+				target, ok := defaultImport(local)
+				if !ok {
+					target = moduleDir + "." + fileSymbolName(resolved)
+				}
+				bind(local, target)
 			case "named_imports":
 				for k := range child.ChildCount() {
 					spec := child.Child(k)
@@ -267,7 +278,13 @@ func buildVueImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []by
 					if alias := spec.ChildByFieldName("alias"); alias != nil {
 						local = nodeText(alias, src)
 					}
-					bind(local, moduleDir+"."+exported)
+					target := moduleDir + "." + exported
+					if exported == "default" {
+						if t, ok := defaultImport(local); ok {
+							target = t
+						}
+					}
+					bind(local, target)
 				}
 			}
 		}
@@ -743,7 +760,7 @@ func (e *TSExtractor) extractVueScriptBlock(kinds *tsutil.KindTable, block *vueS
 	defer tree.Close()
 
 	root := tree.RootNode()
-	bindings := buildVueImportBindings(kinds, root, block.Content, relFile, aliases, files.knownFiles())
+	bindings := buildVueImportBindings(kinds, root, block.Content, relFile, aliases, files)
 	// All three passes below look for the same thing — the compiler-macro call sites
 	// — so the tree is matched ONCE and the results shared. Each used to walk the
 	// whole script block in Go, which costs a heap allocation per node visited
@@ -777,7 +794,7 @@ func (e *TSExtractor) extractVueScriptBlock(kinds *tsutil.KindTable, block *vueS
 		memberRoots:  roots,
 		bound:        newLocalNames(kinds, root, block.Content, relFile, aliases, files, roots, values),
 		files:        files,
-		imports:      buildEmberImportBindings(kinds, root, block.Content, relFile, aliases),
+		imports:      buildEmberImportBindings(kinds, root, block.Content, relFile, aliases, files),
 		knownFiles:   files.knownFiles(),
 	}
 	decls := e.extractDeclarations(kinds, root, ctx)

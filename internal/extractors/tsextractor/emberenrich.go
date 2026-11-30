@@ -21,7 +21,7 @@ import (
 // synthesized the way a script-less Vue SFC is. Service classes, @service
 // injections and ember-data models gain their props and companion facts.
 func emberEnrich(kinds *tsutil.KindTable, result []facts.Fact, root *sitter.Node, src []byte, relFile string,
-	aliases map[string]tsAlias, segments []emberTemplateSegment) []facts.Fact {
+	aliases map[string]tsAlias, files *tsFileIndex, segments []emberTemplateSegment) []facts.Fact {
 
 	en := &emberEnricher{
 		kinds:    kinds,
@@ -29,7 +29,7 @@ func emberEnrich(kinds *tsutil.KindTable, result []facts.Fact, root *sitter.Node
 		dir:      factpath.Dir(relFile),
 		base:     strings.TrimSuffix(filepath.Base(relFile), filepath.Ext(relFile)),
 		segments: segments,
-		bindings: buildEmberImportBindings(kinds, root, src, relFile, aliases),
+		bindings: buildEmberImportBindings(kinds, root, src, relFile, aliases, files),
 		folds:    emberBuildFoldMap(kinds, root, src),
 		claimed:  make(map[int]bool),
 	}

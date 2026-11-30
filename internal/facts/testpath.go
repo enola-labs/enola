@@ -264,7 +264,21 @@ func isTestSupportToken(tok string) bool {
 // convention that a tool enforces. A name that merely *looks* like a test —
 // `ABTest.swift`, `test_job.rb`, `contest/`, `latest/` — is production code and
 // stays in the graph.
-func IsTestPath(p string) bool {
+func IsTestPath(p string) bool { return isTestPath(p, true) }
+
+// IsTestPathBelow is IsTestPath for a path below root, the directory of a project that is
+// not a test project. A test project is a directory named with Tests (MyApp.UITests), so
+// one inside a project is that project's own code: Commands/WebTests beside Commands/Alerts.
+func IsTestPathBelow(root, p string) bool {
+	rest, ok := strings.CutPrefix(p, root+"/")
+	if !ok {
+		return IsTestPath(p)
+	}
+	return isTestPath(root, true) || isTestPath(rest, false)
+}
+
+// isTestPath is IsTestPath, with the rule on a directory's Tests suffix when suffixed.
+func isTestPath(p string, suffixed bool) bool {
 	if p == "" {
 		return false
 	}
@@ -279,7 +293,7 @@ func IsTestPath(p string) bool {
 			seg, rest = rest[:i], rest[i+1:]
 		}
 		if testSegments[seg] || (!first && isTestSourceSetSeg(prev, seg)) || IsTestSupportModule(seg) ||
-			isCompoundMocksSeg(seg) || isCompoundTestsSeg(seg) {
+			isCompoundMocksSeg(seg) || suffixed && isCompoundTestsSeg(seg) {
 			return true
 		}
 		for _, suf := range testProjectSuffixes {

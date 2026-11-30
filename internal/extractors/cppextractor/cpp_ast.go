@@ -56,7 +56,7 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		moduleOwnerIdx: -1,
 		macros:         macros,
 	}
-	tree, recovered := w.recoverFlattened(parser, tree)
+	tree, recovered, kept := w.recoverFlattened(parser, tree)
 	defer tree.Close()
 	w.fileMethods = buildFileMethodIndex(kinds, tree.RootNode(), src)
 	w.root = tree.RootNode()
@@ -64,6 +64,12 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 	for _, r := range recovered {
 		w.walkDecl(r.def)
 		defer r.tree.Close()
+	}
+	for _, k := range kept {
+		for i := range k.nodes {
+			w.walkDecl(&k.nodes[i])
+		}
+		defer k.tree.Close()
 	}
 	// Recover callbacks from macro-opened struct initializers (machine_desc), which
 	// tree-sitter can't parse and scatters as `.field = fn` assignment debris.
@@ -147,7 +153,11 @@ func buildFileMethodIndex(kinds *tsutil.KindTable, root *sitter.Node, src []byte
 			}
 		case "function_definition":
 			if fd := findFunctionDeclarator(kinds, n.ChildByFieldName("declarator")); fd != nil {
-				if nameNode := fd.ChildByFieldName("declarator"); nameNode != nil && kindOf(kinds, nameNode) == "qualified_identifier" {
+				nameNode := fd.ChildByFieldName("declarator")
+				if _, named := misreadScope(kinds, nameNode, src); named != nil {
+					nameNode = named
+				}
+				if nameNode != nil && kindOf(kinds, nameNode) == "qualified_identifier" {
 					scopes, leaf := splitQualified(kinds, nameNode, src)
 					if len(scopes) > 0 {
 						add(scopes[len(scopes)-1], leaf)
@@ -681,6 +691,8 @@ func (w *astWalker) walkDecl(node *sitter.Node) {
 		w.handleTypedef(node)
 	case "alias_declaration":
 		w.handleUsing(node)
+	case "using_declaration", "namespace_alias_definition":
+		w.recordScopeAlias(node)
 	case "linkage_specification":
 		// extern "C" { ... } — recurse into the wrapped body.
 		w.walkDeclList(findChildByKind(w.kinds, node, "declaration_list"))
@@ -760,6 +772,9 @@ func (w *astWalker) isMisreadStatement(node *sitter.Node, inBody bool) bool {
 		return true
 	}
 	typ := node.ChildByFieldName("type")
+	if typ == nil {
+		typ, _ = misreadScope(w.kinds, fdecl.ChildByFieldName("declarator"), w.src)
+	}
 	if typ == nil {
 		return !strings.Contains(name, "::")
 	}
@@ -1066,6 +1081,10 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 		return
 	}
 	nameNode := fdecl.ChildByFieldName("declarator")
+	misreadType, named := misreadScope(w.kinds, nameNode, w.src)
+	if named != nil {
+		nameNode = named
+	}
 	if nameNode == nil {
 		return
 	}
@@ -1126,11 +1145,18 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	} else if w.isMacroWrittenDefinition(node, nameNode) {
 		f.SetProp(facts.PropFrameworkRoot, rootMacro)
 	}
+	if named != nil {
+		f.SetProp(propBehindMacro, true)
+	}
 	w.applyFuncQualifiers(&f, node, fdecl)
 	w.noteInternal(&f, receiver)
 	w.callableSignature(&f, node, fdecl)
-	if t := returnTypeName(node, w.src); t != "" {
-		f.SetProp(propReturnType, t)
+	returnType := returnTypeName(node, w.src)
+	if named != nil && !isAllCapsConst(nodeText(misreadType, w.src)) {
+		returnType = simpleReturnType(misreadType, w.src) // node's type is the macro
+	}
+	if returnType != "" {
+		f.SetProp(propReturnType, returnType)
 	}
 
 	if w.lang == "cpp" && isLazyAccessor(w.kinds, node.ChildByFieldName("body"), w.src) {
@@ -1479,6 +1505,10 @@ func (w *astWalker) handleDeclaration(node *sitter.Node) {
 		return
 	}
 	nameNode := fdecl.ChildByFieldName("declarator")
+	_, named := misreadScope(w.kinds, nameNode, w.src)
+	if named != nil {
+		nameNode = named
+	}
 	if nameNode == nil {
 		return
 	}
@@ -1525,6 +1555,9 @@ func (w *astWalker) handleDeclaration(node *sitter.Node) {
 	}
 	if receiver != "" {
 		f.SetProp("receiver", receiver)
+	}
+	if named != nil {
+		f.SetProp(propBehindMacro, true)
 	}
 	w.applyFuncQualifiers(&f, node, fdecl)
 	w.noteInternal(&f, receiver)
@@ -2674,6 +2707,12 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 			w.emitVexingParseRefs(node)
 			w.emitDeclConstructions(node)
 		}
+	case "ERROR":
+		if callee := w.misreadCall(node); callee != nil {
+			if name, kind, root := calleeInfo(w.kinds, callee, w.src); name != "" && kind != calleeField {
+				w.emitFreeCall(name, kind, root)
+			}
+		}
 	case "new_expression":
 		w.emitNewConstruction(node)
 	case "return_statement":
@@ -2734,35 +2773,8 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 	switch {
 	case name == "":
 		// unresolved (call through pointer, etc.)
-	case kind == calleePlain && w.callsThroughValue(name):
-		// a call through a parameter or local of that name, not to a function
-	case kind == calleeQualified:
-		if !systemNamespaces[root] {
-			target := root + "::" + name
-			emitCall(facts.RelCalls, target)
-			w.recordCallMetrics(target)
-		}
-	case kind == calleePlain:
-		if isTypeName(name) {
-			if w.lang == langC {
-				// C has no constructors: a capitalized callee is either a function
-				// (e.g. an ALL-CAPS `static inline` like NE_PTR/STNIC_READ) or a
-				// value-macro (ARRAY_SIZE, BIT). Emit a provisional func-pointer edge
-				// so resolveFuncPtrRefs keeps it only when the name is a real
-				// function; value-macros are dropped. (C++ keeps instantiation.)
-				if target := w.resolveCall(name); target != "" {
-					w.addOwnerEdge(relFuncPtrCandidate, target)
-				}
-			} else if !cppBuiltinTypes[name] {
-				w.handleCapitalizedCall(name)
-			}
-		} else if target := w.resolveCall(name); target != "" {
-			emitCall(facts.RelCalls, target)
-			w.recordCallMetrics(target)
-			if !w.currentMethods()[name] {
-				w.noteMemberCall(name)
-			}
-		}
+	case kind == calleePlain || kind == calleeQualified:
+		w.emitFreeCall(name, kind, root)
 	case kind == calleeField && root == "this":
 		if w.currentMethods()[name] {
 			target := w.factName(name)
@@ -2814,6 +2826,63 @@ func (w *astWalker) handleCall(node *sitter.Node) {
 			w.recordInLoop(tgt)
 		}
 	}
+}
+
+// emitFreeCall records a call written by a name, bare or qualified, without an object.
+func (w *astWalker) emitFreeCall(name string, kind calleeKind, root string) {
+	switch {
+	case kind == calleePlain && w.callsThroughValue(name):
+		// a call through a parameter or local of that name, not to a function
+	case kind == calleeQualified:
+		if !systemNamespaces[root] {
+			target := root + "::" + name
+			w.addOwnerEdge(facts.RelCalls, target)
+			w.recordCallMetrics(target)
+		}
+	case isTypeName(name):
+		if w.lang == langC {
+			// C has no constructors: a capitalized callee is either a function
+			// (e.g. an ALL-CAPS `static inline` like NE_PTR/STNIC_READ) or a
+			// value-macro (ARRAY_SIZE, BIT). Emit a provisional func-pointer edge
+			// so resolveFuncPtrRefs keeps it only when the name is a real
+			// function; value-macros are dropped. (C++ keeps instantiation.)
+			if target := w.resolveCall(name); target != "" {
+				w.addOwnerEdge(relFuncPtrCandidate, target)
+			}
+		} else if !cppBuiltinTypes[name] {
+			w.handleCapitalizedCall(name)
+		}
+	default:
+		if target := w.resolveCall(name); target != "" {
+			w.addOwnerEdge(facts.RelCalls, target)
+			w.recordCallMetrics(target)
+			if !w.currentMethods()[name] {
+				w.noteMemberCall(name)
+			}
+		}
+	}
+}
+
+// misreadCall is the callee of a call statement the parser read as a declaration: one
+// with an argument that constructs a dependent type (`copy(a, typename T::tag());`)
+// and no other that only a call can have.
+func (w *astWalker) misreadCall(node *sitter.Node) *sitter.Node {
+	if w.lang != langCpp || w.metrics == nil || node.NamedChildCount() != 1 {
+		return nil
+	}
+	fdecl := node.NamedChild(0)
+	if kindOf(w.kinds, fdecl) != "function_declarator" {
+		return nil
+	}
+	params := fdecl.ChildByFieldName("parameters")
+	for i := range params.NamedChildCount() {
+		p := params.NamedChild(i)
+		if kindOf(w.kinds, p.ChildByFieldName("type")) == "dependent_type" &&
+			kindOf(w.kinds, p.ChildByFieldName("declarator")) == "abstract_function_declarator" {
+			return fdecl.ChildByFieldName("declarator")
+		}
+	}
+	return nil
 }
 
 // handleCapitalizedCall reads a bare capitalized C++ callee, Foo(x) or Foo<T>(x).
@@ -3136,6 +3205,37 @@ func findFunctionDeclarator(kinds *tsutil.KindTable, node *sitter.Node) *sitter.
 	return nil
 }
 
+// propBehindMacro marks a function misreadScope found the name of. What uses a
+// function declared behind a macro is often no call (a binding, a pointer table), so
+// the orphan detector counts it as a weak lead.
+const propBehindMacro = "behind_macro"
+
+// misreadScope tells a return type from a scope. A macro before a declaration's type
+// (`LIB_API Result solve(int);`) can be read as the type, and the type and the name
+// as one qualified name whose `::` the parser had to supply, as can a macro between
+// the two (`Result LIB_CALL solve(int);`). It returns the type or the macro and
+// what follows it, nil for a name that is qualified as written. A name in
+// capitals is itself a macro, written after the function's name
+// (`int solve ARGS((int));`).
+func misreadScope(kinds *tsutil.KindTable, node *sitter.Node, src []byte) (typ, named *sitter.Node) {
+	for node != nil && kindOf(kinds, node) == "qualified_identifier" && node.HasError() {
+		name := node.ChildByFieldName("name")
+		for i := range node.ChildCount() {
+			if c := node.Child(i); c.IsMissing() && kindOf(kinds, c) == "::" {
+				if name == nil || isAllCapsConst(nodeText(name, src)) {
+					return nil, nil
+				}
+				if typ, named := misreadScope(kinds, name, src); named != nil {
+					return typ, named // two macros: the first was read as a type too
+				}
+				return node.ChildByFieldName("scope"), name
+			}
+		}
+		node = name
+	}
+	return nil, nil
+}
+
 // declaratorChild returns the declarator that a wrapper node wraps.
 //
 // The wrapper kinds do not agree about tagging it. A pointer_declarator's inner node
@@ -3171,13 +3271,18 @@ func declaratorLeafName(kinds *tsutil.KindTable, node *sitter.Node, src []byte) 
 		case "operator_name", "destructor_name":
 			return strings.Join(strings.Fields(nodeText(node, src)), " ")
 		case "qualified_identifier":
+			if _, named := misreadScope(kinds, node, src); named != nil {
+				node = named
+				continue
+			}
 			scopes, leaf := splitQualified(kinds, node, src)
 			if leaf == "" {
 				return ""
 			}
 			return strings.Join(append(scopes, leaf), "::")
 		case "function_declarator", "pointer_declarator", "reference_declarator",
-			"array_declarator", "init_declarator", "parenthesized_declarator":
+			"array_declarator", "init_declarator", "parenthesized_declarator",
+			"pointer_type_declarator", "reference_type_declarator":
 			// A function-pointer declarator nests the name in an unnamed-field
 			// child, e.g. "(*g_cb)(void)" → parenthesized_declarator → pointer_
 			// declarator → identifier, which is why the descent cannot rely on the
@@ -3238,9 +3343,10 @@ func splitQualified(kinds *tsutil.KindTable, node *sitter.Node, src []byte) (sco
 	return scopes, nodeText(cur, src)
 }
 
-// baseClassNames returns the simple base-class names from a class/struct's
+// baseClassNames returns the base-class names from a class/struct's
 // base_class_clause (access specifiers and virtual keywords are anonymous tokens
-// and are skipped; template arguments and namespaces are stripped).
+// and are skipped; template arguments are stripped). A qualified base keeps the scope
+// it is written with, for qualifyBases.
 func baseClassNames(kinds *tsutil.KindTable, node *sitter.Node, src []byte) []string {
 	bc := findChildByKind(kinds, node, "base_class_clause")
 	if bc == nil {
@@ -3250,7 +3356,11 @@ func baseClassNames(kinds *tsutil.KindTable, node *sitter.Node, src []byte) []st
 	for i := uint(0); i < bc.ChildCount(); i++ {
 		c := bc.Child(i)
 		switch kindOf(kinds, c) {
-		case "type_identifier", "qualified_identifier", "template_type", "qualified_type":
+		case "qualified_identifier":
+			if name := writtenBase(c, src); name != "" {
+				names = append(names, name)
+			}
+		case "type_identifier", "template_type", "qualified_type":
 			if name := simpleTypeName(c, src); name != "" {
 				names = append(names, name)
 			}

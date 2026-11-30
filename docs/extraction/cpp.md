@@ -59,6 +59,10 @@ simple wrapper inheriting a type parameter, such as `Wrapper<WriteBuffer>`, can
 expose that concrete base's members; unresolved arguments and conflicting bases
 do not select a target, and that holds for an overloaded member as for any other:
 two bases that both declare the name leave the call unresolved. This is declared-member lookup, without runtime dispatch.
+A base class written with a scope (`public ns::Base`, `Outer::Inner`, `::Base`) is
+looked up as C++ does, from the innermost scope of the class outwards, through
+using-declarations and namespace aliases. When the project declares no such type the
+relation keeps the name as written, and is never bound by its last part alone.
 Fluent chains follow the methods' declared return types. Smart-pointer aliases
 expose their pointee for `->` calls; a `.` call keeps the wrapper's identity.
 Nested classes can name an outer static field, with local/member shadows respected.
@@ -91,7 +95,8 @@ file-scope code after it (`module_init(fn);`, tables, later functions) is read a
 scope. That is done only for text that is a whole function: its braces, counted with
 each conditional's branches apart, close before any line starting with `}`, and alone
 it parses as that one definition, with all branches or, failing that, with the first
-of each conditional.
+of each conditional. A type declaration of the first parse that the second reads as
+error debris is kept.
 
 ## The three ways a C callback gets its only caller
 
@@ -188,6 +193,17 @@ recovers those keywords from the `ERROR` span on exact whole-token text only: no
 identifier can be *named* `static` or `virtual`, so the recovery cannot re-invent what
 the text scan used to. Without it, paired attribute macros (gtest's `GTEST_ATTRIBUTE_*`,
 absl and Qt attributes, MSVC `__declspec` pairs) silently drop real specifiers.
+
+A macro before a return type can break the name instead: in
+`LIB_API std::vector<int> items(int a);` the grammar may read the macro as the type and
+the type as the scope of the name, with a `::` it supplies itself. A supplied `::`
+qualifies nothing, so the function keeps its own name and takes its return type from
+what was read as a scope. Such a function carries `behind_macro`, and an unreferenced
+one is a low-confidence orphan: what uses it is often a binding or a pointer table.
+
+A call statement with an argument that constructs a dependent type,
+`copy(a, typename Traits<T>::tag());`, parses as the declarator of a function. Inside a
+body it is the call.
 
 `override` and `final` are recorded because they change what a symbol *is*, not just how
 it is spelled. A C++11 override does not repeat the base's `virtual`, so with no

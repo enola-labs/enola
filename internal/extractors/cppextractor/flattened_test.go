@@ -122,6 +122,138 @@ func TestFlattenedFunctionFallsBackToFirstBranches(t *testing.T) {
 	mustFact(t, ff, "fs.first_show@sysfs_c")
 }
 
+// Two definitions each with a head per branch, then a function whose body opens a
+// bare block: blanking a recovered function leaves the typedef in an error.
+const flattenedBesideTypedef = `#if defined(WIN32) || defined(APPLE)
+static int WIN_CDECL strict_cmp(void *ctx, const void *lp, const void *rp) {
+#elif defined(GNU_SOURCE)
+static int strict_cmp(const void *lp, const void *rp, void *ctx) {
+#else
+static int strict_cmp(const void *lp, const void *rp) {
+#endif
+  int result = cmp(g_ctx, lp, rp);
+  if (result == 0) {
+    result = lp < rp ? -1 : 1;
+  }
+  return result;
+}
+#if defined(WIN32) || defined(APPLE)
+static int WIN_CDECL strict_cmp8(void *ctx, const void *lp, const void *rp) {
+#elif defined(GNU_SOURCE)
+static int strict_cmp8(const void *lp, const void *rp, void *ctx) {
+#else
+static int strict_cmp8(const void *lp, const void *rp) {
+#endif
+  int result = cmp8(g_ctx, lp, rp);
+  if (result == 0) {
+    result = lp < rp ? -1 : 1;
+  }
+  return result;
+}
+
+void best_init(best_t *best) {
+  best->live = 0;
+}
+
+void best_wait(best_t *best) {
+  if (!best) {
+    return;
+  }
+  while (best->live != 0) {
+    wait(best);
+  }
+}
+
+void best_finish(best_t *best,
+                 selection_t selection)
+{
+  if (!best) {
+    return;
+  }
+  {
+    if (selection.size < best->size) {
+      if (!best->dict) {
+        if (best->dict) {
+          free(best->dict);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Parameters for one try.
+ */
+typedef struct try_data_s {
+  const ctx_t *ctx;
+  best_t *best;
+} try_data_t;
+
+static void try_one(void *opaque)
+{
+  try_data_t *const data = (try_data_t *)opaque;
+  best_finish(data->best, data->selection);
+}
+
+int optimize(void *dict, unsigned d)
+{
+  for (d = 6; d <= 8; d += 2) {
+    try_one(dict);
+  }
+  return 0;
+}
+`
+
+func TestFlattenedFunctionKeepsTheTypesBesideIt(t *testing.T) {
+	ff := extractProject(t, map[string]string{"dict/cover.c": flattenedBesideTypedef})
+	f := mustFact(t, ff, "dict.try_data_t")
+	if f.PropString("symbol_kind") != facts.SymbolType || f.Line != 61 || f.EndLine != 64 {
+		t.Errorf("%s at %d-%d, want the typedef at 61-64", f.PropString("symbol_kind"), f.Line, f.EndLine)
+	}
+	if n := countByName(ff, "dict.try_data_t"); n != 1 {
+		t.Errorf("%d facts for the typedef, want 1", n)
+	}
+	for _, name := range []string{"dict.strict_cmp@cover_c", "dict.strict_cmp8@cover_c", "dict.try_one@cover_c", "dict.best_finish"} {
+		mustFact(t, ff, name)
+	}
+}
+
+// Only what the walk of the earlier tree would have declared is kept.
+func TestLostTypes(t *testing.T) {
+	parse := func(src string) (*astWalker, *sitter.Tree) {
+		parser := sitter.NewParser()
+		defer parser.Close()
+		if err := parser.SetLanguage(sitter.NewLanguage(c.Language())); err != nil {
+			t.Fatal(err)
+		}
+		w := &astWalker{src: []byte(src), kinds: kindsFor(langC), lang: langC}
+		return w, parser.Parse(w.src, nil)
+	}
+	lost := func(before, after string) string {
+		w, b := parse(before)
+		defer b.Close()
+		wa, a := parse(after)
+		defer a.Close()
+		_ = wa
+		var out []string
+		for _, n := range w.lostTypes(b.RootNode(), a.RootNode(), nil) {
+			out = append(out, strings.Fields(nodeText(&n, w.src))[0])
+		}
+		return strings.Join(out, " ")
+	}
+	before := "typedef int num_t;\n#ifdef A\nstruct pair { int a; };\n#endif\nenum kind { X };\nvoid f(void) { struct local { int a; }; }\nstruct later;\n"
+	blanked := strings.Repeat(" ", len("typedef int num_t;")) + before[len("typedef int num_t;"):]
+	if got := lost(before, before); got != "" {
+		t.Errorf("lost %q from the same tree", got)
+	}
+	if got := lost(before, blanked); got != "typedef" {
+		t.Errorf("lost %q, want the typedef", got)
+	}
+	if got := lost(before, strings.Repeat(" ", len(before))); got != "typedef struct enum" {
+		t.Errorf("lost %q, want the file's three types", got)
+	}
+}
+
 // The file is walked without the function only where that loses no definition.
 func TestDefinitionsCountsWhatTheWalkReaches(t *testing.T) {
 	count := func(src string, skip string) int {

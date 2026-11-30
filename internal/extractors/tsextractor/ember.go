@@ -220,7 +220,7 @@ type emberImportBindings struct {
 	modules  map[string]string
 }
 
-func buildEmberImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias) emberImportBindings {
+func buildEmberImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex) emberImportBindings {
 	b := emberImportBindings{
 		internal: make(map[string]string),
 		external: make(map[string]string),
@@ -259,7 +259,13 @@ func buildEmberImportBindings(kinds *tsutil.KindTable, root *sitter.Node, src []
 			c := clause.Child(j)
 			switch kindOf(kinds, c) {
 			case "identifier":
-				bind(nodeText(c, src))
+				local := nodeText(c, src)
+				bind(local)
+				if !isExternal {
+					if t, ok := files.defaultImport(files.moduleFileOf(importPath, relFile, aliases), local); ok {
+						b.internal[local] = t
+					}
+				}
 			case "named_imports":
 				for k := range c.ChildCount() {
 					spec := c.Child(k)

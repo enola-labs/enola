@@ -631,7 +631,7 @@ func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *s
 
 	var result []facts.Fact
 	result = append(result, e.extractImports(kinds, root, block.Content, relFile, aliases, isSvelteKit, files)...)
-	componentImports := buildVueImportBindings(kinds, root, block.Content, relFile, aliases, files.knownFiles()).internal
+	componentImports := buildVueImportBindings(kinds, root, block.Content, relFile, aliases, files).internal
 
 	importMap, internalImports := buildImportBindings(kinds, root, block.Content, relFile, aliases, files)
 	values := moduleValues(kinds, root, block.Content, factpath.Dir(relFile), importMap, internalImports)
@@ -646,7 +646,7 @@ func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *s
 		memberRoots: roots,
 		bound:       newLocalNames(kinds, root, block.Content, relFile, aliases, files, roots, values),
 		files:       files,
-		imports:     buildEmberImportBindings(kinds, root, block.Content, relFile, aliases),
+		imports:     buildEmberImportBindings(kinds, root, block.Content, relFile, aliases, files),
 	}
 	decls := e.extractDeclarations(kinds, root, ctx)
 

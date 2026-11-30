@@ -4390,7 +4390,25 @@ import (
 // name included. A function whose preprocessor conditionals break the parse is read from
 // its own text, and the rest of its file without it. A file-scope macro's expansion does
 // not reference what its string literals say or the data members it names.
-const cacheVersion = "v794"
+// v795: TS/JS: a default import binds to what its module default-exports, whatever the
+// import calls it, through re-exports, and the members of an instance one to its class; a
+// type implemented under an imported alias is the declaration. A dynamic import a function
+// hands on whole is a use of the module's default.
+// v796: Go: the importable packages of a library module (a path with a host name, in a
+// repository that builds no program) are published.
+// v797: C#: attributes are read on every target (type parameters, enums, delegates,
+// indexer and primary-constructor parameters, the assembly), with their type arguments;
+// constructor initializers, a primary constructor's base arguments and parameter defaults
+// are walked. A type these name is bound where it is written, not by simple name.
+// v798: Dart: class App = Base with M; is a class with its supertypes, and an enum calls
+// through its mixins. A bare name in a class body is an own member, then what the library
+// declares or imports, then an inherited member; a function behind a conditional import is
+// called from methods too. A type behind a conditional import is each alternative.
+// v799: C/C++: a type declared beside a function read from its own text stays. A base
+// class written with a scope binds to the type that scope names, or to none. A macro
+// before a return type does not make a function a method of that type, and a call with
+// an argument that constructs a dependent type is a call.
+const cacheVersion = "v799"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

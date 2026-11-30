@@ -42,7 +42,7 @@ var reactRouterCreators = map[string]bool{
 	"createBrowserRouter": true, "createHashRouter": true, "createMemoryRouter": true, "useRoutes": true,
 }
 
-func extractReactRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias) []facts.Fact {
+func extractReactRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, aliases map[string]tsAlias, files *tsFileIndex) []facts.Fact {
 	if !bytes.Contains(src, []byte("react-router")) {
 		return nil
 	}
@@ -52,7 +52,7 @@ func extractReactRouterRoutes(kinds *tsutil.KindTable, root *sitter.Node, src []
 	}
 	rr := &reactRouterScan{
 		kinds: kinds, src: src, relFile: relFile, routeTags: routeTags, creators: creators,
-		components: buildEmberImportBindings(kinds, root, src, relFile, aliases).internal,
+		components: buildEmberImportBindings(kinds, root, src, relFile, aliases, files).internal,
 		arrays:     map[string]*sitter.Node{},
 		seen:       map[string]bool{},
 	}

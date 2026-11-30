@@ -28,6 +28,8 @@ type tsFileIndex struct {
 	// passedOn are the "<folder>.<Name>" a module of the folder re-exports and no
 	// file of it declares, for directoryName.
 	passedOn map[string]bool
+	// defaults are what each file default-exports (defaultexport.go).
+	defaults map[string]moduleDefault
 }
 
 // diskModuleExts are the extensions a module on disk may carry: the indexed ones and

@@ -93,24 +93,83 @@ func (w *astWalker) noteBaseTypeArgs(decl *sitter.Node) {
 	}
 }
 
-// noteSignatureTypes records the types a member's signature writes: what it returns,
-// its parameters and the constraints on its type parameters.
-func (w *astWalker) noteSignatureTypes(node *sitter.Node) {
+// noteSignature records what a member's signature writes: the type it returns, its
+// parameters, and the constraints and attributes of its type parameters.
+func (w *astWalker) noteSignature(node *sitter.Node) {
 	w.noteTypeNames(node.ChildByFieldName("returns"))
 	w.noteTypeNames(node.ChildByFieldName("type"))
-	w.noteParameterTypes(node.ChildByFieldName("parameters"))
+	w.noteParameters(node.ChildByFieldName("parameters"))
 	w.noteConstraints(node)
+	w.noteTypeParameterAttributes(node)
 }
 
-func (w *astWalker) noteParameterTypes(params *sitter.Node) {
+// scopedPrefix marks the receiver of a calls edge, or the target of an instantiates edge,
+// that bindTypeNames looks up where it is written, as it does the types a declaration
+// names. A body's are bound by simple name (resolveCSharpTargets).
+const scopedPrefix = "\x00"
+
+// enterSignature has the references walked next looked up where they are written. The
+// caller restores w.signature to what it returns.
+func (w *astWalker) enterSignature() bool {
+	saved := w.signature
+	w.signature = true
+	return saved
+}
+
+// noteParameters records the type, attributes and default value of each parameter.
+func (w *astWalker) noteParameters(params *sitter.Node) {
 	if params == nil {
 		return
 	}
-	// `params T[] rest` is not a node of its own: its type is a field of the list.
+	saved := w.enterSignature()
+	defer func() { w.signature = saved }()
+	// `params T[] rest` is not a node of its own: its type is a field of the list, its
+	// attributes children of it.
 	w.noteTypeNames(params.ChildByFieldName("type"))
 	for i := uint(0); i < params.NamedChildCount(); i++ {
-		if p, ok := params.NamedChildAt(i); ok && kindOf(&p) == "parameter" {
+		p, ok := params.NamedChildAt(i)
+		if !ok {
+			continue
+		}
+		switch kindOf(&p) {
+		case "attribute_list":
+			w.noteAttributeList(&p, false)
+		case "parameter":
 			w.noteTypeNames(p.ChildByFieldName("type"))
+			w.noteAttributes(&p)
+			w.noteDefaultValue(&p)
+		}
+	}
+}
+
+// noteDefaultValue walks the constant a parameter defaults to, which the grammar writes
+// after an `=` and gives no field.
+func (w *astWalker) noteDefaultValue(param *sitter.Node) {
+	after := false
+	for i := uint(0); i < uint(param.ChildCount()); i++ {
+		c, ok := param.ChildAt(i)
+		switch {
+		case !ok:
+		case after:
+			w.walkForCallsAt(c)
+		case kindOf(&c) == "=":
+			after = true
+		}
+	}
+}
+
+// noteTypeParameterAttributes records the attributes on a declaration's type parameters,
+// `<[DynamicallyAccessedMembers(Trim.Members)] T>`.
+func (w *astWalker) noteTypeParameterAttributes(decl *sitter.Node) {
+	list := findChildByKind(decl, "type_parameter_list")
+	if list == nil {
+		return
+	}
+	saved := w.enterSignature()
+	defer func() { w.signature = saved }()
+	for i := uint(0); i < list.NamedChildCount(); i++ {
+		if p, ok := list.NamedChildAt(i); ok && kindOf(&p) == "type_parameter" {
+			w.noteAttributes(&p)
 		}
 	}
 }

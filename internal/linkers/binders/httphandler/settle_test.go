@@ -97,3 +97,21 @@ func TestSettleTargets_PackageNameResolvesBelowThePackage(t *testing.T) {
 		t.Errorf("/kept handled_by = %q, want it untouched", got["/kept"])
 	}
 }
+
+// Another route's dangling handler must not touch a handler that names a fact, whatever
+// kind of symbol it is: a page component is a function, and only its short name is shared.
+func TestSettleTargets_ResolvedHandlerOutlivesADanglingNamesake(t *testing.T) {
+	component := facts.Fact{Kind: facts.KindSymbol, Name: "web/login.LoginPage", Repo: "r",
+		Props: map[string]any{"symbol_kind": facts.SymbolFunc}}
+	got := settled(t,
+		component,
+		page("/auth/login", "web/login/+page.svelte", "web/login.LoginPage"),
+		page("/login", "mobile/lib/router.dart", "LoginPage"),
+	)
+	if got["/auth/login"] != "web/login.LoginPage" {
+		t.Errorf("/auth/login handled_by = %q, want the component it already named", got["/auth/login"])
+	}
+	if got["/login"] != "" {
+		t.Errorf("/login handled_by = %q, want none: no type is named LoginPage", got["/login"])
+	}
+}

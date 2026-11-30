@@ -32,6 +32,7 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 		f := &all[i]
 		r.currentValues, _ = f.Props["_dart_value_bindings"].(map[string]dartLocalValue)
 		implicit := dartCallSet(f.Props["_dart_implicit_calls"])
+		explicit := dartCallSet(f.Props["_dart_this_calls"])
 		instances := dartCallSet(f.Props["_dart_instance_calls"])
 		constructed := map[string]*facts.Fact{}
 		var builds []string
@@ -43,9 +44,16 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 			}
 		}
 		var resolved []string
-		// alsoCalls holds the further alternatives of a call that one conditional
-		// import's files each declare; the call's own edge goes to the first.
+		// alsoCalls holds the further targets of a call: the alternatives one
+		// conditional import's files each declare, where the call's own edge goes to
+		// the first, and a member also called through `this`.
 		var alsoCalls map[string][]string
+		also := func(first, further string) {
+			if alsoCalls == nil {
+				alsoCalls = map[string][]string{}
+			}
+			alsoCalls[first] = append(alsoCalls[first], further)
+		}
 		for j, rel := range f.Relations {
 			if rel.Kind != facts.RelCalls {
 				continue
@@ -54,15 +62,23 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				resolved = make([]string, len(f.Relations))
 			}
 			target := r.call(rel.Target, f, implicit[rel.Target], instances[rel.Target], nil)
-			if target == rel.Target && !instances[rel.Target] {
-				if alternatives := r.conditionalTargets(rel.Target, f); len(alternatives) > 0 {
+			// A bare call in a class body that no member answers is its bare name.
+			bare := rel.Target
+			if implicit[rel.Target] {
+				bare = strings.TrimPrefix(rel.Target, "this.")
+			}
+			if target == bare && (implicit[rel.Target] || !instances[rel.Target]) {
+				if alternatives := r.conditionalTargets(bare, f); len(alternatives) > 0 {
 					target = alternatives[0].Name
 					for _, alt := range alternatives[1:] {
-						if alsoCalls == nil {
-							alsoCalls = map[string][]string{}
-						}
-						alsoCalls[target] = append(alsoCalls[target], alt.Name)
+						also(target, alt.Name)
 					}
+				}
+			}
+			// `f()` and `this.f()` in one body are one spelling and may be two callees.
+			if implicit[rel.Target] && explicit[rel.Target] {
+				if member := r.call(rel.Target, f, false, true, nil); member != rel.Target && member != target {
+					also(target, member)
 				}
 			}
 			resolved[j] = target
@@ -75,14 +91,37 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				}
 			}
 		}
+		// alsoTypes are the further alternatives of a type one conditional import's
+		// files each declare; the relation itself goes to the first.
+		var alsoTypes []facts.Relation
+		typesOf := func(rel *facts.Relation, kind string, usable func(*facts.Fact) bool) bool {
+			if typ := r.typeNamed(rel.Target, f.File); typ != nil {
+				if usable == nil || usable(typ) {
+					rel.Kind, rel.Target = kind, typ.Name
+					return true
+				}
+				return false
+			}
+			bound := false
+			for _, typ := range r.conditionalTypes(rel.Target, f.File) {
+				if usable != nil && !usable(typ) {
+					continue
+				}
+				if bound {
+					alsoTypes = append(alsoTypes, facts.Relation{Kind: kind, Target: typ.Name})
+					continue
+				}
+				rel.Kind, rel.Target, bound = kind, typ.Name, true
+			}
+			return bound
+		}
+		inRepo := func(typ *facts.Fact) bool { return repoFiles[typ.File] }
 		var replacements map[string]string
 		for j := range f.Relations {
 			rel := &f.Relations[j]
 			switch rel.Kind {
 			case facts.RelImplements, facts.RelInjects, facts.RelInstantiates:
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil {
-					rel.Target = typ.Name
-				} else {
+				if !typesOf(rel, rel.Kind, nil) {
 					// A construction, parameter type or supertype through a prefix
 					// that binds nothing keeps the bare class name, never the prefix.
 					if prefix, short, ok := strings.Cut(rel.Target, "."); ok && r.importPrefix(prefix, f.File) {
@@ -94,15 +133,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				}
 			case facts.RelHandledBy:
 				// A navigation route names its widget as its file writes it.
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil && repoFiles[typ.File] {
-					rel.Target = typ.Name
-				}
+				typesOf(rel, rel.Kind, inRepo)
 			case relDartPrefixedCtor:
 				// Bound classes become constructions; the rest stay this kind and are
 				// dropped below.
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil && repoFiles[typ.File] {
-					rel.Kind, rel.Target = facts.RelInstantiates, typ.Name
-				}
+				typesOf(rel, facts.RelInstantiates, inRepo)
 			case relDartCtorRef:
 				// Bound constructors become calls of them; the rest stay this kind and
 				// are dropped below.
@@ -117,9 +152,7 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				}
 			case relDartTypeRef:
 				// Bound names become uses; the rest stay this kind and are dropped below.
-				if typ := r.typeNamed(rel.Target, f.File); typ != nil {
-					rel.Kind, rel.Target = facts.RelNames, typ.Name
-				}
+				typesOf(rel, facts.RelNames, nil)
 			case facts.RelCalls:
 				before := rel.Target
 				rel.Target = resolved[j]
@@ -135,6 +168,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 					replacements[before] = rel.Target
 					recordInheritedCall(r, f, before, rel.Target)
 				}
+			}
+		}
+		for _, rel := range alsoTypes {
+			if !slices.Contains(f.Relations, rel) {
+				f.Relations = append(f.Relations, rel)
 			}
 		}
 		rewriteDartCallMetrics(f, replacements)
@@ -222,6 +260,7 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 		delete(f.Props, "_dart_value_bindings")
 		delete(f.Props, "_dart_getter_reads")
 		delete(f.Props, "_dart_implicit_calls")
+		delete(f.Props, "_dart_this_calls")
 		delete(f.Props, "_dart_instance_calls")
 		delete(f.Props, "_dart_constructed_types")
 		// Different source spellings can resolve to the same declaration.
@@ -289,9 +328,8 @@ func recordInheritedCall(r *dartMemberResolver, f *facts.Fact, spelled, target s
 	}
 }
 
-// addAlternativeCalls gives a call bound to the first of a conditional
-// import's alternatives an edge to each further one, and counts those in the
-// loop metrics wherever the first is counted.
+// addAlternativeCalls gives a call an edge to each further target it has, and
+// counts those in the loop metrics wherever the first is counted.
 func addAlternativeCalls(f *facts.Fact, also map[string][]string) {
 	if len(also) == 0 {
 		return

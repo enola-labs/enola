@@ -105,6 +105,9 @@ type astWalker struct {
 	interfaceStack []bool
 	// typeParams are the type parameters in scope; they name no declared type.
 	typeParams []string
+	// signature is set while a part of a declaration outside its body is walked: an
+	// attribute, a parameter's default, a constructor's initializer (enterSignature).
+	signature bool
 	// typeTargets caches what each plain type name in the file renders to.
 	typeTargets map[string]string
 	// ctorStack is parallel to typeStack: how many constructors that type
@@ -298,6 +301,11 @@ func (w *astWalker) walkTopLevel(node *sitter.Node) {
 		w.handleEnum(node)
 	case "delegate_declaration":
 		w.handleDelegate(node)
+	case "global_attribute":
+		// `[assembly: …]` and `[module: …]` count for the file.
+		saved := w.enterSignature()
+		w.noteAttributeList(node, false)
+		w.signature = saved
 	case "preproc_if", "preproc_else", "preproc_elif":
 		w.walkTopLevelChildren(node)
 	case "global_statement":
@@ -440,7 +448,8 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	w.noteArity(w.fqn(qualified), node)
 	w.noteBaseTypeArgs(node)
 	w.noteConstraints(node)
-	if attrs := w.noteAttributes(node); loadedByToolchain(attrs) {
+	w.noteTypeParameterAttributes(node)
+	if attrs := w.noteTypeAttributes(node); loadedByToolchain(attrs) {
 		w.out[idx].SetProp("framework_registered", true)
 	}
 
@@ -471,9 +480,24 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	// constructor. For a `record` they are also its public properties.
 	if params := findChildByKind(node, "parameter_list"); params != nil {
 		w.injectParams(params, idx)
-		w.noteParameterTypes(params)
+		w.noteParameters(params)
 		if kindOf(node) == "record_declaration" {
 			w.recordPositionalProperties(params)
+		}
+	}
+
+	// `class Controller(int seed) : Base(Make(seed))` passes its base's arguments as a
+	// constructor's initializer does. The grammar puts them in the base list, for a
+	// record inside a node of the base type.
+	if bases := findChildByKind(node, "base_list"); bases != nil {
+		args := findChildByKind(bases, "argument_list")
+		if args == nil {
+			args = findChildByKind(findChildByKind(bases, "primary_constructor_base_type"), "argument_list")
+		}
+		if args != nil {
+			saved := w.enterSignature()
+			w.walkForCalls(args)
+			w.signature = saved
 		}
 	}
 
@@ -521,6 +545,12 @@ func (w *astWalker) handleEnum(node *sitter.Node) {
 	}
 	w.out = append(w.out, f)
 	w.noteArity(w.fqn(qualified), node)
+	idx := len(w.out) - 1
+	w.pushOwner(idx)
+	defer w.popOwner()
+	saved := w.enterSignature()
+	defer func() { w.signature = saved }()
+	w.noteAttributes(node)
 
 	body := node.ChildByFieldName("body")
 	if body == nil {
@@ -535,6 +565,7 @@ func (w *astWalker) handleEnum(node *sitter.Node) {
 		if mn == nil {
 			continue
 		}
+		w.noteAttributes(c)
 		member := nodeText(mn, w.src)
 		props := map[string]any{
 			"symbol_kind": facts.SymbolConstant,
@@ -591,7 +622,10 @@ func (w *astWalker) handleDelegate(node *sitter.Node) {
 	w.noteArity(w.fqn(qualified), node)
 	w.pushOwner(len(w.out) - 1)
 	savedTypeParams := w.pushTypeParams(node)
-	w.noteSignatureTypes(node)
+	w.noteSignature(node)
+	saved := w.enterSignature()
+	w.noteAttributes(node)
+	w.signature = saved
 	w.typeParams = w.typeParams[:savedTypeParams]
 	w.popOwner()
 }
@@ -685,15 +719,8 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	idx := len(w.out) - 1
 	w.pushOwner(idx)
 	savedTypeParams := w.pushTypeParams(node)
-	w.noteSignatureTypes(node)
+	w.noteSignature(node)
 	w.noteAttributes(node)
-	if params := node.ChildByFieldName("parameters"); params != nil {
-		for i := uint(0); i < uint(params.ChildCount()); i++ {
-			if p := params.Child(i); kindOf(p) == "parameter" {
-				w.noteAttributes(p)
-			}
-		}
-	}
 
 	if kindOf(node) == "method_declaration" && len(w.typeStack) > 0 {
 		w.noteAction(node, w.canonicalName(w.enclosingType()), w.out[idx].Name, name)
@@ -771,7 +798,7 @@ func (w *astWalker) handleProperty(node *sitter.Node) {
 	})
 	idx := len(w.out) - 1
 	w.pushOwner(idx)
-	w.noteParameterTypes(node.ChildByFieldName("parameters"))
+	w.noteParameters(node.ChildByFieldName("parameters"))
 	w.noteAttributes(node)
 	w.walkBodyWithMetrics(node, idx, name, 0)
 	w.popOwner()
@@ -973,26 +1000,37 @@ func (w *astWalker) hasBindingAttribute(param *sitter.Node) bool {
 }
 
 // noteAttributes records the attributes written directly on a declaration as names
-// edges from the current owner to the attribute class, and returns their short names.
+// edges from the current owner to the attribute class.
 // `[Foo]` and `[FooAttribute]` both name the class FooAttribute, the suffix every
 // attribute class carries by convention. The bare `Foo` is not offered: the compiler
 // binds it only when Foo is itself an attribute class, which the merge pass cannot
 // check, and an unrelated class named Test or Fact would catch every `[Test]`. The
 // merge pass keeps the edge only when the repository declares the class, so
 // `[HttpGet]` and the other framework attributes leave none.
-func (w *astWalker) noteAttributes(decl *sitter.Node) []string {
+func (w *astWalker) noteAttributes(decl *sitter.Node) {
+	for i := uint(0); i < uint(decl.ChildCount()); i++ {
+		if list, ok := decl.ChildAt(i); ok && kindOf(&list) == "attribute_list" {
+			w.noteAttributeList(&list, false)
+		}
+	}
+}
+
+// noteTypeAttributes is noteAttributes for a type, returning the short names of its
+// attributes.
+func (w *astWalker) noteTypeAttributes(decl *sitter.Node) []string {
 	var names []string
 	for i := uint(0); i < uint(decl.ChildCount()); i++ {
-		if list := decl.Child(i); kindOf(list) == "attribute_list" {
-			names = append(names, w.noteAttributeList(list)...)
+		if list, ok := decl.ChildAt(i); ok && kindOf(&list) == "attribute_list" {
+			names = append(names, w.noteAttributeList(&list, true)...)
 		}
 	}
 	return names
 }
 
-// noteAttributeList records one attribute list (see noteAttributes) and walks the
-// attribute arguments, where a typeof(T) names a type too.
-func (w *astWalker) noteAttributeList(list *sitter.Node) []string {
+// noteAttributeList records one attribute list (see noteAttributes) and what its
+// attributes' type and value arguments name, and returns the attributes' short names
+// when the caller reads them.
+func (w *astWalker) noteAttributeList(list *sitter.Node, collect bool) []string {
 	var names []string
 	for j := uint(0); j < uint(list.NamedChildCount()); j++ {
 		attr := list.NamedChild(j)
@@ -1015,9 +1053,12 @@ func (w *astWalker) noteAttributeList(list *sitter.Node) []string {
 			continue
 		}
 		short := strings.TrimSuffix(name, "Attribute")
-		names = append(names, short)
+		if collect {
+			names = append(names, short)
+		}
 		if target := short + "Attribute"; arity > 0 {
 			w.addEdge(facts.RelNames, target+"`"+strconv.Itoa(arity))
+			w.noteTypeArgs(nameNode)
 		} else {
 			w.addEdge(facts.RelNames, target)
 		}
@@ -1097,6 +1138,14 @@ func (w *astWalker) walkBodyWithMetrics(node *sitter.Node, idx int, shortName st
 	w.selfShort = shortName
 	w.selfParams = params
 
+	// `: base(Make())` and `: this(X.Default)` run as part of the constructor.
+	if kindOf(node) == "constructor_declaration" {
+		if init := findChildByKind(node, "constructor_initializer"); init != nil {
+			saved := w.enterSignature()
+			w.walkForCalls(init)
+			w.signature = saved
+		}
+	}
 	// Both spellings of a body: a block, and an expression-bodied `=> expr`.
 	// A property's accessors carry theirs individually.
 	if body := node.ChildByFieldName("body"); body != nil {
@@ -1203,7 +1252,7 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 	case "attribute_list":
 		// Reached for a member that is not a symbol of its own (a private field or
 		// property), whose attributes then count for the enclosing type.
-		w.noteAttributeList(node)
+		w.noteAttributeList(node, false)
 		return
 	case "typeof_expression", "default_expression":
 		// `typeof(T)` and `default(T)` name a type without constructing or calling
@@ -1293,7 +1342,11 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		return
 	case "object_creation_expression":
 		typeNode := node.ChildByFieldName("type")
-		if t := w.targetForType(typeNode); t != "" {
+		if w.signature {
+			if t := w.typeTarget(typeNode); t != "" {
+				w.addEdge(facts.RelInstantiates, scopedPrefix+t)
+			}
+		} else if t := w.targetForType(typeNode); t != "" {
 			w.addEdge(facts.RelInstantiates, t)
 		}
 		if w.metrics != nil && ioConstructedTypes[simpleTypeName(typeFullName(typeNode, w.src))] {
@@ -1310,7 +1363,7 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 			text := nodeText(recv, w.src)
 			if isTypeNameShaped(recv, text) {
 				if nameNode := node.ChildByFieldName("name"); nameNode != nil {
-					w.addQualifiedRef(text, simpleTypeName(nodeText(nameNode, w.src)))
+					w.addQualifiedRef(recv, text, simpleTypeName(nodeText(nameNode, w.src)))
 				}
 			}
 		}
@@ -1332,7 +1385,7 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 				w.walkChildrenExcept(node, lam)
 				w.noteTypeNames(lam.ChildByFieldName("type"))
 				if params := lam.ChildByFieldName("parameters"); params != nil && kindOf(params) == "parameter_list" {
-					w.noteParameterTypes(params)
+					w.noteParameters(params)
 				}
 				w.enterLoop(class)
 				if b := lam.ChildByFieldName("body"); b != nil {
@@ -1476,7 +1529,7 @@ func (w *astWalker) handleInvocation(node *sitter.Node) {
 			// `Type.Method(...)` — a static call. Emitted as "<Type>.<Method>" and
 			// bound only if Type resolves to a declared type; an unresolved one is
 			// left as written and matches nothing.
-			w.addQualifiedRef(recv, name)
+			w.addQualifiedRef(recvNode, recv, name)
 			w.recordCallMetrics(recv+"."+name, name, args)
 		default:
 			// A call on some other receiver — a field, a local, a parameter, an
@@ -1539,7 +1592,13 @@ func (w *astWalker) resolveOwnMember(name string) (string, bool) {
 // declared type: emitting a bare `VideoRange` here would be indistinguishable from
 // the bare method name a member call produces, and the resolver would have to
 // guess which it was — binding `foo.Order()` to a class named Order.
-func (w *astWalker) addQualifiedRef(recv, member string) {
+func (w *astWalker) addQualifiedRef(recvNode *sitter.Node, recv, member string) {
+	if w.signature {
+		if t := w.typeTarget(recvNode); t != "" {
+			w.addEdge(facts.RelCalls, scopedPrefix+t+"."+member)
+		}
+		return
+	}
 	w.addEdge(facts.RelCalls, aliasOr(w.aliases, recv)+"."+member)
 }
 
