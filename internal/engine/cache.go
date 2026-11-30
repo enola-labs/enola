@@ -4408,7 +4408,9 @@ import (
 // class written with a scope binds to the type that scope names, or to none. A macro
 // before a return type does not make a function a method of that type, and a call with
 // an argument that constructs a dependent type is a call.
-const cacheVersion = "v799"
+// v800: TS/JS: what the top level of a Svelte script calls, constructs and hands on is the
+// component's, and the script has its file reference.
+const cacheVersion = "v800"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

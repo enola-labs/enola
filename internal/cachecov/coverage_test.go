@@ -381,6 +381,7 @@ var versionCoverage = map[int][]string{
 	797: {"TestExtract_AttributesOfEveryTargetAreNamed", "TestExtract_ConstructorInitializersAreWalked", "TestExtract_ParameterDefaultsAreWalked", "TestExtract_SignatureReferencesBindInScope"},
 	798: {"TestDartMixinApplicationDeclaresAClass", "TestDartEnumInheritsItsMixins", "TestDartBareNameIsLookedUpLexicallyFirst", "TestDartConditionalFunctionHidesAnInheritedMember", "TestDartTypeBehindAConditionalImportIsEachAlternative"},
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited", "TestMacroBeforeReturnTypeIsNoScope", "TestFunctionBehindMacroIsALowConfidenceOrphan", "TestMacroAfterTheNameIsNotTheName", "TestCallWithDependentTypeArgument"},
+	800: {"TestSvelteScript_TopLevelIsTheComponents", "TestSvelteScript_ModuleScript", "TestSvelteScript_FileRefIsOneFact"},
 	793: {"TestSwiftReceiverConstructedWithTypeArgumentsIsTyped"},
 	792: {"TestClosureParameterHidesTheOuterVariable", "TestPropertyAndReturnTypesAreTypeUses"},
 	794: {"TestCutFactDir", "TestFunctionInDottedDirectoryIsCalledFromAnother", "TestFlattenedFunctionIsRecovered", "TestFlattenedFunctionDoesNotSwallowTheRestOfTheFile", "TestFlattenedFunctionUnderGuardKeepsItsNeighbour", "TestReferencedIdents", "TestMacroExpansionDoesNotReferenceWordsOfStrings"},

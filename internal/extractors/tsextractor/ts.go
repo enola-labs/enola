@@ -237,6 +237,10 @@ type extractCtx struct {
 	// memberRoots are the names `<name>.<member>()` resolves through (see
 	// memberCallRoots), for a component's script block as for a file.
 	memberRoots map[string]string
+	// taken are the names a component's script takes off an object, set for a script
+	// whose every name is its own, an import or a global's (svelteTakenNames); nil
+	// where a bare name may be another file's of the directory.
+	taken map[string]bool
 	// returnTypes are the file's own functions with a declared class return type
 	// (see fileReturnTypes).
 	returnTypes map[string]string
@@ -3116,6 +3120,15 @@ func componentScripts(src []byte, relFile string) ([]byte, bool) {
 func (r *fileRefs) resolveLocalOrImport(name string) string {
 	if t, ok := r.internal[name]; ok {
 		return t
+	}
+	if r.ctx.taken != nil {
+		if t := r.ctx.values[name]; t != "" {
+			return t
+		}
+		if r.ctx.taken[name] {
+			return r.ctx.relFile + "." + name // a member of some object, as in boundName
+		}
+		return r.ctx.importMap[name]
 	}
 	return r.ctx.files.directoryName(r.ctx.dir, name, r.ctx.values)
 }
