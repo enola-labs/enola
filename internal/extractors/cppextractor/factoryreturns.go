@@ -37,10 +37,14 @@ const (
 // project type name, and "".
 func returnTypeName(node *sitter.Node, src []byte) string {
 	typeNode := node.ChildByFieldName("type")
-	if typeNode == nil || strings.Contains(nodeText(typeNode, src), "<") {
+	if typeNode == nil {
 		return ""
 	}
-	if t := simpleTypeName(typeNode, src); t != "" && isTypeName(t) {
+	return simpleReturnType(typeNode, src)
+}
+
+func simpleReturnType(typeNode *sitter.Node, src []byte) string {
+	if t := simpleTypeName(typeNode, src); t != "" && isTypeName(t) && !strings.Contains(nodeText(typeNode, src), "<") {
 		return t
 	}
 	return ""

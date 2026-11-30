@@ -194,6 +194,16 @@ identifier can be *named* `static` or `virtual`, so the recovery cannot re-inven
 the text scan used to. Without it, paired attribute macros (gtest's `GTEST_ATTRIBUTE_*`,
 absl and Qt attributes, MSVC `__declspec` pairs) silently drop real specifiers.
 
+A macro before a return type can break the name instead: in
+`LIB_API std::vector<int> items(int a);` the grammar may read the macro as the type and
+the type as the scope of the name, with a `::` it supplies itself. A supplied `::`
+qualifies nothing, so the function keeps its own name and takes its return type from
+what was read as a scope.
+
+A call statement with an argument that constructs a dependent type,
+`copy(a, typename Traits<T>::tag());`, parses as the declarator of a function. Inside a
+body it is the call.
+
 `override` and `final` are recorded because they change what a symbol *is*, not just how
 it is spelled. A C++11 override does not repeat the base's `virtual`, so with no
 specifier stored it is indistinguishable from an ordinary method: `find_orphans` reports

@@ -4405,7 +4405,9 @@ import (
 // called from methods too. A type behind a conditional import is each alternative.
 // v799: C/C++: a type declared beside a function read from its own text stays.
 // v799: C/C++: a type declared beside a function read from its own text stays. A base
-// class written with a scope binds to the type that scope names, or to none.
+// class written with a scope binds to the type that scope names, or to none. A macro
+// before a return type does not make a function a method of that type, and a call with
+// an argument that constructs a dependent type is a call.
 const cacheVersion = "v799"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

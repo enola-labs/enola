@@ -385,6 +385,7 @@ var versionCoverage = map[int][]string{
 	797: {"TestExtract_AttributesOfEveryTargetAreNamed", "TestExtract_ConstructorInitializersAreWalked", "TestExtract_ParameterDefaultsAreWalked", "TestExtract_SignatureReferencesBindInScope"},
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes"},
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited"},
+	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited", "TestMacroBeforeReturnTypeIsNoScope", "TestMacroAfterTheNameIsNotTheName", "TestCallWithDependentTypeArgument"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
 	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts", "TestDartMixinOnIsASupertype", "TestDartMixinOnDoesNotOverrideTheSuperclass", "TestDartMixinOnGivesNoFrameworkRole"},
 	787: {"TestPythonImportersOwnSourceRootWins"},
