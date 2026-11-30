@@ -376,6 +376,7 @@ var versionCoverage = map[int][]string{
 	781: {"TestCppIncludeHasPhysicalHeaderEndpoint", "TestSPMCTargetIsOneModule", "TestGolden"},
 	789: {"TestExtract_DeclarationTypesAreNamed", "TestExtract_BodyTypesAreNamed", "TestExtract_TypeNameScopes", "TestExtract_TypeNamePrefersOwnProject", "TestExtract_TypeNameThroughSharedProject", "TestExtract_PartialHalvesKeepTheirUsings"},
 	791: {"TestLocalNames_CallToALocalBindsNothing", "TestLocalNames_CallOutsideTheScopeStillBinds", "TestLocalNames_LoadedModuleBindings", "TestLocalNames_HandedOnValueKeepsItsCall", "TestLocalNames_PassedOnNameIsNotTheDirectorys", "TestBarrelExports_LocalExportListFollowed", "TestExtractTestRefs_RenamedExportListFollowed", "TestBarrelExports_PackageSpecifierFollowed", "TestBarrelExports_UnimportedNameIsNotRewritten"},
+	798: {"TestDartMixinApplicationDeclaresAClass", "TestDartEnumInheritsItsMixins"},
 	793: {"TestSwiftReceiverConstructedWithTypeArgumentsIsTyped"},
 	792: {"TestClosureParameterHidesTheOuterVariable", "TestPropertyAndReturnTypesAreTypeUses"},
 	795: {"TestDefaultImport_ReachesDeclaration", "TestDefaultImport_UnreadDefaultKeepsLocalName", "TestDefaultImport_InstanceMembersAreItsClass", "TestDefaultImport_LoadedModule", "TestDefaultImport_BaseTypes", "TestDefaultImport_PackagesAndTests", "TestGolden"},

@@ -11,7 +11,7 @@ is copied from the golden the test suite asserts against.
 | Source construct | Becomes |
 |---|---|
 | a directory holding `.dart` | `module`, carrying `pub_package` |
-| `class` / `enum` | `symbol` (`class` / `enum`) |
+| `class` (`class App = Base with M;` too) / `enum` | `symbol` (`class` / `enum`) |
 | `mixin` | `symbol` (`interface`) |
 | `extension`, `extension type`, `typedef` | `symbol` (`type`) |
 | method, getter, setter, constructor (a primary constructor too, with `primary_constructor`) | `symbol` (`method`) |
@@ -246,6 +246,7 @@ declares **exactly one callable** with it.
   loses the call entirely. Arrow closures are pervasive in Flutter, and while this was
   missing, functions plainly in use were reported as dead.
 
+- **An enum inherits what its mixins declare**, as a class does.
 - **A mixin calls through its `on` types.** In `mixin M on Base`, `super.f()`, a bare
   `f()` and a field of Base bind to what Base declares or inherits, and so does a call on
   a receiver typed `M`. Several `on` types that declare the name differently bind

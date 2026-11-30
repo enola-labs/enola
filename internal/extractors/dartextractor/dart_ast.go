@@ -402,7 +402,13 @@ func (w *walker) walkDeclarations(root *sitter.Node) {
 
 // classDecl emits a type symbol and everything it declares.
 func (w *walker) classDecl(n *sitter.Node, construct string) {
-	name := identifierChild(n, w.src)
+	// `class App = Base with M;` nests its header in two nodes: the name and type
+	// parameters in the first, the supertypes in the second.
+	head, clauses := n, n
+	if alias := childOfKind(n, "mixin_application_class"); alias != nil {
+		head, clauses = alias, childOfKind(alias, "mixin_application")
+	}
+	name := identifierChild(head, w.src)
 	anonymous := false
 	if name == "" && kindOf(n) == "extension_declaration" {
 		name, anonymous = w.unnamedExtensionName(n), true
@@ -419,7 +425,7 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 		"dart_construct": construct,
 		"exported":       !strings.HasPrefix(name, "_"),
 	}
-	if params := dartTypeParameterNames(n, w.src); len(params) > 0 {
+	if params := dartTypeParameterNames(head, w.src); len(params) > 0 {
 		props["type_parameters"] = params
 	}
 	if kindOf(n) == "extension_declaration" && childOfKind(n, "type_parameters", "type_arguments") == nil {
@@ -438,16 +444,16 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 			}
 		}
 	}
-	mixins := childOfKind(n, "mixins")
-	if mixins == nil {
-		mixins = childOfKind(childOfKind(n, "superclass"), "mixins")
+	supers := supertypeNames(clauses, w.src)
+	if clauses != n {
+		if base := w.inheritedTypeNames(clauses); len(base) > 0 {
+			props["extends_type"] = base[0]
+			if !slices.Contains(supers, base[0]) {
+				supers = append(base[:1:1], supers...)
+			}
+		}
 	}
-	if names := w.inheritedTypeNames(mixins); len(names) > 0 {
-		props["mixin_types"] = names
-	}
-	if names := w.inheritedTypeNames(childOfKind(n, "interfaces")); len(names) > 0 {
-		props["interface_types"] = names
-	}
+	w.inheritedTypeProps(clauses, props)
 	// `mixin M on Base` names Base as a direct child: M implements Base's interface and
 	// its `super` is a Base.
 	var on []string
@@ -468,7 +474,6 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 	// `extends`, `with` and `implements` are all one relation here, as they are in
 	// every other extractor: enola's model has a single `implements` edge and does not
 	// distinguish inheritance from conformance.
-	supers := supertypeNames(n, w.src)
 	for _, super := range supers {
 		rels = append(rels, facts.Relation{Kind: facts.RelImplements, Target: super})
 	}
@@ -527,6 +532,20 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 		Relations: rels,
 	})
 	w.setDoc(n)
+}
+
+// inheritedTypeProps records the mixins and interfaces a declaration's clauses name.
+func (w *walker) inheritedTypeProps(n *sitter.Node, props map[string]any) {
+	mixins := childOfKind(n, "mixins")
+	if mixins == nil {
+		mixins = childOfKind(childOfKind(n, "superclass"), "mixins")
+	}
+	if names := w.inheritedTypeNames(mixins); len(names) > 0 {
+		props["mixin_types"] = names
+	}
+	if names := w.inheritedTypeNames(childOfKind(n, "interfaces")); len(names) > 0 {
+		props["interface_types"] = names
+	}
 }
 
 // unnamedExtensionName names `extension on T { ... }`, which Dart leaves unnamed:
@@ -1048,6 +1067,7 @@ func (w *walker) enumDecl(n *sitter.Node) {
 	if w.pkg != nil {
 		props["pub_package"] = w.pkg.Name
 	}
+	w.inheritedTypeProps(n, props)
 	var rels []facts.Relation
 	for _, super := range supertypeNames(n, w.src) {
 		rels = append(rels, facts.Relation{Kind: facts.RelImplements, Target: super})

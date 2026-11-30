@@ -4399,7 +4399,9 @@ import (
 // indexer and primary-constructor parameters, the assembly), with their type arguments;
 // constructor initializers, a primary constructor's base arguments and parameter defaults
 // are walked. A type these name is bound where it is written, not by simple name.
-const cacheVersion = "v797"
+// v798: Dart: class App = Base with M; is a class with its supertypes, and an enum calls
+// through its mixins.
+const cacheVersion = "v798"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
