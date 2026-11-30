@@ -373,7 +373,8 @@ const (
 // install: a gem, a public npm package, a packable class library. Its exported
 // surface is written for callers outside the repository, so the absence of an
 // in-repo caller says nothing about whether it is used. Extractors set it only
-// when the manifest says so; an absent prop means not published.
+// when the manifest says so, or for Go, whose manifest cannot, when the module path
+// and the absence of a program do; an absent prop means not published.
 const PropPublished = "published"
 
 // PropBuildContexts marks a Kubernetes workload with the directories, relative to its

@@ -4393,7 +4393,9 @@ import (
 // v795: TS/JS: a default import binds to what its module default-exports, whatever the
 // import calls it, through re-exports, and the members of an instance one to its class; a
 // type implemented under an imported alias is the declaration.
-const cacheVersion = "v795"
+// v796: Go: the importable packages of a library module (a path with a host name, in a
+// repository that builds no program) are published.
+const cacheVersion = "v796"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

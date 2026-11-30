@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"testing"
 
@@ -48,14 +49,14 @@ func TestReadModules_EveryGoModInTheFileList(t *testing.T) {
 	got := readModules(dir, listed)
 	want := []goModule{
 		{path: "example.com/app/tools", dir: "tools"},
-		{path: "example.com/app", dir: "."},
+		{path: "example.com/app", dir: ".", unreleased: []string{"example.com/app/tools"}},
 		{path: "example.com/b", dir: "svc/b"},
 	}
 	if len(got.list) != len(want) {
 		t.Fatalf("got %+v, want %+v", got.list, want)
 	}
 	for i := range want {
-		if got.list[i] != want[i] {
+		if !reflect.DeepEqual(got.list[i], want[i]) {
 			t.Errorf("module %d: got %+v, want %+v", i, got.list[i], want[i])
 		}
 	}

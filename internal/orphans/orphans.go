@@ -2191,11 +2191,15 @@ func publishedModules(store *facts.Store) map[[2]string]bool {
 
 // inPublishedModule reports whether the symbol's module, or an ancestor
 // directory module, is published. A C# project marks only its project directory,
-// so a symbol in a subfolder finds it by walking up.
+// so a symbol in a subfolder finds it by walking up. A Go package answers for itself:
+// each has a module fact, and one below a published package may be internal to it.
 func inPublishedModule(published map[[2]string]bool, si *symInput) bool {
 	dir := si.Package
 	if dir == "" {
 		dir = factpath.Dir(si.File)
+	}
+	if strings.HasSuffix(si.File, ".go") {
+		return published[[2]string{si.Repo, dir}]
 	}
 	for dir != "" {
 		if published[[2]string{si.Repo, dir}] {

@@ -189,6 +189,25 @@ func TestTestOnlySkipsPublishedLibraryAPI(t *testing.T) {
 	}
 }
 
+// A Go package is published or not by itself: every one has a module fact of its own,
+// and the packages below a published one that its internal/ directories hide are not.
+func TestTestOnlyGoInternalIsNotPublished(t *testing.T) {
+	jsonl := `{"kind":"module","name":"acme.dev/lib","file":".","props":{"language":"go","published":true}}
+{"kind":"module","name":"acme.dev/lib/internal/x","file":"internal/x","props":{"language":"go"}}
+{"kind":"symbol","name":"acme.dev/lib.Do","file":"lib.go","props":{"symbol_kind":"function","exported":true,"language":"go"},"relations":[{"kind":"declares","target":"acme.dev/lib"}]}
+{"kind":"symbol","name":"acme.dev/lib/internal/x.Hidden","file":"internal/x/x.go","props":{"symbol_kind":"function","exported":true,"language":"go"},"relations":[{"kind":"declares","target":"acme.dev/lib/internal/x"}]}
+{"kind":"test_ref","name":"lib_test.go","file":"lib_test.go","relations":[{"kind":"calls","target":"acme.dev/lib.Do"},{"kind":"calls","target":"acme.dev/lib/internal/x.Hidden"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o, reported := got["acme.dev/lib.Do"]; reported {
+		t.Errorf("exported API of a published package reported as %s", o.Class)
+	}
+	if got["acme.dev/lib/internal/x.Hidden"].Class != classTestOnly {
+		t.Errorf("exported code under internal/: want %s, got %+v", classTestOnly, got["acme.dev/lib/internal/x.Hidden"])
+	}
+}
+
 // A generator's templates are copied into applications and never run where they
 // live, so they are not orphans; a templates/ directory elsewhere is ordinary code.
 func TestGeneratorTemplatesAreNotOrphans(t *testing.T) {

@@ -318,6 +318,14 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	bindTools(allFacts)
 	annotateImplementers(allFacts, stated, inferred, candidates)
 
+	if published := publishedPackages(parsedPkgs, mods); len(published) > 0 {
+		for i := range allFacts {
+			if allFacts[i].Kind == facts.KindModule && published[allFacts[i].Name] {
+				allFacts[i].SetProp(facts.PropPublished, true)
+			}
+		}
+	}
+
 	// Carry io_direct to every function that reaches one, across packages, and
 	// through an interface to the types asserted to implement it.
 	ioclosure.PropagateWith(allFacts, ioclosure.Options{Declared: callTypes.implementers, Opaque: goObservability})

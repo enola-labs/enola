@@ -14,6 +14,13 @@ import (
 // and the repository-relative directory that go.mod sits in ("." at the root).
 type goModule struct {
 	path, dir string
+	// unreleased are the modules its go.mod requires at no release; see isNoRelease.
+	unreleased []string
+}
+
+// holds reports whether a repository-relative directory lies in the module's.
+func (m goModule) holds(dir string) bool {
+	return m.dir == "." || dir == m.dir || strings.HasPrefix(dir, m.dir+"/")
 }
 
 // goModules is every Go module in the repository, longest module path first,
@@ -51,11 +58,11 @@ type goModules struct {
 func readModules(repoPath string, files []string) goModules {
 	mods := goModules{required: map[string]bool{}}
 	add := func(goMod, dir string) bool {
-		p, req := readGoMod(goMod)
+		p, req, unreleased := readGoMod(goMod)
 		if p == "" {
 			return false
 		}
-		mods.list = append(mods.list, goModule{path: p, dir: dir})
+		mods.list = append(mods.list, goModule{path: p, dir: dir, unreleased: unreleased})
 		for _, r := range req {
 			mods.required[r] = true
 		}
@@ -84,14 +91,11 @@ func readModules(repoPath string, files []string) goModules {
 	return mods
 }
 
-// importPathOf returns the import path of the package in the repository-relative
-// directory dir: the path of the module whose directory is the longest that contains
-// dir, joined with dir's place inside it. A directory no module contains keeps its
-// own path, as every package did before packages were named by import path.
-func (m goModules) importPathOf(dir string) string {
+// moduleOf returns the module whose directory is the longest that contains dir.
+func (m goModules) moduleOf(dir string) (goModule, bool) {
 	best := -1
 	for i, mod := range m.list {
-		if mod.dir != "." && dir != mod.dir && !strings.HasPrefix(dir, mod.dir+"/") {
+		if !mod.holds(dir) {
 			continue
 		}
 		if best < 0 || len(mod.dir) > len(m.list[best].dir) || m.list[best].dir == "." {
@@ -101,9 +105,20 @@ func (m goModules) importPathOf(dir string) string {
 		}
 	}
 	if best < 0 {
+		return goModule{}, false
+	}
+	return m.list[best], true
+}
+
+// importPathOf returns the import path of the package in the repository-relative
+// directory dir: the path of the module whose directory is the longest that contains
+// dir, joined with dir's place inside it. A directory no module contains keeps its
+// own path, as every package did before packages were named by import path.
+func (m goModules) importPathOf(dir string) string {
+	mod, ok := m.moduleOf(dir)
+	if !ok {
 		return dir
 	}
-	mod := m.list[best]
 	rel := dir
 	if mod.dir != "." {
 		rel = strings.TrimPrefix(strings.TrimPrefix(dir, mod.dir), "/")
@@ -168,16 +183,25 @@ func underModule(importPath, modulePath string) bool {
 	return importPath == modulePath || strings.HasPrefix(importPath, modulePath+"/")
 }
 
-// readGoMod reads the module path a go.mod file declares and the module paths
-// it requires, in both the one-line and the block form. Versions, comments and
-// the other directives are not needed and not read.
-func readGoMod(goMod string) (string, []string) {
+// readGoMod reads the module path a go.mod file declares, the module paths it
+// requires, in both the one-line and the block form, and which of those it requires
+// at no release (isNoRelease). Comments and the other directives are not read.
+func readGoMod(goMod string) (module string, required, unreleased []string) {
 	data, err := os.ReadFile(goMod)
 	if err != nil {
-		return "", nil
+		return "", nil, nil
 	}
-	var module string
-	var required []string
+	require := func(line string) {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			return
+		}
+		p := strings.Trim(f[0], `"`)
+		required = append(required, p)
+		if len(f) > 1 && isNoRelease(f[1]) {
+			unreleased = append(unreleased, p)
+		}
+	}
 	inBlock := false
 	for _, line := range strings.Split(string(data), "\n") {
 		if i := strings.Index(line, "//"); i >= 0 {
@@ -188,18 +212,14 @@ func readGoMod(goMod string) (string, []string) {
 		case inBlock && line == ")":
 			inBlock = false
 		case inBlock:
-			if f := strings.Fields(line); len(f) > 0 {
-				required = append(required, strings.Trim(f[0], `"`))
-			}
+			require(line)
 		case line == "require (":
 			inBlock = true
 		case strings.HasPrefix(line, "require "):
-			if f := strings.Fields(strings.TrimPrefix(line, "require ")); len(f) > 0 {
-				required = append(required, strings.Trim(f[0], `"`))
-			}
+			require(strings.TrimPrefix(line, "require "))
 		case strings.HasPrefix(line, "module ") && module == "":
 			module = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "module ")), `"`)
 		}
 	}
-	return module, required
+	return module, required, unreleased
 }
