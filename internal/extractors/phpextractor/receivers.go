@@ -338,9 +338,9 @@ func (ix *classIndex) callTargets(typ, method string) []string {
 	return out
 }
 
-// propParamTypes carries, on a function or method, the classes its parameters are
-// declared as, from the per-file walk to bindParameterTypes; it never reaches the
-// graph.
+// propParamTypes carries the classes a declaration's types name, from the per-file
+// walk to bindParameterTypes: on a function or method its parameters' and its return
+// type's, on a class its properties'. It never reaches the graph.
 const propParamTypes = "_param_types"
 
 // nameParameterTypes notes, on a function or method, each class its parameters are
@@ -358,15 +358,33 @@ func (w *phpWalker) nameParameterTypes(ownerIdx int, params *sitter.Node) {
 		default:
 			continue
 		}
-		for _, class := range w.namedTypes(p.ChildByFieldName("type"), nil) {
-			if !w.isEnclosingType(class) {
-				w.out[ownerIdx].AddPropStrings(propParamTypes, class)
-			}
+		w.nameType(ownerIdx, p.ChildByFieldName("type"))
+	}
+}
+
+// nameType notes, on the fact at ownerIdx, the classes a declared type names.
+func (w *phpWalker) nameType(ownerIdx int, typ *sitter.Node) {
+	for _, class := range w.namedTypes(typ, nil) {
+		if !w.isEnclosingType(class) {
+			w.out[ownerIdx].AddPropStrings(propParamTypes, class)
 		}
 	}
 }
 
-// bindParameterTypes turns the parameter types noted on each function and method
+// namePropertyTypes notes, on a class, each class its properties are declared as. One
+// its constructor takes is not noted: the class injects it already.
+func (w *phpWalker) namePropertyTypes(classIdx int, body *sitter.Node) {
+	if body == nil {
+		return
+	}
+	for i := uint(0); i < body.NamedChildCount(); i++ {
+		if member := body.NamedChild(i); kindOf(member) == "property_declaration" {
+			w.nameType(classIdx, member.ChildByFieldName("type"))
+		}
+	}
+}
+
+// bindParameterTypes turns the types noted on each class, function and method
 // into names edges, for the classes the repository declares only: a framework type
 // (`Request`, `Collection`) has no declaration here to reach.
 func bindParameterTypes(allFacts []facts.Fact, declared map[string]bool) {
@@ -379,7 +397,7 @@ func bindParameterTypes(allFacts []facts.Fact, declared map[string]bool) {
 		delete(f.Props, propParamTypes)
 		types, _ := raw.([]string)
 		for _, class := range types {
-			if declared[class] && !f.HasRelation(facts.RelNames, class) {
+			if declared[class] && !f.HasRelation(facts.RelNames, class) && !f.HasRelation(facts.RelInjects, class) {
 				f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelNames, Target: class})
 			}
 		}

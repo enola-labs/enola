@@ -4368,7 +4368,29 @@ import (
 // v788: Python: a bare module of another project (a directory with a pyproject.toml,
 // setup.py or setup.cfg that does not hold the importer) is importable only from that
 // project's root, src, lib or python; elsewhere the name is a library's.
-const cacheVersion = "v788"
+// v789: C#: a type written in a declaration or a body (a field, property, parameter or
+// return type, a constraint, a base type's arguments, a local, a cast, a pattern, a
+// creation's type arguments) is a names edge from what declares it. Names bind as C#
+// looks them up: nested and inherited types, global usings, aliases, arity, and between
+// copies of one full name the referencing project's own.
+// v790: Dart: a type whose name another file of its directory declares too is named for
+// its file, members included, and a navigation route's handler binds in its file's scope.
+// A mixin's on types are supertypes, and the mixin's calls and fields bind through them.
+// v791: TS/JS: a name a function binds (a parameter, a local, a destructured or caught
+// binding, a nested declaration) is no longer the directory's function of that name, nor
+// is one the directory only passes on; a name taken off a module the function loads is
+// that module's. Re-exports are followed through lists of a module's own declarations
+// (export {A as B}) and through packages of the repository.
+// v792: PHP: a closure or arrow function is a scope for receiver typing (its parameters
+// hide outer variables, a closure sees only what it captures); property types and return
+// types name the classes they declare, as parameter types do.
+// v793: Swift: a local or stored property constructed with explicit type arguments
+// (Box<Int>(value:)) is a value of the constructed type.
+// v794: C/C++: a fact name is split at the end of its directory, dots in the directory's
+// name included. A function whose preprocessor conditionals break the parse is read from
+// its own text, and the rest of its file without it. A file-scope macro's expansion does
+// not reference what its string literals say or the data members it names.
+const cacheVersion = "v794"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -75,9 +75,23 @@ symbol drivers.omap_reserve   drivers/board.c:12
               has_body=true, cyclomatic=1
 ```
 
+A directory may have dots in its own name: `isp/xnr_1.0.encode` is the function
+`encode` of the directory `isp/xnr_1.0`. The dot that ends the directory is the last
+one before the name's first `::` or `<`, since an identifier has none.
+
 A header declaration and its definition are the same entity. Merging them means the
 symbol has one location — the definition — and one set of callers, instead of a phantom
 zero-caller declaration sitting next to the real thing.
+
+A preprocessor conditional inside an expression, or an `else if` behind one, can make
+the parser give up on the function and on the file after it: the definition comes back
+as loose pieces in one error. The function is then parsed from its own text, and the
+file again with that text blanked, so the function has its symbol and calls, and the
+file-scope code after it (`module_init(fn);`, tables, later functions) is read as file
+scope. That is done only for text that is a whole function: its braces, counted with
+each conditional's branches apart, close before any line starting with `}`, and alone
+it parses as that one definition, with all branches or, failing that, with the first
+of each conditional.
 
 ## The three ways a C callback gets its only caller
 

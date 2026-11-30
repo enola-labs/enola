@@ -160,11 +160,30 @@ App\Http\Controllers\ProfileController::__invoke --calls--> App\Services\UserDir
 The bare method name stays beside it. A receiver typed by an interface reaches the
 interface's method, and the implementing method when exactly one class implements it.
 
-Three more edges say that a class is used without calling it:
+A closure or arrow function is a scope of its own. Its parameter hides an outer variable
+of the same name and takes the type it is written with, or none; a closure sees of the
+outer variables only those its `use` clause captures, and an arrow function sees all of
+them:
+
+```php
+public function titles(User $u, array $posts)
+{
+    array_map(fn($u) => $u->title(), $posts);              // nothing: not the User
+    array_map(function (Post $u) { $u->title(); }, $posts); // Post::title
+    array_map(function ($p) use ($u) { $u->title(); }, $posts); // User::title
+    array_map(fn($p) => $u->title(), $posts);              // User::title
+}
+```
+
+More edges say that a class is used without calling it. A nullable, union or
+intersection type names each of its classes; `self`, `static`, `parent` and builtins name
+none:
 
 | You write | Edge |
 |---|---|
 | a class-typed constructor parameter | `injects`, from the class |
+| a parameter or return type of a function or method, for a class the repository declares | `names`, from the function or method |
+| a property type, for a class the repository declares and the constructor does not take | `names`, from the class |
 | `Foo::class`, an enum case, a class constant, a static property | `names`, from the method or class that writes it |
 | the same at file scope, in a config or bootstrap file | `names`, on a file reference |
 

@@ -90,7 +90,7 @@ func (w *astWalker) bindParameters(fn *sitter.Node) {
 }
 
 // propertyType returns a let or var's name and the type it states: its annotation, or
-// the type it is constructed from (`let cache = Cache()`); "" for none.
+// the type it is constructed from (`let cache = Cache()`, `Cache<Key>()`); "" for none.
 func (w *astWalker) propertyType(prop *sitter.Node) (string, string) {
 	nameNode := propertyNameNode(prop, w.src)
 	if nameNode == nil {
@@ -99,14 +99,36 @@ func (w *astWalker) propertyType(prop *sitter.Node) (string, string) {
 	t := ""
 	if ta := findChildByKind(prop, "type_annotation"); ta != nil {
 		t = statedType(firstTypeNode(ta), w.src)
-	} else if v := prop.ChildByFieldName("value"); v != nil && kindOf(v) == "call_expression" {
+	} else if v := prop.ChildByFieldName("value"); v != nil {
+		t = w.constructedType(v)
+	}
+	return nodeText(nameNode, w.src), t
+}
+
+// constructedType is the simple name of the type a construction makes: `Cache()`, or
+// with type arguments `Cache<Key>()`, which the grammar reads as a node of its own.
+func (w *astWalker) constructedType(v *sitter.Node) string {
+	name := ""
+	switch kindOf(v) {
+	case "call_expression":
 		if callee := firstNamedChild(v); callee != nil && kindOf(callee) == "simple_identifier" {
-			if c := nodeText(callee, w.src); isTypeName(c) {
-				t = c
+			name = nodeText(callee, w.src)
+		}
+	case "constructor_expression":
+		ct := v.ChildByFieldName("constructed_type")
+		if ct == nil || kindOf(ct) != "user_type" {
+			return ""
+		}
+		for i := uint(0); i < ct.NamedChildCount(); i++ {
+			if c := ct.NamedChild(i); kindOf(c) == "type_identifier" {
+				name = nodeText(c, w.src)
 			}
 		}
 	}
-	return nodeText(nameNode, w.src), t
+	if isTypeName(name) {
+		return name
+	}
+	return ""
 }
 
 // bindLocal records the type a local let or var states. A local of no stated type

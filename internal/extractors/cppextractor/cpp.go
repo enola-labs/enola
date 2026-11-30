@@ -1420,13 +1420,23 @@ func lastScopeComponent(name string) string {
 }
 
 // cutFactDir splits a fact name "<dir>.<scoped name>" around the dot that ends
-// its directory. A file in the repository root has the directory ".", so its
-// names start with "..": the first dot alone would leave ".Foo" for "..Foo".
+// its directory. A directory may have dots of its own ("xnr/xnr_1.0.encode"; the
+// repository root is ".", so its names start with ".."), but an identifier has
+// none: that dot is the last one before the scoped name's first "::" or "<". Past
+// those a template argument may hold one (`Pack<Ts...>`).
 func cutFactDir(name string) (dir, scoped string, ok bool) {
-	if rest, root := strings.CutPrefix(name, ".."); root {
-		return ".", rest, true
+	end := len(name)
+	if i := strings.Index(name, "::"); i >= 0 {
+		end = i
 	}
-	return strings.Cut(name, ".")
+	if i := strings.IndexByte(name[:end], '<'); i >= 0 {
+		end = i
+	}
+	dot := strings.LastIndexByte(name[:end], '.')
+	if dot < 0 {
+		return name, "", false
+	}
+	return name[:dot], name[dot+1:], true
 }
 
 // --- file extension helpers ---

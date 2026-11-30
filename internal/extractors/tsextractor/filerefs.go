@@ -29,6 +29,7 @@ type fileRefs struct {
 
 	targets []string
 	seen    map[string]bool
+	local   bool // a bare name was one a function binds
 }
 
 // collectTSFileRefs performs a whole-file reference pass for the dead-code detector.
@@ -87,7 +88,9 @@ func (r *fileRefs) fact(kind string) []facts.Fact {
 	// Lookups on a namespace are settled by bindNamespaceLookups, which runs in the
 	// production pass only: the test-ref pass has no symbols to mark.
 	lookups := kind == facts.KindFileRef && (len(r.nsDynamic) > 0 || len(r.nsAll) > 0)
-	if len(r.targets) == 0 && len(r.named) == 0 && !lookups {
+	// A file all of whose references are to names its functions bind keeps its fact:
+	// it may be the only one of the file, and of its directory.
+	if len(r.targets) == 0 && len(r.named) == 0 && !lookups && !r.local {
 		return nil
 	}
 	rels := make([]facts.Relation, 0, len(r.targets)+len(r.named))
@@ -298,11 +301,26 @@ func (r *fileRefs) walk(n *sitter.Node) {
 	switch kindOf(r.kinds, n) {
 	case "import_statement":
 		return // binding sites, not uses
+	case "shorthand_property_identifier":
+		// `{ save }` hands an import on, unless a function binds the name.
+		if t, ok := r.internal[nodeText(n, r.src)]; ok {
+			if _, bound := r.ctx.bound.call(n); !bound {
+				r.add(t)
+			}
+		}
+		return
 	case "identifier", "type_identifier":
 		// type_identifier covers an imported type/interface used only as an
 		// annotation (`repo: Repo`), which is otherwise never an edge.
 		if t, ok := r.internal[nodeText(n, r.src)]; ok {
 			r.add(t)
+		}
+		// A name taken off a module a function loads is a use of it wherever it is
+		// written, as an import is.
+		if r.ctx.bound.standsForSome() {
+			if t, _ := r.ctx.bound.call(n); t != "" {
+				r.add(t)
+			}
 		}
 		return
 	case "member_expression":
@@ -313,7 +331,11 @@ func (r *fileRefs) walk(n *sitter.Node) {
 		r.namespaceLookup(n)
 	case "jsx_opening_element", "jsx_self_closing_element":
 		if nameNode := n.ChildByFieldName("name"); nameNode != nil {
-			r.add(resolveJSXTag(r.kinds, nameNode, r.src, r.ctx.dir, r.internal, r.namespaces))
+			if target, ok := r.ctx.bound.call(nameNode); ok {
+				r.add(r.boundName(nameNode, target))
+			} else {
+				r.add(r.resolveJSXTag(nameNode))
+			}
 		}
 	case "call_expression":
 		r.callRefs(n)
@@ -351,7 +373,7 @@ func (r *fileRefs) memberRef(n *sitter.Node) bool {
 func (r *fileRefs) callRefs(n *sitter.Node) {
 	r.loadedComponentRef(n)
 	if fn := n.ChildByFieldName("function"); fn != nil && kindOf(r.kinds, fn) == "identifier" {
-		r.add(resolveLocalOrImport(nodeText(fn, r.src), r.ctx.dir, r.internal))
+		r.add(r.bareName(fn))
 	}
 	args := n.ChildByFieldName("arguments")
 	if args == nil {
@@ -359,9 +381,33 @@ func (r *fileRefs) callRefs(n *sitter.Node) {
 	}
 	for i := range args.ChildCount() {
 		if a := args.Child(i); kindOf(r.kinds, a) == "identifier" {
-			r.add(resolveLocalOrImport(nodeText(a, r.src), r.ctx.dir, r.internal))
+			r.add(r.bareName(a))
 		}
 	}
+}
+
+// bareName resolves a callee or an argument written as a bare name. One a function
+// binds stands for what the binding does, usually nothing.
+func (r *fileRefs) bareName(n *sitter.Node) string {
+	if target, ok := r.ctx.bound.call(n); ok {
+		return r.boundName(n, target)
+	}
+	return r.resolveLocalOrImport(nodeText(n, r.src))
+}
+
+// boundName is what a use of a local refers to: the symbol it stands for, or, for one
+// taken off an object (`({ onSave }) => onSave()`), a member of that name of some
+// object. Whose is not known, so it is named under the file, where it can be no
+// symbol, and the dead-code detector matches it by its name.
+func (r *fileRefs) boundName(n *sitter.Node, target string) string {
+	if target != "" {
+		return target
+	}
+	if m := r.ctx.bound.member(n); m != "" {
+		return r.ctx.relFile + "." + m
+	}
+	r.local = true
+	return ""
 }
 
 // loadedComponentRef records `require('./X.vue')` and `import('./X.vue')` as a use

@@ -11,10 +11,11 @@ import (
 
 var (
 	barrelExportFromRe = regexp.MustCompile(`export\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
-	barrelExportRe     = regexp.MustCompile(`export\s*\{([^}]*)\}\s*;?\s*(?:\n|$)`)
+	barrelExportRe     = regexp.MustCompile(`export\s*(?:type\s*)?\{([^}]*)\}\s*;?\s*(?:\n|$)`)
 	barrelDefaultImpRe = regexp.MustCompile(`import\s+(` + jsIdent + `)\s+from\s*['"]([^'"]+)['"]`)
 	barrelNamedImpRe   = regexp.MustCompile(`import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]`)
 	barrelStarRe       = regexp.MustCompile(`export\s*\*\s*from\s*['"]([^'"]+)['"]`)
+	barrelCommentRe    = regexp.MustCompile(`//[^\n]*|(?s:/\*.*?\*/)`)
 	// barrelDeclRe reads a top-level declaration: group 1 is its export keyword,
 	// group 2 its default keyword, group 3 its name.
 	barrelDeclRe = regexp.MustCompile(`(?m)^(export\s+)?(?:declare\s+)?(default\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\s*\*?|class|const\s+enum|enum|interface|type|const|let|var|namespace)\s+(` + jsIdent + `)`)
@@ -59,7 +60,7 @@ func (s *starExports) barrels(tsFiles []string) map[string]string {
 			}
 			for name, e := range s.exportsOf(file) {
 				key := folder + "." + name
-				if e.file == file || e.target == key || s.folderDeclares(folder, name) {
+				if e.target == key || s.folderDeclares(folder, name) {
 					continue
 				}
 				if prev, ok := side[key]; ok && prev != e.target {
@@ -111,6 +112,7 @@ type starExport struct {
 type starExports struct {
 	read    func(string) []byte
 	known   map[string]bool
+	modules func(from, spec string) string // the file a package specifier names, "" for an external package
 	byDir   map[string][]string
 	memo    map[string]map[string]starExport
 	decls   map[string]map[string]bool
@@ -119,12 +121,26 @@ type starExports struct {
 	steps   int // modules read; past maxStarSteps every result is memoised
 }
 
+// packageModules resolves a package specifier as the import pass does, through the
+// aliases of the importing file's directory.
+func packageModules(aliasRoots []tsAliasRoot, known map[string]bool) func(from, spec string) string {
+	return func(from, spec string) string {
+		dir := factpath.Dir(from)
+		resolved, external := resolveImportPath(spec, dir, aliasesForDir(aliasRoots, dir))
+		if external {
+			return ""
+		}
+		idx, _, _ := resolveReexportSource(resolved, known)
+		return idx
+	}
+}
+
 // maxStarSteps bounds the rereading of modules inside a cycle of stars, whose
 // results are not memoised because a cut cycle leaves them partial.
 const maxStarSteps = 100000
 
-func newStarExports(tsFiles []string, read func(string) []byte, known map[string]bool) *starExports {
-	s := &starExports{read: read, known: known, byDir: map[string][]string{},
+func newStarExports(tsFiles []string, read func(string) []byte, known map[string]bool, modules func(from, spec string) string) *starExports {
+	s := &starExports{read: read, known: known, modules: modules, byDir: map[string][]string{},
 		memo: map[string]map[string]starExport{}, decls: map[string]map[string]bool{}, busy: map[string]bool{}}
 	for _, f := range tsFiles {
 		if !facts.IsTestPath(f) {
@@ -151,6 +167,17 @@ func (s *starExports) folderDeclares(folder, name string) bool {
 	return d[name]
 }
 
+// passedOn returns the keys of barrels whose folder declares no such name itself.
+func (s *starExports) passedOn(barrels map[string]string) map[string]bool {
+	out := make(map[string]bool, len(barrels))
+	for key := range barrels {
+		if dot := strings.LastIndexByte(key, '.'); !s.folderDeclares(key[:dot], key[dot+1:]) {
+			out[key] = true
+		}
+	}
+	return out
+}
+
 // folderDeclarations reports whether a file of a folder declares a name at its top
 // level, over every file given: unlike folderDeclares it reads test support folders
 // (`testing/`), whose helpers are symbols a test reaches through a barrel.
@@ -175,10 +202,15 @@ func folderDeclarations(files map[string]bool, read func(string) []byte) func(fo
 	}
 }
 
-// resolve returns the file a relative specifier written in from names.
+// resolve returns the file a specifier written in from names, "" when it is not one of
+// the repository's: a relative path, or a package of the repository (a workspace
+// member, a path alias), as an import of it resolves.
 func (s *starExports) resolve(from, spec string) string {
 	if !strings.HasPrefix(spec, ".") {
-		return ""
+		if s.modules == nil {
+			return ""
+		}
+		return s.modules(from, spec)
 	}
 	idx, _, ok := resolveReexportSource(factpath.Clean(path.Join(factpath.Dir(from), spec)), s.known)
 	if !ok {
@@ -187,11 +219,13 @@ func (s *starExports) resolve(from, spec string) string {
 	return idx
 }
 
-// exportsOf maps each name file exports to where it is declared, following `export {
-// X } from`, `import { X } from …; export { X }` and `export *` into the modules they
-// name. A name the file exports itself, by declaration or by name, shadows the same name from a star; a
-// name two star sources declare differently is exported by neither, as TypeScript
-// leaves it out. A module already being read (an import cycle) adds nothing.
+// exportsOf maps each name file exports to where it is declared: the file's own
+// declarations, exported where they are written or in a list (`export { A, B as C }`),
+// and, followed into the modules they name, `export { X } from`, `import { X } from …;
+// export { X }` and `export *`. A name the file exports itself, by declaration or by
+// name, shadows the same name from a star; a name two star sources declare differently
+// is exported by neither, as TypeScript leaves it out. A module already being read (an
+// import cycle) adds nothing.
 func (s *starExports) exportsOf(file string) map[string]starExport {
 	if m, ok := s.memo[file]; ok {
 		return m
@@ -206,7 +240,9 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 	src := string(s.read(file))
 	dir := factpath.Dir(file)
 	out := map[string]starExport{}
+	declared := map[string]bool{}
 	for _, m := range barrelDeclRe.FindAllStringSubmatch(src, -1) {
+		declared[m[3]] = true
 		if m[1] != "" && m[2] == "" {
 			out[m[3]] = starExport{target: dir + "." + m[3], file: file}
 		}
@@ -229,26 +265,16 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 			out[spec[1]] = named(source, spec[0])
 		}
 	}
-	imported := map[string][2]string{} // local name -> {source, name it exports there}
-	for _, m := range barrelDefaultImpRe.FindAllStringSubmatch(src, -1) {
-		if source := s.resolve(file, m[2]); source != "" {
-			imported[m[1]] = [2]string{source, "default"}
-		}
-	}
-	for _, m := range barrelNamedImpRe.FindAllStringSubmatch(src, -1) {
-		source := s.resolve(file, m[2])
-		if source == "" {
-			continue
-		}
-		for _, spec := range splitSpecifiers(m[1]) {
-			imported[spec[1]] = [2]string{source, spec[0]}
-		}
-	}
+	var listed [][2]string // what the export lists name, the alias second
 	for _, m := range barrelExportRe.FindAllStringSubmatch(src, -1) {
-		for _, spec := range splitSpecifiers(m[1]) {
-			if imp, ok := imported[spec[0]]; ok {
-				out[spec[1]] = named(imp[0], imp[1])
-			}
+		listed = append(listed, splitSpecifiers(m[1])...)
+	}
+	imported := s.importsOf(file, src, listed)
+	for _, spec := range listed {
+		if imp, ok := imported[spec[0]]; ok {
+			out[spec[1]] = named(imp[0], imp[1])
+		} else if declared[spec[0]] && spec[1] != "default" {
+			out[spec[1]] = starExport{target: dir + "." + spec[0], file: file}
 		}
 	}
 	fromStars := map[string]starExport{}
@@ -280,8 +306,47 @@ func (s *starExports) exportsOf(file string) map[string]starExport {
 	return out
 }
 
+// importsOf maps the imported names among listed, as file binds them, to the source
+// that exports each and its name there. Only a source that provides one is resolved.
+func (s *starExports) importsOf(file, src string, listed [][2]string) map[string][2]string {
+	if len(listed) == 0 {
+		return nil
+	}
+	wanted := make(map[string]bool, len(listed))
+	for _, spec := range listed {
+		wanted[spec[0]] = true
+	}
+	out := map[string][2]string{}
+	for _, m := range barrelDefaultImpRe.FindAllStringSubmatch(src, -1) {
+		if !wanted[m[1]] {
+			continue
+		}
+		if source := s.resolve(file, m[2]); source != "" {
+			out[m[1]] = [2]string{source, "default"}
+		}
+	}
+	for _, m := range barrelNamedImpRe.FindAllStringSubmatch(src, -1) {
+		source := ""
+		for _, spec := range splitSpecifiers(m[1]) {
+			if !wanted[spec[1]] {
+				continue
+			}
+			if source == "" {
+				if source = s.resolve(file, m[2]); source == "" {
+					break
+				}
+			}
+			out[spec[1]] = [2]string{source, spec[0]}
+		}
+	}
+	return out
+}
+
 // splitSpecifiers reads `A, B as C, type D` into {name, alias} pairs.
 func splitSpecifiers(list string) [][2]string {
+	if strings.Contains(list, "/") {
+		list = barrelCommentRe.ReplaceAllString(list, " ")
+	}
 	var out [][2]string
 	for _, part := range strings.Split(list, ",") {
 		fields := strings.Fields(strings.TrimPrefix(strings.TrimSpace(part), "type "))

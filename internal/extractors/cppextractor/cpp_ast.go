@@ -46,7 +46,6 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 	if tree == nil {
 		return nil
 	}
-	defer tree.Close()
 
 	w := &astWalker{
 		src:            src,
@@ -54,12 +53,18 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		relFile:        relFile,
 		dir:            factpath.Dir(relFile),
 		lang:           lang,
-		fileMethods:    buildFileMethodIndex(kinds, tree.RootNode(), src),
-		root:           tree.RootNode(),
 		moduleOwnerIdx: -1,
 		macros:         macros,
 	}
+	tree, recovered := w.recoverFlattened(parser, tree)
+	defer tree.Close()
+	w.fileMethods = buildFileMethodIndex(kinds, tree.RootNode(), src)
+	w.root = tree.RootNode()
 	w.walkDeclList(tree.RootNode())
+	for _, r := range recovered {
+		w.walkDecl(r.def)
+		defer r.tree.Close()
+	}
 	// Recover callbacks from macro-opened struct initializers (machine_desc), which
 	// tree-sitter can't parse and scatters as `.field = fn` assignment debris.
 	w.salvageMacroStructAssigns(tree.RootNode())
@@ -73,11 +78,17 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 	// The queries run only for a file with more #include lines than the walk saw.
 	missing := countIncludeDirectives(src) > len(seenIncludes)
 	if missing {
-		for _, include := range tsutil.QueryNodes(lang, sitter.NewLanguage(grammar), "(preproc_include) @include", tree.RootNode()) {
-			line := int(include.StartPosition().Row) + 1
-			if !seenIncludes[line] {
-				w.handleInclude(include)
-				seenIncludes[line] = true
+		roots := []*sitter.Node{tree.RootNode()}
+		for _, r := range recovered {
+			roots = append(roots, r.def)
+		}
+		for _, root := range roots {
+			for _, include := range tsutil.QueryNodes(lang, sitter.NewLanguage(grammar), "(preproc_include) @include", root) {
+				line := int(include.StartPosition().Row) + 1
+				if !seenIncludes[line] {
+					w.handleInclude(include)
+					seenIncludes[line] = true
+				}
 			}
 		}
 	}
@@ -1937,11 +1948,7 @@ func (w *astWalker) emitExpandedMacroRefs(name string, args []string) {
 	if toks == nil {
 		return
 	}
-	// Scan every identifier in the expanded text: a referenced function may appear
-	// in any position (a designated-init value, a call, or a call argument like
-	// single_open(file, name_show, ...) from DEFINE_SHOW_ATTRIBUTE). funcNames drops
-	// the non-functions.
-	for _, ref := range allIdents([]byte(tokensText(toks))) {
+	for _, ref := range referencedIdents(toks) {
 		w.emitFuncPtrRef(ref)
 	}
 }

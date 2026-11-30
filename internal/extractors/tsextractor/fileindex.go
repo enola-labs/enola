@@ -25,6 +25,9 @@ type tsFileIndex struct {
 	// packages maps each directory declaring an npm package to its name. A
 	// baseUrl-rooted path names a file of the importing package only.
 	packages map[string]string
+	// passedOn are the "<folder>.<Name>" a module of the folder re-exports and no
+	// file of it declares, for directoryName.
+	passedOn map[string]bool
 }
 
 // diskModuleExts are the extensions a module on disk may carry: the indexed ones and
@@ -190,4 +193,17 @@ func (ix *tsFileIndex) knownFiles() map[string]bool {
 		return nil
 	}
 	return ix.known
+}
+
+// directoryName qualifies a name a file neither imports nor binds by its directory.
+// That names a declaration of the file itself, or of a script beside it that shares
+// its globals; a name the directory only passes on from another module is in scope
+// nowhere without an import, so the name is a global's and stands for nothing. values
+// are the names the file declares (moduleValues).
+func (ix *tsFileIndex) directoryName(dir, name string, values map[string]string) string {
+	target := dir + "." + name
+	if ix != nil && ix.passedOn[target] && values[name] == "" {
+		return ""
+	}
+	return target
 }

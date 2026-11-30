@@ -994,6 +994,87 @@ recognisable suffix; a bare path here is frequently the root itself.
 Measured on [eShop](https://github.com/dotnet/eShop): 30 routes, all with composed
 prefixes; the MCP SDK's caller-mounted file contributes 0.
 
+## Types in type position
+
+```csharp
+public sealed class StationDto
+{
+    public BroadcasterDto? Broadcaster { get; set; }
+    public IReadOnlyList<LogoDto> Find(QueryDto query) => new List<LogoDto>();
+}
+```
+
+```
+symbol  StationDto       --names--> BroadcasterDto
+symbol  StationDto.Find  --names--> LogoDto
+symbol  StationDto.Find  --names--> QueryDto
+```
+
+A type written anywhere in C# source is a `names` edge from the declaration it is written
+in, when it names a type the repository declares. `names` is followed by impact and
+traversal and read by the dead-code question, and is not counted as coupling.
+
+| written in | the edge is from |
+|---|---|
+| a field, property, indexer or event type, private members included | the type that holds it |
+| a primary constructor or record parameter | the type |
+| a base type's arguments, a constraint on the type's parameters | the type |
+| a method, constructor, operator or indexer parameter; a return type; a constraint on a method's parameters | the member |
+| a delegate's parameters, return type and constraints | the delegate |
+| a local, a cast, `as` and `is`, a pattern, a `catch`, an `out` variable, an array creation, a local function or a typed lambda parameter | the enclosing member |
+| a type argument: `new List<T>()`, `Request<T>()`, `Comparer<T>.Default`, `typeof`, `default` | the enclosing member |
+
+Type arguments, array elements, nullables, tuple elements and pointers are followed inward.
+The created type of `new T()` stays an `instantiates` edge and a base type an `implements`
+edge. A type parameter in scope, `var` and the predefined types name nothing, and a type
+does not name itself.
+
+The owners are those Java, Kotlin, Swift and Rust use. A property is a symbol of its own
+in C#, but its type is still named by the holder, so impact on a DTO reaches the DTO that
+carries it.
+
+### How a name is bound
+
+These names are bound the way C# looks them up from where they are written, with no
+repository-wide fallback by short name:
+
+1. a type nested in an enclosing type, or in a base class of one;
+2. the enclosing namespaces, innermost first, then the global namespace;
+3. the namespaces the file opens with `using`, and the project's global ones
+   (`global using` in any of its files, `<Using Include>` in the project file).
+
+A `using X = ...` alias is substituted, `global::` starts at the global namespace, and the
+number of type arguments is part of the name: `SseItem<string>` is not a static class
+`SseItem`. Two namespaces that both match bind only if a single one is in a project the
+file's project references. Each half of a partial type is read through its own file's
+usings. A Razor component that writes no `@namespace` is in its project's root namespace
+plus the directories below it.
+
+What a file can see also depends on its project: the nearest one up its path, or the one
+project that names it in a `<Compile Include>`. An internal type of a project the file's
+project does not reference is skipped and the search goes on past it, which is what keeps
+`ReadOnlySpan<byte>` off a build task's private copy of it. Where several projects declare
+one full name, the file's own wins, then a file elsewhere its project names, then a project
+it references, then a shared project (`.projitems`), then a file in no project's directory
+(nothing, if only unrelated projects name that file and another project has its own copy).
+A tie goes to a public declaration that a referenced project compiles by naming it, and
+otherwise binds nothing. A partial type whose halves lie in several directories of one
+project is bound to the half with a file named for it.
+
+References come from `ProjectReference`, followed transitively, without analyzers and
+`ReferenceOutputAssembly="false"`, and not past one with `PrivateAssets="all"`. They, `<Using>` and `<Compile Include>` are read from the
+project file, from the `.props`, `.targets` and `.projitems` files it imports and from the
+`Directory.Build` files above it. A path rooted in an MSBuild property
+(`$(LibrariesRoot)\Acme\Acme.csproj`) is read as the one file that ends that way. Conditions
+are ignored, except that a source linked under one is not preferred over another
+declaration: it is usually a polyfill for one target framework. A project with the NoTargets
+or Traversal SDK compiles nothing of what lies below it.
+
+Not read: a project reference that is only a property (`$(CoreLibProject)`), an import in an
+ignored directory (`build/` by default), wildcards other than `dir/*.cs` and `dir/**/*.cs`,
+`InternalsVisibleTo` (a referenced project's internal types count as visible), a
+`@namespace` in `_Imports.razor`, and extension blocks' own type parameters.
+
 ## Dead code, and why the bare edge matters
 
 A DI-wired .NET application calls almost everything through an interface. With a
@@ -1024,13 +1105,11 @@ nothing.
 
 2,909 symbols rescued in total, at +49% `calls` edges.
 
-What remains flagged is largely **not** a false positive, and splits in two.
-jellyfin discovers its providers by reflection (`GetExports<IImageProvider>()`),
-so a class like `ComicImageProvider` genuinely has no static reference anywhere in
-the tree. And a type used only in *type position* — `ViewType Kind { get; set; }`,
-`List<ViewType>` — is not edge-tracked in any language enola supports, which is
-what the last 8 enum findings are. Both are limitations the orphan detector's own
-caveat already describes.
+What remains flagged is largely **not** a false positive. jellyfin discovers its
+providers by reflection (`GetExports<IImageProvider>()`), so a class like
+`ComicImageProvider` genuinely has no static reference anywhere in the tree. A type used
+only in type position (`ViewType Kind { get; set; }`, `List<ViewType>`) was the other
+half of it, and is now [named](#types-in-type-position).
 
 Note also that `find_orphans` reports **no** high-confidence findings for C#. Its
 confidence model rates plain `function` calls as reliably tracked, and C# has

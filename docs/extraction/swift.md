@@ -221,6 +221,11 @@ whose type the context states (a return type, a parameter, a property) do the sa
 with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
 alone.
 
+A local or stored property with no annotation has the type it is constructed from, with or
+without type arguments: after `let box = Box<Int>(value: 1)` a call on `box` binds to
+`Box`'s method. When no Swift source declares the type (`NSCache<NSString, AnyObject>()`),
+the call is a framework call and binds to no class or struct member of the same name.
+
 A value typed by a generic parameter is a value of its constraint: in
 `func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
 `class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.

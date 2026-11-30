@@ -17,7 +17,7 @@ is copied from the golden the test suite asserts against.
 | method, getter, setter, constructor (a primary constructor too, with `primary_constructor`) | `symbol` (`method`) |
 | top-level function | `symbol` (`function`) |
 | **public** field (a primary constructor's `final`/`var` parameter included), enum constant | `symbol` (`variable` / `constant`) |
-| `extends` / `with` / `implements` | `implements` edge |
+| `extends` / `with` / `implements`, a mixin's `on` | `implements` edge |
 | constructor parameter of a declared type | `injects` edge |
 | `import` / `export` | `dependency` (`stdlib` / `internal` / `external`) |
 | `GoRoute`, `AutoRoute`, `routes:` map | `route` (`type: page`) |
@@ -50,6 +50,35 @@ so a cycle found in either is necessarily inside one. Dart goes further: **circu
 imports between libraries are legal**, compile, and are ordinary in practice. A Dart
 cycle is therefore a coupling signal and never a build-order defect, and reporting one
 as something that "can cause initialization issues" would simply be untrue.
+
+## Names
+
+A symbol is named for its directory: `class Order` in `lib/models/order.dart` is
+`lib/models.Order`, and its members follow (`lib/models.Order.total`). A directory is no
+Dart namespace, though, and two libraries in it may declare the same name: a private
+`_PageState` per screen, the alternatives of a conditional import, a class that implements
+its namesake behind a prefix. Those declarations are named for their files instead:
+
+```dart
+// lib/api/common.dart
+abstract class Verifier { void check(); }
+// lib/api/native.dart
+import 'common.dart' as common;
+class Verifier implements common.Verifier { ... }
+```
+```
+class  lib/api/common.Verifier   file=lib/api/common.dart
+class  lib/api/native.Verifier   file=lib/api/native.dart   implements lib/api/common.Verifier
+```
+
+This holds for classes, mixins, enums, extensions, extension types and typedefs. Every
+declaration of a shared name is renamed, so the names do not depend on file order, and
+only another declaration of that name changes them. Where `lib/api/native/` itself
+declares a `Verifier`, which is `lib/api/native.Verifier` already, the file name keeps
+its extension (`lib/api/native.dart.Verifier`).
+
+A use binds in its own library first, then to what the library's imports reach through
+their exports, as Dart does; a private name is visible in its own library alone.
 
 ## Imports map onto exactly three classes
 
@@ -216,6 +245,14 @@ declares **exactly one callable** with it.
   child sequence of the closure node; a walk that descends past it without scanning
   loses the call entirely. Arrow closures are pervasive in Flutter, and while this was
   missing, functions plainly in use were reported as dead.
+
+- **A mixin calls through its `on` types.** In `mixin M on Base`, `super.f()`, a bare
+  `f()` and a field of Base bind to what Base declares or inherits, and so does a call on
+  a receiver typed `M`. Several `on` types that declare the name differently bind
+  nothing. A class applying `M` does not inherit through the constraint: its own
+  superclass answers, which may override what Base declares. The constraint gives the
+  mixin no framework role either, so a mixin on `State` is no widget state and a mixin
+  on drift's `Table` is no table.
 
 ## Complexity metrics
 

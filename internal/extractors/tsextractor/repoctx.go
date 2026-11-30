@@ -51,6 +51,8 @@ type callScope struct {
 	dir, className string
 	importMap      map[string]string
 	values         map[string]string // module-scope names, for a value reference (valuerefs.go)
+	files          *tsFileIndex
+	bound          *localNames // what the file's functions bind (localnames.go)
 	fieldTypes     map[string]string
 	memberRoots    map[string]string
 	returnTypes    map[string]string
@@ -80,6 +82,8 @@ func (c *extractCtx) callScope(kinds *tsutil.KindTable, className string, fieldT
 		className:   className,
 		importMap:   c.importMap,
 		values:      c.values,
+		files:       c.files,
+		bound:       c.bound,
 		fieldTypes:  fieldTypes,
 		memberRoots: c.memberRoots,
 		returnTypes: c.returnTypes,

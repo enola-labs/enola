@@ -432,7 +432,55 @@ func (r *dartMemberResolver) parentMember(owner *facts.Fact, name string, seen m
 			return found, true
 		}
 	}
+	if len(seen) == 1 {
+		return r.constraintMember(owner, name, seen)
+	}
 	return nil, false
+}
+
+// constraintMember finds a member a mixin has through its `on` types. It answers for
+// the mixin's own body and for a receiver typed as the mixin, so only where the mixin
+// itself is asked: a class applying it inherits from the class's superclass instead.
+// Several constraints that declare the name differently decide nothing.
+func (r *dartMemberResolver) constraintMember(owner *facts.Fact, name string, seen map[*facts.Fact]bool) (*facts.Fact, bool) {
+	on, _ := owner.Props["mixin_on"].([]string)
+	var candidate *facts.Fact
+	for _, spelled := range on {
+		typ := r.typeNamed(spelled, owner.File)
+		if typ == nil || seen[typ] {
+			continue
+		}
+		found, blocked := r.member(typ, name, seen)
+		if !blocked {
+			found, blocked = r.constraintMember(typ, name, seen)
+		}
+		if !blocked {
+			continue
+		}
+		if found == nil || (candidate != nil && candidate != found) {
+			return nil, true
+		}
+		candidate = found
+	}
+	return candidate, candidate != nil
+}
+
+// mixinConstraints are the types a mixin's `on` clause names, then those of a mixin
+// among them. A type that is no mixin has none.
+func (r *dartMemberResolver) mixinConstraints(owner *facts.Fact) []*facts.Fact {
+	if owner.Props["mixin_on"] == nil {
+		return nil
+	}
+	out := []*facts.Fact{owner}
+	for i := 0; i < len(out); i++ {
+		names, _ := out[i].Props["mixin_on"].([]string)
+		for _, name := range names {
+			if typ := r.typeNamed(name, out[i].File); typ != nil && !slices.Contains(out, typ) {
+				out = append(out, typ)
+			}
+		}
+	}
+	return out[1:]
 }
 
 func (r *dartMemberResolver) interfaceMember(owner *facts.Fact, name string) (*facts.Fact, bool) {

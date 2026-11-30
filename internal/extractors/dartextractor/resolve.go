@@ -21,6 +21,7 @@ import (
 func resolveCallTargets(all []facts.Fact) []facts.Fact {
 	disambiguateDartGetters(all)
 	disambiguateConditionalFunctions(all)
+	disambiguateDartTypes(all)
 	all, count := withSDKIndex(all)
 	r := newDartMemberResolver(all)
 	repoFiles := map[string]bool{}
@@ -90,6 +91,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 					if len(r.canonicalTypes[rel.Target]) > 0 {
 						rel.Target = "(" + rel.Target + ")"
 					}
+				}
+			case facts.RelHandledBy:
+				// A navigation route names its widget as its file writes it.
+				if typ := r.typeNamed(rel.Target, f.File); typ != nil && repoFiles[typ.File] {
+					rel.Target = typ.Name
 				}
 			case relDartPrefixedCtor:
 				// Bound classes become constructions; the rest stay this kind and are
@@ -769,6 +775,7 @@ func (r *dartMemberResolver) setterIn(owner *facts.Fact, name string, seen map[*
 		return "", false
 	}
 	seen[owner] = true
+	asked := len(seen) == 1
 	if entry, ok := r.members[owner.Name+"."+name]; ok && (entry.fact == nil || r.sameDartLibrary(entry.fact, owner)) {
 		if dartHasSetter(entry) {
 			return entry.fact.Name, true
@@ -783,6 +790,13 @@ func (r *dartMemberResolver) setterIn(owner *facts.Fact, name string, seen map[*
 	for i := len(mixins) - 1; i >= 0; i-- {
 		if target, decided := r.setterIn(r.typeNamed(mixins[i], owner.File), name, seen); decided {
 			return target, true
+		}
+	}
+	if asked {
+		for _, on := range r.mixinConstraints(owner) {
+			if target, decided := r.setterIn(on, name, seen); decided {
+				return target, true
+			}
 		}
 	}
 	return r.setterIn(r.typeNamed(owner.PropString("extends_type"), owner.File), name, seen)

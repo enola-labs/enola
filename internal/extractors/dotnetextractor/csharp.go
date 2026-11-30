@@ -98,7 +98,7 @@ func isCSharpFile(path string) bool {
 func (e *CSharpExtractor) OwnsFile(relFile string) bool {
 	return isCSharpFile(relFile) || isProjectFile(relFile) || isSolutionFile(relFile) ||
 		isRazorFile(relFile) || isXamlFile(relFile) || isVBFile(relFile) ||
-		isFSharpFile(relFile)
+		isFSharpFile(relFile) || isSharedProjectItems(relFile) || isMSBuildImport(relFile)
 }
 
 // Extract parses C# files and emits architectural facts.
@@ -112,13 +112,15 @@ func (e *CSharpExtractor) OwnsFile(relFile string) bool {
 // so a bare type reference cannot be resolved from one file's imports the way
 // Java's can. Both are settled in resolveCSharp once every file is in.
 func (e *CSharpExtractor) Extract(ctx context.Context, repoPath string, files []string) ([]facts.Fact, error) {
-	var csFiles, projFiles, slnFiles, razorFiles, xamlFiles, vbFiles, fsFiles []string
+	var csFiles, projFiles, slnFiles, razorFiles, xamlFiles, vbFiles, fsFiles, importFiles []string
 	for _, relFile := range files {
 		switch {
 		case isCSharpFile(relFile):
 			csFiles = append(csFiles, relFile)
 		case isProjectFile(relFile):
 			projFiles = append(projFiles, relFile)
+		case isSharedProjectItems(relFile), isMSBuildImport(relFile):
+			importFiles = append(importFiles, relFile)
 		case isSolutionFile(relFile):
 			slnFiles = append(slnFiles, relFile)
 		case isRazorFile(relFile):
@@ -218,6 +220,8 @@ func (e *CSharpExtractor) Extract(ctx context.Context, repoPath string, files []
 		}
 	}
 
+	allFacts = bindTypeNames(allFacts, scaffold.typeArity,
+		newProjectScopes(repoPath, msbuildProjects, importFiles, csFiles))
 	allFacts = mergePartialTypes(allFacts)
 	resolveCSharpTargets(allFacts)
 	// After resolution: composeControllerRoutes walks the inheritance edges to find

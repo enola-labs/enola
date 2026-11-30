@@ -53,6 +53,12 @@ func isSolutionFile(relFile string) bool {
 	return false
 }
 
+// isSharedProjectItems reports whether a file lists a shared project's sources, which
+// every project importing it compiles as its own.
+func isSharedProjectItems(relFile string) bool {
+	return strings.EqualFold(filepath.Ext(relFile), ".projitems")
+}
+
 // nugetRef is one PackageReference: an external dependency the project DECLARES,
 // as opposed to the ones inferred from `using` directives. The two disagree
 // usefully — a package referenced but never used, or used only through a
@@ -64,12 +70,15 @@ type nugetRef struct {
 
 // msbuildProject is one parsed project file.
 type msbuildProject struct {
-	file       string   // repo-relative path to the project file
-	dir        string   // its directory, which is the module name
-	assembly   string   // AssemblyName, defaulting to the file's base name
-	language   string   // from the extension, via projectLanguages
-	refs       []string // directories of referenced projects, repo-relative
+	file     string   // repo-relative path to the project file
+	dir      string   // its directory, which is the module name
+	assembly string   // AssemblyName, defaulting to the file's base name
+	language string   // from the extension, via projectLanguages
+	refs     []string // directories of referenced projects, repo-relative
+	// compile is what the project file itself says about its compilation.
+	compile    compileItems
 	packages   []nugetRef
+	rootNS     string // RootNamespace, if it sets one
 	tfm        string
 	outputType string
 	isTest     bool
@@ -147,6 +156,7 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			cur = t.Name.Local
+			p.compile.start(t)
 			switch cur {
 			case "Project":
 				if p.sdk == "" {
@@ -176,9 +186,12 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 			if v == "" {
 				break
 			}
+			p.compile.text(cur, v)
 			switch cur {
 			case "AssemblyName":
 				p.assembly = v
+			case "RootNamespace":
+				p.rootNS = v
 			case "TargetFramework", "TargetFrameworks":
 				p.tfm = v
 			case "OutputType":
@@ -201,6 +214,7 @@ func parseProjectFile(repoPath, relFile string) *msbuildProject {
 			if t.Name.Local == "PackageReference" {
 				inPkg = -1
 			}
+			p.compile.end(t)
 			cur = ""
 		}
 	}

@@ -3,6 +3,7 @@ package dotnetextractor
 import (
 	"log"
 	"maps"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -102,6 +103,10 @@ type astWalker struct {
 	// interfaceStack is parallel to typeStack: whether that type is an interface,
 	// whose members are public by default and carry no access modifier.
 	interfaceStack []bool
+	// typeParams are the type parameters in scope; they name no declared type.
+	typeParams []string
+	// typeTargets caches what each plain type name in the file renders to.
+	typeTargets map[string]string
 	// ctorStack is parallel to typeStack: how many constructors that type
 	// declares, which decides whether their parameters read as injected.
 	ctorStack []int
@@ -430,6 +435,11 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	w.out = append(w.out, f)
 	idx := len(w.out) - 1
 	w.pushOwner(idx)
+	savedTypeParams := w.pushTypeParams(node)
+	defer func() { w.typeParams = w.typeParams[:savedTypeParams] }()
+	w.noteArity(w.fqn(qualified), node)
+	w.noteBaseTypeArgs(node)
+	w.noteConstraints(node)
 	if attrs := w.noteAttributes(node); loadedByToolchain(attrs) {
 		w.out[idx].SetProp("framework_registered", true)
 	}
@@ -461,6 +471,7 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	// constructor. For a `record` they are also its public properties.
 	if params := findChildByKind(node, "parameter_list"); params != nil {
 		w.injectParams(params, idx)
+		w.noteParameterTypes(params)
 		if kindOf(node) == "record_declaration" {
 			w.recordPositionalProperties(params)
 		}
@@ -509,6 +520,7 @@ func (w *astWalker) handleEnum(node *sitter.Node) {
 		f.SetProp("namespace", ns)
 	}
 	w.out = append(w.out, f)
+	w.noteArity(w.fqn(qualified), node)
 
 	body := node.ChildByFieldName("body")
 	if body == nil {
@@ -576,6 +588,12 @@ func (w *astWalker) handleDelegate(node *sitter.Node) {
 			{Kind: facts.RelDeclares, Target: w.dir},
 		},
 	})
+	w.noteArity(w.fqn(qualified), node)
+	w.pushOwner(len(w.out) - 1)
+	savedTypeParams := w.pushTypeParams(node)
+	w.noteSignatureTypes(node)
+	w.typeParams = w.typeParams[:savedTypeParams]
+	w.popOwner()
 }
 
 // ── Members ─────────────────────────────────────────────────────────────────
@@ -666,6 +684,8 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	})
 	idx := len(w.out) - 1
 	w.pushOwner(idx)
+	savedTypeParams := w.pushTypeParams(node)
+	w.noteSignatureTypes(node)
 	w.noteAttributes(node)
 	if params := node.ChildByFieldName("parameters"); params != nil {
 		for i := uint(0); i < uint(params.ChildCount()); i++ {
@@ -698,6 +718,7 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	}
 
 	w.walkBodyWithMetrics(node, idx, name, paramCount(node))
+	w.typeParams = w.typeParams[:savedTypeParams]
 	w.popOwner()
 }
 
@@ -713,6 +734,8 @@ func (w *astWalker) handleProperty(node *sitter.Node) {
 	if kindOf(node) == "indexer_declaration" {
 		name = "this[]"
 	}
+	// The holder names the type, as it does a private property's.
+	w.noteTypeNames(node.ChildByFieldName("type"))
 	if !exported || name == "" {
 		w.walkForCalls(node)
 		return
@@ -748,6 +771,7 @@ func (w *astWalker) handleProperty(node *sitter.Node) {
 	})
 	idx := len(w.out) - 1
 	w.pushOwner(idx)
+	w.noteParameterTypes(node.ChildByFieldName("parameters"))
 	w.noteAttributes(node)
 	w.walkBodyWithMetrics(node, idx, name, 0)
 	w.popOwner()
@@ -983,6 +1007,7 @@ func (w *astWalker) noteAttributeList(list *sitter.Node) []string {
 		if k := strings.IndexByte(name, '<'); k >= 0 {
 			name = name[:k]
 		}
+		_, arity := w.typePath(nameNode)
 		if k := strings.LastIndexByte(name, '.'); k >= 0 {
 			name = name[k+1:]
 		}
@@ -991,7 +1016,11 @@ func (w *astWalker) noteAttributeList(list *sitter.Node) []string {
 		}
 		short := strings.TrimSuffix(name, "Attribute")
 		names = append(names, short)
-		w.addEdge(facts.RelNames, short+"Attribute")
+		if target := short + "Attribute"; arity > 0 {
+			w.addEdge(facts.RelNames, target+"`"+strconv.Itoa(arity))
+		} else {
+			w.addEdge(facts.RelNames, target)
+		}
 		if args := findChildByKind(attr, "attribute_argument_list"); args != nil {
 			w.walkForCalls(args)
 		}
@@ -1016,104 +1045,10 @@ func (w *astWalker) noteNameof(inv *sitter.Node) {
 	}
 	switch kindOf(arg) {
 	case "identifier", "generic_name", "qualified_name":
-		if isTypeParameter(arg, w.src) {
-			return
-		}
-		if t := w.targetForType(arg); t != "" {
-			if c := t[0]; c >= 'A' && c <= 'Z' {
-				w.addEdge(facts.RelNames, t)
-			}
+		if c := w.src[arg.StartByte()]; c >= 'A' && c <= 'Z' {
+			w.addTypeName(arg)
 		}
 	}
-}
-
-// noteGenericCallTypes records the type arguments of a generic method call as names
-// edges: `Request<IReadOnlyList<HeadendsDto>>(…)` and
-// `ServiceDescriptor.Transient<IProvider, CachingProvider>()` are where a DTO or an
-// implementation is named, often the only place outside its tests. A container
-// registration is left to noteDIRegistration, which records it as instantiates.
-func (w *astWalker) noteGenericCallTypes(inv *sitter.Node) {
-	fn := inv.ChildByFieldName("function")
-	if fn == nil {
-		return
-	}
-	gen := fn
-	if kindOf(fn) == "member_access_expression" {
-		gen = fn.ChildByFieldName("name")
-	}
-	if gen == nil || kindOf(gen) != "generic_name" {
-		return
-	}
-	if n := firstNamedChild(gen); n != nil && diRegistrars[nodeText(n, w.src)] {
-		return
-	}
-	if targs := findChildByKind(gen, "type_argument_list"); targs != nil {
-		for i := uint(0); i < targs.NamedChildCount(); i++ {
-			w.noteTypeNames(targs.NamedChild(i))
-		}
-	}
-}
-
-// noteTypeNames adds a names edge to every type a type node mentions: the type
-// itself, the arguments of a generic, the element of an array, a nullable or a
-// tuple. The merge pass keeps an edge only when it names a type the repository
-// declares, so BCL containers (`IReadOnlyList`) leave nothing.
-func (w *astWalker) noteTypeNames(n *sitter.Node) {
-	if n == nil {
-		return
-	}
-	switch kindOf(n) {
-	case "identifier", "qualified_name", "generic_name":
-		if isTypeParameter(n, w.src) {
-			return
-		}
-		if t := w.targetForType(n); t != "" {
-			w.addEdge(facts.RelNames, t)
-		}
-		gen := n
-		if kindOf(n) == "qualified_name" {
-			gen = n.ChildByFieldName("name")
-		}
-		if gen != nil && kindOf(gen) == "generic_name" {
-			if targs := findChildByKind(gen, "type_argument_list"); targs != nil {
-				for i := uint(0); i < targs.NamedChildCount(); i++ {
-					w.noteTypeNames(targs.NamedChild(i))
-				}
-			}
-		}
-	case "tuple_element":
-		w.noteTypeNames(n.ChildByFieldName("type"))
-	case "array_type", "nullable_type", "tuple_type", "pointer_type", "ref_type", "scoped_type":
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			w.noteTypeNames(n.NamedChild(i))
-		}
-	}
-}
-
-// isTypeParameter reports whether a type reference is a bare name declared as a type
-// parameter by an enclosing method, type or delegate: `typeof(T)` inside `Foo<T>`
-// names no declared type.
-func isTypeParameter(ref *sitter.Node, src []byte) bool {
-	if kindOf(ref) != "identifier" {
-		return false
-	}
-	name := nodeText(ref, src)
-	for n := ref.Parent(); n != nil; n = n.Parent() {
-		list := findChildByKind(n, "type_parameter_list")
-		if list == nil {
-			continue
-		}
-		for i := uint(0); i < list.NamedChildCount(); i++ {
-			p := list.NamedChild(i)
-			if id := p.ChildByFieldName("name"); id != nil && nodeText(id, src) == name {
-				return true
-			}
-			if nodeText(p, src) == name {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // loadedByToolchain reports whether one of a type's attributes has the compiler or a
@@ -1243,6 +1178,7 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		w.loopScopes = nil
 		defer func() { w.loopScopes = savedScopes }()
 		w.loopDepth, w.scalingDepth, w.repeatDepth = 0, 0, 0
+		w.noteTypeNames(node.ChildByFieldName("type"))
 		w.walkChildren(node)
 		w.loopDepth, w.scalingDepth, w.repeatDepth = saved, savedScaling, savedRepeat
 		return
@@ -1272,11 +1208,35 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 	case "typeof_expression", "default_expression":
 		// `typeof(T)` and `default(T)` name a type without constructing or calling
 		// it; a bare `default` literal has no type child and names nothing.
-		if tn := node.ChildByFieldName("type"); tn != nil && !isTypeParameter(tn, w.src) {
-			if t := w.targetForType(tn); t != "" {
-				w.addEdge(facts.RelNames, t)
-			}
+		w.noteTypeNames(node.ChildByFieldName("type"))
+	case "variable_declaration", "parameter", "parameter_list", "declaration_expression",
+		"declaration_pattern", "recursive_pattern", "type_pattern", "cast_expression",
+		"catch_declaration", "array_creation_expression", "stackalloc_expression",
+		"sizeof_expression", "from_clause", "join_clause", "event_declaration",
+		"type_parameter_constraint", "receiver_parameter":
+		w.noteTypeNames(node.ChildByFieldName("type"))
+	case "is_expression", "as_expression":
+		w.noteTypeNames(node.ChildByFieldName("right"))
+	case "constant_pattern":
+		// `case Foo:` tests for the type Foo, unless Foo is a constant of this type.
+		if c := firstNamedChild(node); c != nil &&
+			(kindOf(c) == "generic_name" || kindOf(c) == "identifier" && !w.currentMethods()[nodeText(c, w.src)]) {
+			w.noteTypeNames(c)
 		}
+	case "generic_name":
+		// The type arguments of a generic call or of a static receiver
+		// (`Request<HeadendsDto>(…)`, `EqualityComparer<Key>.Default`), often the only
+		// place a DTO is named. A container registration's are noteDIRegistration's,
+		// which records them as instantiates.
+		if n := firstNamedChild(node); n == nil || !diRegistrars[nodeText(n, w.src)] {
+			w.noteTypeArgs(node)
+		}
+	case "local_function_statement":
+		saved := w.pushTypeParams(node)
+		w.noteTypeNames(node.ChildByFieldName("type"))
+		w.walkChildren(node)
+		w.typeParams = w.typeParams[:saved]
+		return
 	case "class_declaration":
 		w.handleTypeDecl(node, facts.SymbolClass)
 		return
@@ -1356,7 +1316,6 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		}
 	case "invocation_expression":
 		w.noteNameof(node)
-		w.noteGenericCallTypes(node)
 		w.handleInvocation(node)
 		// A container registration is the only place a DI-wired implementation is
 		// named, so without this it has no inbound edge and reads as dead.
@@ -1371,6 +1330,10 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 				// The receiver and the non-lambda arguments are evaluated once;
 				// only the lambda body runs per element.
 				w.walkChildrenExcept(node, lam)
+				w.noteTypeNames(lam.ChildByFieldName("type"))
+				if params := lam.ChildByFieldName("parameters"); params != nil && kindOf(params) == "parameter_list" {
+					w.noteParameterTypes(params)
+				}
 				w.enterLoop(class)
 				if b := lam.ChildByFieldName("body"); b != nil {
 					w.walkForCalls(b)

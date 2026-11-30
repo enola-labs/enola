@@ -55,6 +55,40 @@ Fixtures: [`ts_sample`](../../internal/engine/testdata/repos/ts_sample/) ·
 | `this.x = …` inside a method | the method's `assigns_fields` prop | `symbol` |
 | any function or method | `takes_parameters`, whether it declares one at all | `symbol` |
 
+## Calls to local names
+
+A bare call names an import or a declaration of the file. Inside
+`new Promise(resolve => setTimeout(() => resolve()))` the name is a parameter, and the
+directory's own `resolve` is something else. A name a function binds is not looked up
+in the directory: a parameter (its default values included), a destructured, caught or
+loop binding, a local variable, a function or class declared inside another. Scopes are
+the language's, blocks and `var` hoisting included; the top level of a file, of a
+single-file component's script, of a namespace and of a wrapper called where it is
+written stay module scope. A name a file neither imports nor declares, which its
+directory only passes on from another module, is a global's and binds nothing either.
+
+Some locals stand for a symbol and keep their edge:
+
+| You write | The call names |
+|---|---|
+| `const { run } = await import('./run')`, `import('./run').then(({ run }) => …)`, `require`, `vi.importActual`, a member of the loaded module, `Promise.all` of several | the export of that module |
+| `const { list } = ordersApi`, where `ordersApi` holds functions | `ordersApi.list` |
+| `({ save }) => save()` in a file that hands its imported `save` on as `{ save }` (react-redux `connect`) | the import |
+
+Any other name taken off an object (`({ onSave }) => onSave()`) is recorded on the
+`file_ref` as `<file>.onSave`. It names no symbol, and `find_orphans` matches it by its
+last part, so a member used only that way is not reported as dead.
+
+## Re-exports
+
+An import that goes through a module which only passes a name on binds to the
+declaration. Followed, through any number of modules: `export { A as B } from`,
+`export * from`, `import { A } from …; export { A }`, and a list of the module's own
+declarations (`export { NgForOf, NgForOf as NgFor }`), so `NgFor` names `NgForOf`. The
+source may be a relative path, a workspace package or a tsconfig path; a re-export from
+an external package stays as written. A name two sources declare differently moves for
+neither.
+
 ## Routes — NestJS controller prefixes
 
 ```ts

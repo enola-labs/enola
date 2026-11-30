@@ -26,7 +26,7 @@ func (e *TSExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	tsFiles, htmlFiles, knownFiles := partitionTSFiles(files, fw.isAngular)
 	bindAliasFiles(aliasRoots, knownFiles)
 	sources := readTSSources(ctx, repoPath, tsFiles)
-	rc := newRepoCtx(fw, tsFiles, sources, knownFiles)
+	rc := newRepoCtx(fw, tsFiles, sources, knownFiles, aliasRoots)
 	rc.files.root = repoPath
 	rc.files.probe = plugin.DiskProber(ctx)
 	pkgNames, publishedPkgs := collectPackageNames(repoPath)
@@ -160,7 +160,7 @@ func readTSSources(ctx context.Context, repoPath string, tsFiles []string) map[s
 	return sources
 }
 
-func newRepoCtx(fw tsFrameworks, tsFiles []string, sources map[string][]byte, knownFiles map[string]bool) *repoCtx {
+func newRepoCtx(fw tsFrameworks, tsFiles []string, sources map[string][]byte, knownFiles map[string]bool, aliasRoots []tsAliasRoot) *repoCtx {
 	rc := &repoCtx{
 		tsFrameworks: fw,
 		knownFiles:   knownFiles,
@@ -175,9 +175,12 @@ func newRepoCtx(fw tsFrameworks, tsFiles []string, sources map[string][]byte, kn
 		// Exported request helpers, read before the parallel pass for the same reason:
 		// a helper and the calls to it live in different files.
 		requestHelpers: buildRequestHelperIndex(tsFiles, sources),
-		stars:          newStarExports(tsFiles, func(f string) []byte { return sources[f] }, knownFiles),
+		stars:          newStarExports(tsFiles, func(f string) []byte { return sources[f] }, knownFiles, packageModules(aliasRoots, knownFiles)),
 	}
 	rc.barrels = rc.stars.barrels(tsFiles)
+	if !fw.isNuxt { // which puts what a folder exports in scope without an import
+		rc.files.passedOn = rc.stars.passedOn(rc.barrels)
+	}
 	if fw.isNuxt {
 		rc.nuxtAutoComponents = nuxtAutoComponentIndex(knownFiles)
 	}

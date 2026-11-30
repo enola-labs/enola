@@ -408,3 +408,84 @@ extension Property {
 		t.Errorf("Property.observe calls %v, want Sources/App.Property.observe", got)
 	}
 }
+
+// A local or stored property constructed with explicit type arguments
+// (`Box<Int>(value:)`) has the constructed type, as one constructed without them: a
+// call on it reaches that type's method, and a call on a value of a type the
+// repository does not declare binds to no class or protocol member of its name.
+func TestSwiftReceiverConstructedWithTypeArgumentsIsTyped(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Types.swift": `
+import RoutingKit
+
+protocol RoutesBuilder {
+    func register(_ n: Int)
+}
+
+struct App: RoutesBuilder {
+    func register(_ n: Int) {}
+}
+
+class Box<T> {
+    func open() {}
+    class Inner {
+        func open() {}
+    }
+}
+
+class Crate {
+    func open() {}
+    func seal() {}
+}
+`,
+		"Sources/App/Use.swift": `
+import RoutingKit
+
+class Holder {
+    private let box = Box<Int?>(1)
+    private let external = Subject<(), Never>()
+
+    func held() { box.open() }
+    func heldBySelf() { self.box.open() }
+    func heldExternal() { external.seal() }
+    func local() {
+        let b = Box<[String], Never>(2)
+        b.open()
+    }
+    func nested() {
+        let b = Box<Int>.Inner()
+        b.open()
+    }
+    func trie() {
+        var builder = TrieRouterBuilder<Int>(config: .caseInsensitive)
+        builder.register(1)
+    }
+    func member() {
+        let value = Box<Int>(1).contents()
+        value.seal()
+    }
+}
+`,
+	})
+	for fn, want := range map[string]string{
+		"held": "Sources/App.Box.open", "heldBySelf": "Sources/App.Box.open", "local": "Sources/App.Box.open",
+		// What a method of the construction returns is of no stated type: by name.
+		"member": "Sources/App.Crate.seal",
+	} {
+		if got := swCalls(t, ff, "Sources/App.Holder."+fn); !slices.Contains(got, want) {
+			t.Errorf("%s calls %v, want %s", fn, got, want)
+		}
+	}
+	for fn, bad := range map[string][]string{
+		"heldExternal": {"Sources/App.Crate.seal", "seal"},
+		"trie":         {"Sources/App.RoutesBuilder.register", "Sources/App.App.register", "register"},
+		"nested":       {"Sources/App.Box.open"},
+	} {
+		got := swCalls(t, ff, "Sources/App.Holder."+fn)
+		for _, b := range bad {
+			if slices.Contains(got, b) {
+				t.Errorf("%s calls %v, must not call %s", fn, got, b)
+			}
+		}
+	}
+}
