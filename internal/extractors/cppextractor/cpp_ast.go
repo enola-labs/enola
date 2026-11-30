@@ -1145,6 +1145,9 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 	} else if w.isMacroWrittenDefinition(node, nameNode) {
 		f.SetProp(facts.PropFrameworkRoot, rootMacro)
 	}
+	if named != nil {
+		f.SetProp(propBehindMacro, true)
+	}
 	w.applyFuncQualifiers(&f, node, fdecl)
 	w.noteInternal(&f, receiver)
 	w.callableSignature(&f, node, fdecl)
@@ -1502,7 +1505,8 @@ func (w *astWalker) handleDeclaration(node *sitter.Node) {
 		return
 	}
 	nameNode := fdecl.ChildByFieldName("declarator")
-	if _, named := misreadScope(w.kinds, nameNode, w.src); named != nil {
+	_, named := misreadScope(w.kinds, nameNode, w.src)
+	if named != nil {
 		nameNode = named
 	}
 	if nameNode == nil {
@@ -1551,6 +1555,9 @@ func (w *astWalker) handleDeclaration(node *sitter.Node) {
 	}
 	if receiver != "" {
 		f.SetProp("receiver", receiver)
+	}
+	if named != nil {
+		f.SetProp(propBehindMacro, true)
 	}
 	w.applyFuncQualifiers(&f, node, fdecl)
 	w.noteInternal(&f, receiver)
@@ -3197,6 +3204,11 @@ func findFunctionDeclarator(kinds *tsutil.KindTable, node *sitter.Node) *sitter.
 	}
 	return nil
 }
+
+// propBehindMacro marks a function misreadScope found the name of. What uses a
+// function declared behind a macro is often no call (a binding, a pointer table), so
+// the orphan detector counts it as a weak lead.
+const propBehindMacro = "behind_macro"
 
 // misreadScope tells a return type from a scope. A macro before a declaration's type
 // (`LIB_API Result solve(int);`) can be read as the type, and the type and the name

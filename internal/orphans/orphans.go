@@ -136,6 +136,11 @@ const (
 	// pin down) may read it. No edge is drawn, so it can still be reported, but only
 	// as a weak lead.
 	propReachedDynamicallyFrom = "reached_dynamically_from"
+	// propBehindMacro: symbol fact (C/C++) → a function the parser read as a member
+	// of its return type because of a macro in front of its name. The macro is an
+	// export, a calling convention or an attribute, and what uses such a function
+	// (a binding, a loader, a pointer table, another macro) is mostly no call.
+	propBehindMacro = "behind_macro"
 )
 
 // Orphan classes.
@@ -240,6 +245,8 @@ type symInput struct {
 	// ReachedDynamically: the files of the computed namespace lookups that may read
 	// this export (propReachedDynamicallyFrom).
 	ReachedDynamically []string
+	// BehindMacro: declared behind a macro (propBehindMacro).
+	BehindMacro bool
 }
 
 // Orphan is a single reported orphan symbol.
@@ -1045,7 +1052,7 @@ var pyFrameworkHookNames = map[string]bool{
 // either, so every other kind is low.
 func confidenceFor(sym symInput) string {
 	name, kind := sym.Name, sym.Kind
-	if sym.CompileTime || len(sym.ReachedDynamically) > 0 {
+	if sym.CompileTime || len(sym.ReachedDynamically) > 0 || sym.BehindMacro {
 		return confLow
 	}
 	// Operator overloads (Swift `func +`, `func <-`; Ruby `def +`) are invoked via
@@ -1424,6 +1431,9 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		}
 		if from := f.PropStrings(propReachedDynamicallyFrom); len(from) > 0 && len(si.ReachedDynamically) == 0 {
 			si.ReachedDynamically = from
+		}
+		if f.PropBool(propBehindMacro) {
+			si.BehindMacro = true
 		}
 		if g, ok := f.PropAny(propGenerated).(bool); ok && g {
 			si.Generated = true

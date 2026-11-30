@@ -24,6 +24,9 @@ std::vector<int> Widget::other(int a) { return 1; }
 		if r := f.PropString("receiver"); r != "" {
 			t.Errorf("%s has receiver %q", name, r)
 		}
+		if !f.PropBool(propBehindMacro) {
+			t.Errorf("%s is declared behind a macro", name)
+		}
 	}
 	if n := countByName(ff, "lib.lib::items"); n != 1 {
 		t.Errorf("%d facts for items, want its prototype and definition in 1", n)
@@ -31,8 +34,8 @@ std::vector<int> Widget::other(int a) { return 1; }
 	if !hasRelation(mustFact(t, ff, "lib.lib::items"), facts.RelCalls, "lib.lib::build") {
 		t.Error("items calls build")
 	}
-	if f := mustFact(t, ff, "lib.lib::Widget::other"); f.PropString("receiver") != "Widget" {
-		t.Errorf("other's receiver is %q, want Widget", f.PropString("receiver"))
+	if f := mustFact(t, ff, "lib.lib::Widget::other"); f.PropString("receiver") != "Widget" || f.PropBool(propBehindMacro) {
+		t.Errorf("other: %+v, want a plain member of Widget", f.Props)
 	}
 }
 

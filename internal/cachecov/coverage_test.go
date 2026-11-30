@@ -386,6 +386,7 @@ var versionCoverage = map[int][]string{
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes"},
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited"},
 	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited", "TestMacroBeforeReturnTypeIsNoScope", "TestMacroAfterTheNameIsNotTheName", "TestCallWithDependentTypeArgument"},
+	799: {"TestFlattenedFunctionKeepsTheTypesBesideIt", "TestLostTypes", "TestQualifiedBaseOutsideTheProject", "TestQualifiedBaseBindsToTheTypeItNames", "TestQualifiedBaseThroughUsingDeclaration", "TestQualifiedBaseMembersAreInherited", "TestMacroBeforeReturnTypeIsNoScope", "TestFunctionBehindMacroIsALowConfidenceOrphan", "TestMacroAfterTheNameIsNotTheName", "TestCallWithDependentTypeArgument"},
 	788: {"TestPythonImportsReachOnlyWhatAnotherProjectInstalls"},
 	790: {"TestDartSameNamedTypesKeepFileNames", "TestDartSameNamedPrivateTypesBindInTheirLibrary", "TestDartSameNamedTypeNamesAreStable", "TestDartSameNamedTypesFollowInFrameworkFacts", "TestDartMixinOnIsASupertype", "TestDartMixinOnDoesNotOverrideTheSuperclass", "TestDartMixinOnGivesNoFrameworkRole"},
 	787: {"TestPythonImportersOwnSourceRootWins"},

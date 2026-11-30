@@ -198,7 +198,8 @@ A macro before a return type can break the name instead: in
 `LIB_API std::vector<int> items(int a);` the grammar may read the macro as the type and
 the type as the scope of the name, with a `::` it supplies itself. A supplied `::`
 qualifies nothing, so the function keeps its own name and takes its return type from
-what was read as a scope.
+what was read as a scope. Such a function carries `behind_macro`, and an unreferenced
+one is a low-confidence orphan: what uses it is often a binding or a pointer table.
 
 A call statement with an argument that constructs a dependent type,
 `copy(a, typename Traits<T>::tag());`, parses as the declarator of a function. Inside a
