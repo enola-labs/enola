@@ -4429,7 +4429,11 @@ import (
 // v804: Dart: a member, static or named constructor of a type behind a conditional import,
 // and what is inherited through one, is each alternative's. A variable hides an SDK
 // function of its name.
-const cacheVersion = "v804"
+// v805: Python: an import inside a function binds its name there; elsewhere the name falls
+// back to it only when nothing else binds it and the functions agree. A from-import does
+// not bind its module's name, `import a.b` binds `a.b` as it is written in use, and a
+// relative import of a re-exported name is the definition.
+const cacheVersion = "v805"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

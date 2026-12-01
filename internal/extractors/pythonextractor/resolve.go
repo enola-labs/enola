@@ -193,6 +193,9 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				}
 				rel.Target = resolved
 			}
+			if rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames {
+				rel.Target = reexports.follow(rel.Target, symbols)
+			}
 			out = append(out, rel)
 		}
 		f.Relations = out
@@ -215,7 +218,11 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				continue
 			}
 			for j, c := range list {
-				if !isDottedCallTarget(c) || slices.Contains(written, c) {
+				if slices.Contains(written, c) {
+					continue
+				}
+				if !isDottedCallTarget(c) {
+					list[j] = reexports.follow(c, symbols)
 					continue
 				}
 				resolved, keep := resolve(c)
@@ -225,7 +232,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 					}
 					lib.note(list[j], true)
 				} else if resolved != "" {
-					list[j] = resolved
+					list[j] = reexports.follow(resolved, symbols)
 					if resolved == c && !symbols[resolved] {
 						lib.note(resolved, true) // see the relations loop
 					}
@@ -509,6 +516,30 @@ func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bo
 		return ""
 	}
 	return r.byDir[dir][symbol]
+}
+
+// follow takes a resolved target that names a member of a package directory
+// ("pkg/sub.helper", which is what a relative import of a re-exported name gives)
+// to the symbol the package re-exports, through any number of packages. A target
+// that is a symbol, or that leads to none, is returned unchanged.
+func (r reexportIndex) follow(target string, symbols map[string]bool) string {
+	for at, hops := target, 0; hops < 8; hops++ {
+		if symbols[at] {
+			return at
+		}
+		slash := strings.LastIndexByte(at, '/')
+		dot := strings.IndexByte(at[slash+1:], '.')
+		if slash < 0 || dot <= 0 {
+			return target
+		}
+		dot += slash + 1
+		mod := r.byDir[at[:dot]][firstSeg(at[dot+1:])]
+		if mod == "" || mod == at[:dot] {
+			return target
+		}
+		at = mod + at[dot:]
+	}
+	return target
 }
 
 // isInitFile reports whether a repo-relative path is a package __init__.py.

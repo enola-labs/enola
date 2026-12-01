@@ -302,11 +302,11 @@ func (w *pyWalker) callResultType(n *sitter.Node) string {
 			return ""
 		}
 		if ann, ok := w.funcReturns[name]; ok {
-			return resolveTypeNamePy(ann, w.module, w.importMap)
+			return resolveTypeNamePy(ann, w.module, w.typeNames())
 		}
 		// An imported function. A capitalized name is a class, whose call is a
 		// construction and typed as one (collectLocalTypes).
-		if target := w.importMap[name]; target != "" && !pyCapitalized(name) {
+		if target, _ := w.imported(name); target != "" && !pyCapitalized(name) {
 			return target + pyCallMark
 		}
 	}
