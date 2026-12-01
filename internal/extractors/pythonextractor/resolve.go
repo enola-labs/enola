@@ -165,6 +165,8 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		var lib pyLibraryCalls
 		out := f.Relations[:0]
 		for _, rel := range f.Relations {
+			var literal bool
+			rel.Target, literal = strings.CutSuffix(rel.Target, pyLiteralMark)
 			if target, written, ok := strings.Cut(rel.Target, pyConstructedMark); ok {
 				rel.Target = written
 				if isDottedCallTarget(target) {
@@ -211,7 +213,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				}
 				rel.Target = resolved
 			}
-			if rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames {
+			if !literal && (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) {
 				rel.Target = reexports.follow(rel.Target, symbols)
 			}
 			out = append(out, rel)

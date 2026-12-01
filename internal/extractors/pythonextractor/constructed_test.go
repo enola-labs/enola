@@ -242,3 +242,38 @@ func TestPyTestReferenceToAConstructedClass(t *testing.T) {
 		t.Errorf("test references %q, want only pkg/cart.Cart", targets)
 	}
 }
+
+// A path in a string is a reference where it leads to a symbol itself, and is not
+// followed through re-exports: a span named like one is no call.
+func TestPyLiteralPathIsNotFollowedThroughReexports(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":        "from pkg.api import improve\n",
+		"pkg/api/__init__.py":    "from .v1 import improve\n",
+		"pkg/api/v1/__init__.py": "from .run import improve\n",
+		"pkg/api/v1/run.py": `
+def improve():
+    pass
+
+def span():
+    start("pkg.api.improve")
+
+def direct():
+    start("pkg.api.v1.run.improve")
+
+def both():
+    start("pkg.api.v1.run.improve")
+    improve()
+`})
+	for fn, want := range map[string]bool{"run.span": false, "run.direct": true, "run.both": true} {
+		if got := pyCallsTo(pySym(t, ff, fn), "pkg/api/v1/run.improve"); got != want {
+			t.Errorf("%s calls improve = %v, want %v (%v)", fn, got, want, pySym(t, ff, fn).Relations)
+		}
+	}
+	for _, f := range ff {
+		for _, r := range f.Relations {
+			if strings.Contains(r.Target, pyLiteralMark) {
+				t.Errorf("%s keeps the mark in %q", f.Name, r.Target)
+			}
+		}
+	}
+}

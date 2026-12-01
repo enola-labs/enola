@@ -2011,8 +2011,13 @@ func (w *pyWalker) stringRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	if !dottedPathRe.MatchString(s) {
 		return facts.Relation{}, false
 	}
-	return facts.Relation{Kind: facts.RelCalls, Target: s}, true
+	return facts.Relation{Kind: facts.RelCalls, Target: s + pyLiteralMark}, true
 }
+
+// pyLiteralMark ends, in a target not yet resolved, a path written in a string. A span
+// or event name looks like one ("pkg.api.improve"), so resolveCallTargets binds it
+// where the path itself leads and does not follow what packages re-export.
+const pyLiteralMark = "\x01"
 
 // Literal reflection is a reference when its receiver resolves through imports
 // or type information. Computed attribute names and shadowed builtins are skipped.

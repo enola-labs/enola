@@ -1198,7 +1198,7 @@ TWO = "airflow.models"
 	// The dotted 4-segment string inside register() is a reference edge on the owner.
 	fn := byName(result)["cli_config.register"]
 	calls := relsByKind(fn, facts.RelCalls)
-	want := "airflow.cli.commands.asset_command.asset_list"
+	want := "airflow.cli.commands.asset_command.asset_list" + pyLiteralMark
 	found := false
 	for _, c := range calls {
 		if c == want {
@@ -1211,7 +1211,7 @@ TWO = "airflow.models"
 	// The plain message and the 2-segment string must not produce edges anywhere.
 	for _, f := range result {
 		for _, r := range f.Relations {
-			if r.Target == "just a plain message" || r.Target == "airflow.models" {
+			if target := strings.TrimSuffix(r.Target, pyLiteralMark); target == "just a plain message" || target == "airflow.models" {
 				t.Errorf("unexpected edge from non-qualifying string: %q", r.Target)
 			}
 		}
