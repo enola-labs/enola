@@ -846,18 +846,9 @@ func writeNodesByDepth(sb *strings.Builder, nodes []facts.TraversalNode) {
 // writeTargetDeclarations says, for a target several symbols declare, that the
 // dependents below are those of all of them.
 func writeTargetDeclarations(sb *strings.Builder, decls []facts.Declaration) {
-	if len(decls) < 2 {
-		return
+	if note := impact.SharedNameNote(decls); note != "" {
+		fmt.Fprintf(sb, "_%s_\n\n", note)
 	}
-	var locs []string
-	for _, d := range decls {
-		loc := fmt.Sprintf("%s:%d", d.File, d.Line)
-		if d.SymbolKind != "" {
-			loc = d.SymbolKind + " " + loc
-		}
-		locs = append(locs, loc)
-	}
-	fmt.Fprintf(sb, "_%d declarations share this name (%s); the graph holds them as one node, so the dependents below are those of all of them._\n\n", len(decls), strings.Join(locs, ", "))
 }
 
 func renderImpactCompact(resp impactResponse) string {
