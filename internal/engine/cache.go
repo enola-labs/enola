@@ -4408,7 +4408,28 @@ import (
 // class written with a scope binds to the type that scope names, or to none. A macro
 // before a return type does not make a function a method of that type, and a call with
 // an argument that constructs a dependent type is a call.
-const cacheVersion = "v799"
+// v800: TS/JS: what the top level of a Svelte script calls, constructs and hands on is the
+// component's, and the script has its file reference. A tool's config file marks what it
+// exports for the tool (tool_config), which is an entry point for dead code. Laravel's
+// Vite plugin aliases @ to resources/js.
+// v801: Ruby: a constant is looked up through the scopes it is written in, then the
+// ancestors of the innermost one, then the top level, and every relation carries the name
+// it is declared under.
+// v802: C#: a static receiver and a created type in a body, a field initializer, a container
+// registration or top-level statements are looked up where they are written, as type
+// positions are, and one the site does not see is left as written; a property or local
+// hides the type of its name; enum values are read. Relative and implicit usings, global
+// aliases and extern aliases are read, and a conditional namespace part and a directive
+// after a byte order mark.
+// v803: Kotlin: a supertype, a declared type and a return type are the type written, not
+// its type argument; a nested supertype is found in the type its path starts with, a
+// typealias is followed, a function type is no supertype. Java and Kotlin: a class named
+// in spring.factories, a Spring .imports file or a whole string literal is used; Kotlin
+// classes in META-INF/services are.
+// v804: Dart: a member, static or named constructor of a type behind a conditional import,
+// and what is inherited through one, is each alternative's. A variable hides an SDK
+// function of its name.
+const cacheVersion = "v804"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

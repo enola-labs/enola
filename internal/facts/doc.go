@@ -179,6 +179,12 @@ func CopyDoc(dst *Fact, src Fact) {
 // model rather than in either.
 const PropFrameworkRoot = "root"
 
+// PropToolConfig names the tool that loads a symbol's file by the file's name and
+// takes the symbol as its configuration: the default export of vite.config.ts. No
+// code names it, and it is no way into the program, so it is not a framework root:
+// it is kept out of the entry points and the flows.
+const PropToolConfig = "tool_config"
+
 // Props of a Metal function. They are written by the C/C++ extractor and read by the
 // swift-metal binder.
 const (

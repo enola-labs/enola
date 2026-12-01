@@ -50,7 +50,11 @@ func activeBranches(src []byte) []byte {
 	rawQuotes := 0
 	lineStart := true
 
-	for i := 0; i < len(src); {
+	i := 0
+	if bytes.HasPrefix(src, utf8BOM) {
+		i = len(utf8BOM) // a directive may be the file's first character
+	}
+	for i < len(src) {
 		c := src[i]
 		if c == '\n' {
 			lineStart = true
@@ -253,4 +257,39 @@ func stripLineComment(b []byte) []byte {
 // compiler is certain to skip.
 func isFalse(cond string) bool {
 	return cond == "false" || cond == "(false)"
+}
+
+// utf8BOM is the byte order mark Visual Studio writes.
+var utf8BOM = []byte("\xef\xbb\xbf")
+
+// inactiveScopes returns the namespaces a file opens, and those it declares its types in,
+// only in branches activeBranches blanks: those of another build configuration.
+func inactiveScopes(src, kept []byte) (usings, namespaces []string) {
+	if len(src) == 0 || &src[0] == &kept[0] {
+		return nil, nil
+	}
+	for at := 0; at < len(src); {
+		end := bytes.IndexByte(src[at:], '\n')
+		if end < 0 {
+			end = len(src)
+		} else {
+			end += at
+		}
+		line := bytes.TrimSpace(src[at:end])
+		if len(line) > 0 && len(bytes.TrimSpace(kept[at:end])) == 0 {
+			if name, ok := bytes.CutPrefix(line, []byte("using ")); ok {
+				name = bytes.TrimPrefix(bytes.TrimSpace(name), []byte("static "))
+				if name, ok = bytes.CutSuffix(name, []byte(";")); ok && isIdentifierPath(string(bytes.TrimSpace(name))) {
+					usings = append(usings, string(bytes.TrimSpace(name)))
+				}
+			} else if name, ok := bytes.CutPrefix(line, []byte("namespace ")); ok {
+				name = bytes.TrimSpace(bytes.TrimRight(name, "{; \t"))
+				if isIdentifierPath(string(name)) {
+					namespaces = append(namespaces, string(name))
+				}
+			}
+		}
+		at = end + 1
+	}
+	return usings, namespaces
 }

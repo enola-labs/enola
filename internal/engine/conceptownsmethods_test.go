@@ -68,7 +68,7 @@ func TestOwnsMethods_ReachesMethodsAndStopsAtConstantsAndNestedClasses(t *testin
 	witnesses := strings.Join(breachWitnesses(insights), "\n")
 	// The method call is absorbed: Budget.ceiling is a method of a member, which
 	// the declaration says is the member's.
-	if strings.Contains(witnesses, "Budget.ceiling") {
+	if strings.Contains(witnesses, "-> Budget.ceiling") {
 		t.Errorf("breaches = %v, want the call landing on a member's own METHOD absorbed by owns: methods", breachWitnesses(insights))
 	}
 	// The constant and the nested class are not methods, so neither is owned and

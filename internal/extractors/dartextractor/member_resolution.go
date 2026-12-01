@@ -115,6 +115,9 @@ type dartMemberResolver struct {
 	bundledHosts          map[string]bool
 	importedValueCache    map[dartImportedFunctionKey][]dartDeclaredValue
 	exportedValueCache    map[dartTypeKey][]dartDeclaredValue
+	// alternative is 0, or one more than the alternative of each conditional import
+	// whose types this resolver reads (alternativeResolvers).
+	alternative int
 }
 
 func newDartMemberResolver(all []facts.Fact) *dartMemberResolver {
@@ -352,7 +355,7 @@ func (r *dartMemberResolver) lookupType(name, file string) *facts.Fact {
 	host := r.libraryFile(file)
 	if prefix, short, ok := strings.Cut(name, "."); ok {
 		if r.importPrefix(prefix, file) {
-			return uniqueDartFact(r.importedTypes(prefix, short, host))
+			return r.oneImportedType(prefix, short, host)
 		}
 		// Canonical owners emitted for this/implicit calls are usable only inside
 		// their own library. A directory name does not create a Dart namespace.
@@ -367,7 +370,20 @@ func (r *dartMemberResolver) lookupType(name, file string) *facts.Fact {
 	if local := r.libraryTypes(name, host); len(local) > 0 {
 		return uniqueDartFact(local)
 	}
-	return uniqueDartFact(r.importedTypes("", name, host))
+	return r.oneImportedType("", name, host)
+}
+
+// oneImportedType is the single declaration the library host imports as name, under
+// prefix where there is one, or the alternative this resolver reads where one
+// conditional import gives several.
+func (r *dartMemberResolver) oneImportedType(prefix, name, host string) *facts.Fact {
+	candidates := r.importedTypes(prefix, name, host)
+	if r.alternative > 0 {
+		if types := r.alternativesOf(candidates, r.exportedTypeFacts, prefix, name, host); len(types) > 0 {
+			return types[min(r.alternative, len(types))-1]
+		}
+	}
+	return uniqueDartFact(candidates)
 }
 
 // libraryTypes is the declarations of name in the library host's own files.
@@ -679,7 +695,15 @@ func (r *dartMemberResolver) call(target string, from *facts.Fact, implicit, ins
 		}
 		return target
 	}
+	// A variable the library declares hides every import, and one an import gives hides
+	// an SDK function: what it holds is not known.
+	if len(r.globalValues[dartGlobalValueKey{r.libraryFile(from.File), target}]) > 0 {
+		return target
+	}
 	if f := uniqueDartFact(r.importedFunctions("", target, from.File)); f != nil {
+		if r.sdkHosts[r.libraryFile(f.File)] && len(r.importedValues("", target, from.File)) > 0 {
+			return target
+		}
 		return f.Name
 	}
 
@@ -760,6 +784,51 @@ func (r *dartMemberResolver) importedFunctions(prefix, name, file string) []*fac
 // ambiguity stays unbound.
 func (r *dartMemberResolver) conditionalAlternatives(prefix, name, file string) []*facts.Fact {
 	return r.alternativesOf(r.importedFunctions(prefix, name, file), r.exportedFunctionFacts, prefix, name, file)
+}
+
+// alternativeResolvers are the resolvers that read a type behind a conditional import as
+// one of its alternatives, one resolver per alternative of the longest such import, or
+// nil where nothing is imported conditionally. A shorter import's last alternative
+// stands for those it does not have.
+func (r *dartMemberResolver) alternativeResolvers() []*dartMemberResolver {
+	most := 0
+	for _, deps := range r.imports {
+		for _, dep := range deps {
+			if dep.PropBool("conditional_import") {
+				most = max(most, len(r.importTargets(dep)))
+			}
+		}
+	}
+	if most < 2 {
+		return nil
+	}
+	out := make([]*dartMemberResolver, most)
+	for i := range out {
+		alt := *r
+		alt.alternative = i + 1
+		// What was looked up through a type holds for one alternative only.
+		alt.typeCache = map[dartTypeKey]*facts.Fact{}
+		alt.memberCache = map[dartMemberKey]dartMemberResult{}
+		alt.extensionCache = map[dartTypeKey]*facts.Fact{}
+		alt.applicableExtensions = map[dartExtensionReceiver][]*facts.Fact{}
+		alt.valueTypeCache = map[dartValueCacheKey]dartValueType{}
+		out[i] = &alt
+	}
+	return out
+}
+
+// inEachAlternative is the declaration lookup finds in each alternative, in order, or
+// nil when it finds none in one of them.
+func inEachAlternative(alts []*dartMemberResolver, lookup func(alt *dartMemberResolver, i int) string) []*facts.Fact {
+	var out []*facts.Fact
+	for i, alt := range alts {
+		f := alt.members[lookup(alt, i)].fact
+		if f == nil {
+			return nil
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // conditionalTypes is conditionalAlternatives for a type the file spells, whose lookup

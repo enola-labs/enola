@@ -277,7 +277,9 @@ var stdlibRoots = map[string]bool{
 // declaring type could live in any namespace the file opened. The walker
 // therefore emits bare simple names and this pass binds them against a
 // project-wide index, preferring a declaration in the reference's own namespace
-// and otherwise requiring the simple name to be unique.
+// and otherwise requiring the simple name to be unique. The references C# bodies and
+// signatures make come here bound (bindTypeNames, settledPrefix), but for those whose
+// visibility is not known.
 //
 // An ambiguous name resolves to NOTHING and is left as written. That is the
 // conservative half of the design and it is deliberate: on a corpus this size
@@ -408,6 +410,11 @@ func resolveCSharpTargets(allFacts []facts.Fact) {
 			classifyUsing(f, nsDir, nsAmbig, typeDir)
 			continue
 		}
+		if f.Kind == facts.KindFileRef {
+			for j, r := range f.Relations {
+				f.Relations[j].Target = unmarked(r.Target)
+			}
+		}
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
@@ -419,6 +426,11 @@ func resolveCSharpTargets(allFacts []facts.Fact) {
 		var typeRefs []string
 		for j := range f.Relations {
 			r := f.Relations[j]
+			if strings.HasPrefix(r.Target, settledPrefix) {
+				r.Target = unmarked(r.Target) // bindTypeNames
+				kept = append(kept, r)
+				continue
+			}
 			switch r.Kind {
 			case facts.RelImplements, facts.RelInstantiates, facts.RelInjects:
 				if canon, ok := resolve(r.Target, fromNS); ok {

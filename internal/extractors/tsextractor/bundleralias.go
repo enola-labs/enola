@@ -64,8 +64,11 @@ var (
 	nuxtConfigNames = []string{"nuxt.config.ts", "nuxt.config.js", "nuxt.config.mjs"}
 	mixConfigNames  = []string{"webpack.mix.js", "webpack.mix.cjs"}
 
-	nuxtSrcDirRe      = regexp.MustCompile(`(?m)^\s*srcDir:\s*['"]([^'"]+)['"]`)
-	nuxtCompat4Re     = regexp.MustCompile(`compatibilityVersion:\s*4`)
+	nuxtSrcDirRe  = regexp.MustCompile(`(?m)^\s*srcDir:\s*['"]([^'"]+)['"]`)
+	nuxtCompat4Re = regexp.MustCompile(`compatibilityVersion:\s*4`)
+	// laravelViteRe is a Vite config importing Laravel's plugin, which aliases @ to
+	// resources/js when the config does not.
+	laravelViteRe     = regexp.MustCompile(`(?m)^import\s[^'"]*\bfrom\s*['"]laravel-vite-plugin['"]`)
 	jsRegexGroupRefRe = regexp.MustCompile(`\$(\d)`)
 )
 
@@ -100,6 +103,9 @@ func bundlerAliasesAtDir(repoPath, dir string) map[string]tsAlias {
 	}
 	for _, name := range viteConfigNames {
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
+			if laravelViteRe.Match(src) {
+				addStringAlias(out, "@", tsAlias{replacement: joinRel(rel, "resources/js"), via: aliasViaVite})
+			}
 			readConfigAliases(out, src, dir, rel, aliasViaVite, false)
 			break
 		}

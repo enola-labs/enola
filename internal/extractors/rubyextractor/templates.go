@@ -27,6 +27,7 @@ func refsFromRuby(src []byte, relFile, kind string) []facts.Fact {
 	seen := make(map[string]bool)
 	var rels []facts.Relation
 	add := func(target string) {
+		target = stripLeadingColons(target)
 		if target == "" || seen[target] {
 			return
 		}

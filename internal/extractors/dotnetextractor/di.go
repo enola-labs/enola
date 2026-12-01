@@ -16,11 +16,7 @@ package dotnetextractor
 // right layer — the registration is a real reference that was simply not being
 // read, not a false positive to be explained away afterwards.
 
-import (
-	sitter "github.com/enola-labs/enola/internal/treesitter"
-
-	"github.com/enola-labs/enola/internal/facts"
-)
+import sitter "github.com/enola-labs/enola/internal/treesitter"
 
 // diRegistrars are the container methods whose TYPE ARGUMENTS name a service and
 // its implementation.
@@ -70,8 +66,6 @@ func (w *astWalker) noteDIRegistration(node *sitter.Node) {
 		return
 	}
 	for i := uint(0); i < targs.NamedChildCount(); i++ {
-		if t := w.targetForType(targs.NamedChild(i)); t != "" {
-			w.addEdge(facts.RelInstantiates, t)
-		}
+		w.addCreated(targs.NamedChild(i), false)
 	}
 }

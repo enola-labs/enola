@@ -16,8 +16,8 @@ import (
 //
 //   - A call on self is a method of the caller's class, or of the ancestor that
 //     declares it.
-//   - A constant is looked up from the caller's namespace outward, so `Report` inside
-//     `Admin::ReportsController` is `Admin::Report` when that is declared.
+//   - A constant is looked up from the scopes it is written in outward, so `Report`
+//     inside `module Admin` is `Admin::Report` when that is declared (constants.go).
 //   - A method a class inherits is declared on the ancestor.
 //
 // A call this cannot settle keeps the name the walker gave it. The one exception is a
@@ -26,19 +26,27 @@ import (
 
 // resolveRubyCalls rewrites the calls of every method to the method they reach, where
 // one declared method fits.
-func resolveRubyCalls(allFacts []facts.Fact) {
+func resolveRubyCalls(allFacts []facts.Fact, consts *constTable) {
 	ix := buildHandlerIndex(allFacts)
+	ix.consts = consts
 	for i := range allFacts {
 		f := &allFacts[i]
-		if f.Kind != facts.KindSymbol {
+		if f.Kind != facts.KindSymbol && f.Kind != facts.KindFileRef {
 			continue
 		}
+		if f.PropString("language") != "ruby" || len(f.Relations) == 0 {
+			continue
+		}
+		at := consts.scopeOf(f)
+		f.DelProp(propSingletonBody)
 		// The walker gives a class method the function kind.
 		if k := f.PropString("symbol_kind"); k != facts.SymbolMethod && k != facts.SymbolFunc {
+			consts.bindRelations(f, at)
 			continue
 		}
 		owner, sep := methodOwner(f.Name)
 		if owner == "" {
+			consts.bindRelations(f, at)
 			continue
 		}
 		seen := map[string]bool{}
@@ -47,7 +55,7 @@ func resolveRubyCalls(allFacts []facts.Fact) {
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelCalls {
 				var class string
-				r.Target, class = ix.resolveCall(r.Target, owner, sep)
+				r.Target, class = ix.resolveCall(r.Target, owner, sep, at)
 				if class != "" && !slices.Contains(named, class) {
 					named = append(named, class)
 				}
@@ -55,6 +63,12 @@ func resolveRubyCalls(allFacts []facts.Fact) {
 					continue
 				}
 				seen[r.Target] = true
+			}
+			if r.Kind == facts.RelInstantiates {
+				r.Target = consts.bindCall(r.Target, at)
+				if slices.Contains(out, r) {
+					continue
+				}
 			}
 			out = append(out, r)
 		}
@@ -65,6 +79,10 @@ func resolveRubyCalls(allFacts []facts.Fact) {
 	}
 	resolveTypedCalls(allFacts, ix)
 }
+
+// propSingletonBody marks a method of a `class << self` body. It does not leave the
+// extractor.
+const propSingletonBody = "rb_singleton_body"
 
 // propNamedReceivers lists, on a method, the classes it calls a singleton method
 // on that an ancestor declares: `User::Action::SuspendAll.call` resolved to
@@ -89,7 +107,7 @@ func methodOwner(name string) (owner, sep string) {
 // resolveCall returns the declared method a call target reaches from a method of
 // owner, or the target as the walker wrote it. When a singleton method on a named
 // class resolves to an ancestor's, it also returns the class.
-func (ix *handlerIndex) resolveCall(target, owner, sep string) (resolved, named string) {
+func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef) (resolved, named string) {
 	switch {
 	case strings.HasPrefix(target, "#"):
 		// `new(...).call` inside the class: an instance method of the class itself.
@@ -101,8 +119,8 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string) (resolved, named 
 	case strings.Contains(target, "#"):
 		// `Const.new.call`: an instance method of the class the constant names.
 		recv, method, _ := strings.Cut(target, "#")
-		if class := ix.lexical(recv, owner); class != "" {
-			if m := ix.member(class, "#", method); m != "" {
+		if class := ix.consts.bind(recv, at); class != "" {
+			if m := ix.instanceMethod(class, method, at); m != "" {
 				return m, ""
 			}
 		}
@@ -125,12 +143,15 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string) (resolved, named 
 	// `Const.method`: the constant from the caller's namespace outward, then the
 	// singleton method on it or an ancestor.
 	dot := strings.LastIndexByte(target, '.')
-	if dot <= 0 || !startsUpper(target) {
+	if dot <= 0 {
+		return ix.consts.bindCall(target, at), ""
+	}
+	if !startsUpper(stripLeadingColons(target)) {
 		return target, ""
 	}
-	class := ix.lexical(target[:dot], owner)
+	class := ix.consts.bind(target[:dot], at)
 	if class == "" {
-		return target, ""
+		return ix.consts.bindCall(target, at), ""
 	}
 	if m := ix.member(class, ".", target[dot+1:]); m != "" {
 		if declaring, _ := methodOwner(m); declaring != class {
@@ -138,7 +159,43 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string) (resolved, named 
 		}
 		return m, ""
 	}
-	return target, ""
+	return constFullName(class) + target[dot:], ""
+}
+
+// instanceMethod returns the instance method name of an object of class: the class's
+// own or an ancestor's, or else the one a module of the same path declares in a
+// namespace the caller is written in. `module Pro; module Mailer; def alert` is mixed
+// into ::Mailer by code that computes its name, and a module is never the class an
+// object was made from.
+func (ix *handlerIndex) instanceMethod(class, name string, at scopeRef) string {
+	if m := ix.member(class, "#", name); m != "" {
+		return m
+	}
+	path := constFullName(class)
+	for i := at.at; i >= 0; i = at.scopes[i].parent {
+		mixin := at.scopes[i].name + "::" + path
+		if ix.consts.modules[mixin] && ix.declared[mixin+"#"+name] {
+			return mixin + "#" + name
+		}
+	}
+	return ""
+}
+
+// bindRelations binds the constants a class body or a file's top level names.
+func (t *constTable) bindRelations(f *facts.Fact, at scopeRef) {
+	seen := map[facts.Relation]bool{}
+	out := f.Relations[:0]
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelCalls || r.Kind == facts.RelInstantiates {
+			r.Target = t.bindCall(r.Target, at)
+			if seen[r] {
+				continue
+			}
+			seen[r] = true
+		}
+		out = append(out, r)
+	}
+	f.Relations = out
 }
 
 // isBareMethodName reports whether a call target is a method name with no receiver:

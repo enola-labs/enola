@@ -164,6 +164,8 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	resolveOperatorUses(allFacts) // operators.go
 	resolveCapitalCalls(allFacts)
 	resolveValueRefs(allFacts)
+	// Classes named by their fully qualified name (namedclasses.go).
+	allFacts = append(allFacts, resolveNamedClasses(repoPath, files, packageDirs, allFacts)...)
 
 	// Ktor modules EngineMain loads by name from application.conf or .yaml.
 	allFacts = append(allFacts, extractKtorModuleRefs(repoPath, kotlinFiles, packageDirs, allFacts)...)

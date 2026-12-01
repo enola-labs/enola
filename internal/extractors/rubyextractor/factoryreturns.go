@@ -197,7 +197,7 @@ func (w *rubyWalker) callToken(n *sitter.Node) string {
 	}
 	switch kindOf(recv) {
 	case "constant", "scope_resolution":
-		class := stripLeadingColons(rubyText(recv, w.src))
+		class := rubyText(recv, w.src)
 		if name == "new" {
 			return class
 		}
@@ -424,11 +424,11 @@ func resolveTypedCalls(allFacts []facts.Fact, ix *handlerIndex) {
 			if class == "" {
 				continue
 			}
-			fn := ix.member(class, "#", typed[at+1:])
+			fn := ix.instanceMethod(class, typed[at+1:], ix.consts.scopeOf(f))
 			if fn == "" {
 				continue
 			}
-			if own := class + "#" + typed[at+1:]; fn != own {
+			if own := class + "#" + typed[at+1:]; fn != own && fn == ix.member(class, "#", typed[at+1:]) {
 				// Inherited: keep the class it was called on (PropInheritedCalls).
 				f.AddInheritedCalls(own)
 			}
@@ -473,11 +473,7 @@ func (r typeResolver) typeOf(tok, owner, sep string, depth int) string {
 			if t, seen := r.ivars[class][tok]; seen {
 				return r.typeOf(t, class, "#", depth+1)
 			}
-			super, ok := r.ix.superclass[class]
-			if !ok {
-				return ""
-			}
-			next := r.ix.lexical(super, class)
+			next := r.ix.parentClass(class)
 			if next == "" || next == class {
 				return ""
 			}
@@ -510,7 +506,7 @@ func (r typeResolver) typeOf(tok, owner, sep string, depth int) string {
 			}
 			fn = r.ix.member(class, "#", name)
 		default:
-			class := r.ix.lexical(recv, owner)
+			class := r.ix.constant(recv, owner)
 			if class == "" {
 				return ""
 			}
@@ -521,7 +517,7 @@ func (r typeResolver) typeOf(tok, owner, sep string, depth int) string {
 		}
 		return r.returnOf(fn, depth+1)
 	}
-	return r.ix.lexical(tok, owner)
+	return r.ix.constant(tok, owner)
 }
 
 // returnOf returns the class of what method fn returns, or "". A reader returns its
@@ -535,7 +531,12 @@ func (r typeResolver) returnOf(fn string, depth int) string {
 		return r.typeOf("@"+fn[strings.LastIndexByte(fn, '#')+1:], owner, "#", depth)
 	}
 	if d := r.declared[fn]; d != "" {
-		if class := r.typeOf(d, owner, sep, depth); class != "" {
+		if class := r.typeOf(d, owner, sep, depth); class != "" && !rubyBuiltinConsts[constFullName(class)] {
+			return class
+		}
+		// A tag names a type to its reader, who does not stop at the first scope
+		// declaring the first segment.
+		if class := r.ix.lexical(d, owner); class != "" && !rubyBuiltinConsts[class] {
 			return class
 		}
 	}

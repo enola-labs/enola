@@ -37,6 +37,8 @@ const (
 	// propSuperCandidates lists, for a type, the canonical name each of its
 	// supertypes would have if this repository declares it.
 	propSuperCandidates = "super_candidates"
+	// propAliasOf holds, on a typealias, the canonical name of the type it stands for.
+	propAliasOf = "alias_of"
 	// propCapitalCalls lists the canonical names a function's capitalized bare
 	// calls would have if this repository declares them (resolveCapitalCalls).
 	propCapitalCalls = "capital_calls"
@@ -365,12 +367,18 @@ func (w *astWalker) noteInvokedValue(name string) {
 	}
 }
 
-// superCandidates returns the canonical names a type's supertypes would have.
-func (w *astWalker) superCandidates(supertypes []string) []string {
+// superCandidates returns the canonical names a type's supertypes would have. A path
+// is rooted where its first segment resolves: `Holder.Listener` is nested in Holder. A
+// path that starts with a package is left alone, as no name of this file says which
+// directory declares it.
+func (w *astWalker) superCandidates(supertypes [][]string) []string {
 	var out []string
-	for _, st := range supertypes {
-		if c := w.typeCandidate(st); c != "" {
-			out = append(out, c)
+	for _, segs := range supertypes {
+		if len(segs) > 1 && !isCapitalized(segs[0]) {
+			continue
+		}
+		if c := w.typeCandidate(segs[0]); c != "" {
+			out = append(out, strings.Join(append([]string{c}, segs[1:]...), "."))
 		}
 	}
 	return out
@@ -391,6 +399,15 @@ func resolveTypedCalls(all []facts.Fact) {
 			exists[all[i].Name] = true
 		}
 	}
+	aliases := make(map[string]string)
+	for i := range all {
+		if t, ok := all[i].PropAny(propAliasOf).(string); ok {
+			all[i].DelProp(propAliasOf)
+			if exists[t] {
+				aliases[all[i].Name] = t
+			}
+		}
+	}
 	supers := make(map[string][]string)
 	for i := range all {
 		f := &all[i]
@@ -400,14 +417,19 @@ func resolveTypedCalls(all []facts.Fact) {
 		}
 		f.DelProp(propSuperCandidates)
 		for _, c := range cands {
+			simple := c[strings.LastIndexByte(c, '.')+1:]
+			// A supertype written by a typealias is the type the alias stands for.
+			for hops := 0; aliases[c] != "" && hops < 8; hops++ {
+				c = aliases[c]
+			}
 			if !exists[c] || c == f.Name {
 				continue
 			}
 			supers[f.Name] = append(supers[f.Name], c)
-			simple := c[strings.LastIndexByte(c, '.')+1:]
 			for j := range f.Relations {
 				if r := &f.Relations[j]; r.Kind == facts.RelImplements && r.Target == simple {
 					r.Target = c
+					break
 				}
 			}
 		}
@@ -611,6 +633,9 @@ func resolveSplitPackages(all []facts.Fact, siblings map[string][]string) {
 			for k := range cands {
 				cands[k] = split(cands[k])
 			}
+		}
+		if t, ok := f.PropAny(propAliasOf).(string); ok {
+			f.SetProp(propAliasOf, split(t))
 		}
 		// A supertype written by its simple name, in the same package but another
 		// module (an interface in a public module, its implementation in another), is

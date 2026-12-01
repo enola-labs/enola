@@ -1,7 +1,6 @@
 package dotnetextractor
 
 import (
-	"sort"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -11,19 +10,7 @@ import (
 // pipeline, so the test asserts on what a snapshot would hold.
 func diEdges(t *testing.T, files map[string]string, symbol string) []string {
 	t.Helper()
-	var all []facts.Fact
-	paths := make([]string, 0, len(files))
-	for p := range files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	for _, p := range paths {
-		ff, _ := extractFileASTFull([]byte(files[p]), p)
-		all = append(all, ff...)
-	}
-	all = mergePartialTypes(all)
-	resolveCSharpTargets(all)
-	for _, f := range all {
+	for _, f := range extractRepo(t, files) {
 		if f.Name == symbol {
 			return relTargets(f, facts.RelInstantiates)
 		}
@@ -36,6 +23,8 @@ func diEdges(t *testing.T, files map[string]string, symbol string) []string {
 func TestDI_RegistrationReferencesImplementation(t *testing.T) {
 	got := diEdges(t, map[string]string{
 		"src/App/Extensions.cs": `
+using Acme.Data;
+using Acme.Domain;
 namespace Acme.App;
 public static class Extensions
 {

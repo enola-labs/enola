@@ -776,7 +776,10 @@ Java can resolve a bare type reference from the file's own imports, because a Ja
 `import` names a type. A C# `using` opens a **namespace**, so the file's directives say
 which namespaces are in scope and nothing about which one declares `StringBuilder`.
 
-Bare names are therefore bound against a project-wide index, in this order:
+A type written in C# (a type position, the receiver of a static call or reference, a created
+type) is looked up where it is written: see *How a name is bound*. What is left, a base type,
+an injected parameter, the declared type of a receiver, and the names other .NET languages
+write, is bound against a project-wide index, in this order:
 
 1. a declaration in the reference's **own namespace** — C#'s own rule, not a tie-break;
 2. a **unique** simple name anywhere in the repository;
@@ -1029,10 +1032,8 @@ traversal and read by the dead-code question, and is not counted as coupling.
 A constructor's `: base(...)` and `: this(...)` arguments are part of the constructor: what
 they call, create and name are its edges, and they count for its complexity. The arguments
 a primary constructor passes to its base are the type's. A parameter's default value is
-read by the member that declares the parameter. A static member or a created type written
-there, or in an attribute on one of these, is looked up as described below; in a body it is
-bound by simple name (see *Resolution*). `[assembly: TypeForwardedTo(typeof(T))]` is a use of
-`T` by the file.
+read by the member that declares the parameter, and an enum member's value by the enum.
+`[assembly: TypeForwardedTo(typeof(T))]` is a use of `T` by the file.
 
 Type arguments, array elements, nullables, tuple elements and pointers are followed inward.
 The created type of `new T()` stays an `instantiates` edge and a base type an `implements`
@@ -1050,12 +1051,16 @@ repository-wide fallback by short name:
 
 1. a type nested in an enclosing type, or in a base class of one;
 2. the enclosing namespaces, innermost first, then the global namespace;
-3. the namespaces the file opens with `using`, and the project's global ones
-   (`global using` in any of its files, `<Using Include>` in the project file).
+3. the namespaces and types a namespace of the file opens with its own `using`
+   (`namespace Acme.Billing; using static Limits;`, completed from where it is written);
+4. a global alias (`global using X = ...`, `<Using Include Alias>`);
+5. the namespaces the file opens with `using`, and the project's global ones
+   (`global using` in any of its files, `<Using Include>` in the project file, and those
+   `ImplicitUsings` opens for the project's SDK).
 
 A `using X = ...` alias is substituted, `global::` starts at the global namespace, and the
 number of type arguments is part of the name: `SseItem<string>` is not a static class
-`SseItem`. Two namespaces that both match bind only if a single one is in a project the
+`SseItem`. An extern alias is read as the namespace it qualifies. Two namespaces that both match bind only if a single one is in a project the
 file's project references. Each half of a partial type is read through its own file's
 usings. A Razor component that writes no `@namespace` is in its project's root namespace
 plus the directories below it.
@@ -1084,6 +1089,28 @@ Not read: a project reference that is only a property (`$(CoreLibProject)`), an 
 ignored directory (`build/` by default), wildcards other than `dir/*.cs` and `dir/**/*.cs`,
 `InternalsVisibleTo` (a referenced project's internal types count as visible), a
 `@namespace` in `_Imports.razor`, and extension blocks' own type parameters.
+
+### Static receivers and created types
+
+`Helper.Run()`, `Helper.Limit` and `new Helper()`, in a body, a field initializer or top-level
+statements, look `Helper` up the same way, as do a container registration's type arguments.
+
+- A name the site does not see is a library's, whatever the repository calls one of its types,
+  and the reference is left as written: `calls Helper.Run`, `instantiates Helper`. That is what
+  the dead-code question reads the member's name from.
+- A member that is a type is bound to it: `Interop.Kernel32` is the nested type, whichever file
+  of the partial `Interop` declares it.
+- A local, field or property hides the type of its name, in whichever file of a partial type or
+  base class it is declared: after `IOrders Orders { get; }`, `Orders.Count` is `IOrders.Count`.
+  A member named for its own type (`Color Color`) is read as the type.
+
+The lookup can only rule a type out when it knows what the site sees. These are bound by simple
+name, as in *Resolution*, when the name would be found under one of them: an internal type whose
+project the site's project does not reference, as far as the references can be read; a file no
+project is known to compile; a `using` in a conditional branch that is not read, and a namespace
+declared in one; the global usings of the other projects that link the file; a file whose
+namespace did not parse; and a name several projects declare with nothing to choose between
+them.
 
 ## Dead code, and why the bare edge matters
 

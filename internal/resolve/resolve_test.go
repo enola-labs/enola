@@ -3,6 +3,7 @@ package resolve
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -247,5 +248,50 @@ func TestNodeName_SameNamedMethodsResolveAsAFamily(t *testing.T) {
 	)
 	if _, res, _ := (Resolver{Store: split}).NodeName("GetUserStatistics"); res != nil && len(res.Family) > 0 {
 		t.Errorf("the same method in two repositories is not one family: %v", res.Family)
+	}
+}
+
+// A repository root lying inside another is the one a path beneath it belongs to,
+// whichever way the map of roots is walked.
+func TestNormalizeToRelative_InnermostRootOwnsThePath(t *testing.T) {
+	r := Resolver{
+		RepoPaths: map[string]string{"estate": "/work/estate", "shop": "/work/estate/shop", "web": "/work/estate/web"},
+		Store: storeWith(
+			facts.Fact{Kind: facts.KindSymbol, Name: "a.A", Repo: "estate", File: "estate/a.go"},
+			facts.Fact{Kind: facts.KindSymbol, Name: "b.B", Repo: "shop", File: "shop/b.go"},
+			facts.Fact{Kind: facts.KindSymbol, Name: "c.C", Repo: "web", File: "web/c.ts"},
+		),
+	}
+	for range 50 {
+		for in, want := range map[string]string{
+			"/work/estate/shop/b.go": "shop/b.go",
+			"/work/estate/a.go":      "estate/a.go",
+		} {
+			if got := r.NormalizeToRelative(in); got != want {
+				t.Fatalf("NormalizeToRelative(%q) = %q, want %q", in, got, want)
+			}
+		}
+	}
+}
+
+// A prefix held by several repositories expands in label order: a target's seeds, and
+// so the nodes a cap admits, follow the order of the files.
+func TestExpandFilePrefix_LabelOrder(t *testing.T) {
+	r := Resolver{RepoPaths: map[string]string{}}
+	var ff []facts.Fact
+	want := []string{"api/lib", "jobs/lib", "shop/lib", "web/lib"}
+	for _, p := range want {
+		label := strings.TrimSuffix(p, "/lib")
+		r.RepoPaths[label] = "/work/" + label
+		ff = append(ff, facts.Fact{Kind: facts.KindSymbol, Name: label + ".F", Repo: label, File: p + "/f.go"})
+	}
+	r.Store = storeWith(ff...)
+	for range 50 {
+		if got := r.ExpandFilePrefix("lib"); !slices.Equal(got, want) {
+			t.Fatalf("ExpandFilePrefix = %v, want %v", got, want)
+		}
+		if got := r.RepoLabels(); !slices.IsSorted(got) {
+			t.Fatalf("RepoLabels = %v, not sorted", got)
+		}
 	}
 }

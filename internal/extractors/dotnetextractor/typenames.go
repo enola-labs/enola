@@ -103,10 +103,33 @@ func (w *astWalker) noteSignature(node *sitter.Node) {
 	w.noteTypeParameterAttributes(node)
 }
 
-// scopedPrefix marks the receiver of a calls edge, or the target of an instantiates edge,
-// that bindTypeNames looks up where it is written, as it does the types a declaration
-// names. A body's are bound by simple name (resolveCSharpTargets).
-const scopedPrefix = "\x00"
+// The receiver of a static reference, and the type a `new` creates, carry one of these
+// until they are bound. bindTypeNames looks the first two up where they are written, as it
+// does the types a declaration names.
+const (
+	// scopedPrefix marks one a signature makes, dropped when it names no type the
+	// repository declares.
+	scopedPrefix = "\x00"
+	// bodyPrefix marks one a body makes, left as written then: the dead-code detector
+	// reads its last part.
+	bodyPrefix = "\x01"
+	// settledPrefix marks one that is bound, or left as written, for good.
+	settledPrefix = "\x02"
+)
+
+// spelled is a name the walker wrote as the source has it, without the arity.
+func spelled(target string) string {
+	target = strings.TrimPrefix(target, globalPrefix)
+	i := strings.IndexByte(target, '`')
+	if i < 0 {
+		return target
+	}
+	j := i + 1
+	for j < len(target) && (target[j] >= '0' && target[j] <= '9' || target[j] == '-') {
+		j++
+	}
+	return target[:i] + target[j:]
+}
 
 // enterSignature has the references walked next looked up where they are written. The
 // caller restores w.signature to what it returns.

@@ -588,6 +588,13 @@ leading to it. It exists to say which part of the factory a line is in. It has a
 beyond its module, so the calls in it stay the factory's and the factory's own `body_hash` covers
 it. It is `framework_registered`, since whatever receives the object invokes it.
 
+### tool_config
+
+`tool_config` (TypeScript and JavaScript) names the tool that loads the symbol's file by the
+file's name and takes the symbol as its configuration: the default export of `vite.config.ts`
+carries `vite`. Nothing in the code names it, so dead-code analysis leaves it out. It is not a
+`root`: a build's configuration is no way into the program, and no flow starts there.
+
 ### inner_hash
 
 `inner_hash` is the version of a symbol's code after its signature: the lines `decl_hash`

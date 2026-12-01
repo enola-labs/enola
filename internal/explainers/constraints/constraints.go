@@ -2461,9 +2461,8 @@ func carrierFor(f facts.Fact, c component) bool {
 // WRITTEN and looked up by a member's RESOLVED fact name, so a module-scoped
 // `Base` and a top-level `Base` are one key, and a class inheriting the first
 // is named as a subclass of the second. Both are the same fact about the
-// property — `superclass` is source text — and no reading of it can be
-// transitive or namespace-aware without a resolution pass the extractor did not
-// make. The advisory says so rather than claiming a bound it does not have.
+// property — `superclass` is source text, also where the implements relation
+// beside it carries the resolved name. The advisory says so rather than claiming a bound it does not have.
 func oneLevelSuperclassAdvisories(store *facts.Store, names []string, components map[string]component, members map[string]map[string]bool, unasked, unevaluable map[string]bool) []facts.Insight {
 	var selecting []string
 	for _, name := range names {

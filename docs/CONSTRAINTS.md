@@ -329,8 +329,8 @@ production Rails+Ember monolith (153,252 facts, 2026-08-13):
   module-scoped `Base` and a top-level `Base` are one key, and
   `Widgets::Card < Base` is named as a subclass of a member it does not
   inherit from. Both are the same fact about `superclass` — it is source
-  text, and no reading of it is transitive or namespace-aware without a
-  resolution pass the extractor did not make.
+  text, also where the `implements` relation beside it carries the
+  resolved name.
 - **`ancestor:` is the transitive spelling, and it is a separate key.**
   A component declaring `ancestor: ApplicationRecord` holds every class
   from which a chain of *resolved* `implements` edges reaches that name:

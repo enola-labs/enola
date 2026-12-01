@@ -535,22 +535,39 @@ func (e *TSExtractor) extractSvelteSFC(kinds *tsutil.KindTable, rawSrc []byte, r
 	var result []facts.Fact
 	blocks := extractSvelteScriptBlocks(rawSrc)
 
+	dir := factpath.Dir(relFile)
+	componentName := fileSymbolName(relFile)
+	factName := dir + "." + componentName
+
+	// The instance script sees what the module script binds, so that one is read first.
+	read := make([]svelteScript, len(blocks))
+	var outer svelteBindings
+	for _, module := range []bool{true, false} {
+		for i, block := range blocks {
+			if block.IsModule == module {
+				read[i] = e.extractSvelteScriptBlock(kinds, block, relFile, factName, isSvelteKit, aliases, files, outer)
+				if module {
+					outer = read[i].bindings
+				}
+			}
+		}
+	}
 	imported := map[string]string{}
-	for _, block := range blocks {
-		blockFacts, internal := e.extractSvelteScriptBlock(kinds, block, relFile, isSvelteKit, aliases, files)
-		result = append(result, blockFacts...)
-		for local, target := range internal {
+	var fileRefs []facts.Fact
+	var setup []facts.Relation
+	for _, script := range read {
+		result = append(result, script.facts...)
+		fileRefs = append(fileRefs, script.fileRefs...)
+		setup = append(setup, script.setup...)
+		for local, target := range script.components {
 			imported[local] = target
 		}
 	}
 
 	if ref := extractSvelteMarkupRefs(rawSrc, relFile); ref != nil {
-		result = append(result, *ref)
+		fileRefs = append(fileRefs, *ref)
 	}
-
-	dir := factpath.Dir(relFile)
-	componentName := fileSymbolName(relFile)
-	factName := dir + "." + componentName
+	result = append(result, svelteFileRef(relFile, fileRefs)...)
 	fw := "svelte"
 	if isSvelteKit {
 		fw = "sveltekit"
@@ -584,15 +601,18 @@ func (e *TSExtractor) extractSvelteSFC(kinds *tsutil.KindTable, rawSrc []byte, r
 
 	// A component tag in the markup renders the component the script imported
 	// under that name. Hang the reference off this component, as the Vue template
-	// pass does.
-	if targets := svelteComponentTagRefs(rawSrc, imported, factName); len(targets) > 0 {
+	// pass does, after what the script's own top level refers to.
+	for _, target := range svelteComponentTagRefs(rawSrc, imported, factName) {
+		setup = append(setup, facts.Relation{Kind: facts.RelCalls, Target: target})
+	}
+	if setup = withoutOwnState(setup, result); len(setup) > 0 {
 		for i := range result {
 			if result[i].Kind != facts.KindSymbol || result[i].Name != factName {
 				continue
 			}
-			for _, target := range targets {
-				if !result[i].HasRelation(facts.RelCalls, target) {
-					result[i].Relations = append(result[i].Relations, facts.Relation{Kind: facts.RelCalls, Target: target})
+			for _, r := range setup {
+				if !result[i].HasRelation(r.Kind, r.Target) {
+					result[i].Relations = append(result[i].Relations, r)
 				}
 			}
 			break
@@ -608,10 +628,21 @@ func (e *TSExtractor) extractSvelteSFC(kinds *tsutil.KindTable, rawSrc []byte, r
 	return result
 }
 
-// extractSvelteScriptBlock also returns the block's imports of this repository's
-// modules, local name to the symbol the imported file declares, for the markup's
-// component tags.
-func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *svelteScriptBlock, relFile string, isSvelteKit bool, aliases map[string]tsAlias, files *tsFileIndex) ([]facts.Fact, map[string]string) {
+// svelteScript is what one script block holds.
+type svelteScript struct {
+	facts    []facts.Fact
+	fileRefs []facts.Fact
+	// setup is what the block's top level refers to (svelteScriptRefs).
+	setup []facts.Relation
+	// components are the imports of this repository's modules, local name to the
+	// symbol the imported file declares, for the markup's component tags.
+	components map[string]string
+	bindings   svelteBindings
+}
+
+// extractSvelteScriptBlock reads a script block. self is the component's symbol, and
+// outer what the module script binds around an instance script.
+func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *svelteScriptBlock, relFile, self string, isSvelteKit bool, aliases map[string]tsAlias, files *tsFileIndex, outer svelteBindings) svelteScript {
 	isTSX := block.Lang == "tsx"
 	lang := typescript.LanguageTypescript()
 	if isTSX {
@@ -621,7 +652,7 @@ func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *s
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(sitter.NewLanguage(lang)); err != nil {
-		return nil, nil
+		return svelteScript{}
 	}
 
 	tree := parser.Parse(block.Content, nil)
@@ -636,6 +667,8 @@ func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *s
 	importMap, internalImports := buildImportBindings(kinds, root, block.Content, relFile, aliases, files)
 	values := moduleValues(kinds, root, block.Content, factpath.Dir(relFile), importMap, internalImports)
 	roots := memberCallRoots(kinds, root, block.Content, factpath.Dir(relFile), internalImports)
+	bindings := svelteBindings{importMap: importMap, internal: internalImports, values: values, memberRoots: roots}
+	bindings.under(outer)
 	ctx := &extractCtx{
 		src:         block.Content,
 		relFile:     relFile,
@@ -647,6 +680,7 @@ func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *s
 		bound:       newLocalNames(kinds, root, block.Content, relFile, aliases, files, roots, values),
 		files:       files,
 		imports:     buildEmberImportBindings(kinds, root, block.Content, relFile, aliases, files),
+		knownFiles:  files.knownFiles(),
 	}
 	decls := e.extractDeclarations(kinds, root, ctx)
 
@@ -674,5 +708,12 @@ func (e *TSExtractor) extractSvelteScriptBlock(kinds *tsutil.KindTable, block *s
 		}
 	}
 
-	return result, componentImports
+	ctx.taken = svelteTakenNames(kinds, root, block.Content)
+	return svelteScript{
+		facts:      result,
+		fileRefs:   e.collectTSFileRefs(kinds, root, ctx, aliases, facts.KindFileRef),
+		setup:      svelteScriptRefs(kinds, root, ctx, self),
+		components: componentImports,
+		bindings:   bindings,
+	}
 }

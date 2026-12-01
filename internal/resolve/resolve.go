@@ -620,16 +620,25 @@ func (r Resolver) normalizeToRelative(p string) string {
 		return p
 	}
 
-	// Try multi-repo paths first (populated in append mode).
-	for label, absRoot := range r.RepoPaths {
-		rel, err := filepath.Rel(absRoot, p)
-		if err == nil && !strings.HasPrefix(rel, "..") {
-			if !r.filesCarryLabel(label) {
-				return filepath.ToSlash(rel)
-			}
-			// Prefix with repo label so it matches the prefixed fact files.
-			return filepath.ToSlash(filepath.Join(label, rel))
+	// Try multi-repo paths first (populated in append mode). A root may lie inside
+	// another, and the path is the innermost one's.
+	var label, inRepo string
+	found := false
+	for _, l := range r.repoLabels() {
+		if found && len(r.RepoPaths[l]) <= len(r.RepoPaths[label]) {
+			continue
 		}
+		rel, err := filepath.Rel(r.RepoPaths[l], p)
+		if err == nil && !strings.HasPrefix(rel, "..") {
+			label, inRepo, found = l, rel, true
+		}
+	}
+	if found {
+		if !r.filesCarryLabel(label) {
+			return filepath.ToSlash(inRepo)
+		}
+		// Prefix with repo label so it matches the prefixed fact files.
+		return filepath.ToSlash(filepath.Join(label, inRepo))
 	}
 
 	// Fall back to the single-snapshot repo path.
@@ -654,7 +663,7 @@ func (r Resolver) filesCarryLabel(label string) bool {
 	return r.Store == nil || !r.Store.HasFileOutside(label, facts.KindSymbol, label+"/")
 }
 
-// repoLabels returns the known repo labels from multi-repo mode, or nil.
+// repoLabels returns the known repo labels from multi-repo mode, sorted, or nil.
 func (r Resolver) repoLabels() []string {
 	rp := r.RepoPaths
 	if len(rp) == 0 {
@@ -664,14 +673,15 @@ func (r Resolver) repoLabels() []string {
 	for l := range rp {
 		labels = append(labels, l)
 	}
+	slices.Sort(labels)
 	return labels
 }
 
 // expandFilePrefix expands a relative file prefix for multi-repo mode.
 // When repoPaths are configured and the prefix doesn't already start with a
 // known repo label, it returns all "{label}/{prefix}" variants that have
-// matches in the store. If only one repo matches, it returns that single
-// expanded prefix. If multiple repos match, it returns all variants.
+// matches in the store, in label order. If only one repo matches, it returns that
+// single expanded prefix. If multiple repos match, it returns all variants.
 // In single-repo mode or when the prefix already has a repo label, it returns
 // the input unchanged.
 func (r Resolver) expandFilePrefix(prefix string) []string {
@@ -694,7 +704,7 @@ func (r Resolver) expandFilePrefix(prefix string) []string {
 	// Try prefixing with each repo label and check for matches.
 	store := r.Store
 	var expanded []string
-	for label := range repoPaths {
+	for _, label := range r.repoLabels() {
 		candidate := label + "/" + prefix
 		// Quick check: does the store have any facts with this file prefix?
 		_, total := store.QueryAdvanced(facts.QueryOpts{FilePrefix: candidate, Limit: 1})

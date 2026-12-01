@@ -245,6 +245,8 @@ type symInput struct {
 	// ReachedDynamically: the files of the computed namespace lookups that may read
 	// this export (propReachedDynamicallyFrom).
 	ReachedDynamically []string
+	// ToolConfig: what a tool's config file exports for the tool (facts.PropToolConfig).
+	ToolConfig bool
 	// BehindMacro: declared behind a macro (propBehindMacro).
 	BehindMacro bool
 }
@@ -638,6 +640,13 @@ func isRubyImplicitHook(file, bareName string) bool {
 	return strings.HasSuffix(file, ".rb") && (rubyImplicitHooks[bareName] || rubyFrameworkHooks[bareName])
 }
 
+// insideRubyType reports whether name is typ, one of its members, or declared in a type
+// nested in it.
+func insideRubyType(name, typ string) bool {
+	rest, ok := strings.CutPrefix(name, typ)
+	return ok && (rest == "" || rest[0] == '#' || rest[0] == '.' || strings.HasPrefix(rest, "::"))
+}
+
 // phpMagicMethods are the methods PHP itself calls.
 var phpMagicMethods = map[string]bool{
 	"__construct": true, "__destruct": true, "__call": true, "__callStatic": true,
@@ -933,6 +942,11 @@ func isExcluded(sym symInput, opts options) bool {
 		// hooks, Modal remote functions) are invoked by the framework on a matching
 		// event, never by a static call — the same case as the CLI commands above.
 		if sym.FrameworkReg {
+			return true
+		}
+		// A tool loads its config file by name and takes the default export (Vite,
+		// ESLint, Next.js); no code of the repository names it.
+		if sym.ToolConfig {
 			return true
 		}
 	}
@@ -1354,7 +1368,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 				// Fold the constant receiver of a "Foo.bar" call in as a use of Foo,
 				// so a class referenced only via a call (e.g. Ruby PostCreator.create)
 				// is not mis-reported as an unreferenced orphan.
-				for _, recv := range constReceiverRefs(r.Target) {
+				recvs := constReceiverRefs(r.Target)
+				// A Ruby type reading its own constant (`Shop::Cart::LIMIT`) uses itself, not
+				// every type of its last name.
+				if len(recvs) > 1 && f.PropString(propLanguage) == "ruby" && !strings.Contains(r.Target, ".") &&
+					insideRubyType(f.Name, recvs[0]) {
+					recvs = recvs[:1]
+				}
+				for _, recv := range recvs {
 					// A member calling a sibling through its own type is internal use,
 					// the rule foldMemberUseIntoOwner applies. Recorded, the type's
 					// full name would count as referenced by its own method, since
@@ -1431,6 +1452,9 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		}
 		if from := f.PropStrings(propReachedDynamicallyFrom); len(from) > 0 && len(si.ReachedDynamically) == 0 {
 			si.ReachedDynamically = from
+		}
+		if f.PropString(facts.PropToolConfig) != "" {
+			si.ToolConfig = true
 		}
 		if f.PropBool(propBehindMacro) {
 			si.BehindMacro = true

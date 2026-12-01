@@ -80,9 +80,14 @@ its extension (`lib/api/native.dart.Verifier`).
 A use binds in its own library first, then to what the library's imports reach through
 their exports, as Dart does; a private name is visible in its own library alone. Where the name
 comes through a conditional import or export, every alternative that declares it is used:
-the class extends, builds or takes each `Verifier` the build may select. A name that one
-alternative declares and another does not, or that two plain imports both supply, is not
-read as alternatives.
+the class extends, builds or takes each `Verifier` the build may select, and a member, a
+static or a named constructor called on it, or inherited through it, is the one each of
+them has. A name that one alternative declares and another does not, or that two plain
+imports both supply, is not read as alternatives, nor is a member one of the types lacks.
+
+A top-level variable the library declares hides an imported function of its name, and one
+an import supplies hides a function of the SDK, so `print('x')` beside an imported variable
+`print` is not a call of `dart:core`.
 
 ## Imports map onto exactly three classes
 

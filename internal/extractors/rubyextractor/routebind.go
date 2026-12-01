@@ -134,8 +134,11 @@ func drawReceiver(call *sitter.Node, src []byte) string {
 type handlerIndex struct {
 	// declared holds every Ruby symbol name.
 	declared map[string]bool
-	// superclass maps a class to its superclass as written, which may be relative to
-	// the class's own namespace.
+	// consts resolves constants by the scopes they are written in. Without it they
+	// are looked up by the segments of the name around them.
+	consts *constTable
+	// superclass maps a class to its superclass, by its full name where the
+	// repository declares it.
 	superclass map[string]string
 	// folded maps a lower-cased class name to the class declared under it, and to ""
 	// when two classes differ only in casing.
@@ -160,6 +163,12 @@ func buildHandlerIndex(allFacts []facts.Fact) *handlerIndex {
 		}
 		if super, _ := f.PropAny("superclass").(string); super != "" {
 			if _, seen := ix.superclass[f.Name]; !seen {
+				// The relation carries the name the superclass is declared under.
+				for _, r := range f.Relations {
+					if r.Kind == facts.RelImplements {
+						super = r.Target
+					}
+				}
 				ix.superclass[f.Name] = super
 			}
 		}
@@ -198,17 +207,35 @@ func (ix *handlerIndex) member(class, sep, name string) string {
 		if ix.declared[class+sep+name] {
 			return class + sep + name
 		}
-		super, ok := ix.superclass[class]
-		if !ok {
-			return ""
-		}
-		next := ix.lexical(super, class)
+		next := ix.parentClass(class)
 		if next == "" || next == class {
 			return ""
 		}
 		class = next
 	}
 	return ""
+}
+
+// parentClass returns the class a class inherits from, or "".
+func (ix *handlerIndex) parentClass(class string) string {
+	super := ix.superclass[class]
+	if super == "" || ix.declared[super] {
+		return super // bindSupertypes has named it
+	}
+	if ix.consts != nil {
+		return ""
+	}
+	return ix.lexical(super, class)
+}
+
+// constant resolves a constant written in the body of a class or module.
+func (ix *handlerIndex) constant(ref, from string) string {
+	if ix.consts != nil {
+		if at, ok := ix.consts.bodies[from]; ok {
+			return ix.consts.bind(ref, at)
+		}
+	}
+	return ix.lexical(ref, from)
 }
 
 // lexical resolves a constant written inside from's body the way Ruby looks it up:

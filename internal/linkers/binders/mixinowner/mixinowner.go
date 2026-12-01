@@ -59,7 +59,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 		if includer == "" || module == "" {
 			continue
 		}
-		module = resolveLexically(includer, module, modules)
+		module = resolveMixin(dep, includer, module, modules)
 		if module == "" {
 			unresolved++
 			continue
@@ -151,6 +151,18 @@ func memberOwner(name string) string {
 		return name[:dot]
 	}
 	return ""
+}
+
+// resolveMixin prefers the module the relation names, which the extractor resolved
+// from the scopes the include is written in. A fact carrying only the written name
+// is looked up by the segments of the includer's.
+func resolveMixin(dep facts.Fact, includer, written string, modules map[string]bool) string {
+	for _, r := range dep.Relations {
+		if r.Kind == facts.RelImplements && modules[r.Target] {
+			return r.Target
+		}
+	}
+	return resolveLexically(includer, written, modules)
 }
 
 func resolveLexically(includer, module string, modules map[string]bool) string {

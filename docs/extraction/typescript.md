@@ -123,6 +123,44 @@ for its side effects, is not.
 `module.exports = widget` is not read: a module that exports nothing as ES modules do
 keeps the import's local name.
 
+## Laravel's Vite alias
+
+An `@/` import with no alias in the Vite config is `resources/js` where the config uses
+`laravel-vite-plugin`, which is the plugin's default; an alias the config declares wins.
+
+## Svelte scripts
+
+The top level of a component's `<script>` runs as part of the component, so what it calls,
+constructs or hands on is the component's. The same holds for `<script module>`, whose
+imports the instance script sees too.
+
+```svelte
+<script>
+  import { der, load, Box, api, rows, tick, locale } from '$lib/util';
+  let total = $derived(der());         // calls        src/lib.der
+  $effect(() => { load(); });          // calls        src/lib.load
+  const box = new Box();               // instantiates src/lib.Box
+  api.get();                           // calls        src/lib.api.get
+  setInterval(tick, 1000);             // names        src/lib.tick
+  let lang = $locale;                  // names        src/lib.locale, the store
+</script>
+```
+
+A function, a class or an object of functions the script declares is a symbol with its own
+calls, which the component does not repeat. A rune (`$state`, `$derived`) is the compiler's
+and names nothing, and a name a function binds is not the import of that name. The script's
+other references, such as a type it imports, are on the file's `file_ref`, with the names
+the markup uses.
+
+## Tool configuration files
+
+A tool that finds its config file by name (`vite.config.ts`, `eslint.config.mjs`,
+`next.config.js`, `.prettierrc.js`, `.storybook/main.ts`) takes the file's default export,
+or what `module.exports` is assigned, and no code names it. That symbol carries
+`tool_config` with the tool's name, and dead-code analysis leaves it out as an entry point.
+Only the names the tools document as their defaults count: `vite.lib.config.ts`, passed
+with `--config`, is an ordinary module, and so is any other export of a config file.
+
 ## Routes — NestJS controller prefixes
 
 ```ts
