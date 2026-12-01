@@ -228,3 +228,32 @@ class Job:
 		t.Errorf("run = %v, want a call to pkg/store.Store.put", pySym(t, ff, "Job.run").Relations)
 	}
 }
+
+// An annotation writes the module out as a call does, and a parameter of the same name
+// as its first segment does not hide it.
+func TestPyAnnotationNamesAModuleInFull(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":      "from pkg.core.cart import Cart\n",
+		"pkg/core/__init__.py": "",
+		"pkg/core/cart.py":     "class Cart:\n    pass\n",
+		"app/__init__.py":      "",
+		"app/use.py": `
+import pkg.core.cart
+from pkg import Cart
+
+def plain(c: pkg.core.cart.Cart):
+    pass
+
+def quoted(c: "pkg.core.cart.Cart"):
+    pass
+
+def hidden(pkg: pkg.core.cart.Cart):
+    pass
+`})
+	for _, fn := range []string{"use.plain", "use.quoted", "use.hidden"} {
+		got := relsByKind(pySym(t, ff, fn), facts.RelNames)
+		if len(got) != 1 || got[0] != "pkg/core/cart.Cart" {
+			t.Errorf("%s names %v, want the class", fn, got)
+		}
+	}
+}

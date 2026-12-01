@@ -2826,6 +2826,12 @@ func (w *pyWalker) importedModulePath(obj string) string {
 	if dot < 0 || !isPyDottedName(obj) || w.localBound[firstSeg(obj)] {
 		return ""
 	}
+	return w.fullModulePath(obj)
+}
+
+// fullModulePath is importedModulePath without asking whether a local hides the first
+// segment.
+func (w *pyWalker) fullModulePath(obj string) string {
 	head := firstSeg(obj)
 	for cut := len(obj); strings.IndexByte(obj[:cut], '.') >= 0; cut = strings.LastIndexByte(obj[:cut], '.') {
 		if t := w.importMap[obj[:cut]]; t != "" {
@@ -3891,6 +3897,9 @@ func (w *pyWalker) annotationDotted(dotted string) string {
 	head, rest, ok := strings.Cut(dotted, ".")
 	if !ok || rest == "" {
 		return ""
+	}
+	if t := w.fullModulePath(dotted); t != "" {
+		return t
 	}
 	if t, ok := w.imported(head); ok && t != "" {
 		return t + "." + rest
