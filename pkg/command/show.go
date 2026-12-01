@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -31,7 +32,10 @@ func (r *Runner) Show(args []string) {
 			"Usage: "+r.name()+" show [flags] [<revision>] [repo_path|config_path]\n\n"+
 				"Show what one recorded revision did to the architecture.\n\n"+
 				"A revision is a snapshot id or its prefix, a git commit, HEAD~N, @<seq>, a ref\n"+
-				"name, or `latest` (the default).\n\nFlags:\n")
+				"name, or `latest` (the default).\n\n"+
+				"With two arguments the last is the repository. A single argument that is both\n"+
+				"a recorded revision and a path is the revision: write the path as ./docs, or\n"+
+				"add the repository (docs .) to say it is the revision.\n\nFlags:\n")
 		fs.PrintDefaults()
 		r.writeHelpFooter(fs.Output(), args, "show")
 	}
@@ -39,7 +43,10 @@ func (r *Runner) Show(args []string) {
 		os.Exit(2)
 	}
 
-	rev, repoArg := splitRevAndRepo(fs.Args())
+	rev, repoArg, err := splitRevAndRepo(fs.Args(), r.recordedHere)
+	if err != nil {
+		r.showFatal("%v", err)
+	}
 	entries, root := r.historyFor(repoArg)
 
 	target, err := history.Resolve(entries, rev)
@@ -89,7 +96,8 @@ func (r *Runner) Diff(args []string) {
 			"Usage: "+r.name()+" diff [flags] <revA>..<revB> [repo_path|config_path]\n\n"+
 				"Show the architecture delta between two recorded revisions.\n\n"+
 				"Each side is a snapshot id or its prefix, a git commit, HEAD~N, @<seq>, a ref\n"+
-				"name, or `latest`. An omitted side means the oldest (left) or newest (right).\n\n"+
+				"name, or `latest`. An omitted side means the oldest (left) or newest (right).\n"+
+				"With two arguments the last is the repository.\n\n"+
 				"With a shared store (--store, or history.shared_dir) both sides resolve over\n"+
 				"the union of the local history and the store, and the header names where\n"+
 				"each side came from.\n\n"+
@@ -101,7 +109,10 @@ func (r *Runner) Diff(args []string) {
 		os.Exit(2)
 	}
 
-	spec, repoArg := splitRevAndRepo(fs.Args())
+	spec, repoArg, err := splitRangeAndRepo(fs.Args())
+	if err != nil {
+		r.diffFatal("%v", err)
+	}
 	if spec == "" {
 		r.diffFatal("needs a revision range, e.g. `%s diff HEAD~5..HEAD`", r.name())
 	}
@@ -228,20 +239,78 @@ func parentOf(entries []history.Entry, e history.Entry) *history.Entry {
 	return nil
 }
 
-// splitRevAndRepo separates an optional revision selector from an optional repo/config
-// path. A bare argument naming a directory or an existing file is the target; otherwise it
-// is the revision.
-func splitRevAndRepo(args []string) (rev, repo string) {
-	for _, a := range args {
-		if isDirectory(a) || fileExists(a) {
-			repo = a
-			continue
+// splitRevAndRepo separates the positionals of `show` into a revision selector and a
+// repository or config path, either of which may be absent.
+//
+// With two, the last is the repository, whatever else is on disk: a folder that shares
+// its name with the revision must not turn the question into one about the latest. The
+// other order is read only when the last names no path and the first does.
+//
+// With one, an existing path is the repository unless recorded reports a revision of
+// that name; a name written as a path (`./docs`) is always one.
+func splitRevAndRepo(args []string, recorded func(string) bool) (rev, repo string, err error) {
+	switch len(args) {
+	case 0:
+		return "", "", nil
+	case 1:
+		a := args[0]
+		switch {
+		case writtenAsPath(a):
+			if !pathExists(a) {
+				return "", "", fmt.Errorf("no such directory or config file: %s", a)
+			}
+			return "", a, nil
+		case pathExists(a) && !recorded(a):
+			return "", a, nil
 		}
-		if rev == "" {
-			rev = a
-		}
+		return a, "", nil
+	case 2:
+		return splitPair(args[0], args[1])
 	}
-	return rev, repo
+	return "", "", fmt.Errorf("takes a revision and a repository, got %d arguments: %s", len(args), strings.Join(args, " "))
+}
+
+// splitRangeAndRepo is splitRevAndRepo for `diff`, whose revision argument is a range.
+// `..` is both a range (oldest to newest) and a directory, and is read as the range.
+func splitRangeAndRepo(args []string) (spec, repo string, err error) {
+	if len(args) == 1 {
+		a := args[0]
+		if pathExists(a) && a != ".." && (writtenAsPath(a) || !strings.Contains(a, "..")) {
+			return "", a, nil
+		}
+		return a, "", nil
+	}
+	return splitRevAndRepo(args, func(string) bool { return false })
+}
+
+func splitPair(first, last string) (rev, repo string, err error) {
+	switch {
+	case pathExists(last):
+		return first, last, nil
+	case pathExists(first) && !writtenAsPath(last):
+		return last, first, nil
+	}
+	return "", "", fmt.Errorf("no such directory or config file: %s", last)
+}
+
+func pathExists(a string) bool { return isDirectory(a) || fileExists(a) }
+
+// writtenAsPath reports a name that can only be meant as a path.
+func writtenAsPath(a string) bool {
+	return a == "." || a == ".." || filepath.IsAbs(a) ||
+		strings.HasPrefix(a, "./") || strings.HasPrefix(a, "../") ||
+		strings.HasPrefix(a, `.\`) || strings.HasPrefix(a, `..\`)
+}
+
+// recordedHere reports whether the history of the working directory resolves rev.
+func (r *Runner) recordedHere(rev string) bool {
+	_, root, _ := r.historyRootOf("show", "")
+	entries, err := history.ReadRecorded(root)
+	if err != nil {
+		return false
+	}
+	_, err = history.Resolve(history.SortedByTime(entries), rev)
+	return err == nil
 }
 
 // emitInitial reports what the first recorded revision held, rather than pretending its

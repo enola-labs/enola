@@ -1,5 +1,42 @@
 $ enola diff .. .
-exit: 2
+exit: 0
 --- stdout
+# 35e84b2..c424dc3 · <TIME> → <TIME>
+
+# Architecture diff
+
+_Baseline <TIME> → current <TIME>._
+
+## Regressions introduced (1)
+
+### 1. Dead code candidate: function example.com/gosample/pkg/b.UsesGamma
+- explainer: dead-code · confidence: 0.80
+- function "example.com/gosample/pkg/b.UsesGamma" is unreferenced — nothing in the snapshot graph references it (high confidence). References are matched by short name and biased conservative, so verify against dynamic/reflective dispatch and consumers outside the snapshot before removing.
+- evidence (2):
+    - example.com/gosample/pkg/b.UsesGamma pkg/b/gamma.go — function · unreferenced · pkg/b/gamma.go:6
+    - example.com/gosample/pkg/b.UsesGamma — exported — may be used outside this snapshot; verify before removal
+- suggested actions:
+    - Confirm no dynamic/reflective or out-of-snapshot callers, then remove the symbol
+
+## Structural changes
+
+- dependency: +1 / -0
+- module: +1 / -0
+- symbol: +2 / -0
+- edges: +4 / -0
+
+## New coupling — edges added (4)
+
+- example.com/gosample/pkg/b -> example.com/gosample/pkg/c --imports--> example.com/gosample/pkg/c
+- example.com/gosample/pkg/b.UsesGamma --calls--> example.com/gosample/pkg/c.Gamma
+- example.com/gosample/pkg/b.UsesGamma --declares--> example.com/gosample/pkg/b
+- example.com/gosample/pkg/c.Gamma --declares--> example.com/gosample/pkg/c
+
+## Facts added (4)
+
+- dependency example.com/gosample/pkg/b -> example.com/gosample/pkg/c (pkg/b/gamma.go:3)
+- module example.com/gosample/pkg/c (pkg/c:0)
+- symbol example.com/gosample/pkg/b.UsesGamma (pkg/b/gamma.go:6)
+- symbol example.com/gosample/pkg/c.Gamma (pkg/c/c.go:4)
+
 --- stderr
-enola diff: needs a revision range, e.g. `enola diff HEAD~5..HEAD`

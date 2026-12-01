@@ -40,6 +40,8 @@ diverge downward at a branch and converge downward at a merge.
 | `enola gc` | what is stored, and what can go? |
 
 A revision is a snapshot id or its prefix, a git commit, `HEAD~3`, `@7`, a ref name, or `latest`.
+A repository may follow it (`enola show docs .`): with two arguments the last is the repository.
+Alone, a name that is both a recorded revision and a path is the revision, and `./docs` is the path.
 
 Agents reach the same two questions through `architecture_history` and `architecture_blame`.
 

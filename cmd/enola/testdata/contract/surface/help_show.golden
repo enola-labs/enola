@@ -9,6 +9,10 @@ Show what one recorded revision did to the architecture.
 A revision is a snapshot id or its prefix, a git commit, HEAD~N, @<seq>, a ref
 name, or `latest` (the default).
 
+With two arguments the last is the repository. A single argument that is both
+a recorded revision and a path is the revision: write the path as ./docs, or
+add the repository (docs .) to say it is the revision.
+
 Flags:
   -focus string
     	narrow the delta to entries referencing this module, file or symbol
