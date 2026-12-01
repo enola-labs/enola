@@ -2175,11 +2175,10 @@ def handler():
 			}
 		}
 	}
-	// requires_access is the inner call and resolves through the import map; Depends
-	// is the outer call in the collection and stays a bare name (pre-existing, not
-	// affected by the value-reference pass). Both must still be present — the point
+	// requires_access is the inner call and Depends the outer call in the collection;
+	// both resolve through the import map. Both must still be present — the point
 	// is that adding value refs did not displace the nested-call walk.
-	for _, want := range []string{"Depends", "pkg.deps.requires_access"} {
+	for _, want := range []string{"pkg.deps.Depends" + pyConstructedMark + "Depends", "pkg.deps.requires_access"} {
 		found := false
 		for _, tg := range targets {
 			if tg == want {

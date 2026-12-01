@@ -740,7 +740,7 @@ func (w *pyWalker) walkTopLevelCalls(node *sitter.Node) {
 			break
 		}
 		for _, ident := range collectRefValueIdents(right) {
-			w.emitFileRefCall(ident)
+			w.emitFileRef(ident, false)
 		}
 	case "string":
 		if rel, ok := w.stringRefRelation(node); ok {
@@ -757,9 +757,14 @@ func (w *pyWalker) walkTopLevelCalls(node *sitter.Node) {
 // emitFileRefCall resolves a module-level callee node and records a file-scope
 // reference. Mirrors emitCallEdge but without an owner, self/cls handling, or
 // complexity metrics (none apply at module scope). KindFileRef carries only
-// RelCalls, so capitalized constructors are folded in as calls too — short-name
-// matching downstream still marks the class used.
+// RelCalls, so capitalized constructors are folded in as calls too.
 func (w *pyWalker) emitFileRefCall(fn *sitter.Node) {
+	w.emitFileRef(fn, true)
+}
+
+// emitFileRef is emitFileRefCall for a node that is called, or one only read as a
+// value (called=false), where a name in capitals is a constant and not a class.
+func (w *pyWalker) emitFileRef(fn *sitter.Node, called bool) {
 	switch kindOf(fn) {
 	case "identifier":
 		name := pyText(fn, w.src)
@@ -767,7 +772,11 @@ func (w *pyWalker) emitFileRefCall(fn *sitter.Node) {
 			return
 		}
 		if pyCapitalized(name) {
-			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: name})
+			target := name
+			if called || !pyConstantName(name) {
+				target = w.constructedTarget(name)
+			}
+			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: target})
 			return
 		}
 		if target := w.resolveCall(name); target != "" {
@@ -1852,7 +1861,7 @@ func (w *pyWalker) argRefRelations(args *sitter.Node) []facts.Relation {
 // valueRefRelation resolves a node used in a VALUE position (call argument, dict
 // value, collection element) to a reference edge. A bare identifier resolves via
 // the strict valueRefTarget (imported / same-module def / same-class, param-guarded);
-// a capitalized identifier is an instantiation (bare short name); a simple obj.attr
+// a capitalized identifier is an instantiation (constructedTarget); a simple obj.attr
 // resolves via resolveVarType. Returns ok=false when nothing internal resolves.
 func (w *pyWalker) valueRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	switch kindOf(node) {
@@ -1869,8 +1878,11 @@ func (w *pyWalker) valueRefRelation(node *sitter.Node) (facts.Relation, bool) {
 			}
 			return facts.Relation{}, false
 		}
+		if w.localBound[name] {
+			return facts.Relation{}, false
+		}
 		if pyCapitalized(name) {
-			return facts.Relation{Kind: facts.RelInstantiates, Target: name}, true
+			return facts.Relation{Kind: facts.RelInstantiates, Target: w.constructedTarget(name)}, true
 		}
 		if target := w.valueRefTarget(name); target != "" {
 			return facts.Relation{Kind: facts.RelCalls, Target: target}, true
@@ -2689,7 +2701,7 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		if pyCapitalized(name) {
 			owner.Relations = append(owner.Relations, facts.Relation{
 				Kind:   facts.RelInstantiates,
-				Target: name,
+				Target: w.constructedTarget(name),
 			})
 			return
 		}
@@ -2767,6 +2779,26 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		w.recordCallMetrics(target)
 		w.emitImplementorCalls(w.currentOwnerIdx(), attr, qualType)
 	}
+}
+
+// pyConstructedMark separates, in a target not yet resolved, the class a capitalized
+// name resolves to from the name as written. resolveCallTargets keeps one of the two,
+// so a class that turns out not to be in the repository keeps its bare name.
+const pyConstructedMark = "\x00"
+
+// constructedTarget resolves a capitalized name used as a class: an import of it, or
+// this module's definition. A name neither binds (a star import, an undeclared name) is
+// returned as written, and is not guessed from its short name. The caller has already
+// asked whether a local hides it.
+func (w *pyWalker) constructedTarget(name string) string {
+	target, ok := w.imported(name)
+	if !ok && w.idx != nil && w.idx.moduleDefs[w.module][name] {
+		target = w.module + "." + name
+	}
+	if target == "" || target == name {
+		return name
+	}
+	return target + pyConstructedMark + name
 }
 
 // resolveVarType returns the canonical qualified type for a local variable name,

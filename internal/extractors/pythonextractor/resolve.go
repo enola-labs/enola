@@ -165,6 +165,24 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		var lib pyLibraryCalls
 		out := f.Relations[:0]
 		for _, rel := range f.Relations {
+			if target, written, ok := strings.Cut(rel.Target, pyConstructedMark); ok {
+				rel.Target = written
+				if isDottedCallTarget(target) {
+					if resolved, keep := resolve(target); keep {
+						target = resolved
+					} else {
+						target = ""
+					}
+				}
+				target = reexports.follow(target, symbols)
+				// Without the production symbols (a test file's references) a module
+				// path is as far as a class can be followed.
+				if symbols[target] || idx == nil && strings.ContainsRune(target, '/') {
+					rel.Target = target
+				}
+				out = append(out, rel)
+				continue
+			}
 			if rel.Kind == facts.RelCalls && strings.ContainsRune(rel.Target, ':') {
 				path := configuredPythonSymbol(rel.Target)
 				if path == "" {
@@ -508,6 +526,11 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bool, importerDir string) string {
 	if len(r.byDir) == 0 {
 		return ""
+	}
+	// `from pkg import Name` in a module of pkg. resolveAbsolute gives an import of the
+	// importer's own package no target, so as to draw no edge from it to itself.
+	if slices.Contains(r.dirs.mods[modulePrefix], importerDir) {
+		return r.byDir[importerDir][symbol]
 	}
 	// empty fileIdx: this index is keyed by package DIRECTORY, so the sibling-file
 	// fallback has nothing to bind against here.

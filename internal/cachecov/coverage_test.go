@@ -387,6 +387,7 @@ var versionCoverage = map[int][]string{
 	803: {"TestKotlinGenericSupertypeIsTheTypeNotItsArgument", "TestKotlinGenericSupertypeResolvesAcrossTheRepository", "TestKotlinGenericDeclaredTypeIsTheTypeNotItsArgument", "TestKotlinInjectedContainerNamesWhatItHolds", "TestKotlinGenericAndroidSuperclass", "TestRegisteredClasses", "TestJavaSpringRegistrationFileRefs", "TestJavaStringNamesAClass", "TestKotlinClassesRegisteredOrNamedByQualifiedName"},
 	804: {"TestDartMemberOfATypeBehindAConditionalImportIsEachAlternative", "TestDartVariableHidesAnSDKFunction"},
 	805: {"TestPyFromImportDoesNotBindItsModule", "TestPyModuleImportedUnderItsFullName", "TestPyFunctionImportStaysInItsFunction", "TestPyRelativeImportFollowsReexports", "TestPyNameInstalledByAFunctionImport", "TestPyModuleLoadedByAFromImport", "TestPyLazyImportTypesASelfAttribute"},
+	806: {"TestPyConstructionNamesTheClass", "TestPyConstructionOfAShadowedNameHasNoEdge", "TestPyConstructionThatResolvesToNothingStaysBare", "TestPyTestReferenceToAConstructedClass"},
 	793: {"TestSwiftReceiverConstructedWithTypeArgumentsIsTyped"},
 	792: {"TestClosureParameterHidesTheOuterVariable", "TestPropertyAndReturnTypesAreTypeUses"},
 	794: {"TestCutFactDir", "TestFunctionInDottedDirectoryIsCalledFromAnother", "TestFlattenedFunctionIsRecovered", "TestFlattenedFunctionDoesNotSwallowTheRestOfTheFile", "TestFlattenedFunctionUnderGuardKeepsItsNeighbour", "TestReferencedIdents", "TestMacroExpansionDoesNotReferenceWordsOfStrings"},
