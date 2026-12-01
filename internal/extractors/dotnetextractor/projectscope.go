@@ -22,10 +22,12 @@ type compileItems struct {
 	// polyfill linked for .NET Framework: it is not what the name means in the
 	// project's other builds.
 	sources []sourceItem
-	usings  []string // namespaces <Using Include> opens in every file
+	usings  []usingItem
 	imports []string // <Import Project>
-	inRef   bool     // inside a ProjectReference counted in refs
-	cond    bool     // inside a conditional ItemGroup
+	// implicit is the ImplicitUsings property, "" where it is not set.
+	implicit string
+	inRef    bool // inside a ProjectReference counted in refs
+	cond     bool // inside a conditional ItemGroup
 }
 
 // refItem is a project reference. A private one (PrivateAssets="all") does not pass on
@@ -33,6 +35,12 @@ type compileItems struct {
 type refItem struct {
 	path    string
 	private bool
+}
+
+// usingItem is a <Using Include>: a namespace or, when static, a type opened in every
+// file, or a name given an alias there.
+type usingItem struct {
+	name, alias string
 }
 
 type sourceItem struct {
@@ -59,8 +67,10 @@ func (c *compileItems) start(t xml.StartElement) {
 			}
 		}
 	case "Using":
-		if ns := attr(t, "Include"); ns != "" && attr(t, "Alias") == "" {
-			c.usings = append(c.usings, ns)
+		for _, name := range strings.Split(attr(t, "Include"), ";") {
+			if name = strings.TrimSpace(name); name != "" {
+				c.usings = append(c.usings, usingItem{name, attr(t, "Alias")})
+			}
 		}
 	case "Import":
 		if p := attr(t, "Project"); p != "" {
@@ -80,6 +90,9 @@ func keepsPrivate(assets string) bool {
 }
 
 func (c *compileItems) text(element, v string) {
+	if element == "ImplicitUsings" {
+		c.implicit = v
+	}
 	if element == "PrivateAssets" && c.inRef {
 		c.refs[len(c.refs)-1].private = keepsPrivate(v)
 	}
@@ -127,6 +140,22 @@ func parseCompileItems(repoPath, relFile string) compileItems {
 	}
 }
 
+// implicitUsings are the namespaces ImplicitUsings opens, by what the SDK's name starts
+// with. Every SDK that has the property builds on the first.
+var implicitUsings = []struct {
+	sdk        string
+	namespaces []string
+}{
+	{"", []string{"System", "System.Collections.Generic", "System.IO", "System.Linq",
+		"System.Net.Http", "System.Threading", "System.Threading.Tasks"}},
+	{"Microsoft.NET.Sdk.Web", []string{"System.Net.Http.Json", "Microsoft.AspNetCore.Builder",
+		"Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Http", "Microsoft.AspNetCore.Routing",
+		"Microsoft.Extensions.Configuration", "Microsoft.Extensions.DependencyInjection",
+		"Microsoft.Extensions.Hosting", "Microsoft.Extensions.Logging"}},
+	{"Microsoft.NET.Sdk.Worker", []string{"Microsoft.Extensions.Configuration",
+		"Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Hosting", "Microsoft.Extensions.Logging"}},
+}
+
 // isMSBuildImport reports whether a file holds MSBuild items a project imports.
 func isMSBuildImport(relFile string) bool {
 	ext := strings.ToLower(filepath.Ext(relFile))
@@ -144,14 +173,14 @@ func compilesNothing(sdk string) bool {
 // project's sources see: those of the projects it references, transitively as MSBuild
 // has it, and of the shared projects (.projitems) it imports.
 type projectScopes struct {
-	projectDirs map[string]bool     // directories holding a project or a shared project
-	shared      map[string]bool     // of those, the shared projects
-	refs        map[string][]string // directory -> directories it references or imports
-	privateRefs map[string][]string // directory -> those it references for itself alone
-	importers   map[string][]string // shared project -> the projects compiling it
-	usings      map[string][]string // directory -> namespaces its <Using> items open
-	rootNS      map[string]string   // directory -> the namespace its Razor components fall in
-	linkers     map[string][]linker // source file -> projects elsewhere that name it
+	projectDirs map[string]bool        // directories holding a project or a shared project
+	shared      map[string]bool        // of those, the shared projects
+	refs        map[string][]string    // directory -> directories it references or imports
+	privateRefs map[string][]string    // directory -> those it references for itself alone
+	importers   map[string][]string    // shared project -> the projects compiling it
+	usings      map[string][]usingItem // directory -> its <Using> items
+	rootNS      map[string]string      // directory -> the namespace its Razor components fall in
+	linkers     map[string][]linker    // source file -> projects elsewhere that name it
 	reach       map[string]map[string]bool
 	dirOf       map[string]string // file directory -> project directory
 }
@@ -159,7 +188,7 @@ type projectScopes struct {
 func newProjectScopes(repoPath string, projects []*msbuildProject, importFiles, csFiles []string) projectScopes {
 	s := projectScopes{
 		projectDirs: map[string]bool{}, shared: map[string]bool{}, refs: map[string][]string{}, privateRefs: map[string][]string{},
-		importers: map[string][]string{}, usings: map[string][]string{},
+		importers: map[string][]string{}, usings: map[string][]usingItem{},
 		rootNS: map[string]string{}, linkers: map[string][]linker{},
 		reach: map[string]map[string]bool{}, dirOf: map[string]string{},
 	}
@@ -270,8 +299,12 @@ func (r *msbuildReader) readProject(s *projectScopes, p *msbuildProject) {
 		}
 		read(file, c)
 	}
+	implicit := ""
 	read = func(file string, c compileItems) {
 		dir := path.Dir(file)
+		if implicit == "" {
+			implicit = c.implicit // the project's own value is read first
+		}
 		s.usings[p.dir] = append(s.usings[p.dir], c.usings...)
 		for _, inc := range c.refs {
 			f := r.resolve(r.files, p.dir, dir, inc.path)
@@ -299,6 +332,15 @@ func (r *msbuildReader) readProject(s *projectScopes, p *msbuildProject) {
 	read(p.file, p.compile)
 	follow(r.above(p.dir, "Directory.Build.props"))
 	follow(r.above(p.dir, "Directory.Build.targets"))
+	if strings.EqualFold(implicit, "enable") || strings.EqualFold(implicit, "true") {
+		for _, of := range implicitUsings {
+			if strings.HasPrefix(p.sdk, of.sdk) {
+				for _, ns := range of.namespaces {
+					s.usings[p.dir] = append(s.usings[p.dir], usingItem{name: ns})
+				}
+			}
+		}
+	}
 }
 
 // above returns the nearest file of a name in a directory or one above it, or "".

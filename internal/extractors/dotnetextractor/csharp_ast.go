@@ -24,16 +24,24 @@ var grammarErrOnce sync.Once
 // RelInstantiates, RelInjects, RelCalls).
 //
 // Type-reference targets are emitted as they are WRITTEN — a bare simple name, or
-// a dotted name when the source qualified it — and resolveCSharpTargets binds them
-// against the project-wide index once every file has been walked. A per-file
-// import map cannot do this job the way Java's can: `using` opens a namespace
-// rather than naming a type, so the file's directives say which namespaces are in
-// scope and nothing about which one declares any particular name.
+// a dotted name when the source qualified it — and bindTypeNames and
+// resolveCSharpTargets bind them against the project-wide index once every file has
+// been walked. A per-file import map cannot do this job the way Java's can: `using`
+// opens a namespace rather than naming a type, so the file's directives say which
+// namespaces are in scope and nothing about which one declares any particular name.
 // extractFileAST is the single-value form used by tests; production code calls
 // extractFileASTFull to also receive the file's ASP.NET routing evidence, which
 // can only be composed once every file is in (see aspnet.go).
 func extractFileAST(src []byte, relFile string) []facts.Fact {
 	ff, _ := extractFileASTFull(src, relFile)
+	for i := range ff {
+		ff[i].DelProp(propScope)
+		for j, r := range ff[i].Relations {
+			if len(r.Target) > 0 && strings.IndexByte(scopedPrefix+bodyPrefix+settledPrefix, r.Target[0]) >= 0 {
+				ff[i].Relations[j].Target = spelled(r.Target[1:])
+			}
+		}
+	}
 	return ff
 }
 
@@ -52,6 +60,7 @@ func extractFileASTFull(src []byte, relFile string) ([]facts.Fact, aspnetScaffol
 	}
 	// One build configuration, as the compiler parses it (see activeBranches). The
 	// walker reads node text from the same buffer, which has src's exact layout.
+	written := src
 	src = activeBranches(src)
 	tree := parser.Parse(src, nil)
 	if tree == nil {
@@ -73,6 +82,12 @@ func extractFileASTFull(src []byte, relFile string) ([]facts.Fact, aspnetScaffol
 	// APPEND: noteRefit already added this file's Refit declarations during the
 	// walk above, and assigning here would discard them.
 	w.scaffold.clients = append(w.scaffold.clients, collectHTTPClientCalls(root, src, relFile, w.dir)...)
+	if root.HasError() && w.unscoped {
+		w.scaffold.unread = map[string]bool{relFile: true}
+	}
+	if usings, namespaces := inactiveScopes(written, src); len(usings)+len(namespaces) > 0 {
+		w.scaffold.inactive = map[string]inactiveScope{relFile: {usings, namespaces}}
+	}
 	w.scaffold.conventional, w.scaffold.conventionalSkipped = collectConventionalRoutes(root, src, relFile, w.dir)
 	return w.out, w.scaffold
 }
@@ -123,6 +138,9 @@ type astWalker struct {
 	// than a pointer: nested declarations append to out, which can reallocate the
 	// backing array and strand a raw pointer.
 	ownerStack []int
+
+	// unscoped is set when a type is declared outside any namespace.
+	unscoped bool
 
 	// scaffold accumulates this file's ASP.NET routing evidence, composed into
 	// route facts once every file has been walked (see aspnet.go).
@@ -273,7 +291,7 @@ func (w *astWalker) walkTopLevel(node *sitter.Node) {
 	case "using_directive":
 		w.handleUsing(node)
 	case "namespace_declaration":
-		name := w.nameText(node.ChildByFieldName("name"))
+		name := w.namespaceName(node)
 		if name != "" {
 			w.ns = append(w.ns, name)
 		}
@@ -286,7 +304,7 @@ func (w *astWalker) walkTopLevel(node *sitter.Node) {
 	case "file_scoped_namespace_declaration":
 		// `namespace A.B;` — no body: everything after it in the file is in scope,
 		// and those declarations are siblings of this node.
-		if name := w.nameText(node.ChildByFieldName("name")); name != "" {
+		if name := w.namespaceName(node); name != "" {
 			w.ns = append(w.ns, name)
 		}
 	case "class_declaration":
@@ -313,6 +331,16 @@ func (w *astWalker) walkTopLevel(node *sitter.Node) {
 		// the calls attach to the file-scope reference fact.
 		w.walkForCalls(node)
 	}
+}
+
+// namespaceName is the name a namespace declaration writes. One with a part under a
+// conditional directive spans lines.
+func (w *astWalker) namespaceName(node *sitter.Node) string {
+	name := w.nameText(node.ChildByFieldName("name"))
+	if strings.ContainsAny(name, " \t\r\n") {
+		return strings.Join(strings.Fields(name), "")
+	}
+	return name
 }
 
 // recordSymbolKind distinguishes `record class` (the default) from `record struct`.
@@ -445,6 +473,7 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	w.pushOwner(idx)
 	savedTypeParams := w.pushTypeParams(node)
 	defer func() { w.typeParams = w.typeParams[:savedTypeParams] }()
+	w.unscoped = w.unscoped || len(w.ns) == 0
 	w.noteArity(w.fqn(qualified), node)
 	w.noteBaseTypeArgs(node)
 	w.noteConstraints(node)
@@ -566,6 +595,7 @@ func (w *astWalker) handleEnum(node *sitter.Node) {
 			continue
 		}
 		w.noteAttributes(c)
+		w.walkForCalls(c.ChildByFieldName("value"))
 		member := nodeText(mn, w.src)
 		props := map[string]any{
 			"symbol_kind": facts.SymbolConstant,
@@ -1342,13 +1372,9 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		return
 	case "object_creation_expression":
 		typeNode := node.ChildByFieldName("type")
-		if w.signature {
-			if t := w.typeTarget(typeNode); t != "" {
-				w.addEdge(facts.RelInstantiates, scopedPrefix+t)
-			}
-		} else if t := w.targetForType(typeNode); t != "" {
-			w.addEdge(facts.RelInstantiates, t)
-		}
+		// Without arguments or an initializer it is not C#: `new Set<(int, int)>(x)`, which
+		// the grammar reads as comparisons, has lost its type arguments.
+		w.addCreated(typeNode, node.ChildByFieldName("arguments") == nil && node.ChildByFieldName("initializer") == nil)
 		if w.metrics != nil && ioConstructedTypes[simpleTypeName(typeFullName(typeNode, w.src))] {
 			w.metrics.ioDirect = true
 		}
@@ -1360,6 +1386,9 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		// case below reaches the same helper for `Type.Method()`, and addEdge
 		// dedupes, so a call site is not counted twice.
 		if recv := node.ChildByFieldName("expression"); recv != nil {
+			if kindOf(recv) == "prefix_unary_expression" && recv.NamedChildCount() == 1 {
+				recv = recv.NamedChild(0) // `&Type.Method` is read as `(&Type).Method`
+			}
 			text := nodeText(recv, w.src)
 			if isTypeNameShaped(recv, text) {
 				if nameNode := node.ChildByFieldName("name"); nameNode != nil {
@@ -1463,7 +1492,7 @@ func (w *astWalker) exitLoop(class loopClass) {
 //
 // Resolution is deliberately narrow: a bare `Foo()` or `this.Foo()` binds to the
 // enclosing type's own member, and `Type.Method()` binds when Type resolves to a
-// declared type (settled in resolveCSharpTargets). A call on any other receiver
+// declared type (settled in bindTypeNames). A call on any other receiver
 // records its name for the in-loop metrics but draws no edge, because the
 // receiver's static type is not tracked and guessing it on a corpus where
 // `Execute`, `Handle` and `Dispose` each name hundreds of unrelated methods would
@@ -1588,18 +1617,57 @@ func (w *astWalker) resolveOwnMember(name string) (string, bool) {
 // field, a constant, or a static call.
 //
 // Only the qualified form is emitted here. The edge to the TYPE itself is added by
-// resolveCSharpTargets, and only once the receiver has provably resolved to a
-// declared type: emitting a bare `VideoRange` here would be indistinguishable from
+// bindTypeNames, and only once the receiver has provably resolved to a declared type: emitting a bare `VideoRange` here would be indistinguishable from
 // the bare method name a member call produces, and the resolver would have to
 // guess which it was — binding `foo.Order()` to a class named Order.
 func (w *astWalker) addQualifiedRef(recvNode *sitter.Node, recv, member string) {
-	if w.signature {
-		if t := w.typeTarget(recvNode); t != "" {
-			w.addEdge(facts.RelCalls, scopedPrefix+t+"."+member)
+	t := w.typeTarget(recvNode)
+	switch {
+	case t != "" && w.signature:
+		w.addEdge(facts.RelCalls, scopedPrefix+t+"."+member)
+	case w.signature:
+	case t == "" || w.namesValue(recvNode, recv):
+		w.addEdge(facts.RelCalls, settledPrefix+aliasOr(w.aliases, recv)+"."+member)
+		if t != "" {
+			// The member is the declared type's.
+			w.noteTypedCall(recv+"."+member, w.receiverType(recvNode), member)
 		}
+	default:
+		w.addEdge(facts.RelCalls, bodyPrefix+t+"."+member)
+	}
+}
+
+// addCreated records the type a `new` or a container registration creates. cut says that
+// its type arguments are not in the tree.
+func (w *astWalker) addCreated(typeNode *sitter.Node, cut bool) {
+	for typeNode != nil && (kindOf(typeNode) == "nullable_type" || kindOf(typeNode) == "array_type") {
+		typeNode = typeNode.ChildByFieldName("type")
+	}
+	if typeNode == nil {
 		return
 	}
-	w.addEdge(facts.RelCalls, aliasOr(w.aliases, recv)+"."+member)
+	t := w.typeTarget(typeNode)
+	if cut && t != "" && !strings.Contains(t, "`") {
+		t += "`" + strconv.Itoa(anyArity)
+	}
+	switch {
+	case t == "":
+	case w.signature:
+		w.addEdge(facts.RelInstantiates, scopedPrefix+t)
+	default:
+		w.addEdge(facts.RelInstantiates, bodyPrefix+t)
+	}
+}
+
+// namesValue reports whether a receiver shaped like a type name is a local or a member
+// of another type: after `IRepo Orders { get; }`, `Orders.Count` is no member of a type
+// Orders. With `Color Color { get; }` it may be either, and is read as the type's.
+func (w *astWalker) namesValue(recvNode *sitter.Node, recv string) bool {
+	if kindOf(recvNode) != "identifier" {
+		return false
+	}
+	t := w.receiverType(recvNode)
+	return t != "" && t != recv && !strings.HasSuffix(t, "."+recv)
 }
 
 func (w *astWalker) markIO() {

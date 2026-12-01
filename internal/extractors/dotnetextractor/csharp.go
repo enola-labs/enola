@@ -220,7 +220,7 @@ func (e *CSharpExtractor) Extract(ctx context.Context, repoPath string, files []
 		}
 	}
 
-	allFacts = bindTypeNames(allFacts, scaffold.typeArity,
+	allFacts = bindTypeNames(allFacts, scaffold,
 		newProjectScopes(repoPath, msbuildProjects, importFiles, csFiles))
 	allFacts = mergePartialTypes(allFacts)
 	resolveCSharpTargets(allFacts)

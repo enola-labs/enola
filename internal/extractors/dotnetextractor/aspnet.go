@@ -2,6 +2,7 @@ package dotnetextractor
 
 import (
 	"log"
+	"maps"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -51,6 +52,11 @@ type aspnetScaffold struct {
 	// typeArity holds, by full name, how many type parameters the file's types take:
 	// bit n for n (typescope.go).
 	typeArity map[string]uint64
+	// unread are the files that declare a type outside any namespace and did not parse
+	// whole: a namespace may be what was lost. inactive are, by file, the usings and
+	// namespaces in conditional branches that are not read (typescope.go).
+	unread   map[string]bool
+	inactive map[string]inactiveScope
 }
 
 func (s *aspnetScaffold) empty() bool {
@@ -70,6 +76,11 @@ func (s *aspnetScaffold) merge(o aspnetScaffold) {
 	if s.typeArity == nil {
 		s.typeArity = make(map[string]uint64, len(o.typeArity))
 	}
+	if s.unread == nil {
+		s.unread, s.inactive = map[string]bool{}, map[string]inactiveScope{}
+	}
+	maps.Copy(s.unread, o.unread)
+	maps.Copy(s.inactive, o.inactive)
 	for fqn, bits := range o.typeArity {
 		s.typeArity[fqn] |= bits
 	}

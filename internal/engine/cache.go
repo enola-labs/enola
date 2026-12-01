@@ -4415,7 +4415,13 @@ import (
 // v801: Ruby: a constant is looked up through the scopes it is written in, then the
 // ancestors of the innermost one, then the top level, and every relation carries the name
 // it is declared under.
-const cacheVersion = "v801"
+// v802: C#: a static receiver and a created type in a body, a field initializer, a container
+// registration or top-level statements are looked up where they are written, as type
+// positions are, and one the site does not see is left as written; a property or local
+// hides the type of its name; enum values are read. Relative and implicit usings, global
+// aliases and extern aliases are read, and a conditional namespace part and a directive
+// after a byte order mark.
+const cacheVersion = "v802"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

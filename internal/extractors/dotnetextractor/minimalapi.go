@@ -661,6 +661,9 @@ func (w *astWalker) lambdaHandlerSymbols(routes []minimalRoute) {
 			Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: r.Dir}},
 		})
 		idx := len(w.out) - 1
+		if owner := w.declaredType(r.Dir + "." + r.owner); owner != nil {
+			w.out[idx].SetProp(propScope, refSite{ns: owner.PropString("namespace"), encl: owner.PropString("fqn")})
+		}
 		w.pushOwner(idx)
 		w.walkBodyWithMetrics(r.lambda, idx, short, 0)
 		w.popOwner()
@@ -670,4 +673,14 @@ func (w *astWalker) lambdaHandlerSymbols(routes []minimalRoute) {
 		}
 		r.lambda = nil
 	}
+}
+
+// declaredType returns the file's type of a name, or nil.
+func (w *astWalker) declaredType(name string) *facts.Fact {
+	for i := range w.out {
+		if f := &w.out[i]; f.Kind == facts.KindSymbol && f.Name == name && isTypeKind(f.PropAny("symbol_kind")) {
+			return f
+		}
+	}
+	return nil
 }

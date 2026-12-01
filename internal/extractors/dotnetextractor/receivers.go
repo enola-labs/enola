@@ -60,6 +60,9 @@ func (w *astWalker) collectMemberTypes(decl, body *sitter.Node) map[string]strin
 				w.bindVariableDeclaration(out, vd)
 			}
 		case "property_declaration":
+			if findChildByKind(m, "explicit_interface_specifier") != nil {
+				continue // not found by its name
+			}
 			name := m.ChildByFieldName("name")
 			if t := w.receiverTypeOf(m.ChildByFieldName("type")); t != "" && name != nil {
 				out[nodeText(name, w.src)] = t
