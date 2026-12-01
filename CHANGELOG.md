@@ -7,6 +7,63 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.5 — 2026-12-01
+
+**Metal shaders linked to the Swift code that loads them, Swift targets read from Xcode projects, names bound as the language binds them in ten languages, and an install that says when it is behind**
+
+- Install: a plain `enola install` keeps the hooks an earlier install wrote, and
+  `--no-hooks` removes them. `enola install --check` exits 1 when what install wrote
+  differs from what this binary writes; `enola upgrade` and `install.sh` run it at the
+  end, `enola doctor` reports it per scope, and Claude Code's session-start note asks the
+  agent to tell you.
+- Hooks: a Claude Code session started in a folder of repositories is graded. A hook
+  before the session's first edit in a repository pins that repository's baseline, and
+  the stop hook grades each repository so pinned. `doctor` explains hooks that run in an
+  enclosing folder. `enola check --base` works from a worktree under another name.
+- Metal: `.metal` functions, types, stages, includes and calls, in a pass of their own.
+  Stage functions are entry points, and a Swift symbol that loads a function by name is
+  linked to it, also through the parameters that pass the name on.
+- Swift: targets are read from `.xcodeproj` and `.xcworkspace` when there is no
+  `project.yml`. A SwiftPM C target is one module and Swift calls into it bind. Protocol
+  requirements and initializers are symbols, `implements` edges name the declaration, and
+  calls bind through generic constraints, init delegation and the imports a file sees. A
+  call on a framework value no longer lands on an unrelated project member.
+- Files as import targets: TypeScript, Python and C/C++ imports record the source file
+  they land on (`target_file`, `target_id`), so impact on a Python file or a C/C++
+  header lists what imports or includes it, across chains. A TypeScript `.js` specifier
+  resolves to its `.ts` source.
+- Impact crosses interfaces as `traverse` does: callers of an interface method are
+  dependents of each implementation it may run. A question gets the same answer every
+  time, where a node cap used to admit different nodes.
+- C and C++: overloads share one name, internal-linkage declarations are named for their
+  file, and a qualified base class binds through its scope. Functions lost to a broken
+  parse are recovered, member factory templates and `emplace` construct their types, and
+  loggers and lazy accessors no longer pass their I/O to callers.
+- Rust: calls follow modules, `#[path]` files, re-exports and glob imports to the function
+  they name, inside macros and test files too.
+- C#: types written in declarations, bodies and attributes are `names` edges, bound as C#
+  looks them up through usings, aliases, project references, linked sources and MSBuild
+  files. A name the site does not see is left as written.
+- Dart: import prefixes, parts, conditional imports, mixins, unnamed extensions, named
+  constructors, defaults and initializers are read. A published package's `lib/` modules
+  carry `published`.
+- TypeScript and JavaScript: default imports, re-export chains and repository packages are
+  followed to the declaration, local names hide the directory's, and a lookup by a dynamic
+  key marks the exports `reached_dynamically`. Svelte scripts credit their component, and a
+  tool's config file is an entry point for dead code. Files under `test/` and `tests/`,
+  Vue and Svelte included, are ignored by default and recovered as test references.
+- PHP: Eloquent queries, relations and collections, docblocks, untyped parameters and
+  callables written as values type the calls made on them, and a closure is a scope.
+- Ruby constants resolve through lexical nesting and ancestors. Python imports bind to the
+  importer's own copy, and another project's deep modules are not importable. Kotlin reads
+  a generic supertype as the type, and Java and Kotlin classes named in Spring files count
+  as used. Go marks the packages of a published library.
+- GraphQL: the edge from code to the operation it sends, lost in 0.5.4, is back.
+- Constraints: Go exemption witnesses written in directory form match in every rule form.
+- Defaults: SwiftPM `.build/` beside a `Package.swift` is ignored, as are more Dart
+  generated suffixes.
+- Engine: cache version is v804, so existing caches re-extract.
+
 ## v0.5.4 — 2026-11-24
 
 **Agent skills for review, test plans, architecture rules and code memory, warehouse lineage across repositories, and test references recovered in eight languages**
