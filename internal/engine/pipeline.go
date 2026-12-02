@@ -607,7 +607,11 @@ func (e *Engine) buildSnapshot(r *snapshotRun, allInsights []facts.Insight, used
 func (e *Engine) render(r *snapshotRun, snapshot *facts.Snapshot) error {
 	// 7. Run renderers
 	tStage := time.Now()
-	usedRenderers, err := e.runRenderers(r.ctx, snapshot)
+	repoPaths := r.repoPaths
+	if repoPaths == nil {
+		repoPaths = map[string]string{r.repoLabel: r.absRepo}
+	}
+	usedRenderers, err := e.runRenderers(r.ctx, snapshot, repoPaths)
 	if err != nil {
 		return fmt.Errorf("rendering: %w", err)
 	}

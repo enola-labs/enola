@@ -253,3 +253,11 @@ type Renderer interface {
 type StoreRenderer interface {
 	RenderStore(ctx context.Context, snapshot *facts.Snapshot, store *facts.Store) ([]facts.Artifact, error)
 }
+
+// SourceRenderer is a StoreRenderer that reads the source files again: what it writes
+// is text the facts do not hold. repoPaths maps each repository label in the store to
+// its checkout. A Renderer implementing it has RenderSource called INSTEAD of Render
+// and RenderStore.
+type SourceRenderer interface {
+	RenderSource(ctx context.Context, snapshot *facts.Snapshot, store *facts.Store, repoPaths map[string]string) ([]facts.Artifact, error)
+}

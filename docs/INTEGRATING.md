@@ -29,6 +29,10 @@ configuration that lists `renderers:` without them writes neither. Trust either
 file only when `receipt.json` lists it in `output_hashes`, since a run that did not
 write it leaves an earlier run's copy in place.
 
+`signatures.jsonl`, the declaration of each function and type as written, joined by
+`id` ([schema](schema/signatures.md)), comes from a renderer that is off by default:
+list `signatures` in `renderers:` to have it written.
+
 The directory also contains internal artifacts such as `extractor_cache.json`,
 `snapshot.meta.json`, and renderer output. Keep `extractor_cache.json` between
 runs to preserve incremental extraction performance. Do not consume the other

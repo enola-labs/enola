@@ -1074,7 +1074,10 @@ func (e *Engine) runTestRefExtractors(ctx context.Context, repoPath string, test
 }
 
 // runRenderers runs all enabled renderers.
-func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot) ([]string, error) {
+//
+// repoPaths maps each repository label in the store to its checkout, for a renderer
+// that reads the source again (plugin.SourceRenderer).
+func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot, repoPaths map[string]string) ([]string, error) {
 	var usedNames []string
 
 	for _, rnd := range e.renderers.All() {
@@ -1086,7 +1089,9 @@ func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot) ([]
 		// A renderer that follows edges reads the store; see plugin.StoreRenderer.
 		var artifacts []facts.Artifact
 		var err error
-		if sr, ok := rnd.(plugin.StoreRenderer); ok {
+		if src, ok := rnd.(plugin.SourceRenderer); ok {
+			artifacts, err = src.RenderSource(ctx, snapshot, e.store, repoPaths)
+		} else if sr, ok := rnd.(plugin.StoreRenderer); ok {
 			artifacts, err = sr.RenderStore(ctx, snapshot, e.store)
 		} else {
 			artifacts, err = rnd.Render(ctx, snapshot)
