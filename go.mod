@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/mattn/go-pointer v0.0.1
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
 	github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0
 	github.com/tree-sitter/tree-sitter-c v0.24.0
