@@ -35,6 +35,9 @@ func assertAgrees(t *testing.T, baseline, current []facts.Fact) {
 	if got.FactsChanged != len(want.FactsChanged) {
 		t.Errorf("FactsChanged = %d, Compute says %d", got.FactsChanged, len(want.FactsChanged))
 	}
+	if got.FactsRewritten != len(want.FactsRewritten) {
+		t.Errorf("FactsRewritten = %d, Compute says %d", got.FactsRewritten, len(want.FactsRewritten))
+	}
 	if got.EdgesAdded != len(want.EdgesAdded) {
 		t.Errorf("EdgesAdded = %d, Compute says %d", got.EdgesAdded, len(want.EdgesAdded))
 	}
@@ -87,6 +90,30 @@ func TestCounts_MatchesCompute_Shapes(t *testing.T) {
 			"line shift only",
 			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 1})},
 			[]facts.Fact{sym("A", "a.go", 40, map[string]any{"x": 1})},
+		},
+		{
+			// The history's count once took this for a change while the delta listed
+			// nothing: the body is a rewrite, not an architectural change.
+			"body rewritten",
+			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 1, facts.PropBodyHash: "b1", facts.PropInnerHash: "i1"})},
+			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 1, facts.PropBodyHash: "b2", facts.PropInnerHash: "i2"})},
+		},
+		{
+			"body rewritten and a metric moved",
+			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 1, facts.PropBodyHash: "b1"})},
+			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 2, facts.PropBodyHash: "b2"})},
+		},
+		{
+			"comment reworded",
+			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 1, facts.PropDoc: "Does a thing."})},
+			[]facts.Fact{sym("A", "a.go", 1, map[string]any{"x": 1, facts.PropDoc: "Does the thing."})},
+		},
+		{
+			// A decorated symbol moved down the file: span_start moves with line, and
+			// is neither a change nor a rewrite.
+			"span_start shift only",
+			[]facts.Fact{sym("A", "a.go", 5, map[string]any{"x": 1, facts.PropBodyHash: "b1", facts.PropSpanStart: 4})},
+			[]facts.Fact{sym("A", "a.go", 9, map[string]any{"x": 1, facts.PropBodyHash: "b1", facts.PropSpanStart: 8})},
 		},
 		{
 			// Facts sharing a factKey: the case that forced positional pairing.

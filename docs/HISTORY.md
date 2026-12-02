@@ -45,6 +45,15 @@ Alone, a name that is both a recorded revision and a path is the revision, and `
 
 Agents reach the same two questions through `architecture_history` and `architecture_blame`.
 
+`~N changed` counts facts whose architecture moved: a prop such as `exported` or a metric.
+`N rewritten` counts facts whose code or comment changed and nothing else (their `body_hash`,
+`inner_hash`, `decl_hash` or `doc`). A line that moved is neither. Revisions recorded before
+enola counted rewrites apart include them in `~N changed`.
+
+`show --json` and `diff --json` give every fact its `id`, the one in `facts.jsonl`, and list
+rewrites under `facts_rewritten`: each with its `id`, what changed (`signature`, `body`,
+`code` when the two cannot be told apart, `doc`) and both sides' hashes.
+
 ### blame
 
 ```

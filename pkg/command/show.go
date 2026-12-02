@@ -380,9 +380,14 @@ func (r *Runner) emitDiff(header string, d *diff.SnapshotDiff, asJSON bool, cmd 
 	fmt.Printf("# %s\n\n", header)
 	if d.Empty() {
 		fmt.Println("No architectural change.")
-		return
+	} else {
+		fmt.Print(d.RenderCompact())
 	}
-	fmt.Print(d.RenderCompact())
+	// Not in RenderCompact, which diff_snapshot and check share: a rewritten body is
+	// not a structural change, and those two report structure.
+	if n := len(d.FactsRewritten); n > 0 {
+		fmt.Printf("\n%s rewritten without an architectural change (code or comment); --json lists them.\n", plural(n, "fact"))
+	}
 }
 
 func (r *Runner) showFatal(format string, args ...any) { r.cmdFatal("show", format, args...) }

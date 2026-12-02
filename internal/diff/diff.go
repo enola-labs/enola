@@ -44,6 +44,99 @@ type FactChange struct {
 	After  facts.Fact `json:"after"`
 }
 
+// What a rewrite changed, in FactRewrite.Changes. Signature and body are the two
+// classes locate gives a rewritten stamp, by the same rule.
+const (
+	// RewriteSignature is the code after the signature unchanged: a parameter's type,
+	// a modifier, a decorator.
+	RewriteSignature = "signature"
+	// RewriteBody is the code after the signature changed.
+	RewriteBody = "body"
+	// RewriteCode is the code changed where the extractor measured no inner_hash, so
+	// signature cannot be told from body.
+	RewriteCode = "code"
+	// RewriteDoc is the comment changed.
+	RewriteDoc = "doc"
+)
+
+// FactRewrite records a fact present in both snapshots whose code or comment changed
+// while nothing architectural about it did: its body_hash, inner_hash, decl_hash or doc
+// moved and every other prop held. FactsChanged leaves these out, because a rewritten
+// body says nothing about the architecture; this list exists because a reader keeping
+// notes about code needs exactly that, and because the history's per-revision count
+// included them while the delta listed none.
+//
+// A span_start that moved alone is not a rewrite: like line, it moves when code above
+// the symbol changes.
+type FactRewrite struct {
+	ID      string        `json:"id"`
+	Repo    string        `json:"repo,omitempty"`
+	Kind    string        `json:"kind"`
+	Name    string        `json:"name"`
+	File    string        `json:"file,omitempty"`
+	Line    int           `json:"line,omitempty"`
+	Changes []string      `json:"changes"`
+	Before  RewriteHashes `json:"before"`
+	After   RewriteHashes `json:"after"`
+}
+
+// RewriteHashes are one side's version hashes, so a reader holding a stamp can tell
+// which side it was taken from and re-stamp without loading the snapshot.
+type RewriteHashes struct {
+	BodyHash  string `json:"body_hash,omitempty"`
+	InnerHash string `json:"inner_hash,omitempty"`
+	DeclHash  string `json:"decl_hash,omitempty"`
+}
+
+// rewriteKey is what versions a fact's code and comment: the props architecturalProps
+// drops, less span_start. Two facts with one rewriteKey and one architecturalProps were
+// not rewritten.
+func rewriteKey(f facts.Fact) string {
+	var sb strings.Builder
+	for _, k := range rewriteProps {
+		sb.WriteString(f.PropString(k))
+		sb.WriteByte(0)
+	}
+	return sb.String()
+}
+
+// rewriteProps are the props rewriteKey reads, in its order.
+var rewriteProps = [...]string{facts.PropBodyHash, facts.PropInnerHash, facts.PropDeclHash, facts.PropDoc}
+
+// newFactRewrite describes the rewrite from a to b, or returns false when there was none.
+func newFactRewrite(a, b facts.Fact) (FactRewrite, bool) {
+	if rewriteKey(a) == rewriteKey(b) {
+		return FactRewrite{}, false
+	}
+	hashes := func(f facts.Fact) RewriteHashes {
+		return RewriteHashes{
+			BodyHash:  f.PropString(facts.PropBodyHash),
+			InnerHash: f.PropString(facts.PropInnerHash),
+			DeclHash:  f.PropString(facts.PropDeclHash),
+		}
+	}
+	r := FactRewrite{
+		ID: b.Identity(), Repo: b.Repo, Kind: b.Kind, Name: b.Name, File: b.File, Line: b.Line,
+		Before: hashes(a), After: hashes(b),
+	}
+	switch {
+	case r.Before.BodyHash != r.After.BodyHash && r.Before.InnerHash != "" && r.After.InnerHash != "":
+		if r.Before.InnerHash == r.After.InnerHash {
+			r.Changes = append(r.Changes, RewriteSignature)
+		} else {
+			r.Changes = append(r.Changes, RewriteBody)
+		}
+	case r.Before.BodyHash != r.After.BodyHash || r.Before.InnerHash != r.After.InnerHash:
+		r.Changes = append(r.Changes, RewriteCode)
+	case r.Before.DeclHash != r.After.DeclHash:
+		r.Changes = append(r.Changes, RewriteSignature)
+	}
+	if a.PropString(facts.PropDoc) != b.PropString(facts.PropDoc) {
+		r.Changes = append(r.Changes, RewriteDoc)
+	}
+	return r, true
+}
+
 // InsightChange records a finding present in BOTH snapshots under the same identity
 // whose content moved — its title metric, confidence, description or evidence.
 //
@@ -222,11 +315,14 @@ type SnapshotDiff struct {
 	Comparability Comparability `json:"comparability,omitempty"`
 
 	// Structural changes.
-	FactsAdded   []facts.Fact `json:"facts_added,omitempty"`
-	FactsRemoved []facts.Fact `json:"facts_removed,omitempty"`
+	FactsAdded   FactList     `json:"facts_added,omitempty"`
+	FactsRemoved FactList     `json:"facts_removed,omitempty"`
 	FactsChanged []FactChange `json:"facts_changed,omitempty"`
-	EdgesAdded   []Edge       `json:"edges_added,omitempty"`
-	EdgesRemoved []Edge       `json:"edges_removed,omitempty"`
+	// FactsRewritten are facts whose code or comment changed and nothing else: see
+	// FactRewrite. Not structural, so they touch no finding and leave Empty false.
+	FactsRewritten []FactRewrite `json:"facts_rewritten,omitempty"`
+	EdgesAdded     []Edge        `json:"edges_added,omitempty"`
+	EdgesRemoved   []Edge        `json:"edges_removed,omitempty"`
 
 	// Findings delta (the ratchet core). FindingsNew are regressions introduced
 	// by the change; FindingsResolved are issues the change cleared. Each carries
@@ -372,6 +468,8 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 			}
 			if propsChanged(baseGroup[i], cf) {
 				d.FactsChanged = append(d.FactsChanged, FactChange{Before: baseGroup[i], After: cf})
+			} else if rw, ok := newFactRewrite(baseGroup[i], cf); ok {
+				d.FactsRewritten = append(d.FactsRewritten, rw)
 			}
 		}
 	}
@@ -861,6 +959,11 @@ func (d *SnapshotDiff) Focused(focus string) *SnapshotDiff {
 			out.FactsChanged = append(out.FactsChanged, c)
 		}
 	}
+	for _, r := range d.FactsRewritten {
+		if strings.Contains(strings.ToLower(r.Name), focus) || strings.Contains(strings.ToLower(r.File), focus) {
+			out.FactsRewritten = append(out.FactsRewritten, r)
+		}
+	}
 	for _, e := range d.EdgesAdded {
 		if edgeMatches(e, focus) {
 			out.EdgesAdded = append(out.EdgesAdded, e)
@@ -1312,6 +1415,16 @@ func (d *SnapshotDiff) sortAll() {
 	})
 	sort.Slice(d.FactsChanged, func(i, j int) bool {
 		return factSortKey(d.FactsChanged[i].After) < factSortKey(d.FactsChanged[j].After)
+	})
+	sort.Slice(d.FactsRewritten, func(i, j int) bool {
+		a, b := d.FactsRewritten[i], d.FactsRewritten[j]
+		if a.ID != b.ID {
+			return a.ID < b.ID
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.After.BodyHash+a.After.DeclHash < b.After.BodyHash+b.After.DeclHash
 	})
 	sort.Slice(d.EdgesAdded, func(i, j int) bool { return edgeKey(d.EdgesAdded[i]) < edgeKey(d.EdgesAdded[j]) })
 	sort.Slice(d.EdgesRemoved, func(i, j int) bool { return edgeKey(d.EdgesRemoved[i]) < edgeKey(d.EdgesRemoved[j]) })

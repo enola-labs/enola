@@ -26,8 +26,12 @@ type Counts struct {
 	FactsAdded   int
 	FactsRemoved int
 	FactsChanged int
-	EdgesAdded   int
-	EdgesRemoved int
+	// FactsRewritten counts the facts Compute lists in FactsRewritten: code or comment
+	// changed, nothing architectural did. Not in TouchedNames, as Compute leaves them
+	// out of touchedNames.
+	FactsRewritten int
+	EdgesAdded     int
+	EdgesRemoved   int
 
 	AddedByKind   map[string]int
 	RemovedByKind map[string]int
@@ -75,8 +79,13 @@ func SliceSource(ff []facts.Fact) FactSource {
 // a million of them are one allocation rather than a million.
 type factRec struct {
 	key   uint64 // hash of factKey — the fact's identity
-	props uint64 // hash of propsJSON — what "changed" means
-	kind  uint16 // index into the shared kind table
+	props uint64 // hash of the architectural props — what "changed" means
+	// rewrite is the hash of rewriteKey, what "rewritten" means. 32 bits because they
+	// fit in the padding after props, so a record stays 24 bytes: this array holds one
+	// per fact of both snapshots. It is compared only where props are equal, and only
+	// for a count.
+	rewrite uint32
+	kind    uint16 // index into the shared kind table
 }
 
 // member is a fact belonging to a group that shares a factKey. These keep the EXACT
@@ -86,9 +95,10 @@ type factRec struct {
 // Measured: on adversarial input, ordering groups by hash disagreed with Compute in
 // 3.7% of rounds. Groups are rare, so keeping their strings costs almost nothing.
 type member struct {
-	ord   string
-	props uint64
-	kind  uint16
+	ord     string
+	props   uint64
+	rewrite uint32
+	kind    uint16
 }
 
 type kindTable struct {
@@ -106,6 +116,33 @@ func (t *kindTable) id(kind string) uint16 {
 	t.ids[kind] = id
 	t.names = append(t.names, kind)
 	return id
+}
+
+// archHash is the hash of what propsChanged compares: every prop when the fact holds
+// none propsChanged sets aside, the architectural ones otherwise. Two facts have one
+// archHash exactly when propsChanged says they did not change.
+func archHash(f facts.Fact) uint64 {
+	if !hasNonArchitectural(f) {
+		return hash64(propsJSON(f.AllProps()))
+	}
+	return hash64(propsJSON(architecturalProps(f)))
+}
+
+// rewriteHash is FNV-1a over rewriteKey's fields, written out so it allocates nothing:
+// it runs once per fact of both snapshots, and allocation count is what the memory
+// ratchet grades.
+func rewriteHash(f facts.Fact) uint32 {
+	const offset32, prime32 = 2166136261, 16777619
+	h := uint32(offset32)
+	for _, k := range rewriteProps {
+		v := f.PropString(k)
+		for i := 0; i < len(v); i++ {
+			h ^= uint32(v[i])
+			h *= prime32
+		}
+		h *= prime32 // the separator rewriteKey writes as a NUL byte
+	}
+	return h
 }
 
 func hash64(s string) uint64 {
@@ -127,9 +164,10 @@ type side struct {
 func (s *side) pass1(src FactSource) error {
 	return src(func(f facts.Fact) error {
 		s.flat = append(s.flat, factRec{
-			key:   hash64(factKey(f)),
-			props: hash64(propsJSON(f.AllProps())),
-			kind:  s.kinds.id(f.Kind),
+			key:     hash64(factKey(f)),
+			props:   archHash(f),
+			rewrite: rewriteHash(f),
+			kind:    s.kinds.id(f.Kind),
 		})
 		if facts.IsDocument(f) {
 			return nil // prose, not coupling: see edgeSet
@@ -157,9 +195,10 @@ func (s *side) pass2(src FactSource, keys map[uint64]bool) error {
 			return nil
 		}
 		s.groups[k] = append(s.groups[k], member{
-			ord:   intraGroupOrder(f),
-			props: hash64(propsJSON(f.AllProps())),
-			kind:  s.kinds.id(f.Kind),
+			ord:     intraGroupOrder(f),
+			props:   archHash(f),
+			rewrite: rewriteHash(f),
+			kind:    s.kinds.id(f.Kind),
 		})
 		return nil
 	})
@@ -269,9 +308,12 @@ func countSides(base, cur *side) (*Counts, *movedSet) {
 	for i < len(base.flat) && j < len(cur.flat) {
 		switch {
 		case base.flat[i].key == cur.flat[j].key:
-			if base.flat[i].props != cur.flat[j].props {
+			switch {
+			case base.flat[i].props != cur.flat[j].props:
 				c.FactsChanged++
 				d.keys[cur.flat[j].key] = true
+			case base.flat[i].rewrite != cur.flat[j].rewrite:
+				c.FactsRewritten++
 			}
 			i++
 			j++
@@ -303,9 +345,12 @@ func countSides(base, cur *side) (*Counts, *movedSet) {
 				d.keys[k] = true
 				continue
 			}
-			if bGroup[n].props != m.props {
+			switch {
+			case bGroup[n].props != m.props:
 				c.FactsChanged++
 				d.keys[k] = true
+			case bGroup[n].rewrite != m.rewrite:
+				c.FactsRewritten++
 			}
 		}
 	}
