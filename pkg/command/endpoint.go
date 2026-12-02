@@ -23,6 +23,7 @@ func (r *Runner) Endpoint(ctx context.Context, args []string) {
 	var (
 		asJSON    = fs.Bool("json", false, "emit the result as JSON")
 		maxRoutes = fs.Int("max-routes", 25, "how many matched endpoints to follow")
+		factsPath = fs.String("facts", "", factsFlagHelp)
 	)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr,
@@ -35,6 +36,8 @@ func (r *Runner) Endpoint(ctx context.Context, args []string) {
 				"verb: 'GET /v1/candidates' or just '/v1/candidates'.\n\n"+
 				"Client call sites and mock-server routes are excluded: this answers about what\n"+
 				"the application serves.\n\n"+
+				"By default it answers against the working tree, taking a snapshot when the one\n"+
+				"on disk is stale. --facts answers from a stored snapshot, with no working tree.\n\n"+
 				"Flags:\n")
 		fs.PrintDefaults()
 		r.writeHelpFooter(fs.Output(), args, "endpoint")
@@ -48,21 +51,24 @@ func (r *Runner) Endpoint(ctx context.Context, args []string) {
 		os.Exit(2)
 	}
 	query := rest[0]
-	target := ""
+	repoArg := ""
 	if len(rest) > 1 {
-		target = rest[1]
+		repoArg = rest[1]
 	}
 
-	tgt := r.resolveTarget(target)
-	fmt.Fprintf(os.Stderr, r.name()+" endpoint: %s\n", tgt.configNote)
-
-	// Read-only, like coverage and check: reporting on a graph must not rewrite it.
-	tgt.engine.SetPersistCache(false)
-	for i, repoPath := range tgt.repoPaths {
-		if _, err := tgt.engine.GenerateSnapshot(ctx, repoPath, i > 0); err != nil {
-			fmt.Fprintf(os.Stderr, "snapshot generation failed for %s: %v\n", repoPath, err)
-			os.Exit(2)
-		}
+	say := func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, r.name()+" endpoint: "+format+"\n", args...)
+	}
+	tgt, factsDir, ok := r.readOnlyTarget(*factsPath, repoArg, say)
+	if !ok {
+		os.Exit(2)
+	}
+	say("%s", tgt.configNote)
+	// Read-only, like impact and check: reporting on a graph must not rewrite it. The
+	// snapshot on disk is read when it matches the tree, as impact reads it.
+	if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
+		say("%v", err)
+		os.Exit(2)
 	}
 
 	// Callers come from the cross-repo linker's own matching, under this config's linking

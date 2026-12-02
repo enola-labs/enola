@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -46,7 +45,7 @@ func (r *Runner) runLocate(ctx context.Context, args []string, stdin io.Reader, 
 		side       = fs.String("side", locate.SideNew, "which side of the diff the graph is of: new (the tree with the change) or old (its parent)")
 		stampsPath = fs.String("stamps", "", "a JSONL file of stamps ({id, body_hash, name}), or - for stdin: report each as current, rewritten, moved, gone or ambiguous")
 		at         = fs.String("at", "", "answer against this recorded revision instead of the working tree (a snapshot id, git commit, HEAD~N, @<seq> or ref)")
-		factsPath  = fs.String("facts", "", "answer from a stored snapshot instead of the working tree: an output directory holding facts.jsonl, or the file itself")
+		factsPath  = fs.String("facts", "", factsFlagHelp)
 		namesList  = fs.String("names", "", "identifiers as code names them, comma-separated (nodeFor,Graph.nodeFor): report the declarations each names, with what a stamp keeps")
 		asJSON     = fs.Bool("json", false, "emit the result as JSON")
 	)
@@ -185,12 +184,9 @@ func (r *Runner) runLocate(ctx context.Context, args []string, stdin io.Reader, 
 // lines from: a stored snapshot or a past revision has no tree that matches it.
 func (r *Runner) locateFacts(ctx context.Context, repoArg, at, factsPath string, say func(string, ...any)) ([]facts.Fact, locate.Source, error) {
 	if factsPath != "" {
-		dir := factsPath
-		if info, err := os.Stat(factsPath); err == nil && !info.IsDir() {
-			dir = filepath.Dir(factsPath)
-			if filepath.Base(factsPath) != "facts.jsonl" {
-				return nil, nil, fmt.Errorf("--facts takes an output directory or its facts.jsonl, not %s", factsPath)
-			}
+		dir, err := storedSnapshotDir(factsPath)
+		if err != nil {
+			return nil, nil, err
 		}
 		snap, err := bootstrap.LoadSnapshotDir(dir)
 		if err != nil {

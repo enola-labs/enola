@@ -92,6 +92,16 @@ type Counterfactual struct {
 	Unchanged           []Verdict `json:"unchanged"`
 }
 
+// StoredContractStore is the store a plan answers from when there is no working tree:
+// the snapshot's facts with the declarations it compiled when it was taken. A plan
+// over the tree reads the declarations from the tree instead (ContractStore), since
+// they may have changed since.
+func StoredContractStore(measured []facts.Fact) *facts.Store {
+	store := facts.NewStore()
+	store.Add(measured...)
+	return store
+}
+
 func ContractStore(repoPath string, measured []facts.Fact, cluster *intent.Declaration) (*facts.Store, error) {
 	fromFile, err := intent.LoadRepoFile(repoPath)
 	if err != nil {

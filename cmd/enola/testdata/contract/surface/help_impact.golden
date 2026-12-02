@@ -18,12 +18,17 @@ the best of them, and the report says which.
 
 Use endpoint when what you have is a URL; use this when you have a symbol.
 
+By default it answers against the working tree, taking a snapshot when the one
+on disk is stale. --facts answers from a stored snapshot, with no working tree.
+
 Exit codes:
   0  the report was produced
   2  the command could not run, or nothing was traversed because the target
      matched nothing, or too many nodes to pick from
 
 Flags:
+  -facts string
+    	answer from a stored snapshot instead of the working tree: an output directory holding facts.jsonl, or the file itself
   -include-forward
     	also report what the target itself depends on
   -json

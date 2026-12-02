@@ -23,6 +23,7 @@ func (r *Runner) Plan(ctx context.Context, args []string) {
 		patchFlag   = fs.String("patch", "", "a unified diff file to evaluate counterfactually over a scratch copy")
 		asJSON      = fs.Bool("json", false, "emit the report as JSON instead of text")
 		noRadius    = fs.Bool("no-radius", false, "skip the re-evaluation that names the verdicts a move of each path would change")
+		factsPath   = fs.String("facts", "", factsFlagHelp+"; with the declarations compiled into it, and no --patch")
 	)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, "Usage: "+r.name()+" plan [flags] [path...] [repo_path|config_path]\n\n"+
@@ -46,6 +47,10 @@ func (r *Runner) Plan(ctx context.Context, args []string) {
 		os.Exit(check.StatusUsageError.ExitCode())
 	}
 
+	if *factsPath != "" {
+		r.planStored(ctx, *factsPath, append(splitList(*pathsFlag), fs.Args()...), splitList(*symbolsFlag), *patchFlag != "", *asJSON, *noRadius)
+		return
+	}
 	repoArg, paths := splitPlanPositionals(fs.Args())
 	paths = append(splitList(*pathsFlag), paths...)
 	symbols := splitList(*symbolsFlag)
@@ -114,11 +119,50 @@ func (r *Runner) Plan(ctx context.Context, args []string) {
 		}
 	}
 
-	report, err := plan.Compute(ctx, plan.Request{Paths: paths, Symbols: symbols, Patch: patch}, deps)
+	r.planReport(ctx, plan.Request{Paths: paths, Symbols: symbols, Patch: patch}, deps, *asJSON)
+}
+
+// planStored is plan over a stored snapshot: every positional is a path, the
+// declarations are the ones the snapshot compiled, and a --patch, which is evaluated
+// over a copy of the working tree, is refused.
+func (r *Runner) planStored(ctx context.Context, factsArg string, paths, symbols []string, patch, asJSON, noRadius bool) {
+	if patch {
+		r.planFatal("--patch is evaluated over a copy of the working tree, and --facts has none")
+	}
+	if len(paths) == 0 && len(symbols) == 0 {
+		r.planFatal("nothing to plan: give --paths or --symbols")
+	}
+	dir, err := storedSnapshotDir(factsArg)
 	if err != nil {
 		r.planFatal("%v", err)
 	}
-	if *asJSON {
+	snap, err := bootstrap.LoadSnapshotDir(dir)
+	if err != nil {
+		r.planFatal("%v", err)
+	}
+	fmt.Fprintf(os.Stderr, r.name()+" plan: answering from the snapshot in %s\n", dir)
+	label := snap.Meta.RepoLabel
+	if label == "" && len(snap.Facts) > 0 {
+		label = snap.Facts[0].Repo
+	}
+	deps := plan.Deps{
+		RepoLabel: label,
+		Store:     plan.StoredContractStore(snap.Facts),
+		Snapshot: plan.SnapshotInfo{
+			GeneratedAt: snap.Meta.GeneratedAt,
+			Note:        "answered from a stored snapshot, with the declarations it compiled when it was taken",
+		},
+		SkipRadius: noRadius,
+	}
+	r.planReport(ctx, plan.Request{Paths: paths, Symbols: symbols}, deps, asJSON)
+}
+
+func (r *Runner) planReport(ctx context.Context, req plan.Request, deps plan.Deps, asJSON bool) {
+	report, err := plan.Compute(ctx, req, deps)
+	if err != nil {
+		r.planFatal("%v", err)
+	}
+	if asJSON {
 		out, err := report.JSON()
 		if err != nil {
 			r.planFatal("encoding the report: %v", err)

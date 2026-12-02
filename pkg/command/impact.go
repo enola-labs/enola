@@ -12,7 +12,6 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/impact"
-	"github.com/enola-labs/enola/pkg/bootstrap"
 	"github.com/enola-labs/enola/pkg/check"
 )
 
@@ -35,6 +34,7 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		maxDepth       = fs.Int("max-depth", 3, "hops of impact to follow (1-10)")
 		maxNodes       = fs.Int("max-nodes", 200, "cap on the nodes listed (1-500); the total reported stays exact")
 		includeForward = fs.Bool("include-forward", false, "also report what the target itself depends on")
+		factsPath      = fs.String("facts", "", factsFlagHelp)
 	)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr,
@@ -50,6 +50,8 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 				"are printed and nothing is traversed. A target matching a few is resolved to\n"+
 				"the best of them, and the report says which.\n\n"+
 				"Use endpoint when what you have is a URL; use this when you have a symbol.\n\n"+
+				"By default it answers against the working tree, taking a snapshot when the one\n"+
+				"on disk is stale. --facts answers from a stored snapshot, with no working tree.\n\n"+
 				"Exit codes:\n"+
 				"  0  the report was produced\n"+
 				"  2  the command could not run, or nothing was traversed because the target\n"+
@@ -90,31 +92,19 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		}
 	}
 	query := rest[0]
-	target := ""
+	repoArg := ""
 	if len(rest) > 1 {
-		target = rest[1]
+		repoArg = rest[1]
 	}
 
-	tgt := r.resolveTarget(target)
+	tgt, factsDir, ok := r.readOnlyTarget(*factsPath, repoArg, say)
+	if !ok {
+		return usageError
+	}
 	say("%s", tgt.configNote)
-
-	// Read-only, like endpoint and check.
-	tgt.engine.SetPersistCache(false)
-	// Reuse the snapshot on disk only when it matches the tree, the test `baseline pin` trusts.
-	generatedAt, stale := snapshotIsCurrent(tgt.engine, tgt.repoPaths)
-	if stale == "" {
-		if err := bootstrap.RestoreSnapshot(tgt.engine, tgt.repoPaths); err != nil {
-			stale = "the snapshot on disk could not be read: " + err.Error()
-		}
-	}
-	if stale == "" {
-		say("reading the snapshot written %s, which matches the working tree", generatedAt)
-	} else {
-		say("taking a snapshot for this run, %s", stale)
-		if _, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false); err != nil {
-			say("%v", err)
-			return usageError
-		}
+	if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
+		say("%v", err)
+		return usageError
 	}
 
 	report, err := impact.Analyze(tgt.engine.Resolver(), impact.Request{
