@@ -25,7 +25,8 @@ exit: 0
           "kind": "imports",
           "target": "example.com/gosample/pkg/c"
         }
-      ]
+      ],
+      "id": "a54464798a3144ac23ee76155cfb4e30"
     },
     {
       "kind": "module",
@@ -35,7 +36,8 @@ exit: 0
       "props": {
         "language": "go",
         "package": "c"
-      }
+      },
+      "id": "0c67fbe9d7f24686c77b0d038e9c2cd2"
     },
     {
       "kind": "symbol",
@@ -62,7 +64,8 @@ exit: 0
           "kind": "declares",
           "target": "example.com/gosample/pkg/b"
         }
-      ]
+      ],
+      "id": "48e677c624ea8ea8779e3137417479a0"
     },
     {
       "kind": "symbol",
@@ -84,7 +87,8 @@ exit: 0
           "kind": "declares",
           "target": "example.com/gosample/pkg/c"
         }
-      ]
+      ],
+      "id": "1508d391286103492e7115522153f5c2"
     }
   ],
   "edges_added": [

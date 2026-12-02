@@ -371,6 +371,7 @@ func summarize(current *facts.Snapshot, previous *previousSide) pkghistory.Summa
 	s.FactsAdded = counts.FactsAdded
 	s.FactsRemoved = counts.FactsRemoved
 	s.FactsChanged = counts.FactsChanged
+	s.FactsRewritten = counts.FactsRewritten
 	s.EdgesAdded = counts.EdgesAdded
 	s.EdgesRemoved = counts.EdgesRemoved
 	// The structural-cause buckets only. The incidental ones exist precisely because a

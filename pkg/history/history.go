@@ -161,8 +161,12 @@ type Summary struct {
 	FactsAdded   int `json:"facts_added,omitempty"`
 	FactsRemoved int `json:"facts_removed,omitempty"`
 	FactsChanged int `json:"facts_changed,omitempty"`
-	EdgesAdded   int `json:"edges_added,omitempty"`
-	EdgesRemoved int `json:"edges_removed,omitempty"`
+	// FactsRewritten is facts whose code or comment changed and nothing else, as
+	// diff.FactsRewritten lists them. Revisions recorded before it existed counted
+	// those in FactsChanged.
+	FactsRewritten int `json:"facts_rewritten,omitempty"`
+	EdgesAdded     int `json:"edges_added,omitempty"`
+	EdgesRemoved   int `json:"edges_removed,omitempty"`
 
 	// Findings counted here are the STRUCTURAL-CAUSE buckets only (diff.FindingsNew /
 	// FindingsResolved). The incidental buckets — findings that moved because a
@@ -199,7 +203,7 @@ type Summary struct {
 
 // Empty reports whether a revision changed nothing structural.
 func (s Summary) Empty() bool {
-	return s.FactsAdded == 0 && s.FactsRemoved == 0 && s.FactsChanged == 0 &&
+	return s.FactsAdded == 0 && s.FactsRemoved == 0 && s.FactsChanged == 0 && s.FactsRewritten == 0 &&
 		s.EdgesAdded == 0 && s.EdgesRemoved == 0 &&
 		s.FindingsNew == 0 && s.FindingsResolved == 0
 }
@@ -229,6 +233,9 @@ func (s Summary) Headline() string {
 	}
 	if s.FactsChanged > 0 {
 		parts = append(parts, fmt.Sprintf("~%d changed", s.FactsChanged))
+	}
+	if s.FactsRewritten > 0 {
+		parts = append(parts, fmt.Sprintf("%d rewritten", s.FactsRewritten))
 	}
 	if e := signed(s.EdgesAdded, s.EdgesRemoved); e != "" {
 		parts = append(parts, e+" edges")
