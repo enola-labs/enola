@@ -13,6 +13,7 @@ for external snapshot consumers.
 | `receipt.json` | JSON object with provenance and extraction quality | [receipt.md](receipt.md) |
 | `flows.json` | JSON object ranking the ways into the program | [flows.md](flows.md) |
 | `docs.jsonl` | JSON Lines, one documented fact's whole comment per line | [docs.md](docs.md) |
+| `unparsed.jsonl` | JSON Lines, one file not parsed whole per line | [unparsed.md](unparsed.md) |
 | `snapshot.meta.json` | Internal superset of the receipt | Not stable |
 | `llm_context.md` | Rendered text | Not stable |
 

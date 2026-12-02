@@ -34,14 +34,18 @@ const noExtensionKind = "(no extension)"
 // extension, and its unparsed candidates land in excluded-by-kind — a stated
 // limit of the account, not a silent one, since the extension is still named.
 //
+// Every file not parsed whole is also listed, under the repository's label repo, for
+// unparsed.jsonl: see facts.FileCensus.Files.
+//
 // prefix is the repo-label prefix append mode stamps on fact files. ranNames
 // is the extractor set that actually contributed this run (fresh or cached).
 // Everything is sorted before it lands on the receipt, so the census is a
 // function of the walk and never of map order.
-func (e *Engine) fileCensus(files []string, prefix string, skips walkSkips, ranNames []string, parseErrs []facts.ParseError) *facts.FileCensus {
+func (e *Engine) fileCensus(files []string, repo, prefix string, skips walkSkips, ranNames []string, parseErrs []facts.ParseError) *facts.FileCensus {
 	census := &facts.FileCensus{
 		FilesWalked:      len(files) + skips.count,
 		ExcludedByIgnore: skips.count,
+		FilesListed:      true,
 	}
 
 	type owner struct {
@@ -77,11 +81,16 @@ func (e *Engine) fileCensus(files []string, prefix string, skips walkSkips, ranN
 	kinds := map[string]int{}
 	causes := map[string]int{}
 	for _, f := range files {
+		rel := filepath.ToSlash(f)
 		if parsed[f] {
 			census.Parsed++
+			if pe, ok := errByFile[rel]; ok {
+				census.Files = append(census.Files, facts.UnparsedFile{
+					Repo: repo, File: rel, Bucket: facts.UnparsedPartial, Cause: pe.Extractor + ": " + pe.Msg,
+				})
+			}
 			continue
 		}
-		rel := filepath.ToSlash(f)
 		var claimants []string
 		for _, o := range owners {
 			if o.fo.OwnsFile(rel) {
@@ -95,11 +104,19 @@ func (e *Engine) fileCensus(files []string, prefix string, skips walkSkips, ranN
 				kind = noExtensionKind
 			}
 			kinds[kind]++
+			census.Files = append(census.Files, facts.UnparsedFile{
+				Repo: repo, File: rel, Bucket: facts.UnparsedExcludedByKind, Kind: kind,
+			})
 			continue
 		}
 		census.SkippedWithCause++
-		causes[skipCause(rel, claimants, ran, errByFile)]++
+		cause := skipCause(rel, claimants, ran, errByFile)
+		causes[cause]++
+		census.Files = append(census.Files, facts.UnparsedFile{
+			Repo: repo, File: rel, Bucket: facts.UnparsedSkipped, Cause: cause,
+		})
 	}
+	sort.Slice(census.Files, func(i, j int) bool { return census.Files[i].File < census.Files[j].File })
 
 	if len(kinds) > 0 {
 		census.ExcludedKinds = kinds

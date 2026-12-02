@@ -120,6 +120,7 @@
 .output_hashes.flows.json string
 .output_hashes.insights.json string
 .output_hashes.llm_context.md string
+.output_hashes.unparsed.jsonl string
 .quality.census.excluded_by_ignore number
 .quality.census.excluded_by_kind number
 .quality.census.files_walked number
@@ -176,6 +177,7 @@
 .output_hashes.flows.json string
 .output_hashes.insights.json string
 .output_hashes.llm_context.md string
+.output_hashes.unparsed.jsonl string
 .renderers[] string
 .repo_label string
 .repo_path string

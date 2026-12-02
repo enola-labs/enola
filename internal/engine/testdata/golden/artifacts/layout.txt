@@ -10,6 +10,7 @@ output dir:
   receipt.json
   run.json
   snapshot.meta.json
+  unparsed.jsonl
 home:
   graphs/engine-<KEY>.json
   graphs/go_sample-<KEY>/history/format
@@ -36,6 +37,7 @@ output dir:
   receipt.json
   run.json
   snapshot.meta.json
+  unparsed.jsonl
 home:
   graphs/engine-<KEY>.json
   graphs/go_sample-<KEY>/history/format
@@ -68,6 +70,7 @@ output dir:
   receipt.json
   run.json
   snapshot.meta.json
+  unparsed.jsonl
 home:
   graphs/engine-<KEY>.json
   graphs/go_sample-<KEY>/history/format
@@ -100,6 +103,7 @@ output dir:
   receipt.json
   run.json
   snapshot.meta.json
+  unparsed.jsonl
 home:
   graphs/engine-<KEY>.json
   graphs/go_sample-<KEY>/history/format

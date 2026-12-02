@@ -269,12 +269,13 @@ func (e *Engine) RestoreFromDir(dir string, repoPaths map[string]string, singleR
 	insightsFile, _ := os.Open(filepath.Join(dir, "insights.json"))
 	metaFile, _ := os.Open(filepath.Join(dir, "snapshot.meta.json"))
 	membersFile, _ := os.Open(filepath.Join(dir, MembersMetaFile))
-	var docsFile *os.File
+	var docsFile, unparsedFile *os.File
 	if e.restoreDocTexts {
 		docsFile, _ = os.Open(filepath.Join(dir, docsArtifact))
+		unparsedFile, _ = os.Open(filepath.Join(dir, unparsedArtifact))
 	}
 	unlock()
-	for _, f := range []*os.File{insightsFile, metaFile, membersFile, docsFile} {
+	for _, f := range []*os.File{insightsFile, metaFile, membersFile, docsFile, unparsedFile} {
 		if f != nil {
 			defer func() { _ = f.Close() }()
 		}
@@ -285,6 +286,7 @@ func (e *Engine) RestoreFromDir(dir string, repoPaths map[string]string, singleR
 	// while a write publishes the next graph. The meta records the hash of each file it
 	// was written with, so a facts.jsonl or insights.json it does not describe is
 	// refused before anything is parsed.
+	unparsedVouched := false
 	if metaErr == nil {
 		var recorded struct {
 			OutputHashes map[string]string `json:"output_hashes"`
@@ -303,7 +305,18 @@ func (e *Engine) RestoreFromDir(dir string, repoPaths map[string]string, singleR
 					return fmt.Errorf("%w: %s", ErrGraphChanging, dir)
 				}
 			}
+			if want := recorded.OutputHashes[unparsedArtifact]; want != "" && unparsedFile != nil {
+				if got, err := hashOpenFile(unparsedFile); err != nil || got != want {
+					return fmt.Errorf("%w: %s", ErrGraphChanging, dir)
+				}
+				unparsedVouched = true
+			}
 		}
+	}
+	if !unparsedVouched {
+		// A list the meta does not name is an older write's, of another graph. The
+		// censuses stay unlisted, and the next write leaves the file out.
+		unparsedFile = nil
 	}
 
 	// Shared as it is read (see ReadJSONLFileShared), so from here until Freeze below
@@ -362,6 +375,11 @@ func (e *Engine) RestoreFromDir(dir string, repoPaths map[string]string, singleR
 			for _, m := range list {
 				members[m.RepoPath] = m
 			}
+		}
+	}
+	if unparsedFile != nil {
+		if err := restoreUnparsed(unparsedFile, &snap.Meta, members); err != nil {
+			return fmt.Errorf("reading %s: %w", filepath.Join(dir, unparsedArtifact), err)
 		}
 	}
 	// Same as the generation path: nothing writes this store again. The read already
@@ -1184,6 +1202,14 @@ func (e *Engine) writeBundle(b *snapshotBundle, outDir string, repoPath, absRepo
 		}
 		outputHashes[a.Name] = hashBytes(a.Content)
 	}
+	if content, ok := renderUnparsed(b); ok {
+		if err := writeFileAtomic(filepath.Join(stage, unparsedArtifact), content, 0o644); err != nil {
+			return fmt.Errorf("writing %s: %w", unparsedArtifact, err)
+		}
+		outputHashes[unparsedArtifact] = hashBytes(content)
+	} else {
+		log.Printf("[engine] %s not written: the graph was restored without the list of files it did not parse", unparsedArtifact)
+	}
 
 	// Write facts.jsonl, hashing the bytes as they go past rather than building the
 	// whole file in memory to write and then hash it. On a kernel-sized graph that
@@ -1263,6 +1289,11 @@ func (e *Engine) writeBundle(b *snapshotBundle, outDir string, repoPath, absRepo
 	}
 	if err := publishStaged(stage, outDir); err != nil {
 		return err
+	}
+	if _, listed := outputHashes[unparsedArtifact]; !listed {
+		// An earlier write's list describes another graph. The receipt would not vouch
+		// for it, and a reader that does not check would take it for this one.
+		_ = os.Remove(filepath.Join(outDir, unparsedArtifact))
 	}
 	log.Printf("[engine] wrote %s (%d facts)", outDir, meta.FactCount)
 
