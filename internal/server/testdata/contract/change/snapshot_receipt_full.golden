@@ -77,7 +77,8 @@
     "facts.jsonl": "sha256:<HASH>",
     "flows.json": "sha256:<HASH>",
     "insights.json": "sha256:<HASH>",
-    "llm_context.md": "sha256:<HASH>"
+    "llm_context.md": "sha256:<HASH>",
+    "unparsed.jsonl": "sha256:<HASH>"
   },
   "fact_count": 23,
   "insight_count": 6,

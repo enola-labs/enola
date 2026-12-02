@@ -464,7 +464,7 @@ func (e *Engine) holdDeferred(r *snapshotRun) *facts.Snapshot {
 			ShadowedExtractors: r.shadowed,
 			ParseErrors:        len(r.parseErrs),
 			ParseErrorSample:   capParseErrors(r.parseErrs),
-			Census:             e.fileCensus(r.files, deferredPrefix, r.skips, r.usedExtractors, r.parseErrs),
+			Census:             e.fileCensus(r.files, r.repoLabel, deferredPrefix, r.skips, r.usedExtractors, r.parseErrs),
 		},
 		// No Facts. This turn's facts are the store's slice as it stands now, and
 		// later turns grow that slice into new arrays: a snapshot holding the view
@@ -588,7 +588,7 @@ func (e *Engine) buildSnapshot(r *snapshotRun, allInsights []facts.Insight, used
 			ParseErrorSample:   capParseErrors(r.parseErrs),
 			HeuristicInsights:  countHeuristicInsights(allInsights),
 			Coverage:           coverageSummary(e.store),
-			Census:             e.fileCensus(r.files, parsedPrefix, r.skips, r.usedExtractors, r.parseErrs),
+			Census:             e.fileCensus(r.files, r.repoLabel, parsedPrefix, r.skips, r.usedExtractors, r.parseErrs),
 			Unseen:             e.unseenCensus(r.skips, r.provRecords, allInsights),
 		},
 		// FactsRef aliases the store's slice rather than copying it. This is safe:

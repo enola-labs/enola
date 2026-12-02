@@ -846,7 +846,42 @@ type FileCensus struct {
 	ExcludedKinds    map[string]int `json:"excluded_kinds,omitempty"`
 	SkippedWithCause int            `json:"skipped_with_cause"`
 	TopSkipCauses    []CensusCause  `json:"top_skip_causes,omitempty"`
+
+	// Files names every file behind the counts above that was not parsed whole: one
+	// entry per skipped and per excluded-by-kind file, and one per parsed file its
+	// parser read only in part. Not on the receipt, which stays a fixed size on any
+	// repository; it is written to unparsed.jsonl. Ignored files are not listed: the
+	// globs that dropped them are the configuration, and the receipt names them.
+	Files []UnparsedFile `json:"-"`
+	// FilesListed says Files is the whole list. A census read back from a receipt has
+	// its counts and no list, and a list written from it would claim the repository's
+	// files were all parsed.
+	FilesListed bool `json:"-"`
 }
+
+// UnparsedFile is one file the census counted as not parsed whole, and one line of
+// unparsed.jsonl.
+type UnparsedFile struct {
+	Repo   string `json:"repo,omitempty"`
+	File   string `json:"file"`   // relative to the repository
+	Bucket string `json:"bucket"` // UnparsedSkipped, UnparsedExcludedByKind or UnparsedPartial
+	// Cause is why a skipped file produced no fact, or the parse error of a partly
+	// read one, in the words top_skip_causes counts.
+	Cause string `json:"cause,omitempty"`
+	// Kind is an excluded file's extension, as excluded_kinds counts it.
+	Kind string `json:"kind,omitempty"`
+}
+
+// The buckets of UnparsedFile.
+const (
+	// UnparsedSkipped is a file an extractor claimed that produced no fact.
+	UnparsedSkipped = "skipped"
+	// UnparsedExcludedByKind is a file no enabled extractor claims.
+	UnparsedExcludedByKind = "excluded_by_kind"
+	// UnparsedPartial is a file that produced facts and whose parser hit an error, so
+	// what follows the error may be unread. The census counts it as parsed.
+	UnparsedPartial = "partial"
+)
 
 // CensusCause is one aggregated skip cause and how many files it accounts for,
 // ordered by count so the receipt leads with the biggest hole.

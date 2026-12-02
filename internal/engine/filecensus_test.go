@@ -83,6 +83,12 @@ func TestFileCensus_EveryWalkedFileLandsInExactlyOneBucket(t *testing.T) {
 func TestFileCensus_BucketsAreDeterministic(t *testing.T) {
 	first := censusFixture(t)
 	second := censusFixture(t)
+	// The label is the fixture's temp directory, which differs per run by design.
+	for _, c := range []*facts.FileCensus{first, second} {
+		for i := range c.Files {
+			c.Files[i].Repo = ""
+		}
+	}
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("census differs between identical runs:\n%+v\n%+v", first, second)
 	}

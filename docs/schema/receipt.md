@@ -52,3 +52,6 @@ Read `quality` before accepting a snapshot. `parse_errors`, the relationship
 between `files_parsed` and `files_seen`, and `census.excluded_kinds` indicate
 possible extraction gaps. They are signals to surface, not universal rejection
 thresholds.
+
+The census counts files; [unparsed.jsonl](unparsed.md) names them, one line per file
+skipped, excluded by kind or read only in part.
