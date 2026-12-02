@@ -277,3 +277,52 @@ def both():
 		}
 	}
 }
+
+// A package that re-exports a class from a submodule of the same name hands out the
+// class: once `from .Entry import Entry` has run, `pkg.models.Entry` is the class.
+func TestPyClassInASameNamedSubmodule(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":          "",
+		"pkg/models/__init__.py":   "from .Entry import Entry\nfrom .helper import helper\n",
+		"pkg/models/Entry.py":      "class Entry:\n    pass\n",
+		"pkg/models/helper.py":     "def helper():\n    pass\n",
+		"pkg/models/Unexported.py": "class Unexported:\n    pass\n",
+		"pkg/use.py": `
+from .models import Entry, helper
+from pkg.models import Entry as AbsEntry
+from .models import Unexported
+
+def relative():
+    return Entry()
+
+def absolute():
+    return AbsEntry()
+
+def as_value(xs):
+    return list(map(Entry, xs))
+
+def plain_call():
+    helper()
+
+def not_reexported():
+    return Unexported()
+`})
+	for sym, want := range map[string]string{
+		"use.relative": "pkg/models/Entry.Entry",
+		"use.absolute": "pkg/models/Entry.Entry",
+		"use.as_value": "pkg/models/Entry.Entry",
+	} {
+		got := relsByKind(pySym(t, ff, sym), facts.RelInstantiates)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s instantiates %q, want only %s", sym, got, want)
+		}
+	}
+	if !pyCallsTo(pySym(t, ff, "use.plain_call"), "pkg/models/helper.helper") {
+		t.Errorf("plain_call = %v, want a call to pkg/models/helper.helper", pySym(t, ff, "use.plain_call").Relations)
+	}
+	// The package does not re-export it, so the name is the submodule, not the class.
+	if got := relsByKind(pySym(t, ff, "use.not_reexported"), facts.RelInstantiates); len(got) != 1 || got[0] != "Unexported" {
+		t.Errorf("not_reexported instantiates %q, want only the bare name", got)
+	}
+}
+

@@ -554,6 +554,18 @@ func (r reexportIndex) follow(target string, symbols map[string]bool) string {
 		}
 		slash := strings.LastIndexByte(at, '/')
 		dot := strings.IndexByte(at[slash+1:], '.')
+		if slash >= 0 && dot < 0 {
+			// A submodule path (`from .models import Entry` beside models/Entry.py).
+			// When the package re-exports a name like it, that name is the
+			// package's attribute once its __init__ has run.
+			dir, name := at[:slash], at[slash+1:]
+			mod := r.byDir[dir][name]
+			if mod == "" {
+				return target
+			}
+			at = mod + "." + name
+			continue
+		}
 		if slash < 0 || dot <= 0 {
 			return target
 		}
