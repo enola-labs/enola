@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -1579,7 +1580,12 @@ func readDocTexts(store *facts.Store, f *os.File) error {
 		line int
 	}
 	summary := map[at]string{}
+	// A file doc line names its module by id; the module's key is read off the fact.
+	modules := map[string]facts.FactKey{}
 	for _, fact := range store.FactsRef() {
+		if fact.Kind == facts.KindModule {
+			modules[fact.Identity()] = facts.FactKey{Repo: fact.Repo, Kind: fact.Kind, Name: fact.Name, File: fact.File}
+		}
 		if doc := fact.PropString(facts.PropDoc); doc != "" {
 			summary[at{facts.FactKey{Repo: fact.Repo, Kind: fact.Kind, Name: fact.Name, File: fact.File}, fact.Line}] = doc
 		}
@@ -1592,15 +1598,23 @@ func readDocTexts(store *facts.Store, f *os.File) error {
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
 		var l struct {
-			Repo string `json:"repo"`
-			Kind string `json:"kind"`
-			Name string `json:"name"`
-			File string `json:"file"`
-			Line int    `json:"line"`
-			Doc  string `json:"doc"`
+			ID      string `json:"id"`
+			Repo    string `json:"repo"`
+			Kind    string `json:"kind"`
+			Name    string `json:"name"`
+			File    string `json:"file"`
+			Line    int    `json:"line"`
+			FileDoc bool   `json:"file_doc"`
+			Doc     string `json:"doc"`
 		}
 		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
 			return err
+		}
+		if l.FileDoc {
+			if key, ok := modules[l.ID]; ok {
+				store.SetFileDoc(key, path.Base(l.File), l.Doc)
+			}
+			continue
 		}
 		key := facts.FactKey{Repo: l.Repo, Kind: l.Kind, Name: l.Name, File: l.File}
 		if l.Doc == summary[at{key, l.Line}] {

@@ -3,6 +3,7 @@ package rustextractor
 import (
 	"strings"
 
+	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -119,9 +120,11 @@ var moduleDocFiles = []string{"lib.rs", "main.rs", "mod.rs"}
 
 // moduleDocs returns the doc prop of each module directory: the inner doc of its
 // lib.rs, main.rs or mod.rs, else of the file beside it that declares it (`foo.rs`
-// for `foo/`). fileDocs maps a file to its inner doc.
-func moduleDocs(moduleDirs map[string]bool, fileDocs map[string]string) map[string]string {
+// for `foo/`). fileDocs maps a file to its inner doc. It also returns the files whose
+// doc it used.
+func moduleDocs(moduleDirs map[string]bool, fileDocs map[string]string) (map[string]string, map[string]bool) {
 	out := make(map[string]string)
+	used := make(map[string]bool)
 	for dir := range moduleDirs {
 		var candidates []string
 		for _, name := range moduleDocFiles {
@@ -137,9 +140,28 @@ func moduleDocs(moduleDirs map[string]bool, fileDocs map[string]string) map[stri
 		for _, f := range candidates {
 			if doc := fileDocs[f]; doc != "" {
 				out[dir] = doc
+				used[f] = true
 				break
 			}
 		}
+	}
+	return out, used
+}
+
+// rustFileDocs returns, by module directory and base name, the inner docs of the
+// files that are not a module's own doc: a file module beside its siblings
+// (`src/config.rs`) is documented there.
+func rustFileDocs(moduleDirs map[string]bool, fileDocs map[string]string, used map[string]bool) map[string]map[string]string {
+	out := make(map[string]map[string]string)
+	for f, doc := range fileDocs {
+		dir := factpath.Dir(f)
+		if used[f] || !moduleDirs[dir] {
+			continue
+		}
+		if out[dir] == nil {
+			out[dir] = map[string]string{}
+		}
+		out[dir][factpath.Base(f)] = doc
 	}
 	return out
 }

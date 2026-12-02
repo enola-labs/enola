@@ -102,8 +102,12 @@ var fileDocTags = []string{"@packageDocumentation", "@module", "@fileoverview", 
 // JSDoc block of its index file. Only the comments that open the file are read, and
 // only a block carrying one of fileDocTags counts, since a bare JSDoc block at the
 // top of an index file is as likely the first export's.
-func packageDocs(tsFiles []string, sources map[string][]byte) map[string]string {
-	rank := make(map[string]int) // dir -> rank of the index file read for it
+//
+// It also returns, by directory and base name, the file-level blocks of the other
+// files: each documents its own file, not the directory.
+func packageDocs(tsFiles []string, sources map[string][]byte) (map[string]string, map[string]map[string]string) {
+	rank := make(map[string]int)      // dir -> rank of the index file read for it
+	chosen := make(map[string]string) // dir -> the index file read for it
 	docs := make(map[string]string)
 	for _, rel := range tsFiles {
 		base := rel[strings.LastIndexByte(rel, '/')+1:]
@@ -121,13 +125,29 @@ func packageDocs(tsFiles []string, sources map[string][]byte) map[string]string 
 			continue
 		}
 		rank[dir] = r
+		chosen[dir] = rel
 		if doc := leadingFileDoc(string(sources[rel])); doc != "" {
 			docs[dir] = doc
 		} else {
 			delete(docs, dir)
 		}
 	}
-	return docs
+	files := make(map[string]map[string]string)
+	for _, rel := range tsFiles {
+		dir := factpath.Dir(rel)
+		if chosen[dir] == rel {
+			continue
+		}
+		doc := leadingFileDoc(string(sources[rel]))
+		if doc == "" {
+			continue
+		}
+		if files[dir] == nil {
+			files[dir] = map[string]string{}
+		}
+		files[dir][rel[strings.LastIndexByte(rel, '/')+1:]] = doc
+	}
+	return docs, files
 }
 
 // leadingFileDoc returns the summary of the first file-level JSDoc block among the

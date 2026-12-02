@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path"
 	"sort"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -23,14 +24,19 @@ const ArtifactName = "docs.jsonl"
 
 // Line is one line of docs.jsonl. ID is the fact's id in facts.jsonl; Doc is the
 // whole comment, or the fact's doc when that is all of it.
+//
+// A FileDoc line is the doc of one file of a module, not the module's own: ID is the
+// module's, and File is the file the comment opens. A reader that predates it keys
+// the line by a file no fact has, and so leaves it alone.
 type Line struct {
-	ID   string `json:"id"`
-	Repo string `json:"repo,omitempty"`
-	Kind string `json:"kind"`
-	Name string `json:"name"`
-	File string `json:"file"`
-	Line int    `json:"line,omitempty"`
-	Doc  string `json:"doc"`
+	ID      string `json:"id"`
+	Repo    string `json:"repo,omitempty"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	File    string `json:"file"`
+	Line    int    `json:"line,omitempty"`
+	FileDoc bool   `json:"file_doc,omitempty"`
+	Doc     string `json:"doc"`
 }
 
 type Renderer struct{}
@@ -45,18 +51,28 @@ func (r *Renderer) Render(context.Context, *facts.Snapshot) ([]facts.Artifact, e
 	return nil, nil
 }
 
-// RenderStore produces docs.jsonl, sorted by id, then line, then text, with exact
+// RenderStore produces docs.jsonl, sorted by id, the fact's own line before its
+// files' lines by file, then by line and text, with exact
 // repeats dropped: two overloads share an id, and the same comment recorded twice
 // is one line. It is written empty for a snapshot with no documented fact, so a
 // consumer can tell "none" from "not run".
 func (r *Renderer) RenderStore(_ context.Context, _ *facts.Snapshot, store *facts.Store) ([]facts.Artifact, error) {
 	var lines []Line
 	for _, f := range store.FactsRef() {
+		key := facts.FactKey{Repo: f.Repo, Kind: f.Kind, Name: f.Name, File: f.File}
+		if f.Kind == facts.KindModule {
+			for base, text := range store.FileDocs(key) {
+				lines = append(lines, Line{
+					ID: f.Identity(), Repo: f.Repo, Kind: f.Kind, Name: f.Name,
+					File: path.Join(f.File, base), FileDoc: true, Doc: text,
+				})
+			}
+		}
 		doc := f.PropString(facts.PropDoc)
 		if doc == "" {
 			continue
 		}
-		if full := store.DocText(facts.FactKey{Repo: f.Repo, Kind: f.Kind, Name: f.Name, File: f.File}); full != "" {
+		if full := store.DocText(key); full != "" {
 			doc = full
 		}
 		lines = append(lines, Line{
@@ -68,6 +84,12 @@ func (r *Renderer) RenderStore(_ context.Context, _ *facts.Snapshot, store *fact
 		a, b := lines[i], lines[j]
 		if a.ID != b.ID {
 			return a.ID < b.ID
+		}
+		if a.FileDoc != b.FileDoc {
+			return !a.FileDoc
+		}
+		if a.FileDoc && a.File != b.File {
+			return a.File < b.File
 		}
 		if a.Line != b.Line {
 			return a.Line < b.Line

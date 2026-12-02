@@ -105,3 +105,25 @@ func TestDoc_IndexFileBlock(t *testing.T) {
 		}
 	}
 }
+
+// A file-level block in a file that does not stand for its directory is the doc of
+// that file, kept on the directory's module. A plain JSDoc block opening a file is the
+// first export's, and a licence comment is nobody's.
+func TestDoc_FileOverviewBlocks(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"shop/index.ts": "/** Orders. @packageDocumentation */\nexport const place = () => 1;\n",
+		"shop/cart.ts":  "// SPDX-License-Identifier: MIT\n/**\n * @fileoverview What a customer holds.\n */\nexport const cart = 1;\n",
+		"shop/line.ts":  "/**\n * One line.\n */\nexport const line = 1;\n",
+		"shop/tax.ts":   "/* Copyright someone. */\nexport const tax = 1;\n",
+	})
+	var got map[string]any
+	for _, f := range ff {
+		if f.Kind == facts.KindModule && f.Name == "shop" {
+			got, _ = f.Props[facts.PropFileDocs].(map[string]any)
+		}
+	}
+	want := map[string]any{"cart.ts": "What a customer holds."}
+	if len(got) != len(want) || got["cart.ts"] != want["cart.ts"] {
+		t.Errorf("file docs = %v, want %v", got, want)
+	}
+}

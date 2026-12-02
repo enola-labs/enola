@@ -124,3 +124,41 @@ func TestPythonDoc_PackageDocstring(t *testing.T) {
 		}
 	}
 }
+
+// A file's module docstring is the doc of that file, kept on its directory's module
+// beside the package's own; an __init__.py's is the package's, and is not repeated.
+func TestPythonDoc_FileDocstrings(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"shop/__init__.py": "\"\"\"Orders and payments.\"\"\"\n",
+		"shop/cart.py":     "#!/usr/bin/env python\n\"\"\"What a customer holds.\n\nMore detail.\n\"\"\"\nclass Cart:\n    pass\n",
+		"shop/plain.py":    "import os\n\"\"\"Too late to be a docstring.\"\"\"\n",
+		"tool.py":          "'''A script at the root.'''\n",
+	})
+	want := map[string]map[string]string{
+		"shop": {"cart.py": "What a customer holds.\n\nMore detail."},
+		".":    {"tool.py": "A script at the root."},
+	}
+	for dir, files := range want {
+		got := moduleFileDocs(t, ff, dir)
+		if len(got) != len(files) {
+			t.Errorf("%s: file docs = %v, want %v", dir, got, files)
+		}
+		for base, doc := range files {
+			if got[base] != doc {
+				t.Errorf("%s/%s: doc = %q, want %q", dir, base, got[base], doc)
+			}
+		}
+	}
+}
+
+func moduleFileDocs(t *testing.T, ff []facts.Fact, dir string) map[string]any {
+	t.Helper()
+	for _, f := range ff {
+		if f.Kind == facts.KindModule && f.Name == dir {
+			m, _ := f.Props[facts.PropFileDocs].(map[string]any)
+			return m
+		}
+	}
+	t.Fatalf("no module fact %s", dir)
+	return nil
+}

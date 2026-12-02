@@ -98,7 +98,7 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 		topo    pyRouterTopology
 		idx     *pySymbolIndex
 		pending []pyImplCall
-		pkgDoc  string
+		doc     string // the module docstring
 	}
 	// The file modules are known before any file is walked, and a relative import
 	// needs them to tell `from .internal import admin` (a submodule) from a symbol.
@@ -112,13 +112,13 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 			log.Printf("[python-extractor] error reading %s: %v", relFile, err)
 			return pyFileResult{}
 		}
-		ff, topo, local, pending, pkgDoc := extractFileIndexed(src, relFile, isDjango, isFlask, isFastAPI, walkModules)
+		ff, topo, local, pending, doc := extractFileIndexed(src, relFile, isDjango, isFlask, isFastAPI, walkModules)
 		// gRPC client call sites (stub.Method(...)) become client-role routes,
 		// detected from source since generated *_pb2_grpc.py stubs are typically
 		// not committed. Names are provisional (short service) and resolved to the
 		// fully-qualified wire path by the engine before cross-repo linking.
 		ff = append(ff, extractPyGRPCClientFacts(src, relFile)...)
-		return pyFileResult{ff: ff, topo: topo, idx: local, pending: pending, pkgDoc: pkgDoc}
+		return pyFileResult{ff: ff, topo: topo, idx: local, pending: pending, doc: doc}
 	})
 
 	// Merge the per-file indices in file order, so duplicate-module last-write-wins
@@ -150,6 +150,8 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 	var routerTopos []pyRouterTopology
 	modules := make(map[string]bool)
 	pkgDocs := make(map[string]string)
+	// The other files' module docstrings, by directory and base name.
+	fileDocs := make(map[string]map[string]string)
 	for i, r := range perFileFacts {
 		// Route refs index into the file's own slice; rebase them onto the
 		// repo-wide one now that this file's offset is known.
@@ -163,8 +165,16 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 		allFacts = append(allFacts, r.ff...)
 		routerTopos = append(routerTopos, r.topo)
 		modules[factpath.Dir(pyFiles[i])] = true
-		if r.pkgDoc != "" {
-			pkgDocs[factpath.Dir(pyFiles[i])] = r.pkgDoc
+		if r.doc != "" {
+			dir := factpath.Dir(pyFiles[i])
+			if isInitFile(pyFiles[i]) {
+				pkgDocs[dir] = r.doc
+			} else {
+				if fileDocs[dir] == nil {
+					fileDocs[dir] = map[string]string{}
+				}
+				fileDocs[dir][factpath.Base(pyFiles[i])] = r.doc
+			}
 		}
 	}
 
@@ -227,6 +237,9 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 		props := map[string]any{"language": "python"}
 		if doc := pkgDocs[dir]; doc != "" {
 			facts.SetDocProp(props, doc)
+		}
+		for base, doc := range fileDocs[dir] {
+			facts.AddFileDoc(props, base, doc)
 		}
 		allFacts = append(allFacts, facts.Fact{
 			Kind:  facts.KindModule,

@@ -66,7 +66,7 @@ func extractFileAST(src []byte, relFile string, isDjango, isFlask, isFastAPI boo
 // extractFileAST above keeps taking a ready-made index, because a single-file test
 // supplies one directly and has no merge step to defer anything to.
 //
-// For an __init__.py it also returns the package's doc: its module docstring.
+// It also returns the file's module docstring: for an __init__.py, the package's doc.
 func extractFileIndexed(src []byte, relFile string, isDjango, isFlask, isFastAPI bool, fileModules map[string]bool) ([]facts.Fact, pyRouterTopology, *pySymbolIndex, []pyImplCall, string) {
 	parser := sitter.NewParser()
 	defer parser.Close()
@@ -103,11 +103,7 @@ func extractFileIndexed(src []byte, relFile string, isDjango, isFlask, isFastAPI
 	topo.consts = collectConsts(root, src, module, imports)
 	local.globals = collectGlobalTypes(root, src, module, imports)
 	local.returns = collectReturnTypes(root, src, module, factpath.Dir(relFile), imports)
-	var pkgDoc string
-	if relFile == "__init__.py" || strings.HasSuffix(relFile, "/__init__.py") {
-		pkgDoc = pyBlockDocstring(root, src)
-	}
-	return w.out, topo, local, w.pendingImpl, pkgDoc
+	return w.out, topo, local, w.pendingImpl, pyBlockDocstring(root, src)
 }
 
 type pyWalker struct {
