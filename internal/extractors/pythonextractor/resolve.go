@@ -382,8 +382,8 @@ func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool
 				// one (every relative import, and now same-package absolute ones).
 				// Such a name is already canonical — handing it to the DOTTED
 				// resolver, which cannot read a slash path, drops the edge.
-				if symbols[imported] {
-					rel.Target = imported
+				if followed := reexports.follow(imported, symbols); symbols[followed] {
+					rel.Target = followed
 					continue
 				}
 				if resolved, keep := resolveDottedTarget(imported, fileIdx, topPkgs, fileDir(f.File), reexports, symbols); keep && symbols[resolved] {

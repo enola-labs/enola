@@ -389,3 +389,38 @@ def cycle():
 		t.Errorf("plain_call = %v, want a call to pkg/turn.prepare", pySym(t, ff, "use.plain_call").Relations)
 	}
 }
+
+// A base class imported through a re-export is the class it re-exports, as a
+// constructed one is.
+func TestPyBaseClassThroughAReexport(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":        "",
+		"pkg/base.py":            "class Base:\n    pass\n",
+		"pkg/turn.py":            "class Turn:\n    pass\n",
+		"pkg/manager.py":         "from pkg.turn import Turn\n",
+		"pkg/models/__init__.py": "from .Entry import Entry\nfrom pkg.base import Base\n",
+		"pkg/models/Entry.py":    "class Entry:\n    pass\n",
+		"other/__init__.py":      "",
+		"other/names.py":         "class Base:\n    pass\n\nclass Entry:\n    pass\n\nclass Turn:\n    pass\n",
+		"pkg/base_use.py":        "from .models import Base\n\nclass FromPackage(Base):\n    pass\n",
+		"pkg/use.py": `
+from .models import Entry
+from pkg.manager import Turn
+
+class SameNamedSubmodule(Entry):
+    pass
+
+class FromModule(Turn):
+    pass
+`})
+	for sym, want := range map[string]string{
+		"base_use.FromPackage":   "pkg/base.Base",
+		"use.SameNamedSubmodule": "pkg/models/Entry.Entry",
+		"use.FromModule":         "pkg/turn.Turn",
+	} {
+		got := relsByKind(pySym(t, ff, sym), facts.RelImplements)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s implements %q, want only %s", sym, got, want)
+		}
+	}
+}
