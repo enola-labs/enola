@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/enola-labs/enola/internal/flows"
-	"github.com/enola-labs/enola/pkg/bootstrap"
 	"github.com/enola-labs/enola/pkg/check"
 )
 
@@ -33,6 +32,7 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 		show    = fs.String("show", "", "describe one flow: its stages, what it reaches and a summary. Takes a flow's name or a part of it that only one has")
 		through = fs.String("through", "", "list only the flows that reach this symbol")
 		asJSON  = fs.Bool("json", false, "emit the report as JSON, every listed flow with its stages and summary")
+		factsP  = fs.String("facts", "", factsFlagHelp)
 	)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr,
@@ -56,6 +56,8 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 				"The program's flows are listed first. A flow whose entry is an example, a\n"+
 				"script, a migration or build tooling is marked side and listed after them,\n"+
 				"however much it reaches.\n\n"+
+				"By default it answers against the working tree, taking a snapshot when the one\n"+
+				"on disk is stale. --facts answers from a stored snapshot, with no working tree.\n\n"+
 				"Exit codes:\n"+
 				"  0  the report was produced, including one that found no flows\n"+
 				"  2  the command could not run, or --show or --through named nothing it\n"+
@@ -85,30 +87,19 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 			return usageError
 		}
 	}
-	target := ""
+	repoArg := ""
 	if len(rest) > 0 {
-		target = rest[0]
+		repoArg = rest[0]
 	}
 
-	tgt := r.resolveTarget(target)
+	tgt, factsDir, ok := r.readOnlyTarget(*factsP, repoArg, say)
+	if !ok {
+		return usageError
+	}
 	say("%s", tgt.configNote)
-
-	// Read-only, like impact and endpoint.
-	tgt.engine.SetPersistCache(false)
-	generatedAt, stale := snapshotIsCurrent(tgt.engine, tgt.repoPaths)
-	if stale == "" {
-		if err := bootstrap.RestoreSnapshot(tgt.engine, tgt.repoPaths); err != nil {
-			stale = "the snapshot on disk could not be read: " + err.Error()
-		}
-	}
-	if stale == "" {
-		say("reading the snapshot written %s, which matches the working tree", generatedAt)
-	} else {
-		say("taking a snapshot for this run, %s", stale)
-		if _, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false); err != nil {
-			say("%v", err)
-			return usageError
-		}
+	if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
+		say("%v", err)
+		return usageError
 	}
 
 	store := tgt.engine.Resolver().Store

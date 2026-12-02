@@ -1125,6 +1125,32 @@ func memberLabels(dir string, repoPaths []string, outputDirFor func(string) stri
 	return paths, nil
 }
 
+// RestoreStoredSnapshot restores the graph in dir, a snapshot output directory read on
+// its own: kept by a consumer apart from the repositories, or read where they are no
+// longer checked out. No repository is read and nothing is generated. Labels and paths
+// come from the snapshot's own meta and members.json when it has them; facts.jsonl
+// alone is enough, since every fact carries its repository label.
+func RestoreStoredSnapshot(eng *Engine, dir string) error {
+	paths := map[string]string{}
+	recorded, _ := engine.ReadMembersMeta(dir)
+	for abs, m := range recorded {
+		if m.RepoLabel != "" {
+			paths[m.RepoLabel] = abs
+		}
+	}
+	single := ""
+	if len(recorded) <= 1 {
+		if data, err := os.ReadFile(filepath.Join(dir, "snapshot.meta.json")); err == nil {
+			var meta facts.SnapshotMeta
+			if json.Unmarshal(data, &meta) == nil && meta.RepoLabel != "" {
+				single = meta.RepoLabel
+				paths[single] = meta.RepoPath
+			}
+		}
+	}
+	return eng.RestoreFromDir(dir, paths, single)
+}
+
 func restoredLabel(dir, repoPath string) string {
 	data, err := os.ReadFile(filepath.Join(dir, "snapshot.meta.json"))
 	if err != nil {

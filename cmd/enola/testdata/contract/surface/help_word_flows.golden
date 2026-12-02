@@ -27,12 +27,17 @@ The program's flows are listed first. A flow whose entry is an example, a
 script, a migration or build tooling is marked side and listed after them,
 however much it reaches.
 
+By default it answers against the working tree, taking a snapshot when the one
+on disk is stale. --facts answers from a stored snapshot, with no working tree.
+
 Exit codes:
   0  the report was produced, including one that found no flows
   2  the command could not run, or --show or --through named nothing it
      could pick
 
 Flags:
+  -facts string
+    	answer from a stored snapshot instead of the working tree: an output directory holding facts.jsonl, or the file itself
   -json
     	emit the report as JSON, every listed flow with its stages and summary
   -show string

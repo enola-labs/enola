@@ -284,6 +284,11 @@ wording.
 so a service resolves against exactly the graph it ingested. It cannot read source, so
 it reports no cited version. `--at <revision>` answers against a recorded revision.
 
+`impact`, `flows`, `endpoint` and `plan` take the same `--facts`, so a service that keeps
+the facts it ingested asks them about that graph too, instead of re-deriving dependents
+or callers itself. facts.jsonl alone is enough. `plan` then reads the declarations the
+snapshot compiled, and refuses `--patch`, which is evaluated over a copy of the tree.
+
 [schema/locate.md](schema/locate.md) documents every field and status.
 
 ## Cognee

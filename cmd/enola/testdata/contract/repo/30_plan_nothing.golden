@@ -21,6 +21,8 @@ Exit codes:
      invalid declaration)
 
 Flags:
+  -facts string
+    	answer from a stored snapshot instead of the working tree: an output directory holding facts.jsonl, or the file itself; with the declarations compiled into it, and no --patch
   -json
     	emit the report as JSON instead of text
   -no-radius

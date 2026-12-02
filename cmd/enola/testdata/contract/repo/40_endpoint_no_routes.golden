@@ -5,3 +5,4 @@ No server route matches "/v1/things".
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola endpoint: repo <TMP>/go_sample (built-in default config)
+enola endpoint: reading the snapshot written <TIME>, which matches the working tree

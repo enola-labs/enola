@@ -11,3 +11,4 @@ callers:
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
 enola endpoint: config <TMP>/services/cluster.yaml
+enola endpoint: reading the snapshot written <TIME>, which matches the working tree
