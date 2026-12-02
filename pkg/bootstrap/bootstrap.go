@@ -107,6 +107,7 @@ import (
 	"github.com/enola-labs/enola/internal/renderers/docsjsonl"
 	"github.com/enola-labs/enola/internal/renderers/flowsjson"
 	"github.com/enola-labs/enola/internal/renderers/llmcontext"
+	"github.com/enola-labs/enola/internal/renderers/signatures"
 	"github.com/enola-labs/enola/internal/resolve"
 	"github.com/enola-labs/enola/internal/server"
 	"github.com/enola-labs/enola/internal/workspace"
@@ -696,6 +697,7 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	eng.RegisterRenderer(llmcontext.New(cfg.Output.MaxContextTokens))
 	eng.RegisterRenderer(flowsjson.New())
 	eng.RegisterRenderer(docsjsonl.New())
+	eng.RegisterRenderer(signatures.New())
 }
 
 // NewServer creates an MCP server wired to the given Engine.

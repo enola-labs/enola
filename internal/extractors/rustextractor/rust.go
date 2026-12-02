@@ -199,11 +199,15 @@ func (e *RustExtractor) extract(ctx context.Context, repoPath string, files, tes
 		}
 	}
 
-	docs := moduleDocs(moduleDirs, fileDocs)
+	docs, usedDocs := moduleDocs(moduleDirs, fileDocs)
+	perFile := rustFileDocs(moduleDirs, fileDocs, usedDocs)
 	for dir := range moduleDirs {
 		props := map[string]any{"language": "rust"}
 		if doc := docs[dir]; doc != "" {
 			facts.SetDocProp(props, doc)
+		}
+		for base, doc := range perFile[dir] {
+			facts.AddFileDoc(props, base, doc)
 		}
 		if crateDir := nearestCrateDir(dir, crates); crateDir != "" {
 			if name, ok := crateNameByDir(crateDir, crates); ok {

@@ -133,3 +133,35 @@ func TestRustDoc_Modules(t *testing.T) {
 		}
 	}
 }
+
+// A file's inner doc that is no module's own is the doc of that file, kept on its
+// directory's module.
+func TestRustDoc_FileDocs(t *testing.T) {
+	ff := extractRustRepo(t, map[string]string{
+		"Cargo.toml":       "[package]\nname = \"shop\"\n",
+		"src/lib.rs":       "//! Orders and payments.\npub mod cart;\npub mod config;\n",
+		"src/cart.rs":      "//! Picks a customer holds.\npub mod line;\n",
+		"src/cart/line.rs": "//! One line of a cart.\npub struct Line;\n",
+		"src/config.rs":    "/*! Settings read at start. */\npub struct Config;\n",
+	})
+	want := map[string]map[string]any{
+		"src":      {"config.rs": "Settings read at start."},
+		"src/cart": {"line.rs": "One line of a cart."},
+	}
+	for dir, files := range want {
+		var got map[string]any
+		for _, f := range ff {
+			if f.Kind == facts.KindModule && f.Name == dir {
+				got, _ = f.Props[facts.PropFileDocs].(map[string]any)
+			}
+		}
+		if len(got) != len(files) {
+			t.Errorf("%s: file docs = %v, want %v", dir, got, files)
+		}
+		for base, doc := range files {
+			if got[base] != doc {
+				t.Errorf("%s/%s: doc = %q, want %q", dir, base, got[base], doc)
+			}
+		}
+	}
+}

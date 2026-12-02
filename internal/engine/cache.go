@@ -4442,7 +4442,9 @@ import (
 // v808: Python: a name an ordinary module imports at module level is that module's
 // attribute, so importing it from there is the definition, through a chain of modules.
 // v809: Python: a base class imported through a re-export is the class it re-exports.
-const cacheVersion = "v809"
+// v810: Python, Rust and TypeScript: a file's own doc (a module docstring, a `//!` doc, an
+// @fileoverview block) that is not its directory's is kept on the module as file_docs.
+const cacheVersion = "v810"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

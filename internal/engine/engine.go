@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -1073,7 +1074,10 @@ func (e *Engine) runTestRefExtractors(ctx context.Context, repoPath string, test
 }
 
 // runRenderers runs all enabled renderers.
-func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot) ([]string, error) {
+//
+// repoPaths maps each repository label in the store to its checkout, for a renderer
+// that reads the source again (plugin.SourceRenderer).
+func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot, repoPaths map[string]string) ([]string, error) {
 	var usedNames []string
 
 	for _, rnd := range e.renderers.All() {
@@ -1085,7 +1089,9 @@ func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot) ([]
 		// A renderer that follows edges reads the store; see plugin.StoreRenderer.
 		var artifacts []facts.Artifact
 		var err error
-		if sr, ok := rnd.(plugin.StoreRenderer); ok {
+		if src, ok := rnd.(plugin.SourceRenderer); ok {
+			artifacts, err = src.RenderSource(ctx, snapshot, e.store, repoPaths)
+		} else if sr, ok := rnd.(plugin.StoreRenderer); ok {
 			artifacts, err = sr.RenderStore(ctx, snapshot, e.store)
 		} else {
 			artifacts, err = rnd.Render(ctx, snapshot)
@@ -1579,7 +1585,12 @@ func readDocTexts(store *facts.Store, f *os.File) error {
 		line int
 	}
 	summary := map[at]string{}
+	// A file doc line names its module by id; the module's key is read off the fact.
+	modules := map[string]facts.FactKey{}
 	for _, fact := range store.FactsRef() {
+		if fact.Kind == facts.KindModule {
+			modules[fact.Identity()] = facts.FactKey{Repo: fact.Repo, Kind: fact.Kind, Name: fact.Name, File: fact.File}
+		}
 		if doc := fact.PropString(facts.PropDoc); doc != "" {
 			summary[at{facts.FactKey{Repo: fact.Repo, Kind: fact.Kind, Name: fact.Name, File: fact.File}, fact.Line}] = doc
 		}
@@ -1592,15 +1603,23 @@ func readDocTexts(store *facts.Store, f *os.File) error {
 	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for sc.Scan() {
 		var l struct {
-			Repo string `json:"repo"`
-			Kind string `json:"kind"`
-			Name string `json:"name"`
-			File string `json:"file"`
-			Line int    `json:"line"`
-			Doc  string `json:"doc"`
+			ID      string `json:"id"`
+			Repo    string `json:"repo"`
+			Kind    string `json:"kind"`
+			Name    string `json:"name"`
+			File    string `json:"file"`
+			Line    int    `json:"line"`
+			FileDoc bool   `json:"file_doc"`
+			Doc     string `json:"doc"`
 		}
 		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
 			return err
+		}
+		if l.FileDoc {
+			if key, ok := modules[l.ID]; ok {
+				store.SetFileDoc(key, path.Base(l.File), l.Doc)
+			}
+			continue
 		}
 		key := facts.FactKey{Repo: l.Repo, Kind: l.Kind, Name: l.Name, File: l.File}
 		if l.Doc == summary[at{key, l.Line}] {

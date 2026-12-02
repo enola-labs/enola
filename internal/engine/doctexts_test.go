@@ -51,3 +51,33 @@ func TestReadDocTexts_Overloads(t *testing.T) {
 		t.Errorf("the whole comment was not restored: %q", got)
 	}
 }
+
+// A file doc line goes back to its module's file docs by the module's id, and leaves
+// the module's own text alone.
+func TestReadDocTexts_FileDocs(t *testing.T) {
+	mod := facts.Fact{Kind: facts.KindModule, Name: "shop", File: "shop", Repo: "r", Props: map[string]any{facts.PropDoc: "Orders."}}
+	key := facts.FactKey{Repo: "r", Kind: facts.KindModule, Name: "shop", File: "shop"}
+	store := facts.NewStore()
+	store.Add(mod)
+	p := filepath.Join(t.TempDir(), "docs.jsonl")
+	docs := `{"id":"` + mod.Identity() + `","repo":"r","kind":"module","name":"shop","file":"shop","doc":"Orders."}
+{"id":"` + mod.Identity() + `","repo":"r","kind":"module","name":"shop","file":"shop/cart.py","file_doc":true,"doc":"What a customer holds.\n\nMore."}
+`
+	if err := os.WriteFile(p, []byte(docs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := readDocTexts(store, f); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.FileDocs(key)["cart.py"]; got != "What a customer holds.\n\nMore." {
+		t.Errorf("file doc = %q", got)
+	}
+	if got := store.DocText(key); got != "" {
+		t.Errorf("the module's own text = %q, want none", got)
+	}
+}

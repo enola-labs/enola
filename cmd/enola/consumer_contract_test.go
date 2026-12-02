@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -386,7 +387,8 @@ func assertFlowsContract(t *testing.T, snap consumerSnapshot) int {
 // assertDocsContract checks docs.jsonl against facts.jsonl, which it is joined to
 // by id, and returns how many lines it holds. Each line names a fact, agrees with
 // it on what the id is derived from, and holds the comment the fact's doc prop
-// summarizes; every fact with a doc prop has its line.
+// summarizes; every fact with a doc prop has its line. A file_doc line is the doc of
+// one file of a module: it names the module, and a file in the module's directory.
 func assertDocsContract(t *testing.T, snap consumerSnapshot) int {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(snap.dir, "docs.jsonl"))
@@ -430,6 +432,26 @@ func assertDocsContract(t *testing.T, snap consumerSnapshot) int {
 		}
 		id := line["id"].(string)
 		fact := snap.ids[id]
+		if v, present := line["file_doc"]; present {
+			if v != true {
+				t.Errorf("%s: file_doc is written only as true, got %#v", where, v)
+			}
+			for _, key := range []string{"repo", "kind", "name"} {
+				if asString(line[key]) != asString(fact[key]) {
+					t.Errorf("%s: %s = %#v, the module its id names has %#v", where, key, line[key], fact[key])
+				}
+			}
+			if asString(fact["kind"]) != facts.KindModule {
+				t.Errorf("%s: a file doc names a %v, not a module", where, fact["kind"])
+			}
+			if file := asString(line["file"]); path.Dir(file) != path.Clean(asString(fact["file"])) {
+				t.Errorf("%s: file %q is not in the module's directory %q", where, file, fact["file"])
+			}
+			if facts.DocSummary(asString(line["doc"])) == "" {
+				t.Errorf("%s: a file doc with no text", where)
+			}
+			continue
+		}
 		for _, key := range []string{"repo", "kind", "name", "file"} {
 			if asString(line[key]) != asString(fact[key]) {
 				t.Errorf("%s: %s = %#v, the fact its id names has %#v", where, key, line[key], fact[key])
@@ -494,6 +516,9 @@ func TestConsumerContract_SingleRepository(t *testing.T) {
 	}
 	if n := assertDocsContract(t, snap); n == 0 {
 		t.Error("docs.jsonl holds no comment; the join checks ran on nothing")
+	}
+	if docs, err := os.ReadFile(filepath.Join(snap.dir, "docs.jsonl")); err != nil || !bytes.Contains(docs, []byte(`"file_doc":true`)) {
+		t.Error("docs.jsonl holds no file doc; the file doc checks ran on nothing")
 	}
 
 	// Every fact of a single-repository snapshot carries the same label, and

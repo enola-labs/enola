@@ -14,6 +14,7 @@ for external snapshot consumers.
 | `flows.json` | JSON object ranking the ways into the program | [flows.md](flows.md) |
 | `docs.jsonl` | JSON Lines, one documented fact's whole comment per line | [docs.md](docs.md) |
 | `unparsed.jsonl` | JSON Lines, one file not parsed whole per line | [unparsed.md](unparsed.md) |
+| `signatures.jsonl` | JSON Lines, one declaration per line; off by default | [signatures.md](signatures.md) |
 | `snapshot.meta.json` | Internal superset of the receipt | Not stable |
 | `llm_context.md` | Rendered text | Not stable |
 

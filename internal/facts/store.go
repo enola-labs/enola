@@ -71,6 +71,11 @@ type Store struct {
 	// the docs renderer without riding on the fact into facts.jsonl or any tool's
 	// output.
 	docTexts map[FactKey]string
+
+	// fileDocs holds, per module fact key, the docs of the module's files that are
+	// not the module's own, by file base name: PropFileDocs, moved off the fact as
+	// docTexts are.
+	fileDocs map[FactKey]map[string]string
 }
 
 // FactKey is a fact's identity: the four fields its id is computed from.
@@ -992,7 +997,8 @@ func (s *Store) TagUntagged(repo, filePrefix string) int {
 		}
 
 		if after := (FactKey{Repo: f.Repo, Kind: f.Kind, Name: f.Name, File: f.File}); after != before {
-			if _, ok := s.docTexts[before]; ok {
+			_, hasText := s.docTexts[before]
+			if _, hasFiles := s.fileDocs[before]; hasText || hasFiles {
 				if moved == nil {
 					moved = map[FactKey]FactKey{}
 				}
@@ -1002,14 +1008,24 @@ func (s *Store) TagUntagged(repo, filePrefix string) int {
 	}
 	// Every text is read before any is deleted: two facts can share an old key.
 	texts := make(map[FactKey]string, len(moved))
+	files := make(map[FactKey]map[string]string, len(moved))
 	for before, after := range moved {
-		texts[after] = s.docTexts[before]
+		if text, ok := s.docTexts[before]; ok {
+			texts[after] = text
+		}
+		if docs, ok := s.fileDocs[before]; ok {
+			files[after] = docs
+		}
 	}
 	for before := range moved {
 		delete(s.docTexts, before)
+		delete(s.fileDocs, before)
 	}
 	for after, text := range texts {
 		s.docTexts[after] = text
+	}
+	for after, docs := range files {
+		s.fileDocs[after] = docs
 	}
 	return count
 }
@@ -1122,6 +1138,7 @@ func (s *Store) Clear() {
 	s.sharing, s.sharedUpTo = nil, 0
 	s.targetAliases = nil
 	s.docTexts = nil
+	s.fileDocs = nil
 }
 
 // BuildGraph constructs the adjacency-list graph index from the current facts.
@@ -1771,9 +1788,24 @@ func (s *Store) TakeDocTexts(startIdx int) int {
 			s.docTexts[FactKey{Repo: f.Repo, Kind: f.Kind, Name: f.Name, File: f.File}] = text
 			n++
 		}
+		if docs := fileDocs(f.Props[PropFileDocs]); docs != nil {
+			k := FactKey{Repo: f.Repo, Kind: f.Kind, Name: f.Name, File: f.File}
+			if s.fileDocs == nil {
+				s.fileDocs = make(map[FactKey]map[string]string)
+			}
+			if s.fileDocs[k] == nil {
+				s.fileDocs[k] = docs
+			} else {
+				for base, text := range docs {
+					s.fileDocs[k][base] = text
+				}
+			}
+			n += len(docs)
+		}
 	}
 	for i := startIdx; i < len(s.facts); i++ {
 		delete(s.facts[i].Props, PropDocText)
+		delete(s.facts[i].Props, PropFileDocs)
 	}
 	return n
 }
@@ -1811,6 +1843,36 @@ func (s *Store) RemoveDocTexts(repo string) {
 			delete(s.docTexts, k)
 		}
 	}
+	for k := range s.fileDocs {
+		if k.Repo == repo {
+			delete(s.fileDocs, k)
+		}
+	}
+}
+
+// SetFileDoc records text as the doc of the file named base in the module with key k.
+// A restore that will be extended reads them back from docs.jsonl.
+func (s *Store) SetFileDoc(k FactKey, base, text string) {
+	if base == "" || text == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fileDocs == nil {
+		s.fileDocs = make(map[FactKey]map[string]string)
+	}
+	if s.fileDocs[k] == nil {
+		s.fileDocs[k] = map[string]string{}
+	}
+	s.fileDocs[k][base] = text
+}
+
+// FileDocs returns the docs of the files of the module with key k that are not the
+// module's own, by base name. The map is the store's: read it, do not change it.
+func (s *Store) FileDocs(k FactKey) map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.fileDocs[k]
 }
 
 // CarryDocTexts copies into s the doc texts held by from whose key keep accepts.
@@ -1828,5 +1890,19 @@ func (s *Store) CarryDocTexts(from *Store, keep func(FactKey) bool) {
 			s.docTexts = make(map[FactKey]string, len(from.docTexts))
 		}
 		s.docTexts[k] = text
+	}
+	for k, docs := range from.fileDocs {
+		if !keep(k) {
+			continue
+		}
+		if s.fileDocs == nil {
+			s.fileDocs = make(map[FactKey]map[string]string, len(from.fileDocs))
+		}
+		// A copy: the published store's map must not change under a reader.
+		own := make(map[string]string, len(docs))
+		for base, text := range docs {
+			own[base] = text
+		}
+		s.fileDocs[k] = own
 	}
 }

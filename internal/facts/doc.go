@@ -159,6 +159,53 @@ func SetDocProp(props map[string]any, text string) {
 	}
 }
 
+// PropFileDocs holds the docs of a module's files that are not the module's own: a
+// Python file's module docstring, a Rust file's `//!` doc, a TypeScript file's
+// @fileoverview block. It maps the file's base name to the whole comment, and only a
+// module fact carries it. Like PropDocText it exists for the docs renderer, and the
+// engine moves it into the store's side table (Store.TakeDocTexts) with it.
+const PropFileDocs = "file_docs"
+
+// AddFileDoc records text as the doc of the file named base in the module whose props
+// these are. It records nothing for a comment with no text.
+func AddFileDoc(props map[string]any, base, text string) {
+	text = DocText(text)
+	if base == "" || DocSummary(text) == "" {
+		return
+	}
+	docs, _ := props[PropFileDocs].(map[string]any)
+	if docs == nil {
+		docs = map[string]any{}
+		props[PropFileDocs] = docs
+	}
+	docs[base] = text
+}
+
+// fileDocs reads PropFileDocs as AddFileDoc wrote it, or as it reads back from the
+// extractor cache.
+func fileDocs(v any) map[string]string {
+	var out map[string]string
+	add := func(base string, text any) {
+		if s, ok := text.(string); ok && base != "" && s != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[base] = s
+		}
+	}
+	switch m := v.(type) {
+	case map[string]any:
+		for base, text := range m {
+			add(base, text)
+		}
+	case map[string]string:
+		for base, text := range m {
+			add(base, text)
+		}
+	}
+	return out
+}
+
 // CopyDoc gives dst the doc src carries, PropDocText included, replacing dst's.
 func CopyDoc(dst *Fact, src Fact) {
 	doc := src.PropString(PropDoc)
