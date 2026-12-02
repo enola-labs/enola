@@ -277,3 +277,150 @@ def both():
 		}
 	}
 }
+
+// A package that re-exports a class from a submodule of the same name hands out the
+// class: once `from .Entry import Entry` has run, `pkg.models.Entry` is the class.
+func TestPyClassInASameNamedSubmodule(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":          "",
+		"pkg/models/__init__.py":   "from .Entry import Entry\nfrom .helper import helper\n",
+		"pkg/models/Entry.py":      "class Entry:\n    pass\n",
+		"pkg/models/helper.py":     "def helper():\n    pass\n",
+		"pkg/models/Unexported.py": "class Unexported:\n    pass\n",
+		"pkg/use.py": `
+from .models import Entry, helper
+from pkg.models import Entry as AbsEntry
+from .models import Unexported
+
+def relative():
+    return Entry()
+
+def absolute():
+    return AbsEntry()
+
+def as_value(xs):
+    return list(map(Entry, xs))
+
+def plain_call():
+    helper()
+
+def not_reexported():
+    return Unexported()
+`})
+	for sym, want := range map[string]string{
+		"use.relative": "pkg/models/Entry.Entry",
+		"use.absolute": "pkg/models/Entry.Entry",
+		"use.as_value": "pkg/models/Entry.Entry",
+	} {
+		got := relsByKind(pySym(t, ff, sym), facts.RelInstantiates)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s instantiates %q, want only %s", sym, got, want)
+		}
+	}
+	if !pyCallsTo(pySym(t, ff, "use.plain_call"), "pkg/models/helper.helper") {
+		t.Errorf("plain_call = %v, want a call to pkg/models/helper.helper", pySym(t, ff, "use.plain_call").Relations)
+	}
+	// The package does not re-export it, so the name is the submodule, not the class.
+	if got := relsByKind(pySym(t, ff, "use.not_reexported"), facts.RelInstantiates); len(got) != 1 || got[0] != "Unexported" {
+		t.Errorf("not_reexported instantiates %q, want only the bare name", got)
+	}
+}
+
+// A name an ordinary module imports at module level is that module's attribute, so
+// importing it from there is the definition, through any number of modules. A name
+// the module imports only inside a function, or only for the type checker, is not.
+func TestPyNameReexportedByAnOrdinaryModule(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py": "",
+		"pkg/turn.py":     "class Turn:\n    pass\n\ndef prepare():\n    pass\n",
+		"pkg/manager.py":  "from pkg.turn import Turn, prepare\nfrom .turn import Turn as Renamed\n",
+		"pkg/facade.py":   "from pkg.manager import Turn\n",
+		"pkg/lazy.py":     "def load():\n    from pkg.turn import Turn\n    return Turn\n",
+		"pkg/typed.py":    "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg.turn import Turn\n",
+		"pkg/a.py":        "from pkg.b import Loop\n",
+		"pkg/b.py":        "from pkg.a import Loop\n",
+		"pkg/use.py": `
+from pkg.manager import Turn, prepare, Renamed
+from pkg.facade import Turn as Far
+from pkg.lazy import Turn as Lazy
+from pkg.typed import Turn as Typed
+from pkg.a import Loop
+
+def module_level():
+    return Turn()
+
+def local_alias():
+    from pkg.manager import Turn as T
+    return T()
+
+def renamed():
+    return Renamed()
+
+def chain():
+    return Far()
+
+def plain_call():
+    prepare()
+
+def from_function():
+    return Lazy()
+
+def type_checking():
+    return Typed()
+
+def cycle():
+    return Loop()
+`})
+	for sym, want := range map[string]string{
+		"use.module_level":  "pkg/turn.Turn",
+		"use.local_alias":   "pkg/turn.Turn",
+		"use.renamed":       "pkg/turn.Turn",
+		"use.chain":         "pkg/turn.Turn",
+		"use.from_function": "Lazy",
+		"use.type_checking": "Typed",
+		"use.cycle":         "Loop",
+	} {
+		got := relsByKind(pySym(t, ff, sym), facts.RelInstantiates)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s instantiates %q, want only %s", sym, got, want)
+		}
+	}
+	if !pyCallsTo(pySym(t, ff, "use.plain_call"), "pkg/turn.prepare") {
+		t.Errorf("plain_call = %v, want a call to pkg/turn.prepare", pySym(t, ff, "use.plain_call").Relations)
+	}
+}
+
+// A base class imported through a re-export is the class it re-exports, as a
+// constructed one is.
+func TestPyBaseClassThroughAReexport(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":        "",
+		"pkg/base.py":            "class Base:\n    pass\n",
+		"pkg/turn.py":            "class Turn:\n    pass\n",
+		"pkg/manager.py":         "from pkg.turn import Turn\n",
+		"pkg/models/__init__.py": "from .Entry import Entry\nfrom pkg.base import Base\n",
+		"pkg/models/Entry.py":    "class Entry:\n    pass\n",
+		"other/__init__.py":      "",
+		"other/names.py":         "class Base:\n    pass\n\nclass Entry:\n    pass\n\nclass Turn:\n    pass\n",
+		"pkg/base_use.py":        "from .models import Base\n\nclass FromPackage(Base):\n    pass\n",
+		"pkg/use.py": `
+from .models import Entry
+from pkg.manager import Turn
+
+class SameNamedSubmodule(Entry):
+    pass
+
+class FromModule(Turn):
+    pass
+`})
+	for sym, want := range map[string]string{
+		"base_use.FromPackage":   "pkg/base.Base",
+		"use.SameNamedSubmodule": "pkg/models/Entry.Entry",
+		"use.FromModule":         "pkg/turn.Turn",
+	} {
+		got := relsByKind(pySym(t, ff, sym), facts.RelImplements)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s implements %q, want only %s", sym, got, want)
+		}
+	}
+}

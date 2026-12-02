@@ -4437,7 +4437,12 @@ import (
 // file declares, not the name as written. One that is not in the repository, or that
 // nothing binds, keeps its bare name. An absolute import of the importer's own package
 // follows what the package re-exports.
-const cacheVersion = "v806"
+// v807: Python: a name a package re-exports wins over a submodule of the same name
+// (`from .models import Entry` beside models/Entry.py is the class, not the module).
+// v808: Python: a name an ordinary module imports at module level is that module's
+// attribute, so importing it from there is the definition, through a chain of modules.
+// v809: Python: a base class imported through a re-export is the class it re-exports.
+const cacheVersion = "v809"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
