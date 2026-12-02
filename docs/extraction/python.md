@@ -41,6 +41,10 @@ and calls resolve separately. A directory with its own `pyproject.toml`, `setup.
 `setup.cfg` is a project: a file outside it reaches its packages and the modules at its
 root, `src/`, `lib/` or `python/`, and not a bare module deeper inside, so a plugin's
 `provider/acme.py` is not what `import acme` means in the project beside it.
+An import inside a function binds its name in that function. Another function reads the
+name only when nothing else in the file binds it and every function importing it means the
+same thing, which is how a lazily loaded module-level name works. `import a.b` is used as
+`a.b.f()`, and a relative import of a name a package re-exports is the definition.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
@@ -69,6 +73,16 @@ DagRunState`, `range(MAX_RETRIES)`), an inner loop reached through the outer ele
 (`for dag in dags: for task in dag.tasks`), and a batch loop (`for chunk in chunked(ids,
 500)`, a three-argument `range`, a `while` that fetches a page and drains it). The rules
 are in [the index](README.md#loops-what-counts-as-nesting).
+
+### Constructed classes
+
+`Cart()`, `raise CartError()` and a class passed as a value (`map(Cart, xs)`) are
+`instantiates` edges to the class, found through local names, then imports (aliases,
+relative imports and re-exports included), then the file's own definitions. At module
+level, and through a module (`pkg.cart.Cart()`), the edge is a `calls` edge. A class from
+outside the repository, or a name nothing binds (a star import), keeps the name as written
+and links to nothing: it is not guessed from the short name. A name a parameter or local
+hides has no edge.
 
 ### Module-level code is not lost
 

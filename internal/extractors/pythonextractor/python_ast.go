@@ -51,10 +51,11 @@ func extractFileAST(src []byte, relFile string, isDjango, isFlask, isFastAPI boo
 
 	// Collected after the walk so the import map is fully populated: a mount
 	// argument is routinely a router imported from another module.
-	topo := collectRouterTopology(tree.RootNode(), src, relFile, module, w.importMap)
+	imports := w.fileImports()
+	topo := collectRouterTopology(tree.RootNode(), src, relFile, module, imports)
 	topo.routes = w.routeRefs
 	topo.paths = w.pathRefs
-	topo.consts = collectConsts(tree.RootNode(), src, module, w.importMap)
+	topo.consts = collectConsts(tree.RootNode(), src, module, imports)
 	return w.out, topo
 }
 
@@ -95,12 +96,13 @@ func extractFileIndexed(src []byte, relFile string, isDjango, isFlask, isFastAPI
 	w.prepareHTTPClients(root)
 	w.walkModule(root)
 
-	topo := collectRouterTopology(root, src, relFile, module, w.importMap)
+	imports := w.fileImports()
+	topo := collectRouterTopology(root, src, relFile, module, imports)
 	topo.routes = w.routeRefs
 	topo.paths = w.pathRefs
-	topo.consts = collectConsts(root, src, module, w.importMap)
-	local.globals = collectGlobalTypes(root, src, module, w.importMap)
-	local.returns = collectReturnTypes(root, src, module, factpath.Dir(relFile), w.importMap)
+	topo.consts = collectConsts(root, src, module, imports)
+	local.globals = collectGlobalTypes(root, src, module, imports)
+	local.returns = collectReturnTypes(root, src, module, factpath.Dir(relFile), imports)
 	var pkgDoc string
 	if relFile == "__init__.py" || strings.HasSuffix(relFile, "/__init__.py") {
 		pkgDoc = pyBlockDocstring(root, src)
@@ -154,6 +156,22 @@ type pyWalker struct {
 
 	// importMap maps a local name to its canonical fact target (empty = external).
 	importMap map[string]string
+
+	// importsShared says importMap still belongs to an enclosing scope, so setImport
+	// copies it before writing. See openImportScope.
+	importsShared bool
+
+	// bodyImports holds the bindings of the function scopes already walked, and
+	// bodyImportsDiffer the names two of them bound to different things. See imported.
+	bodyImports       map[string]string
+	bodyImportsDiffer map[string]bool
+
+	// typeImports caches typeNames until an import changes it.
+	typeImports map[string]string
+
+	// fromModules is every module a from-import of this file names. Python loads it,
+	// so it can be written in full wherever its first segment is imported.
+	fromModules map[string]bool
 
 	// importsModal records whether the file imports Modal. Modal registers remote
 	// functions with @app.function()/@app.cls(), decorator names far too generic to
@@ -722,7 +740,7 @@ func (w *pyWalker) walkTopLevelCalls(node *sitter.Node) {
 			break
 		}
 		for _, ident := range collectRefValueIdents(right) {
-			w.emitFileRefCall(ident)
+			w.emitFileRef(ident, false)
 		}
 	case "string":
 		if rel, ok := w.stringRefRelation(node); ok {
@@ -739,9 +757,14 @@ func (w *pyWalker) walkTopLevelCalls(node *sitter.Node) {
 // emitFileRefCall resolves a module-level callee node and records a file-scope
 // reference. Mirrors emitCallEdge but without an owner, self/cls handling, or
 // complexity metrics (none apply at module scope). KindFileRef carries only
-// RelCalls, so capitalized constructors are folded in as calls too — short-name
-// matching downstream still marks the class used.
+// RelCalls, so capitalized constructors are folded in as calls too.
 func (w *pyWalker) emitFileRefCall(fn *sitter.Node) {
+	w.emitFileRef(fn, true)
+}
+
+// emitFileRef is emitFileRefCall for a node that is called, or one only read as a
+// value (called=false), where a name in capitals is a constant and not a class.
+func (w *pyWalker) emitFileRef(fn *sitter.Node, called bool) {
 	switch kindOf(fn) {
 	case "identifier":
 		name := pyText(fn, w.src)
@@ -749,7 +772,11 @@ func (w *pyWalker) emitFileRefCall(fn *sitter.Node) {
 			return
 		}
 		if pyCapitalized(name) {
-			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: name})
+			target := name
+			if called || !pyConstantName(name) {
+				target = w.constructedTarget(name)
+			}
+			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: target})
 			return
 		}
 		if target := w.resolveCall(name); target != "" {
@@ -906,6 +933,13 @@ func (w *pyWalker) handleImport(node *sitter.Node) {
 			// bound name emit an edge. resolveCallTargets (post-pass) rewrites internal
 			// targets to slash symbol names and drops genuinely-external ones.
 			w.setImport(local, name)
+			// Without an alias the module is written in full where it is used, and so
+			// is each package on the way to it.
+			if alias == "" {
+				for end := len(name); strings.IndexByte(name[:end], '.') >= 0; end = strings.LastIndexByte(name[:end], '.') {
+					w.setImport(name[:end], name[:end])
+				}
+			}
 		}
 	}
 }
@@ -918,6 +952,13 @@ func (w *pyWalker) handleFromImport(node *sitter.Node) {
 	}
 	moduleName := pyText(moduleNode, w.src)
 	w.noteModalImport(moduleName)
+
+	if !strings.HasPrefix(moduleName, ".") {
+		if w.fromModules == nil {
+			w.fromModules = make(map[string]bool)
+		}
+		w.fromModules[moduleName] = true
+	}
 
 	// Determine if this is an intra-project import (relative or same-tree dotted).
 	isRelative := strings.HasPrefix(moduleName, ".") ||
@@ -949,6 +990,10 @@ func (w *pyWalker) handleFromImport(node *sitter.Node) {
 	for i := uint(0); i < uint(node.ChildCount()); i++ {
 		c := node.Child(i)
 		if kindOf(c) != "dotted_name" && kindOf(c) != "identifier" && kindOf(c) != "aliased_import" {
+			continue
+		}
+		// The module the names come from is a dotted_name too, and binds nothing.
+		if c.StartByte() == moduleNode.StartByte() {
 			continue
 		}
 		var localName, importedName string
@@ -1051,7 +1096,92 @@ func (w *pyWalker) setImport(local, target string) {
 			return
 		}
 	}
+	if w.importsShared {
+		w.importMap = maps.Clone(w.importMap)
+		w.importsShared = false
+	}
 	w.importMap[local] = target
+	w.typeImports = nil
+}
+
+// openImportScope starts a function scope: an import registered until the returned
+// function runs binds its name in that function only. `from a import Cart` in one
+// function must not answer for the `Cart` of the next.
+func (w *pyWalker) openImportScope() func() {
+	outer, shared := w.importMap, w.importsShared
+	w.importsShared = outer != nil
+	return func() {
+		for name, target := range w.importMap {
+			if outer[name] == target {
+				continue
+			}
+			if w.bodyImports == nil {
+				w.bodyImports = make(map[string]string)
+				w.bodyImportsDiffer = make(map[string]bool)
+			}
+			if prev, ok := w.bodyImports[name]; ok && prev != target {
+				w.bodyImportsDiffer[name] = true
+			}
+			w.bodyImports[name] = target
+		}
+		if w.importsShared != (outer != nil) || len(w.importMap) != len(outer) {
+			w.typeImports = nil
+		}
+		w.importMap, w.importsShared = outer, shared
+	}
+}
+
+// imported returns what an import binds name to, and whether one does. A name nothing
+// in scope binds is a module-level one that some function installs (`global load`
+// before `from x import load`, or the names it imports and returns), so it falls back
+// to what the functions of the file import under it, when they agree. A definition of
+// the file comes before that. Whether a local hides the name is the caller's to ask.
+func (w *pyWalker) imported(name string) (string, bool) {
+	if t, ok := w.importMap[name]; ok {
+		return t, true
+	}
+	t, ok := w.bodyImports[name]
+	switch {
+	case !ok:
+		return "", false
+	case w.idx != nil && w.idx.moduleDefs[w.module][name]:
+		return w.module + "." + name, true
+	case w.bodyImportsDiffer[name]:
+		return "", false
+	}
+	return t, true
+}
+
+// typeNames is imported as one map, for the passes that read the types a function or
+// class declares.
+func (w *pyWalker) typeNames() map[string]string {
+	if len(w.bodyImports) == 0 {
+		return w.importMap
+	}
+	if w.typeImports == nil {
+		out := maps.Clone(w.bodyImports)
+		for name := range w.bodyImports {
+			if t, ok := w.imported(name); ok {
+				out[name] = t
+			} else {
+				delete(out, name)
+			}
+		}
+		maps.Copy(out, w.importMap)
+		w.typeImports = out
+	}
+	return w.typeImports
+}
+
+// fileImports is every import of the file, for the passes that read it without
+// scopes. A module-level binding wins over one made inside a function.
+func (w *pyWalker) fileImports() map[string]string {
+	if len(w.bodyImports) == 0 {
+		return w.importMap
+	}
+	out := maps.Clone(w.bodyImports)
+	maps.Copy(out, w.importMap)
+	return out
 }
 
 // handleDecoratedDefinition unwraps `@decorator\ndef/class ...` nodes.
@@ -1471,14 +1601,14 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	bodyNode := node.ChildByFieldName("body")
 	w.pushType(name, collectPyMethodNames(bodyNode, w.src))
 	w.fabBases = append(w.fabBases, fabRouteBase(bodyNode, w.src))
-	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.importMap, w.module)
+	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module)
 	w.attrTypes = append(w.attrTypes, attrTypes)
 	if len(attrTypes) > 0 {
 		// For subclasses in other files, which call through these attributes
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
 		w.out[len(w.out)-1].SetProp(facts.PropFieldTypes, maps.Clone(attrTypes))
 	}
-	w.returnTypes = append(w.returnTypes, collectMethodReturnTypes(bodyNode, w.src, w.importMap, w.module, qualName))
+	w.returnTypes = append(w.returnTypes, collectMethodReturnTypes(bodyNode, w.src, w.typeNames(), w.module, qualName))
 	if bodyNode != nil {
 		w.walkBody(bodyNode)
 		// Walk class-body statements for call / value-reference edges (attrs/pydantic/
@@ -1574,6 +1704,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 	w.out = append(w.out, f)
 	w.pushOwner(len(w.out) - 1)
 	if bodyNode := node.ChildByFieldName("body"); bodyNode != nil {
+		closeImports := w.openImportScope()
 		// Register function-local (lazy) imports before resolving calls, so a call
 		// through a name imported inside the body (a common circular-import
 		// workaround) resolves to an edge. Must run before collectParamTypes/
@@ -1582,8 +1713,8 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		w.importDeferred = true
 		w.registerBodyImports(bodyNode)
 		w.importDeferred = prevDeferred
-		w.localTypes = collectParamTypes(node.ChildByFieldName("parameters"), w.src, w.importMap, w.module)
-		for k, v := range collectLocalTypes(bodyNode, w.src, w.importMap, w.module) {
+		w.localTypes = collectParamTypes(node.ChildByFieldName("parameters"), w.src, w.typeNames(), w.module)
+		for k, v := range collectLocalTypes(bodyNode, w.src, w.typeNames(), w.module) {
 			w.localTypes[k] = v
 		}
 		w.localBound = collectLocalBoundNames(node.ChildByFieldName("parameters"), bodyNode, w.src)
@@ -1657,6 +1788,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		w.selfName = ""
 		w.localTypes = nil
 		w.localBound = nil
+		closeImports()
 	}
 	// Walk parameter-default expressions (e.g. `body = Depends(parse_login_body)`)
 	// for call and value-reference edges. Metrics are already finalized/nil here, so
@@ -1729,7 +1861,7 @@ func (w *pyWalker) argRefRelations(args *sitter.Node) []facts.Relation {
 // valueRefRelation resolves a node used in a VALUE position (call argument, dict
 // value, collection element) to a reference edge. A bare identifier resolves via
 // the strict valueRefTarget (imported / same-module def / same-class, param-guarded);
-// a capitalized identifier is an instantiation (bare short name); a simple obj.attr
+// a capitalized identifier is an instantiation (constructedTarget); a simple obj.attr
 // resolves via resolveVarType. Returns ok=false when nothing internal resolves.
 func (w *pyWalker) valueRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	switch kindOf(node) {
@@ -1746,8 +1878,11 @@ func (w *pyWalker) valueRefRelation(node *sitter.Node) (facts.Relation, bool) {
 			}
 			return facts.Relation{}, false
 		}
+		if w.localBound[name] {
+			return facts.Relation{}, false
+		}
 		if pyCapitalized(name) {
-			return facts.Relation{Kind: facts.RelInstantiates, Target: name}, true
+			return facts.Relation{Kind: facts.RelInstantiates, Target: w.constructedTarget(name)}, true
 		}
 		if target := w.valueRefTarget(name); target != "" {
 			return facts.Relation{Kind: facts.RelCalls, Target: target}, true
@@ -1840,7 +1975,7 @@ func (w *pyWalker) valueRefTarget(name string) string {
 	if methods := w.currentMethods(); methods[name] {
 		return w.module + "." + w.enclosingType() + "." + name
 	}
-	if t, ok := w.importMap[name]; ok && t != "" {
+	if t, ok := w.imported(name); ok && t != "" {
 		return t
 	}
 	// Same-module top-level def (function or class) referenced by name.
@@ -1876,8 +2011,13 @@ func (w *pyWalker) stringRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	if !dottedPathRe.MatchString(s) {
 		return facts.Relation{}, false
 	}
-	return facts.Relation{Kind: facts.RelCalls, Target: s}, true
+	return facts.Relation{Kind: facts.RelCalls, Target: s + pyLiteralMark}, true
 }
+
+// pyLiteralMark ends, in a target not yet resolved, a path written in a string. A span
+// or event name looks like one ("pkg.api.improve"), so resolveCallTargets binds it
+// where the path itself leads and does not follow what packages re-export.
+const pyLiteralMark = "\x01"
 
 // Literal reflection is a reference when its receiver resolves through imports
 // or type information. Computed attribute names and shadowed builtins are skipped.
@@ -2278,6 +2418,7 @@ func (w *pyWalker) walkNestedScope(node *sitter.Node) {
 		defer func() { w.selfRebound-- }()
 	}
 
+	defer w.openImportScope()()
 	savedMetrics := w.metrics
 	savedBound := w.localBound
 	savedTypes := w.localTypes
@@ -2310,11 +2451,11 @@ func (w *pyWalker) walkNestedScope(node *sitter.Node) {
 		for k, v := range savedTypes {
 			types[k] = v
 		}
-		for k, v := range collectParamTypes(params, w.src, w.importMap, w.module) {
+		for k, v := range collectParamTypes(params, w.src, w.typeNames(), w.module) {
 			types[k] = v
 		}
 		if body != nil {
-			for k, v := range collectLocalTypes(body, w.src, w.importMap, w.module) {
+			for k, v := range collectLocalTypes(body, w.src, w.typeNames(), w.module) {
 				types[k] = v
 			}
 		}
@@ -2565,7 +2706,7 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		if pyCapitalized(name) {
 			owner.Relations = append(owner.Relations, facts.Relation{
 				Kind:   facts.RelInstantiates,
-				Target: name,
+				Target: w.constructedTarget(name),
 			})
 			return
 		}
@@ -2645,6 +2786,26 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 	}
 }
 
+// pyConstructedMark separates, in a target not yet resolved, the class a capitalized
+// name resolves to from the name as written. resolveCallTargets keeps one of the two,
+// so a class that turns out not to be in the repository keeps its bare name.
+const pyConstructedMark = "\x00"
+
+// constructedTarget resolves a capitalized name used as a class: an import of it, or
+// this module's definition. A name neither binds (a star import, an undeclared name) is
+// returned as written, and is not guessed from its short name. The caller has already
+// asked whether a local hides it.
+func (w *pyWalker) constructedTarget(name string) string {
+	target, ok := w.imported(name)
+	if !ok && w.idx != nil && w.idx.moduleDefs[w.module][name] {
+		target = w.module + "." + name
+	}
+	if target == "" || target == name {
+		return name
+	}
+	return target + pyConstructedMark + name
+}
+
 // resolveVarType returns the canonical qualified type for a local variable name,
 // checking localTypes first then importMap (for class-level references).
 // Returns "" when the type cannot be statically determined.
@@ -2654,9 +2815,35 @@ func (w *pyWalker) resolveVarType(obj string) string {
 			return t
 		}
 	}
-	if w.importMap != nil {
-		if t, ok := w.importMap[obj]; ok && t != "" {
-			return t
+	if strings.IndexByte(obj, '.') >= 0 {
+		return w.importedModulePath(obj)
+	}
+	t, _ := w.imported(obj)
+	return t
+}
+
+// importedModulePath resolves a dotted receiver that starts with a module imported
+// under its full name: `pkg.mod` and `pkg.mod.Cls` after `import pkg.mod`, or after
+// `import pkg` and a `from pkg.mod import x`. The first is a key of importMap with a
+// dot in it, and nothing else is. Returns "" when the first segment is a local.
+func (w *pyWalker) importedModulePath(obj string) string {
+	dot := strings.LastIndexByte(obj, '.')
+	if dot < 0 || !isPyDottedName(obj) || w.localBound[firstSeg(obj)] {
+		return ""
+	}
+	return w.fullModulePath(obj)
+}
+
+// fullModulePath is importedModulePath without asking whether a local hides the first
+// segment.
+func (w *pyWalker) fullModulePath(obj string) string {
+	head := firstSeg(obj)
+	for cut := len(obj); strings.IndexByte(obj[:cut], '.') >= 0; cut = strings.LastIndexByte(obj[:cut], '.') {
+		if t := w.importMap[obj[:cut]]; t != "" {
+			return t + obj[cut:]
+		}
+		if w.fromModules[obj[:cut]] && w.importMap[head] == head {
+			return obj
 		}
 	}
 	return ""
@@ -2734,7 +2921,7 @@ func (w *pyWalker) resolveCall(name string) string {
 		return w.module + "." + w.enclosingType() + "." + name
 	}
 	// Imported name.
-	if target, ok := w.importMap[name]; ok {
+	if target, ok := w.imported(name); ok {
 		return target // "" means external → no edge
 	}
 	// Same-module top-level function. When an index is available, resolve only names
@@ -3700,7 +3887,7 @@ func (w *pyWalker) annotationRelations(n *sitter.Node) []facts.Relation {
 // definition of this module. A type is not a local, so the enclosing scope's
 // bindings do not shadow it.
 func (w *pyWalker) annotationName(name string) string {
-	if t, ok := w.importMap[name]; ok && t != "" {
+	if t, ok := w.imported(name); ok && t != "" {
 		return t
 	}
 	if w.idx != nil && w.idx.moduleDefs[w.module][name] {
@@ -3716,7 +3903,10 @@ func (w *pyWalker) annotationDotted(dotted string) string {
 	if !ok || rest == "" {
 		return ""
 	}
-	if t, ok := w.importMap[head]; ok && t != "" {
+	if t := w.fullModulePath(dotted); t != "" {
+		return t
+	}
+	if t, ok := w.imported(head); ok && t != "" {
 		return t + "." + rest
 	}
 	return ""

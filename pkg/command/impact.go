@@ -187,6 +187,9 @@ func writeImpactHead(w *strings.Builder, report impact.Report) bool {
 	if res != nil && len(res.Alternatives) > 0 {
 		fmt.Fprintf(w, "  also matched: %s\n", strings.Join(res.Alternatives, ", "))
 	}
+	if note := impact.SharedNameNote(report.TargetDeclarations); note != "" {
+		fmt.Fprintln(w, note)
+	}
 	if report.Summary == "" {
 		fmt.Fprintln(w, "No dependents found.")
 	} else {

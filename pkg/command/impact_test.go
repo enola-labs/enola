@@ -271,3 +271,39 @@ func TestImpact_PackageListsItsImporters(t *testing.T) {
 		}
 	}
 }
+
+// Two files declaring one name are one node; both text forms say whose dependents these
+// are, for an exact target and a guessed one, and the JSON lists the declarations.
+func TestImpactTextSaysThatANameIsShared(t *testing.T) {
+	repo := t.TempDir()
+	for path, body := range map[string]string{
+		"package.json": "{\"name\": \"x\"}\n",
+		"src/a.js":     "export function helper() { return 1 }\n",
+		"src/a.ts":     "export function helper() { return 2 }\nexport function go() { return helper() }\n",
+	} {
+		full := filepath.Join(repo, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const note = "2 declarations share this name (function src/a.js:1, function src/a.ts:1); the graph holds them as one node, so the dependents below are those of all of them.\n"
+	for _, args := range [][]string{{"src.helper"}, {"--list", "src.helper"}, {"--list", "file:src/a.ts helper"}} {
+		out, errOut, code := runImpactIn(t, repo, args...)
+		if code != 0 || strings.Count(out, note) != 1 {
+			t.Errorf("%q: exit %d, stdout:\n%s\nstderr:\n%s", args, code, out, errOut)
+		}
+	}
+	if out, _, _ := runImpactIn(t, repo, "src.go"); strings.Contains(out, "declarations share") {
+		t.Errorf("a name with one declaration is said to be shared:\n%s", out)
+	}
+	out, _, _ := runImpactIn(t, repo, "--json", "src.helper")
+	var doc struct {
+		Declarations []json.RawMessage `json:"target_declarations"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Declarations) != 2 || strings.Contains(out, "share this name") {
+		t.Errorf("json (%v): %s", err, out)
+	}
+}

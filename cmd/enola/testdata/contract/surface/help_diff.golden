@@ -8,6 +8,7 @@ Show the architecture delta between two recorded revisions.
 
 Each side is a snapshot id or its prefix, a git commit, HEAD~N, @<seq>, a ref
 name, or `latest`. An omitted side means the oldest (left) or newest (right).
+With two arguments the last is the repository.
 
 With a shared store (--store, or history.shared_dir) both sides resolve over
 the union of the local history and the store, and the header names where

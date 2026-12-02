@@ -1,5 +1,5 @@
 {
-  "cache_version": "v804",
+  "cache_version": "v806",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -135,7 +135,7 @@
     },
     "py_grpc_multirepo": {
       "input": "52b6172ecedf0aa5a3e6d1c9a51fb3c31ae68c02da8ee581a5b6c515175ec1ea",
-      "facts": "af4cc6ac217940ee6c39f2d5cc5794ecc341eb589bb3b63bfcc0b78783c458a7"
+      "facts": "72b236872dd4f5e9f5cd59c22d7b9f4a2eed5b33e6434179048d52f88bcbebd7"
     },
     "python_flask_sample": {
       "input": "b7a412228af7f1fbabbec67c3813653fd06b875bbc6177f3133b9898bb7de10c",

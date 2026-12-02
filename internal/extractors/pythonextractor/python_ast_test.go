@@ -1198,7 +1198,7 @@ TWO = "airflow.models"
 	// The dotted 4-segment string inside register() is a reference edge on the owner.
 	fn := byName(result)["cli_config.register"]
 	calls := relsByKind(fn, facts.RelCalls)
-	want := "airflow.cli.commands.asset_command.asset_list"
+	want := "airflow.cli.commands.asset_command.asset_list" + pyLiteralMark
 	found := false
 	for _, c := range calls {
 		if c == want {
@@ -1211,7 +1211,7 @@ TWO = "airflow.models"
 	// The plain message and the 2-segment string must not produce edges anywhere.
 	for _, f := range result {
 		for _, r := range f.Relations {
-			if r.Target == "just a plain message" || r.Target == "airflow.models" {
+			if target := strings.TrimSuffix(r.Target, pyLiteralMark); target == "just a plain message" || target == "airflow.models" {
 				t.Errorf("unexpected edge from non-qualifying string: %q", r.Target)
 			}
 		}
@@ -2175,11 +2175,10 @@ def handler():
 			}
 		}
 	}
-	// requires_access is the inner call and resolves through the import map; Depends
-	// is the outer call in the collection and stays a bare name (pre-existing, not
-	// affected by the value-reference pass). Both must still be present — the point
+	// requires_access is the inner call and Depends the outer call in the collection;
+	// both resolve through the import map. Both must still be present — the point
 	// is that adding value refs did not displace the nested-call walk.
-	for _, want := range []string{"Depends", "pkg.deps.requires_access"} {
+	for _, want := range []string{"pkg.deps.Depends" + pyConstructedMark + "Depends", "pkg.deps.requires_access"} {
 		found := false
 		for _, tg := range targets {
 			if tg == want {
