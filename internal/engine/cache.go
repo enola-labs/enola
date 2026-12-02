@@ -4439,7 +4439,9 @@ import (
 // follows what the package re-exports.
 // v807: Python: a name a package re-exports wins over a submodule of the same name
 // (`from .models import Entry` beside models/Entry.py is the class, not the module).
-const cacheVersion = "v807"
+// v808: Python: a name an ordinary module imports at module level is that module's
+// attribute, so importing it from there is the definition, through a chain of modules.
+const cacheVersion = "v808"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

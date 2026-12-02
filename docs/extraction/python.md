@@ -47,6 +47,9 @@ same thing, which is how a lazily loaded module-level name works. `import a.b` i
 `a.b.f()`, and a relative import of a name a package re-exports is the definition.
 A name a package re-exports wins over a submodule of the same name: beside `models/Entry.py`,
 `from .models import Entry` is the class `models/__init__.py` imports from it.
+An ordinary module re-exports too: what it imports at module level can be imported from it,
+through any chain of modules. An import inside a function or under `if TYPE_CHECKING:` is no
+attribute of the module and is not followed.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.

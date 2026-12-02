@@ -419,6 +419,10 @@ func isDottedCallTarget(t string) bool {
 type reexportIndex struct {
 	// byDir maps a package dir to each re-exported name's defining module.
 	byDir map[string]map[string]string
+	// byModule maps an ordinary module to each name it imports at module level,
+	// as the imported definition's path ("pkg/turn.Turn"): the module's attribute
+	// of that name, which another module can import from it.
+	byModule map[string]map[string]string
 	// dirs indexes those package dirs by dotted suffix, so a dotted module prefix
 	// can be matched the same way resolveAbsolute matches module paths (import
 	// paths are relative to a source root, so dots do not map 1:1 onto slashes).
@@ -520,7 +524,49 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 			dirs[d] = true
 		}
 	}
-	return reexportIndex{byDir: byDir, dirs: buildSuffixIndex(dirs, layout)}
+	return reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+}
+
+// moduleImports reads the module-level from-imports of every ordinary module. An
+// import in a function or class body, or under `if TYPE_CHECKING:`, is no attribute
+// of the module at runtime, and a name bound to two sources is dropped.
+func moduleImports(allFacts []facts.Fact) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	dropped := map[string]bool{}
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindDependency || isInitFile(f.File) || f.PropAny("from") != true || f.PropAny("deferred") == true {
+			continue
+		}
+		var source string
+		for _, rel := range f.Relations {
+			if rel.Kind == facts.RelImports {
+				source = rel.Target
+				break
+			}
+		}
+		if source == "" || !strings.ContainsRune(source, '/') {
+			continue
+		}
+		module := strings.TrimSuffix(f.File, ".py")
+		for local, imported := range stringMapProp(f.Props, "bindings") {
+			key := module + "\x00" + local
+			if dropped[key] {
+				continue
+			}
+			target := source + "." + imported
+			if prev, ok := out[module][local]; ok && prev != target {
+				delete(out[module], local)
+				dropped[key] = true
+				continue
+			}
+			if out[module] == nil {
+				out[module] = map[string]string{}
+			}
+			out[module][local] = target
+		}
+	}
+	return out
 }
 
 // lookup resolves a dotted package prefix plus a symbol to the module that
@@ -570,7 +616,12 @@ func (r reexportIndex) follow(target string, symbols map[string]bool) string {
 			return target
 		}
 		dot += slash + 1
-		mod := r.byDir[at[:dot]][firstSeg(at[dot+1:])]
+		name := firstSeg(at[dot+1:])
+		if imported := r.byModule[at[:dot]][name]; imported != "" {
+			at = imported + at[dot+1+len(name):]
+			continue
+		}
+		mod := r.byDir[at[:dot]][name]
 		if mod == "" || mod == at[:dot] {
 			return target
 		}

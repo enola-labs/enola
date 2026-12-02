@@ -326,3 +326,66 @@ def not_reexported():
 	}
 }
 
+// A name an ordinary module imports at module level is that module's attribute, so
+// importing it from there is the definition, through any number of modules. A name
+// the module imports only inside a function, or only for the type checker, is not.
+func TestPyNameReexportedByAnOrdinaryModule(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py": "",
+		"pkg/turn.py":     "class Turn:\n    pass\n\ndef prepare():\n    pass\n",
+		"pkg/manager.py":  "from pkg.turn import Turn, prepare\nfrom .turn import Turn as Renamed\n",
+		"pkg/facade.py":   "from pkg.manager import Turn\n",
+		"pkg/lazy.py":     "def load():\n    from pkg.turn import Turn\n    return Turn\n",
+		"pkg/typed.py":    "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg.turn import Turn\n",
+		"pkg/a.py":        "from pkg.b import Loop\n",
+		"pkg/b.py":        "from pkg.a import Loop\n",
+		"pkg/use.py": `
+from pkg.manager import Turn, prepare, Renamed
+from pkg.facade import Turn as Far
+from pkg.lazy import Turn as Lazy
+from pkg.typed import Turn as Typed
+from pkg.a import Loop
+
+def module_level():
+    return Turn()
+
+def local_alias():
+    from pkg.manager import Turn as T
+    return T()
+
+def renamed():
+    return Renamed()
+
+def chain():
+    return Far()
+
+def plain_call():
+    prepare()
+
+def from_function():
+    return Lazy()
+
+def type_checking():
+    return Typed()
+
+def cycle():
+    return Loop()
+`})
+	for sym, want := range map[string]string{
+		"use.module_level":  "pkg/turn.Turn",
+		"use.local_alias":   "pkg/turn.Turn",
+		"use.renamed":       "pkg/turn.Turn",
+		"use.chain":         "pkg/turn.Turn",
+		"use.from_function": "Lazy",
+		"use.type_checking": "Typed",
+		"use.cycle":         "Loop",
+	} {
+		got := relsByKind(pySym(t, ff, sym), facts.RelInstantiates)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s instantiates %q, want only %s", sym, got, want)
+		}
+	}
+	if !pyCallsTo(pySym(t, ff, "use.plain_call"), "pkg/turn.prepare") {
+		t.Errorf("plain_call = %v, want a call to pkg/turn.prepare", pySym(t, ff, "use.plain_call").Relations)
+	}
+}
