@@ -4444,7 +4444,10 @@ import (
 // v809: Python: a base class imported through a re-export is the class it re-exports.
 // v810: Python, Rust and TypeScript: a file's own doc (a module docstring, a `//!` doc, an
 // @fileoverview block) that is not its directory's is kept on the module as file_docs.
-const cacheVersion = "v810"
+// v811: Python: beside a same-named submodule, `pkg.Name.member` is a member of what the
+// package re-exports as Name, not of the submodule. An attribute a class body assigns,
+// read through the class (`User.id`), links to the class.
+const cacheVersion = "v811"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

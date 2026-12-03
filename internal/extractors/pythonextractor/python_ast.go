@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -402,6 +403,35 @@ func (w *pyWalker) noteCallOnLoopElement(call, fn *sitter.Node, target string) {
 // propCallsAsWritten lists, while a file's facts are being resolved, the in-loop
 // calls that are source text and not import paths. resolveCallTargets drops it.
 const propCallsAsWritten = "calls_as_written"
+
+// propClassAttrs lists, on a class, the names its body assigns (`id = 1`,
+// `id: Mapped[int] = ...`, an enum's members). An attribute read through the class
+// (`User.id`) names one of them and no symbol, so resolveCallTargets links it to the
+// class. Working data, removed there.
+const propClassAttrs = "class_attrs"
+
+// classBodyAttrs returns the names a class body assigns at its own level.
+func classBodyAttrs(body *sitter.Node, src []byte) []string {
+	if body == nil {
+		return nil
+	}
+	var out []string
+	for i := uint(0); i < uint(body.ChildCount()); i++ {
+		stmt := body.Child(i)
+		if kindOf(stmt) == "expression_statement" && stmt.NamedChildCount() == 1 {
+			stmt = stmt.NamedChild(0)
+		}
+		if kindOf(stmt) != "assignment" {
+			continue
+		}
+		if left := stmt.ChildByFieldName("left"); left != nil && kindOf(left) == "identifier" {
+			if name := pyText(left, src); !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
 
 // recordWrittenIOCall records a call in a loop whose receiver nothing types,
 // when its method is one of pyIODirectMethods: `conn.execute(stmt)` on what
@@ -1603,6 +1633,9 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 		// For subclasses in other files, which call through these attributes
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
 		w.out[len(w.out)-1].SetProp(facts.PropFieldTypes, maps.Clone(attrTypes))
+	}
+	if attrs := classBodyAttrs(bodyNode, w.src); len(attrs) > 0 {
+		w.out[classIdx].SetProp(propClassAttrs, attrs)
 	}
 	w.returnTypes = append(w.returnTypes, collectMethodReturnTypes(bodyNode, w.src, w.typeNames(), w.module, qualName))
 	if bodyNode != nil {

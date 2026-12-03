@@ -52,6 +52,11 @@ through any chain of modules. An import inside a function or under `if TYPE_CHEC
 attribute of the module and is not followed.
 A base class is resolved the same way: `class S(Base)` after `from .models import Base` is the
 class the package re-exports.
+So are its members: with `from .User import User` in `models/__init__.py`, `user.rename()` on
+an instance and `User.id` are the class's, not the module `models/User.py`'s. An attribute
+the class body assigns (`id = 1`, an enum member) has no symbol of its own, and a read of it
+through the class links to the class. One the class inherits is left for the inherited-calls
+binder.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.

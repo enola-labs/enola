@@ -387,6 +387,7 @@ var versionCoverage = map[int][]string{
 	803: {"TestKotlinGenericSupertypeIsTheTypeNotItsArgument", "TestKotlinGenericSupertypeResolvesAcrossTheRepository", "TestKotlinGenericDeclaredTypeIsTheTypeNotItsArgument", "TestKotlinInjectedContainerNamesWhatItHolds", "TestKotlinGenericAndroidSuperclass", "TestRegisteredClasses", "TestJavaSpringRegistrationFileRefs", "TestJavaStringNamesAClass", "TestKotlinClassesRegisteredOrNamedByQualifiedName"},
 	804: {"TestDartMemberOfATypeBehindAConditionalImportIsEachAlternative", "TestDartVariableHidesAnSDKFunction"},
 	805: {"TestPyFromImportDoesNotBindItsModule", "TestPyModuleImportedUnderItsFullName", "TestPyFunctionImportStaysInItsFunction", "TestPyRelativeImportFollowsReexports", "TestPyNameInstalledByAFunctionImport", "TestPyModuleLoadedByAFromImport", "TestPyLazyImportTypesASelfAttribute"},
+	811: {"TestPyMembersOfAClassInASameNamedSubmodule", "TestPyInheritedAttributeIsNotTheSubclass"},
 	810: {"TestPythonDoc_FileDocstrings", "TestRustDoc_FileDocs", "TestDoc_FileOverviewBlocks"},
 	809: {"TestPyBaseClassThroughAReexport"},
 	808: {"TestPyNameReexportedByAnOrdinaryModule"},

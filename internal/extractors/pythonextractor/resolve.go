@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -114,6 +115,20 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			symbols[allFacts[i].Name] = true
 		}
 	}
+	// A target `Cls.attr` naming an attribute the class body assigns links to the
+	// class. members is symbols plus those names, so a class-qualified chain can bind
+	// to them.
+	attrOwner, members := classAttrIndex(allFacts, symbols)
+	// classOf is the class a calls or names target reads an attribute of, or the
+	// target itself.
+	classOf := func(kind, target string) string {
+		if kind == facts.RelCalls || kind == facts.RelNames {
+			if cls, ok := attrOwner[target]; ok {
+				return cls
+			}
+		}
+		return target
+	}
 	var returns *returnResolver
 	if idx != nil && len(idx.returns) > 0 {
 		returns = &returnResolver{returns: idx.returns, symbols: symbols, fileIdx: fileIdx, topPkgs: topPkgs, reexports: reexports}
@@ -135,7 +150,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		// same for the target read as a method of a module-level name's declared
 		// type: `pkg.security_manager.can_access` as `SecurityManager.can_access`.
 		resolve := func(target string) (string, bool) {
-			resolved, keep := resolveDottedTarget(target, fileIdx, topPkgs, importerDir, reexports, symbols)
+			resolved, keep := resolveDottedTarget(target, fileIdx, topPkgs, importerDir, reexports, members)
 			if !keep {
 				if local := besideImporter(target, importerDir, fileModules, symbols); local != "" {
 					return local, true
@@ -214,7 +229,10 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				rel.Target = resolved
 			}
 			if !literal && (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) {
-				rel.Target = reexports.follow(rel.Target, symbols)
+				followed := reexports.follow(rel.Target, symbols)
+				if rel.Target = classOf(rel.Kind, followed); rel.Target != followed && slices.Contains(out, rel) {
+					continue // a second attribute of the same class
+				}
 			}
 			out = append(out, rel)
 		}
@@ -263,6 +281,33 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			lib.mark(f)
 		}
 	}
+}
+
+// classAttrIndex reads the attributes classes assign in their bodies (propClassAttrs,
+// removed here), each of which has no symbol: attrOwner maps `Cls.attr` to `Cls`, and
+// members is symbols with those names added, or symbols itself when there are none.
+func classAttrIndex(allFacts []facts.Fact, symbols map[string]bool) (attrOwner map[string]string, members map[string]bool) {
+	attrOwner = map[string]string{}
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindSymbol {
+			continue
+		}
+		for _, a := range stringSliceProp(f.Props, propClassAttrs) {
+			if name := f.Name + "." + a; !symbols[name] {
+				attrOwner[name] = f.Name
+			}
+		}
+		f.DelProp(propClassAttrs)
+	}
+	if len(attrOwner) == 0 {
+		return attrOwner, symbols
+	}
+	members = maps.Clone(symbols)
+	for name := range attrOwner {
+		members[name] = true
+	}
+	return attrOwner, members
 }
 
 // methodOfGlobal reads a dotted target as a method call on a module-level name
@@ -589,6 +634,23 @@ func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bo
 	return r.byDir[dir][symbol]
 }
 
+// shadowsSubmodule reports whether module file mod (`pkg/User` for pkg/User.py) is,
+// read as an attribute of its package, what the package's __init__ binds to that name
+// instead: `from .User import User` rebinds the attribute once __init__ has run, so
+// `pkg.User.id` is the class's attribute. Only a binding that lands on a symbol counts,
+// so a package handing on the submodule itself leaves the module reading. The package
+// is the file's own directory, never a dotted lookup, which may settle on an outer
+// package that re-exports a like-named thing.
+func (r reexportIndex) shadowsSubmodule(mod string, symbols map[string]bool) bool {
+	i := strings.LastIndexByte(mod, '/')
+	if i <= 0 || len(symbols) == 0 {
+		return false
+	}
+	pkg, name := mod[:i], mod[i+1:]
+	def := r.byDir[pkg][name]
+	return def != "" && symbols[def+"."+name]
+}
+
 // follow takes a resolved target that names a member of a package directory
 // ("pkg/sub.helper", which is what a relative import of a re-exported name gives)
 // to the symbol the package re-exports, through any number of packages. A target
@@ -703,12 +765,25 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 	// a shorter prefix would mint a plausible-but-wrong edge, which is worse than
 	// leaving the target dangling. symbols may be nil, which disables confirmation
 	// and therefore the multi-segment shapes entirely.
+	//
+	// A module file whose package binds its name to something else (`from .User import
+	// User` beside User.py) is read as that only when the module has no such symbol: an
+	// import statement (`from pkg.User import UserCreate`) reaches the module through
+	// sys.modules, an attribute read (`pkg.User.id`) gets what __init__ bound. Where the
+	// re-exported reading confirms nothing either, the module reading stands.
+	var shadowed string
 	for cut := li; cut > 0; cut = strings.LastIndexByte(dotted[:cut], '.') {
 		prefix, symbolPath := dotted[:cut], dotted[cut+1:]
 		confirmed := strings.IndexByte(symbolPath, '.') < 0 // single segment: legacy shape
 
 		if dir := resolveModuleExact(prefix, fileIdx, topPkgs, importerDir); dir != "" {
-			if cand := dir + "." + symbolPath; confirmed || symbols[cand] {
+			cand := dir + "." + symbolPath
+			switch {
+			case symbols[cand]:
+				return cand, true
+			case confirmed && shadowed == "" && reexports.shadowsSubmodule(dir, symbols):
+				shadowed = cand
+			case confirmed && shadowed == "":
 				return cand, true
 			}
 		}
@@ -721,6 +796,9 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 		}
 	}
 
+	if shadowed != "" {
+		return shadowed, true
+	}
 	// Internal, but nothing more precise is known: keep the dotted target so
 	// downstream short-name matching still marks the symbol used. This carries no
 	// graph edge — it only feeds the dead-code heuristic.
