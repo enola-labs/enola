@@ -13,7 +13,8 @@ import (
 // A package that re-exports a class from a submodule of the same name binds the
 // name to the class, so a method call on an instance and an attribute read through
 // the class are the class's, not the submodule's. An attribute the class body
-// assigns, which has no symbol, links to the class.
+// assigns, which has no symbol, links to the class by a names edge: reading it
+// constructs nothing.
 func TestPyMembersOfAClassInASameNamedSubmodule(t *testing.T) {
 	ff := extractPyRepo(t, map[string]string{
 		"app/__init__.py":        "",
@@ -40,13 +41,18 @@ def module_handed_on():
 `})
 	calls := func(sym string) []string { return relsByKind(pySym(t, ff, sym), facts.RelCalls) }
 	for sym, want := range map[string][]string{
-		"use.same_named": {"app/models/User.User", "app/models/User.User.rename"},
-		"use.renamed":    {"app/models/account.Account", "app/models/account.Account.close"},
+		"use.same_named": {"app/models/User.User.rename"},
+		"use.renamed":    {"app/models/account.Account.close"},
 	} {
 		got := calls(sym)
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s calls %q, want %q", sym, got, want)
+		}
+	}
+	for sym, want := range map[string]string{"use.same_named": "app/models/User.User", "use.renamed": "app/models/account.Account"} {
+		if got := relsByKind(pySym(t, ff, sym), facts.RelNames); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s names %q, want the class once for its attribute reads", sym, got)
 		}
 	}
 	// `from . import Plain` hands on the submodule, which stays the module.
@@ -68,9 +74,12 @@ func TestPyInheritedAttributeIsNotTheSubclass(t *testing.T) {
 		"app/models.py":   "class Base:\n    query = None\n\nclass User(Base):\n    id = 1\n",
 		"app/use.py":      "from app.models import User\n\ndef run():\n    print(User.query, User.id)\n",
 	})
-	got := relsByKind(pySym(t, ff, "use.run"), facts.RelCalls)
-	if len(got) != 2 || !slices.Contains(got, "app/models.User") {
-		t.Errorf("run calls %q, want the class for User.id and User.query left to the binder", got)
+	run := pySym(t, ff, "use.run")
+	if got := relsByKind(run, facts.RelNames); !slices.Equal(got, []string{"app/models.User"}) {
+		t.Errorf("run names %q, want the class for User.id", got)
+	}
+	if got := relsByKind(run, facts.RelCalls); len(got) != 1 || slices.Contains(got, "app/models.User") {
+		t.Errorf("run calls %q, want User.query left to the binder", got)
 	}
 }
 
@@ -113,7 +122,7 @@ func TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols(t *testing.T
 	targets := func(kind, file string) []string {
 		for _, f := range ff {
 			if f.Kind == kind && f.File == file {
-				return relsByKind(f, facts.RelCalls)
+				return append(relsByKind(f, facts.RelCalls), relsByKind(f, facts.RelNames)...)
 			}
 		}
 		t.Fatalf("no %s fact for %s", kind, file)

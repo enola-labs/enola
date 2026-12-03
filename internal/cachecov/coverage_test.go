@@ -388,6 +388,7 @@ var versionCoverage = map[int][]string{
 	804: {"TestDartMemberOfATypeBehindAConditionalImportIsEachAlternative", "TestDartVariableHidesAnSDKFunction"},
 	805: {"TestPyFromImportDoesNotBindItsModule", "TestPyModuleImportedUnderItsFullName", "TestPyFunctionImportStaysInItsFunction", "TestPyRelativeImportFollowsReexports", "TestPyNameInstalledByAFunctionImport", "TestPyModuleLoadedByAFromImport", "TestPyLazyImportTypesASelfAttribute"},
 	815: {"TestWriteJSONLTargetOrigin"},
+	816: {"TestPyMembersOfAClassInASameNamedSubmodule", "TestPyInheritedAttributeIsNotTheSubclass"},
 	814: {"TestGlobalsAreNotTheDirectorys", "TestTestRunnerGlobalsAreNotTheDirectorys"},
 	813: {"TestPyDefinitionDeclaredUnderAModuleLevelConditional", "TestRouteForms_GuardedDefinitions"},
 	812: {"TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols"},

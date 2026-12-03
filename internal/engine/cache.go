@@ -4459,7 +4459,9 @@ import (
 // v815: facts.jsonl: a relation whose target names no fact carries target_origin
 // (stdlib, external, framework) when the repository imports the name from outside. A
 // writer change, bumped so every golden re-records under one version.
-const cacheVersion = "v815"
+// v816: Python: a read of an attribute a class body assigns (`Model.column`) links to the
+// class by a names edge, not calls, so the class's I/O does not reach every reader.
+const cacheVersion = "v816"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

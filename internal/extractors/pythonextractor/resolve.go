@@ -243,8 +243,13 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			}
 			if !literal && (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) {
 				followed := reexports.follow(rel.Target, symbols)
-				if rel.Target = classOf(rel.Kind, followed); rel.Target != followed && slices.Contains(out, rel) {
-					continue // a second attribute of the same class
+				if rel.Target = classOf(rel.Kind, followed); rel.Target != followed {
+					// Reading `Model.column` is not constructing Model: a calls edge
+					// would hand the class's I/O to every reader of a column.
+					rel.Kind = facts.RelNames
+					if slices.Contains(out, rel) {
+						continue // a second attribute of the same class
+					}
 				}
 			}
 			out = append(out, rel)
