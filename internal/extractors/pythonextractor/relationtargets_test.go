@@ -132,3 +132,112 @@ func TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols(t *testing.T
 		}
 	}
 }
+
+// A class or function a module-level if/else or try/except declares is the module's, from its
+// first declaration; one an import in the same statement also binds is a shim's
+// fallback and the name means the import. `if TYPE_CHECKING:` and the `__main__`
+// block declare nothing, and a name the module declares at top level is that one.
+func TestPyDefinitionDeclaredUnderAModuleLevelConditional(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py":        "",
+		"app/shared/__init__.py": "",
+		"app/shared/data_models.py": `import os
+from typing import TYPE_CHECKING
+
+if os.environ.get("FLAVOUR") == "a":
+
+    class Graph:
+        pass
+
+    def build():
+        return Graph()
+
+else:
+
+    class Graph:
+        def size(self):
+            return 0
+
+try:
+    from fastjson import Parser
+except ImportError:
+
+    class Parser:
+        pass
+
+try:
+    import tomllib
+except ImportError:
+    from dataclasses import dataclass
+
+    @dataclass
+    class Settings:
+        name: str = "x"
+
+if TYPE_CHECKING:
+
+    class Hint:
+        pass
+
+if __name__ == "__main__":
+
+    class Script:
+        pass
+
+if os.name == "nt":
+
+    class Path:
+        pass
+
+    def make_path():
+        return Path()
+
+else:
+
+    def make_path():
+        return None
+
+try:
+    from fastjson import loads
+except ImportError:
+
+    def loads(text):
+        return text
+
+class Path:
+    pass
+`,
+		"app/use.py": "from app.shared.data_models import Graph, Settings\n\ndef run():\n    return Graph(), Settings()\n",
+	})
+	count := map[string]int{}
+	for _, f := range ff {
+		if f.Kind == facts.KindSymbol {
+			count[f.Name]++
+		}
+	}
+	for name, want := range map[string]int{
+		"app/shared/data_models.Graph":     1,
+		"app/shared/data_models.Settings":  1,
+		"app/shared/data_models.Path":      1,
+		"app/shared/data_models.Parser":    0,
+		"app/shared/data_models.Hint":      0,
+		"app/shared/data_models.Script":    0,
+		"app/shared/data_models.make_path": 1,
+		"app/shared/data_models.loads":     0,
+	} {
+		if count[name] != want {
+			t.Errorf("%d symbols %s, want %d", count[name], name, want)
+		}
+	}
+	if got := relsByKind(pySym(t, ff, "data_models.build"), facts.RelInstantiates); !slices.Equal(got, []string{"app/shared/data_models.Graph"}) {
+		t.Errorf("build instantiates %q, want the module's Graph", got)
+	}
+	if g := pySym(t, ff, "data_models.Graph"); g.Line != 6 {
+		t.Errorf("Graph declared at line %d, want the first declaration at 6", g.Line)
+	}
+	got := relsByKind(pySym(t, ff, "use.run"), facts.RelInstantiates)
+	slices.Sort(got)
+	if want := []string{"app/shared/data_models.Graph", "app/shared/data_models.Settings"}; !slices.Equal(got, want) {
+		t.Errorf("run instantiates %q, want %q", got, want)
+	}
+}

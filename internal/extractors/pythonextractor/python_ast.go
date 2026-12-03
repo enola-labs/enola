@@ -108,6 +108,9 @@ func extractFileIndexed(src []byte, relFile string, isDjango, isFlask, isFastAPI
 }
 
 type pyWalker struct {
+	// moduleNames are the names the module's top-level def and class statements
+	// declare (see guardedDefs).
+	moduleNames map[string]bool
 	// selfRebound counts the nested scopes being walked in which self or cls is
 	// bound anew (see noteSelfMemberRead).
 	selfRebound int
@@ -660,6 +663,7 @@ func (w *pyWalker) currentMethods() map[string]bool {
 // walkModule iterates the top-level statements of a module node.
 func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.funcReturns = collectFuncReturnAnnotations(root, w.src)
+	w.moduleNames = moduleLevelNames(root, w.src)
 	for i := uint(0); i < uint(root.ChildCount()); i++ {
 		child := root.Child(i)
 		w.walkStatement(child)
@@ -878,13 +882,12 @@ func (w *pyWalker) walkStatement(node *sitter.Node) {
 		// imports, and `if TYPE_CHECKING:` type-level imports all live here.
 		// registerBodyImports descends the whole subtree registering those
 		// imports (handling the except-branch fallback) and stops at nested
-		// def/class nodes — deliberately: a def/class guarded by a conditional is
-		// almost always an intentional shim (a macOS-only fallback, a
-		// TYPE_CHECKING typing stub, an ImportError alternative) whose name is
-		// bound by a sibling branch, so emitting a symbol for it only manufactures
-		// a dead-code false positive. Module-level *calls* and assignment value
-		// refs in these blocks are still collected by walkTopLevelCalls, which
-		// descends through compound statements.
+		// def/class nodes. Those are emitted by walkConditionalDefs, once per name,
+		// except where an import in the statement binds the name: that def is an
+		// ImportError shim's fallback, and a symbol for it would only be a dead-code
+		// false positive. Module-level *calls* and assignment value refs in these
+		// blocks are still collected by walkTopLevelCalls, which descends through
+		// compound statements.
 		// `if TYPE_CHECKING:` is the one module-level conditional that never runs:
 		// its imports exist for the type checker only, so they are off the import
 		// path even though every other module-level if/try is on it.
@@ -896,8 +899,151 @@ func (w *pyWalker) walkStatement(node *sitter.Node) {
 		w.importDeferred = prevDeferred
 		if !isTypeCheckingGuard(node, w.src) {
 			w.walkGuardedRoutes(node)
+			w.walkConditionalDefs(node)
 		}
 	}
+}
+
+// isMainGuard reports whether an if_statement is the `if __name__ == "__main__":`
+// block of a script.
+func isMainGuard(node *sitter.Node, src []byte) bool {
+	if kindOf(node) != "if_statement" {
+		return false
+	}
+	cond := node.ChildByFieldName("condition")
+	if cond == nil {
+		return false
+	}
+	text := pyText(cond, src)
+	return strings.Contains(text, "__name__") && strings.Contains(text, "__main__")
+}
+
+// walkConditionalDefs emits the classes and functions guardedDefs reads from a
+// module-level if/else or try/except. A decorated definition whose decorator
+// declares a route is left to walkGuardedRoutes, which emits it.
+func (w *pyWalker) walkConditionalDefs(stmt *sitter.Node) {
+	for _, d := range guardedDefs(stmt, w.src, w.moduleNames) {
+		switch {
+		case kindOf(d) == "decorated_definition":
+			if !hasRouteDecorator(d, w.src) {
+				w.handleDecoratedDefinition(d)
+			}
+		case kindOf(d) == "class_definition":
+			w.handleClass(d, nil)
+		default:
+			w.handleFunction(d, nil)
+		}
+	}
+}
+
+// guardedDefs returns the definitions a module-level if/else or try/except binds at
+// module scope: `if PROVIDER == "a": class Graph ... else: class Graph ...` binds
+// Graph whichever branch runs, and an importer names it. Each name is returned once,
+// from its first declaration, and not at all when the module declares it outside the
+// statement (moduleNames) or an import in the statement binds it: then the definition
+// is the fallback of a shim (`try: from fast import parse except ImportError: def
+// parse`), and the name means the import. `if TYPE_CHECKING:` and the `__main__`
+// block bind nothing here.
+func guardedDefs(stmt *sitter.Node, src []byte, moduleNames map[string]bool) []*sitter.Node {
+	if isTypeCheckingGuard(stmt, src) || isMainGuard(stmt, src) {
+		return nil
+	}
+	imported := map[string]bool{}
+	var defs []*sitter.Node
+	var collect func(n *sitter.Node)
+	collect = func(n *sitter.Node) {
+		switch kindOf(n) {
+		case "function_definition", "class_definition", "decorated_definition":
+			defs = append(defs, n)
+			return
+		case "import_statement", "import_from_statement":
+			for name := range importedNames(n, src) {
+				imported[name] = true
+			}
+			return
+		}
+		for i := uint(0); i < uint(n.ChildCount()); i++ {
+			collect(n.Child(i))
+		}
+	}
+	collect(stmt)
+	seen := map[string]bool{}
+	out := defs[:0]
+	for _, d := range defs {
+		name := pyFuncName(definitionOf(d), src)
+		if name == "" || imported[name] || moduleNames[name] || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, d)
+	}
+	return out
+}
+
+// definitionOf is the class or function a decorated definition wraps, or n.
+func definitionOf(n *sitter.Node) *sitter.Node {
+	if kindOf(n) == "decorated_definition" {
+		if def := n.ChildByFieldName("definition"); def != nil {
+			return def
+		}
+	}
+	return n
+}
+
+// hasRouteDecorator reports whether a decorated definition carries a decorator
+// walkGuardedRoutes emits from.
+func hasRouteDecorator(n *sitter.Node, src []byte) bool {
+	for i := uint(0); i < uint(n.ChildCount()); i++ {
+		if c := n.Child(i); kindOf(c) == "decorator" {
+			text := pyText(c, src)
+			if routeMethodRe.MatchString(text) || exposeDecoratorRe.MatchString(text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// importedNames returns the local names an import statement binds.
+func importedNames(n *sitter.Node, src []byte) map[string]bool {
+	out := map[string]bool{}
+	for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+		c := n.NamedChild(i)
+		if n.FieldNameForNamedChild(uint32(i)) == "module_name" {
+			continue
+		}
+		switch kindOf(c) {
+		case "dotted_name":
+			out[firstSeg(pyText(c, src))] = true
+			if kindOf(n) == "import_from_statement" {
+				out[lastComponent(pyText(c, src))] = true
+			}
+		case "aliased_import":
+			if a := c.ChildByFieldName("alias"); a != nil {
+				out[pyText(a, src)] = true
+			}
+		}
+	}
+	return out
+}
+
+// moduleLevelNames returns the names a module's top-level statements declare with
+// def or class.
+func moduleLevelNames(root *sitter.Node, src []byte) map[string]bool {
+	out := map[string]bool{}
+	for i := uint(0); i < uint(root.ChildCount()); i++ {
+		c := root.Child(i)
+		if kindOf(c) == "decorated_definition" {
+			c = c.ChildByFieldName("definition")
+		}
+		switch kindOf(c) {
+		case "class_definition", "function_definition":
+			if name := pyFuncName(c, src); name != "" {
+				out[name] = true
+			}
+		}
+	}
+	return out
 }
 
 // isTypeCheckingGuard reports whether an if_statement is guarded by
@@ -3532,6 +3678,7 @@ type pySymbolIndex struct {
 // extractor contributes to the index from the same parse that emits the facts.
 func indexTree(root *sitter.Node, src []byte, relFile string, idx *pySymbolIndex) {
 	module := strings.TrimSuffix(relFile, ".py")
+	topNames := moduleLevelNames(root, src)
 	for i := uint(0); i < uint(root.ChildCount()); i++ {
 		node := root.Child(i)
 		switch kindOf(node) {
@@ -3553,11 +3700,18 @@ func indexTree(root *sitter.Node, src []byte, relFile string, idx *pySymbolIndex
 					break
 				}
 			}
+		case "if_statement", "try_statement":
+			// The definitions the walker emits from a conditional (guardedDefs), and
+			// only those: indexing a shim's fallback would resolve a same-module
+			// call to a symbol that never exists.
+			for _, d := range guardedDefs(node, src, topNames) {
+				def := definitionOf(d)
+				if kindOf(def) == "class_definition" {
+					indexClass(def, src, module, idx)
+				}
+				indexModuleDef(def, src, module, idx)
+			}
 		}
-		// Conditional (try/if) blocks are deliberately NOT descended: a def/class
-		// guarded by a conditional is a shim we do not emit a symbol for (see
-		// walkStatement), so indexing its name would resolve a same-module call to
-		// a symbol that never exists — a fabricated edge.
 	}
 }
 

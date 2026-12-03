@@ -4450,7 +4450,10 @@ import (
 // v812: Python is test-aware: test references, and a notebook's, resolve against the
 // production symbols, so a call through a chain of re-exports reaches the function and a
 // member read through a re-exported class is the class's.
-const cacheVersion = "v812"
+// v813: Python: a class or function declared under a module-level if/else or try/except
+// is a symbol, from its first declaration, unless an import in the statement also binds
+// its name.
+const cacheVersion = "v813"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

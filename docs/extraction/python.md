@@ -27,6 +27,13 @@ Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/)
 
 ## Modules, symbols and calls
 
+A class or function declared under a module-level `if`/`else` or `try`/`except` (one
+per LLM provider, a version check) is a symbol of the module, from its first declaration,
+so importers link to it. It is not one when an import in the same statement binds its name
+(`try: from fast import Parser` / `except ImportError: class Parser`): the name means the
+import, and the definition is its fallback. `if TYPE_CHECKING:` and
+`if __name__ == "__main__":` declare nothing.
+
 An internal import with one exact source origin points to that `.py` file, or to
 the package's `__init__.py`. The dependency carries `target_file`, and its exported
 `target_id` names a `file_ref` in that file, including empty package initializers.
