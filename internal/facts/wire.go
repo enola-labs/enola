@@ -1,6 +1,9 @@
 package facts
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // The wire shape of facts.jsonl.
 //
@@ -29,6 +32,86 @@ type wireRelation struct {
 	// as the same answer. Absent means "resolve this by name yourself", which is
 	// what every consumer already does today.
 	TargetID string `json:"target_id,omitempty"`
+	// TargetOrigin says, of a target that names no fact, that it is not this
+	// repository's: DepSourceStdlib, DepSourceExternal or DepSourceFramework, the
+	// value the repository's own dependency facts give where the name was imported
+	// from. A reader can then skip it without a lookup and count what is left as
+	// unresolved. Absent where the writer cannot tell. See externalRoots.
+	TargetOrigin string `json:"target_origin,omitempty"`
+}
+
+// externalRoots maps each repository to the names it imports from outside itself,
+// each with the DepSource its dependency facts give it: `typing` stdlib, `react`
+// external. A name two of them classify differently is left out. The caller must
+// hold s.mu.
+func (s *Store) externalRoots() map[string]map[string]string {
+	out := map[string]map[string]string{}
+	conflict := map[[2]string]bool{}
+	for _, i := range s.byKind[KindDependency] {
+		f := &s.facts[i]
+		src := externalSource(f.PropString(PropSource))
+		if src == "" {
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Kind != RelImports || r.Target == "" {
+				continue
+			}
+			k := [2]string{f.Repo, r.Target}
+			if conflict[k] {
+				continue
+			}
+			if out[f.Repo] == nil {
+				out[f.Repo] = map[string]string{}
+			}
+			if prev, ok := out[f.Repo][r.Target]; ok && prev != src {
+				delete(out[f.Repo], r.Target)
+				conflict[k] = true
+				continue
+			}
+			out[f.Repo][r.Target] = src
+		}
+	}
+	return out
+}
+
+// externalSource is src when it says a dependency is not the repository's own.
+func externalSource(src string) string {
+	switch src {
+	case DepSourceStdlib, DepSourceExternal, DepSourceFramework:
+		return src
+	}
+	return ""
+}
+
+// targetOrigin is the TargetOrigin of a relation of f whose target names no fact:
+// an import's is the dependency's own source; any other target's is that of the
+// longest name the repository imports from outside that it starts with, as a whole
+// segment (`react` for `react.useState`, `lodash/fp` for `lodash/fp.map`).
+func (s *Store) targetOrigin(f *Fact, r Relation, roots map[string]map[string]string) string {
+	if _, _, named := s.namedIdxs(r.Target); named {
+		return "" // a fact carries the name; which one is not decided here
+	}
+	if f.Kind == KindDependency && r.Kind == RelImports {
+		if src := externalSource(f.PropString(PropSource)); src != "" {
+			return src
+		}
+	}
+	own := roots[f.Repo]
+	if len(own) == 0 {
+		return ""
+	}
+	for t := r.Target; t != ""; {
+		if src, ok := own[t]; ok {
+			return src
+		}
+		i := strings.LastIndexAny(t, "./")
+		if i <= 0 {
+			break
+		}
+		t = t[:i]
+	}
+	return ""
 }
 
 // wireFact is a Fact plus its identity, with its relations widened to carry

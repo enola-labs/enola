@@ -4456,7 +4456,10 @@ import (
 // v814: TypeScript/JavaScript: a bare call to a language, browser, Node or test-runner
 // global the file does not declare (String, setTimeout, expect) gets no relation, where it
 // was named as the caller's directory's.
-const cacheVersion = "v814"
+// v815: facts.jsonl: a relation whose target names no fact carries target_origin
+// (stdlib, external, framework) when the repository imports the name from outside. A
+// writer change, bumped so every golden re-records under one version.
+const cacheVersion = "v815"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -1,5 +1,5 @@
 {
-  "cache_version": "v814",
+  "cache_version": "v815",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -7,11 +7,11 @@
     },
     "argocd_deploy_multirepo": {
       "input": "436d68c32e12227f97b662d3137514779954c6541cfb7ddf7477c351ae0bbf43",
-      "facts": "2ef31256cd1938a0b11dfd767fe87ecee74800880feb1e0aa9aefb5ad5cfc4d1"
+      "facts": "f4eea291c7726877489e12a88b05ac705a4ed6e1a8339c6b5c09009fa600fcbf"
     },
     "asyncapi_multirepo": {
       "input": "abb6e53abb522eda2398e7334da5c22f8dc493c9932d0d32e229e08b69402e42",
-      "facts": "625f7cc0daa1f2087e0409332bf768d095838c7ae78367d52f4b866f692f9d3c"
+      "facts": "ccbf79257f0eb43148ce73c1ab5740136b24c11785331b1fa5ee14a98059f5b7"
     },
     "cpp_sample": {
       "input": "370357241d989ca75576ea433648a0c43092313e6d5e93b5ea434dd48a76df99",
@@ -19,23 +19,23 @@
     },
     "csharp_aspnet_sample": {
       "input": "467221a64b08a8f6c1ebf7bdf464b162cd52e1b05083d147872b3897a30ec2d4",
-      "facts": "f23d3cefbe724f0841bb6a62f9cf47a44bc51e13d4b9440cdee106f9d2d29537"
+      "facts": "ef3cf9c9601238ceee20b8cc6f6d168b41a28034e125faebd281e2c8c8b04791"
     },
     "csharp_sample": {
       "input": "d9b325a999c41b344ae43dfd47a3bc398cf2b09ed8bca8d383ab28d0f20bbb4c",
-      "facts": "0119330d79064ff04c0ad98f6d91facf655b1542ef8758f583b8c9413777bd57"
+      "facts": "3beed829b18166164f50090b70e83ed2eed38b8bee03d7bc82bfc02c5e086847"
     },
     "dart_multirepo": {
       "input": "8fc1b71d26622f86607860432381ecfc577feb69edd0cd756fd667f8a12d02f5",
-      "facts": "7bf7943db6b5499dc676204a0841829c2a6be3d72d19fdac8c9fd5768a7109c2"
+      "facts": "9f14194716ee17cf84c308f96f9c9044fe7e20d212b41487b623988b960faac6"
     },
     "dart_openapi_app": {
       "input": "c4c25392aca4bd56cac6d612dcdbd00e3e33c6f25d87d1d054bc2f808d73047c",
-      "facts": "4667e88fe5ce2997d33d92291a3d3dc3dcfddf088ca9d0a3eac8e3767ad11a1e"
+      "facts": "1b28106694bb729a017df42d476dda3afc226a413110a07609b4a2cb6b903f08"
     },
     "dart_sample": {
       "input": "c2afd35735a8961b49ee0ef75996d7460de5724ad733cf63d99ee5b6b0588cf9",
-      "facts": "337a6cd63bf7c7399916a8a2f9a71288df53952dfdae829ffd84609f15cfbcd5"
+      "facts": "01b8629af97b78750c1498bbd0662fa2f43ab6c832c3e5406f781d116a7ee9af"
     },
     "dbt_lineage_sample": {
       "input": "dec3449c42028ae60a9fd01febdcab9d2d80b253712edb383382cb2d65e51708",
@@ -43,23 +43,23 @@
     },
     "go_cache_sample": {
       "input": "d9d4fcd49d4dcff657bfb084e0c360fb6de56b0bdea7f7b71c7b8a173e333116",
-      "facts": "4e4ffe3d6b7615a99709e358f0d4384c0d7b73de8b60bebaa7cafbd0d858c706"
+      "facts": "ea880d251ce539726a6079407e74f6e7101c375742f8af1c654665fa76b719df"
     },
     "go_client_seam": {
       "input": "d8e8e2e628fa60eb25eef406b21784395017826f9d45ce9686c0ee53a7e832a1",
-      "facts": "92e03b32bab86c1706b8dff6cb951f2e0dd82ddcf215839ca22213c18a8cfa4e"
+      "facts": "5cb2c28eae49b6806a85754ed6d72ebbf641c28ee551aeb778d89006fa8269f5"
     },
     "go_gin_sample": {
       "input": "e7e2f031c809f82bb9e025ff458e626154151af412343c268fe981c6f16591b7",
-      "facts": "642b28c8079b5356a31c73647b6f0136d4252182b3abd1ec25610168b5a5366e"
+      "facts": "f8ec37496762ee0b9f8404a6591a4872e5904ebdb16d71d22bb025b4d0c4f526"
     },
     "go_grpc_multirepo": {
       "input": "09185d8330c0e62e577c493f70ecaaecbcef7d54f732cf7ebfc6e3e74f326a92",
-      "facts": "b5afbb0a2f41e0f71b8e8ab86e272fc2c5e85fb30377e5345153254b40ad3c73"
+      "facts": "374892c11eeb86f6d10887dabfe08a785c8d2e90e26520e91addbc5176ada48b"
     },
     "go_httpclient_multirepo": {
       "input": "a23382c4c9b05bd7f10851caa219a46a1f5ba14f166107f3d9cb59d983a8cef3",
-      "facts": "da87e2144a70ba5290f5491b632d44f2ce34fe2619c9114e36ed50c7d25102e3"
+      "facts": "703161a365c2025f3fa19dee98437c1dc9ac3253d4385cf43f336821bd255a64"
     },
     "go_kafka_multirepo": {
       "input": "3fc90912e58a13afcdc02ac7af51331d419548c114d16b23d423b9a9536836dc",
@@ -67,7 +67,7 @@
     },
     "go_openapi_sample": {
       "input": "58b05aa2a3288bca9fca0fc3d2e7c8e08fd091996b3d5fe94ab32bdb6b9bd091",
-      "facts": "41d413c2a523547276e652c76120bf37e2cc20c3f00338cbfdf585230c3c0165"
+      "facts": "3df571ce601c2272343a92c7edf1a234a4d6717849c31114bfa7ec81a7763be5"
     },
     "go_sample": {
       "input": "e4409935c976c11197aa2c03a6bc49e20cec888fc6c351d9858193906737b096",
@@ -75,7 +75,7 @@
     },
     "graphql_multirepo": {
       "input": "17c7207ed8ca9f86d4b56202a96236af52e325d082685538ace5c52dc26e2c4a",
-      "facts": "4c07b82572d36bb061bdcc1e26ff5d7ee286b507296487d4dd8848e3df469750"
+      "facts": "d89dc4c73f50d9d80bb700ca178eec976f43425e100eb41bdcd27b04e37b6d44"
     },
     "hcl_sample": {
       "input": "318b6baa7f0620ae817d72f31917fb2a0ed4de5e2b7c9c94e9803ce043401c3b",
@@ -87,23 +87,23 @@
     },
     "java_httpclient_multirepo": {
       "input": "bb8abfbc788f33ec8ef9f308f96a3e12bb4530a61c56819cd9174221a9eb5962",
-      "facts": "33b1897f2ee9d4464e89f981485f15d218ebfcfbe59cfbc7241ad69272c953c4"
+      "facts": "8d9f3aecbd4a729b8468e52ab010712c397ce2a04dceee2bac8665748ec86f5e"
     },
     "java_sample": {
       "input": "69a4a55a2c7e5a558360b22311d032727460427e55ce0caa07d9af68519fde09",
-      "facts": "ee207e3d7b3fb04517d04f3609edfb53c01f81df44a4ae1639b441e81f67a904"
+      "facts": "ea5926868d50b2a2b85d5e1caa61abc7c49cb22447203df61307b2213bf21483"
     },
     "k8s_sample": {
       "input": "556d83f0ceae0305758b6743d25e55d5af85ba791627409d9acb384708c22fa5",
-      "facts": "a3af381f8c70ca80b6560addddf6392773613f3f232ebba92bf0ddbab82730af"
+      "facts": "14047129695c7f405ee3c53cf24066616738ce5153063d7702b442811f413885"
     },
     "kotlin_sample": {
       "input": "b3eb473a58a77f53c625d456e00cf9dd09c00a787c7ae35fc7b476195fdbfc41",
-      "facts": "da2b52140bddd9f8f4847e7b68560baf12a2b08f6d691a5afb3f966bd5d2f9d1"
+      "facts": "86236851d6faae5e59cc9bdb8d30da9f50a726aa1164f06963c6ba4fc4def3c9"
     },
     "kotlin_swift_multirepo": {
       "input": "781b7ffd11cfbea70d7adae2093143e7fc5d41d5aa327b992be572ba4820bd67",
-      "facts": "f91960dc4b05dd364a1471f7778cd3708696523aa460841804afc515b525772d"
+      "facts": "77693b0af00926fdbeeb4327dc7f429d45c0ab9782998489090664532a82f15b"
     },
     "multirepo": {
       "input": "3ccb1225fa144283b74bfcda8bf201ca8babc5ce97b48c0fa9b68328bed756ea",
@@ -115,11 +115,11 @@
     },
     "php_laravel_sample": {
       "input": "1d7fa195698aa95fae7f8fdc93f67615681d6851127de93bca30401515c9f0f1",
-      "facts": "087573cabc1dac56a72295deed7373ae6c447041c6a7fb93693ec5a34c55334f"
+      "facts": "c86825898263bf8cfc99984ba7a559c94a33544720524bdfff0583e3a46d77f8"
     },
     "php_multirepo": {
       "input": "a71529a706e018f82062c06d67315fcefd7b70dbace5e5ee1b502c006c47308d",
-      "facts": "a8a0490e1caaa3185a61f672f80365168943a5ecb458a8064477f60c90369fc9"
+      "facts": "eb92b32505403c735a6c2c5b7902996547c77d1691587a713e474af323e789d1"
     },
     "php_sample": {
       "input": "7095c63ec7ba72d5601fac2890de18d76070eea14b25aa470dc69b8b81002408",
@@ -127,27 +127,27 @@
     },
     "php_symfony_sample": {
       "input": "869f1f052ec1dac2a85d2b3ad595cd8afac671e7b51c8f1d240d089c09d5c2f5",
-      "facts": "f7367869211d03f5c5e83ccb4890b79d5dc55b179b14a2fb5c9cfdc17af35a5a"
+      "facts": "6472e875e2930d169a1e942500382466dca4da371210135aa9c1af7e11f1e8cb"
     },
     "py_fastapi_multirepo": {
       "input": "3c6bce43d1ddb43710db912b5fb216282bf2ee3a369e3ba1814ce00389456291",
-      "facts": "31ff4b2cbe6c2defe281e6a430b8d76eba6b5f917cbee60ec23c063e3afcfca5"
+      "facts": "fd0b19b005588bd06eb8330b19c067c408d06080b9552ea3e057920196f695b5"
     },
     "py_grpc_multirepo": {
       "input": "52b6172ecedf0aa5a3e6d1c9a51fb3c31ae68c02da8ee581a5b6c515175ec1ea",
-      "facts": "72b236872dd4f5e9f5cd59c22d7b9f4a2eed5b33e6434179048d52f88bcbebd7"
+      "facts": "962f8e5434ca7d7bb91b8ea9c93620e4e3e51944fa06a8a56d214856fe80420a"
     },
     "python_flask_sample": {
       "input": "b7a412228af7f1fbabbec67c3813653fd06b875bbc6177f3133b9898bb7de10c",
-      "facts": "38cec3666361cba23eb68496324c8aed0381907f4c2a1b83214c9a24b0f1120b"
+      "facts": "18a8a16d505bb9c994c6ee3f14ba8ada2ff0e3b664b4ef1bd90e703c92212def"
     },
     "python_sample": {
       "input": "59a3a0548b9dee6c20a2a5260efa779aa6a2bf0b169f054e5aa41f01ec0d05a7",
-      "facts": "e8b417983fbc4b3f51fe90a529eb21203ae3fc784f91f8810730e4bc3d45530d"
+      "facts": "155eac55dae1f46f7446f3143157f3cc2bf567eb0f1b2be09660f0ff7da793a1"
     },
     "ruby_sample": {
       "input": "46d845a45707b736368b7eb4703833c5827a4a2e75018828f7e2f8bc6bd7b67d",
-      "facts": "72ad20ba246c6f355080df2e9e1b7b2662008879acb9d8f026f2771bab139afb"
+      "facts": "bf7be589bbdaccdb9e76e566336a8b400e1ea143deea74bf3d28ab8d7f9df686"
     },
     "rust_sample": {
       "input": "6cf03f49b77047bc8cb4284b5e38373226c6a9c0eb48e7a445a0fb6e000b2937",
@@ -155,39 +155,39 @@
     },
     "scala_sample": {
       "input": "0856141cda28eb050f696a6d9012bb30d9d752244ea1356122765b859cd2d9e1",
-      "facts": "5437618d6307361f4aa57ad0a861685d7627cd47653dcc63c2d7bca4ae24e0fc"
+      "facts": "dff0c119f2eee2a8feb66b2cc789b36d212d85171d341dda1fe2f8bc82cbec92"
     },
     "stimulus_sample": {
       "input": "d30d60afa302408655733ba1f31009b9c7e3a9242d1b7242046aa91ca469c710",
-      "facts": "5188cd51e974efa8dbc4f266db97e6233acb560ae04006195cd3f8dbbd0782f5"
+      "facts": "830978621b883a6c18e71a499ab7b882be0662fc68cfaa9af5cb0d037f46d025"
     },
     "swift_sample": {
       "input": "3cab2fee87730ccce24b63c162c41e2e27d88923b08864ba1ef5bda0c894e096",
-      "facts": "ba64dc43a70c5884e2542bf880b78e6bfe0bc5000367fe326e5d4ccf4b8b870f"
+      "facts": "23465bcbd8328f944b04466d196be76ab68b088119a3eafd505dea9ad1985afd"
     },
     "ts_custom_client_configured": {
       "input": "98ff702a08188d562df2c36a0c7be073e4435c043cabe9f8f2df721fa9179134",
-      "facts": "b36b6ca2801d8878ba923b3ab62c0ecd77a54c3998c271062ed2d8f4b6681e25"
+      "facts": "5f0073ed4f51751548972b3c62dc2bba016c005a99f45e1b39146a112aac6a40"
     },
     "ts_custom_client_default": {
       "input": "2bd732379a76401d7ecf3e91726d75eb226b326570a2b94492bd1f6fccb07f53",
-      "facts": "bce6090903a568b69f5cf18f3a6f6df3a0d792119cdac3971904a9948eeeec9e"
+      "facts": "cffdce7b102f3a88215b73f5018dce7833e5560ec62e4077f4c8cef16aec2a47"
     },
     "ts_custom_client_no_alias": {
       "input": "9126efd96b0f3c98f19264d28ad25d85e71934160adf78ad6b28ac54636b8b95",
-      "facts": "1d68dfaf5a01aa425a3c0c3f11c2ece4430c982788527a8f6f11c3056ca28265"
+      "facts": "36a26d0ba63e681c7f8c8e0c2d9496b1af849ee9506af606221ff80b752a5a0e"
     },
     "ts_custom_client_param_match": {
       "input": "0664696bc42ac8dd5ee838a0893db3b7c933633b714d3dd4139b76101ebdc9d5",
-      "facts": "d6e61eadd6a77fefa242c155cabf9281cffadfd4f2e151a20564ab2fa1d7c158"
+      "facts": "20e98474360c0f064c98e6ec7f315953d063223778c848e0bec53ec863019094"
     },
     "ts_ember_sample": {
       "input": "7782a0110102c070a2b05cffef18d5a06f5c29faa2a99cbe3b49c4311f30f826",
-      "facts": "660216fa0ef5d8910f6b04510832cd5cdfe1c1bf402b6b8f34f77e7797d32677"
+      "facts": "d380c2c32555922a27a783ebca01f1eee5224d6440548ef1a8cd7864af3334a7"
     },
     "ts_express_multirepo": {
       "input": "92e40a075e8e1ede4aea6ca042457bec818bff4b931fb64069edfcc78521c918",
-      "facts": "58bb728d9ca6fc66c359d2ff199988c63b0e522b610b75d3ebcf6a3020378a55"
+      "facts": "8277ee948d8da66dd1fce12b3bd506cbc713401c6dd020cc0a97012727a95da1"
     },
     "ts_layers_sample": {
       "input": "08c12c330a827bcaf84da755cb01026b46d835fc4e8c63d11db1195a78c80e6c",
@@ -195,11 +195,11 @@
     },
     "ts_nest_multirepo": {
       "input": "82f4dcbe9f4c05923c553580e9f037f42e06ce88d1c7f4547075a9a914d8e13f",
-      "facts": "4ee0b1cb70d5d39fcc36d788aaf6f1bc31f4bb452aac960024ebe76f732b87e5"
+      "facts": "f8ce1f4ff58b0c0d196ffa0bbc698631179a9843427ac8881a01ebc41e03da25"
     },
     "ts_orm_sample": {
       "input": "d655d31e277009b03e33b17e055bf73d186ab66a862d0f93ab579cc45b972fe9",
-      "facts": "d19c0cd6cd7e5eb7ab087953ddc82b7747be3e19a41d6b793556c68b2fa3de4c"
+      "facts": "7e39a537f9d3a107ecd7404b69a223963a2a5f4987415d133e1ed9745bcc12c4"
     },
     "ts_reactnav_sample": {
       "input": "8fc6ddd167f01b9b4589a3f1661a23f556700ec1d55f6df5222abaf6537c0944",
@@ -211,7 +211,7 @@
     },
     "ts_test_exercises_sample": {
       "input": "1e8056ba2519558553817df2e7202565d3688a6a2c77cd3008f82139e865da8e",
-      "facts": "afe1b4bef1579204ed4f7e767b399c80b1e12d7e9aee04ef26b8a59b03c71f03"
+      "facts": "f7a7a4f1eae05bbb70c0ab60e43808e8b0eb88903e478b8ea5856a4836331c1a"
     }
   }
 }
