@@ -7,6 +7,36 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.6 — 2026-12-03
+
+**Answers from a stored snapshot, fact ids and rewrites in the delta, the files a snapshot did not parse whole, and Python links through constructions and re-exports**
+
+- Stored snapshots: `impact`, `flows`, `endpoint` and `plan` take `--facts <dir or
+  facts.jsonl>`, as `locate` does, and answer with no working tree. `plan --facts` uses
+  the declarations compiled into the snapshot and refuses `--patch`. `endpoint` reads a
+  snapshot on disk that matches the tree instead of always taking a new one.
+- Delta JSON: facts in the delta carry their id, and `facts_rewritten` lists code or
+  comment changes that `facts_changed` leaves out. The history count splits the two the
+  same way and ignores a `span_start` that only moved.
+- `unparsed.jsonl` names the files behind the census counts of files not parsed whole,
+  beside `facts.jsonl` and vouched in the receipt's `output_hashes`
+  ([schema](docs/schema/unparsed.md)).
+- Docs and signatures: `docs.jsonl` lists a file's own doc (Python module docstrings,
+  Rust inner docs, TypeScript file-level blocks) as a `file_doc: true` line on its
+  directory's module; `facts.jsonl` is unchanged. An opt-in `signatures` renderer writes
+  `signatures.jsonl`, the declaration of each function and type as written, keyed by
+  fact id; list it in `renderers:` to have it written.
+- Python: a constructed class links to its definition, function-level imports stay in
+  their function, and an annotation writes an imported module in full. A re-exported
+  name wins over a submodule of that name, a name an ordinary module imports can be
+  imported from it, and a base class imported through a re-export is the class. A path
+  in a string is not followed through re-exports.
+- `show` and `diff`: the last of two arguments is the repository; `show . <rev>` still
+  works when `<rev>` names no path. `impact` says when several declarations share the
+  target's name.
+- MCP: go-sdk 1.9.0.
+- Engine: cache version is v810, so existing caches re-extract.
+
 ## v0.5.5 — 2026-12-01
 
 **Metal shaders linked to the Swift code that loads them, Swift targets read from Xcode projects, names bound as the language binds them in ten languages, and an install that says when it is behind**
