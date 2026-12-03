@@ -22,8 +22,8 @@ the resolution a reader of the repository needs.
   beside `facts.jsonl` and vouched in the receipt's `output_hashes`
   ([schema](docs/schema/unparsed.md)).
 - Docs and signatures: `docs.jsonl` lists a file's own doc (Python module docstrings,
-  Rust inner docs, TypeScript file-level blocks) as `file_docs` on its directory's
-  module; `facts.jsonl` is unchanged. An opt-in `signatures` renderer writes
+  Rust inner docs, TypeScript file-level blocks) as a `file_doc: true` line on its
+  directory's module; `facts.jsonl` is unchanged. An opt-in `signatures` renderer writes
   `signatures.jsonl`, the declaration of each function and type as written, keyed by
   fact id; list it in `renderers:` to have it written.
 - Python: a constructed class links to its definition, function-level imports stay in
