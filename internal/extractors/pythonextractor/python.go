@@ -215,7 +215,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// Parse pyproject.toml entry-points (console_scripts, plugin groups) into
 	// reference edges, so functions registered as entry points — loaded by name by
 	// the framework, never called in-code — are not mis-reported as dead. Emitted
-	// before resolveCallTargets so their dotted targets resolve to slash symbols.
+	// before resolveCallTargetsWith so their dotted targets resolve to slash symbols.
 	allFacts = append(allFacts, extractEntryPoints(repoPath, files)...)
 
 	// Resolve the dotted call/instantiate targets emitted for absolute imports into
@@ -368,7 +368,7 @@ var (
 	// dottedPathRe matches a string literal that is an identifier-dotted symbol path
 	// of at least 3 segments (module.sub.symbol), e.g. a lazy_load_command target or
 	// a provider "class-name". The ≥3-segment floor avoids crediting short dotted
-	// strings (logger names, config keys); resolveCallTargets prunes non-internal ones.
+	// strings (logger names, config keys); resolveCallTargetsWith prunes non-internal ones.
 	dottedPathRe = regexp.MustCompile(`^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*){2,}$`)
 )
 
@@ -376,7 +376,7 @@ var (
 // entry points and emits a KindFileRef fact per file carrying RelCalls edges to the
 // referenced module.attr targets (colon rewritten to dot). Entry-point functions are
 // loaded by name by the framework, so without these edges they read as dead code.
-// The dotted targets are resolved to slash symbols by resolveCallTargets.
+// The dotted targets are resolved to slash symbols by resolveCallTargetsWith.
 func extractEntryPoints(repoPath string, files []string) []facts.Fact {
 	var out []facts.Fact
 	for _, rel := range files {

@@ -76,7 +76,7 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 	}
 }
 
-// resolveCallTargets rewrites, in place, the dotted call/instantiate targets that
+// Resolving call targets rewrites, in place, the dotted call/instantiate targets that
 // the walker emits for absolute imports (e.g. "airflow.models.dag.DAG") into the
 // canonical slash symbol name ("airflow-core/src/airflow/models/dag.DAG"), and
 // drops targets that resolve to stdlib/third-party code.
@@ -89,9 +89,7 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 // segment names no internal directory (numpy, sqlalchemy) or a stdlib module is
 // external: its edge is removed to avoid short-name collisions that would hide real
 // dead code. Same-module and relative targets (already slash paths) are untouched.
-func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
-	resolveCallTargetsWith(allFacts, fileModules, layout, nil, nil)
-}
+// resolveCallTargetsWith does it.
 
 // pyKnown is what the production pass learned about the repository's names: its
 // symbols, and the class attributes that have none (see classAttrIndex). The passes
@@ -101,8 +99,9 @@ type pyKnown struct {
 	attrOwner map[string]string
 }
 
-// resolveCallTargetsWith is resolveCallTargets given the merged symbol index: the
-// declared types of the repository's module-level names (see collectGlobalTypes),
+// resolveCallTargetsWith resolves call targets as above. idx, when not nil, is the
+// merged symbol index: the declared types of the repository's module-level names (see
+// collectGlobalTypes),
 // through which a call on an imported global resolves to a method of its type,
 // and the return types of its functions and methods, through which a call on what
 // one returned does (see factoryreturns.go).

@@ -203,7 +203,7 @@ type pyWalker struct {
 	// fallback arm of the try/except ImportError dual-import idiom and must not
 	// clobber the try-branch binding (the relative/canonical form resolves to a
 	// real path at walk time; the bare fallback would be dropped as external by
-	// resolveCallTargets, deleting the edge).
+	// resolveCallTargetsWith, deleting the edge).
 	importFallback bool
 
 	// methodSets[i] is the set of methods declared directly in typeStack[i],
@@ -404,12 +404,12 @@ func (w *pyWalker) noteCallOnLoopElement(call, fn *sitter.Node, target string) {
 }
 
 // propCallsAsWritten lists, while a file's facts are being resolved, the in-loop
-// calls that are source text and not import paths. resolveCallTargets drops it.
+// calls that are source text and not import paths. resolveCallTargetsWith drops it.
 const propCallsAsWritten = "calls_as_written"
 
 // propClassAttrs lists, on a class, the names its body assigns (`id = 1`,
 // `id: Mapped[int] = ...`, an enum's members). An attribute read through the class
-// (`User.id`) names one of them and no symbol, so resolveCallTargets links it to the
+// (`User.id`) names one of them and no symbol, so resolveCallTargetsWith links it to the
 // class. Working data, removed there.
 const propClassAttrs = "class_attrs"
 
@@ -1102,7 +1102,7 @@ func (w *pyWalker) handleImport(node *sitter.Node) {
 				}
 			}
 			// Record the dotted module path (e.g. "a.b.c") so attribute calls on the
-			// bound name emit an edge. resolveCallTargets (post-pass) rewrites internal
+			// bound name emit an edge. resolveCallTargetsWith (post-pass) rewrites internal
 			// targets to slash symbol names and drops genuinely-external ones.
 			w.setImport(local, name)
 			// Without an alias the module is written in full where it is used, and so
@@ -1197,7 +1197,7 @@ func (w *pyWalker) handleFromImport(node *sitter.Node) {
 			w.setImport(localName, w.relativeImportTarget(moduleName, importedName))
 		} else {
 			// Absolute import (e.g. `from airflow.models import DAG`): record the
-			// dotted module path so calls to this name emit an edge. resolveCallTargets
+			// dotted module path so calls to this name emit an edge. resolveCallTargetsWith
 			// (post-pass) rewrites internal targets to slash symbol names and drops
 			// genuinely-external ones. Relative imports are handled above.
 			w.setImport(localName, moduleName+"."+importedName)
@@ -2166,7 +2166,7 @@ func (w *pyWalker) valueRefTarget(name string) string {
 // strings whose content is an identifier-dotted path of ≥3 segments or a
 // module:factory import path qualify;
 // f-strings (which have interpolation children, not a single string_content) and
-// hyphenated/spaced strings are skipped. resolveCallTargets resolves the dotted
+// hyphenated/spaced strings are skipped. resolveCallTargetsWith resolves the dotted
 // target to a slash symbol and drops non-internal ones.
 func (w *pyWalker) stringRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	content := firstChildOfKind(node, "string_content")
@@ -2190,7 +2190,7 @@ func (w *pyWalker) stringRefRelation(node *sitter.Node) (facts.Relation, bool) {
 }
 
 // pyLiteralMark ends, in a target not yet resolved, a path written in a string. A span
-// or event name looks like one ("pkg.api.improve"), so resolveCallTargets binds it
+// or event name looks like one ("pkg.api.improve"), so resolveCallTargetsWith binds it
 // where the path itself leads and does not follow what packages re-export.
 const pyLiteralMark = "\x01"
 
@@ -2962,7 +2962,7 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 }
 
 // pyConstructedMark separates, in a target not yet resolved, the class a capitalized
-// name resolves to from the name as written. resolveCallTargets keeps one of the two,
+// name resolves to from the name as written. resolveCallTargetsWith keeps one of the two,
 // so a class that turns out not to be in the repository keeps its bare name.
 const pyConstructedMark = "\x00"
 

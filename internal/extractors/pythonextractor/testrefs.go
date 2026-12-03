@@ -26,7 +26,7 @@ import (
 // prodFiles is the snapshot's production file list. Python spells an
 // absolute-import call target as a dotted path ("pkg.mod.func"), and only the set
 // of real modules says whether that names internal code or a third-party package,
-// so without it resolveCallTargets would drop every production target as external
+// so without it resolveCallTargetsWith would drop every production target as external
 // and the emitted facts would carry no usable edges.
 func (e *PythonExtractor) ExtractTestRefs(ctx context.Context, repoPath string, testFiles, prodFiles []string) ([]facts.Fact, error) {
 	pyTests := pythonFiles(testFiles)
@@ -74,7 +74,7 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 	}
 
 	// Rewrite dotted absolute-import targets into canonical slash symbol names,
-	// dropping stdlib/third-party edges. resolveCallTargets already accepts
+	// dropping stdlib/third-party edges. resolveCallTargetsWith already accepts
 	// KindTestRef, so nothing there needs to change.
 	//
 	// The module set is built from PRODUCTION files only. Including the test files
@@ -117,7 +117,7 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 	resolveCallTargetsWith(resolved, fileModules, layout, nil, known)
 	out = resolved[:len(out)]
 
-	// Keep only targets that resolved to a canonical symbol name. resolveCallTargets
+	// Keep only targets that resolved to a canonical symbol name. resolveCallTargetsWith
 	// rewrites internal dotted paths to slash form and drops external ones, so a
 	// target still lacking a '/' is one nothing could resolve — a bare imported
 	// third-party name (FastAPI), a local variable, a builtin.
