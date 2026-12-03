@@ -4461,7 +4461,9 @@ import (
 // writer change, bumped so every golden re-records under one version.
 // v816: Python: a read of an attribute a class body assigns (`Model.column`) links to the
 // class by a names edge, not calls, so the class's I/O does not reach every reader.
-const cacheVersion = "v816"
+// v817: TypeScript/JavaScript: a global called in a loop (`files.map(f => fetch(u))`) is
+// recorded in the in-loop call lists under its bare name; v814 had dropped it with the edge.
+const cacheVersion = "v817"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

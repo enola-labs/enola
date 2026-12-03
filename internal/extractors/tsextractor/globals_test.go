@@ -73,3 +73,26 @@ func relsByKindTS(f facts.Fact, kind string) []string {
 	}
 	return out
 }
+
+// A global called in a loop gets no edge, but the call is still in the loop: a
+// request per file is what the performance analyzer looks for.
+func TestGlobalCalledInALoopStaysInTheLoop(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"package.json": `{"name":"web"}`,
+		"src/up.ts": `export async function upload(files: File[]) {
+  return Promise.all(files.map(async (file) => {
+    const res = await fetch("/api/files", { method: "POST", body: file });
+    return res.json();
+  }));
+}
+`,
+	})
+	up := tsSym(t, ff, "src.upload")
+	if got := relsByKindTS(up, facts.RelCalls); slices.Contains(got, "fetch") || slices.Contains(got, "src.fetch") {
+		t.Errorf("upload calls %q, want no edge to the global", got)
+	}
+	inLoop, _ := up.PropAny("calls_in_loop").([]string)
+	if !slices.Contains(inLoop, "fetch") {
+		t.Errorf("calls_in_loop %q, want fetch", inLoop)
+	}
+}

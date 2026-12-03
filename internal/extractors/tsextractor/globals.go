@@ -1,5 +1,7 @@
 package tsextractor
 
+import sitter "github.com/enola-labs/enola/internal/treesitter"
+
 // jsGlobals are the names a JavaScript or TypeScript file can call without importing
 // or declaring them because the language, the browser, Node or a test runner puts
 // them in scope: `String(x)`, `setTimeout(f)`, `expect(v)`, `describe("…", f)`.
@@ -45,4 +47,18 @@ var jsGlobals = map[string]bool{
 	"afterAll": true, "afterEach": true, "beforeAll": true, "beforeEach": true, "describe": true,
 	"expect": true, "fdescribe": true, "fit": true, "it": true, "jest": true, "spyOn": true,
 	"suite": true, "test": true, "vi": true, "xdescribe": true, "xit": true,
+}
+
+// globalCallee is the name of a global a call invokes bare (`fetch(url)`), or "".
+// It is asked only of a call that resolved to nothing, so the name is not imported,
+// bound or declared by the file.
+func (w *tsBodyWalker) globalCallee(call *sitter.Node) string {
+	fn := call.ChildByFieldName("function")
+	if fn == nil || kindOf(w.kinds, fn) != "identifier" {
+		return ""
+	}
+	if name := nodeText(fn, w.src); jsGlobals[name] {
+		return name
+	}
+	return ""
 }

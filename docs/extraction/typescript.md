@@ -68,7 +68,8 @@ written stay module scope. A name a file neither imports nor declares, which its
 directory only passes on from another module, is a global's and binds nothing either.
 So is a language, browser, Node or test-runner global the file does not declare
 (`String`, `setTimeout`, `fetch`, `expect`, `describe`): it is no declaration of the
-caller's directory, and gets no relation.
+caller's directory, and gets no relation. Called in a loop it stays in the loop's
+call lists under its bare name, since `files.map(f => fetch(u))` is a request per file.
 
 Some locals stand for a symbol and keep their edge:
 

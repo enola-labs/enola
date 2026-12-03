@@ -389,6 +389,7 @@ var versionCoverage = map[int][]string{
 	805: {"TestPyFromImportDoesNotBindItsModule", "TestPyModuleImportedUnderItsFullName", "TestPyFunctionImportStaysInItsFunction", "TestPyRelativeImportFollowsReexports", "TestPyNameInstalledByAFunctionImport", "TestPyModuleLoadedByAFromImport", "TestPyLazyImportTypesASelfAttribute"},
 	815: {"TestWriteJSONLTargetOrigin"},
 	816: {"TestPyMembersOfAClassInASameNamedSubmodule", "TestPyInheritedAttributeIsNotTheSubclass"},
+	817: {"TestGlobalCalledInALoopStaysInTheLoop"},
 	814: {"TestGlobalsAreNotTheDirectorys", "TestTestRunnerGlobalsAreNotTheDirectorys"},
 	813: {"TestPyDefinitionDeclaredUnderAModuleLevelConditional", "TestRouteForms_GuardedDefinitions"},
 	812: {"TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols"},
