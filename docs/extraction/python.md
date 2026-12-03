@@ -122,8 +122,12 @@ test_ref  tests/test_app.py   --calls--> app/api.handler
 
 Test recovery emits references only; test-defined symbols and routes stay out of
 the production graph. Imports of functions defined or re-exported by `__init__.py`
-resolve to their production definitions. Receiver-typed methods that need a global
-production index can still go unresolved in this pass.
+resolve to their production definitions. They are resolved against the symbols the
+production pass emitted, so a call through a chain of re-exports (`app.add()` with
+`app/__init__.py` and `app/api/add/__init__.py` each handing it on) reaches the function,
+and a method or attribute read through a re-exported class is the class's. Notebooks
+resolve the same way. Receiver-typed methods that need a global production index can
+still go unresolved in this pass.
 
 ### Callable values and configured entry points
 

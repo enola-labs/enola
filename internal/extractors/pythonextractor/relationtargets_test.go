@@ -1,6 +1,9 @@
 package pythonextractor
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -68,5 +71,64 @@ func TestPyInheritedAttributeIsNotTheSubclass(t *testing.T) {
 	got := relsByKind(pySym(t, ff, "use.run"), facts.RelCalls)
 	if len(got) != 2 || !slices.Contains(got, "app/models.User") {
 		t.Errorf("run calls %q, want the class for User.id and User.query left to the binder", got)
+	}
+}
+
+// A test file and a notebook resolve against the symbols the production pass
+// emitted: `app.add()` follows both re-exports to the function, and a method or an
+// attribute read through a class re-exported beside its same-named module is the
+// class's.
+func TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, src string) {
+		full := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prod := map[string]string{
+		"app/__init__.py":         "from .api.add import add\n",
+		"app/api/__init__.py":     "",
+		"app/api/add/__init__.py": "from .add import add\n",
+		"app/api/add/add.py":      "def add(data):\n    return data\n",
+		"app/models/__init__.py":  "from .User import User\n",
+		"app/models/User.py":      "class User:\n    id = 1\n\n    def rename(self, name):\n        return name\n",
+		"notes/report.ipynb":      `{"cells": [{"cell_type": "code", "source": "import app\nfrom app.models import User\napp.add(1)\nprint(User.id)\n"}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}`,
+	}
+	var files []string
+	for name, src := range prod {
+		write(name, src)
+		files = append(files, name)
+	}
+	slices.Sort(files)
+	write("tests/test_use.py", "import app\nfrom app.models import User\n\ndef test_add():\n    assert app.add(1) == 1\n    user = User()\n    user.rename('x')\n    assert User.id\n")
+
+	ff, err := New().ExtractWithTests(context.Background(), dir, files, []string{"tests/test_use.py"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := func(kind, file string) []string {
+		for _, f := range ff {
+			if f.Kind == kind && f.File == file {
+				return relsByKind(f, facts.RelCalls)
+			}
+		}
+		t.Fatalf("no %s fact for %s", kind, file)
+		return nil
+	}
+	got := targets(facts.KindTestRef, "tests/test_use.py")
+	for _, want := range []string{"app/api/add/add.add", "app/models/User.User.rename", "app/models/User.User"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("test calls %q, want %s", got, want)
+		}
+	}
+	got = targets(facts.KindFileRef, "notes/report.ipynb")
+	for _, want := range []string{"app/api/add/add.add", "app/models/User.User"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("notebook calls %q, want %s", got, want)
+		}
 	}
 }

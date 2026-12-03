@@ -29,26 +29,33 @@ import (
 // so without it resolveCallTargets would drop every production target as external
 // and the emitted facts would carry no usable edges.
 func (e *PythonExtractor) ExtractTestRefs(ctx context.Context, repoPath string, testFiles, prodFiles []string) ([]facts.Fact, error) {
-	var pyTests []string
-	for _, relFile := range testFiles {
-		if isPythonFile(relFile) {
-			pyTests = append(pyTests, relFile)
-		}
-	}
+	pyTests := pythonFiles(testFiles)
 	if len(pyTests) == 0 {
 		return nil, nil
 	}
+	return resolvedRefs(ctx, repoPath, pyTests, prodFiles, readPyTest, nil), nil
+}
 
-	return resolvedRefs(ctx, repoPath, pyTests, prodFiles, func(relFile string, src []byte) []facts.Fact {
-		return refsFromPyTest(src, relFile)
-	}), nil
+// readPyTest is refsFromPyTest in the argument order resolvedRefs reads with.
+func readPyTest(relFile string, src []byte) []facts.Fact { return refsFromPyTest(src, relFile) }
+
+// pythonFiles returns the .py files of files.
+func pythonFiles(files []string) []string {
+	var out []string
+	for _, relFile := range files {
+		if isPythonFile(relFile) {
+			out = append(out, relFile)
+		}
+	}
+	return out
 }
 
 // resolvedRefs reads each of refFiles with read, which returns its one
 // reference-only fact, and resolves the fact's targets against the production
 // modules the way production calls resolve, keeping only those that name a
-// production symbol.
-func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []string, read func(relFile string, src []byte) []facts.Fact) []facts.Fact {
+// production symbol. known is the production pass's names, nil where that pass did
+// not run alongside (ExtractTestRefs).
+func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []string, read func(relFile string, src []byte) []facts.Fact, known *pyKnown) []facts.Fact {
 	perFile := parallel.MapFiles(ctx, refFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
@@ -107,7 +114,7 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 	}
 	layout := readLayout(prodFiles)
 	resolveImports(resolved, modules, fileModules, layout)
-	resolveCallTargets(resolved, fileModules, layout)
+	resolveCallTargetsWith(resolved, fileModules, layout, nil, known)
 	out = resolved[:len(out)]
 
 	// Keep only targets that resolved to a canonical symbol name. resolveCallTargets

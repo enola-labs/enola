@@ -90,7 +90,15 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 // external: its edge is removed to avoid short-name collisions that would hide real
 // dead code. Same-module and relative targets (already slash paths) are untouched.
 func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
-	resolveCallTargetsWith(allFacts, fileModules, layout, nil)
+	resolveCallTargetsWith(allFacts, fileModules, layout, nil, nil)
+}
+
+// pyKnown is what the production pass learned about the repository's names: its
+// symbols, and the class attributes that have none (see classAttrIndex). The passes
+// over test files and notebooks parse no production module, and resolve against it.
+type pyKnown struct {
+	symbols   map[string]bool
+	attrOwner map[string]string
 }
 
 // resolveCallTargetsWith is resolveCallTargets given the merged symbol index: the
@@ -98,7 +106,10 @@ func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, layo
 // through which a call on an imported global resolves to a method of its type,
 // and the return types of its functions and methods, through which a call on what
 // one returned does (see factoryreturns.go).
-func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout, idx *pySymbolIndex) {
+//
+// prior, when not nil, is the production pass's pyKnown, joined to what allFacts
+// declare. It returns what this pass knew, for the passes after it.
+func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout, idx *pySymbolIndex, prior *pyKnown) *pyKnown {
 	var globals map[string]string
 	if idx != nil {
 		globals = idx.globals
@@ -110,6 +121,9 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 	// Every symbol name in the snapshot, so a class-qualified chain can only bind to
 	// a name that really exists (see resolveDottedTarget step 3).
 	symbols := make(map[string]bool)
+	if prior != nil {
+		maps.Copy(symbols, prior.symbols)
+	}
 	for i := range allFacts {
 		if allFacts[i].Kind == facts.KindSymbol {
 			symbols[allFacts[i].Name] = true
@@ -118,7 +132,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 	// A target `Cls.attr` naming an attribute the class body assigns links to the
 	// class. members is symbols plus those names, so a class-qualified chain can bind
 	// to them.
-	attrOwner, members := classAttrIndex(allFacts, symbols)
+	attrOwner, members := classAttrIndex(allFacts, symbols, prior)
 	// classOf is the class a calls or names target reads an attribute of, or the
 	// target itself.
 	classOf := func(kind, target string) string {
@@ -281,13 +295,17 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			lib.mark(f)
 		}
 	}
+	return &pyKnown{symbols: symbols, attrOwner: attrOwner}
 }
 
 // classAttrIndex reads the attributes classes assign in their bodies (propClassAttrs,
 // removed here), each of which has no symbol: attrOwner maps `Cls.attr` to `Cls`, and
 // members is symbols with those names added, or symbols itself when there are none.
-func classAttrIndex(allFacts []facts.Fact, symbols map[string]bool) (attrOwner map[string]string, members map[string]bool) {
+func classAttrIndex(allFacts []facts.Fact, symbols map[string]bool, prior *pyKnown) (attrOwner map[string]string, members map[string]bool) {
 	attrOwner = map[string]string{}
+	if prior != nil {
+		maps.Copy(attrOwner, prior.attrOwner)
+	}
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindSymbol {

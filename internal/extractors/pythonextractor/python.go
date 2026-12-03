@@ -72,6 +72,21 @@ func (e *PythonExtractor) DetectFiles(_ string, files []string) (bool, error) {
 // regardless of how the work was scheduled. Python parsing dominates snapshot
 // time on large polyglot repos, so this is the main throughput lever.
 func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []string) ([]facts.Fact, error) {
+	return e.extract(ctx, repoPath, files, nil)
+}
+
+// ExtractWithTests implements plugin.TestAwareExtractor: Extract over files, plus the
+// test references of testFiles (see ExtractTestRefs). Resolved here, a test's
+// reference is resolved against the symbols the production pass emitted: without
+// them a re-export is followed only as far as a module file, and a method or an
+// attribute read through a re-exported class cannot be told from one of a
+// like-named submodule. The test files stay out of the production pass, whose
+// router composition must not see a fixture's throwaway app.
+func (e *PythonExtractor) ExtractWithTests(ctx context.Context, repoPath string, files, testFiles []string) ([]facts.Fact, error) {
+	return e.extract(ctx, repoPath, files, testFiles)
+}
+
+func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, testFiles []string) ([]facts.Fact, error) {
 	isDjango := detectDjango(repoPath)
 	isFlask := detectFlask(repoPath)
 	isFastAPI := detectFastAPI(repoPath)
@@ -207,7 +222,7 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 	// canonical slash symbol names (dropping stdlib/third-party edges) now that the
 	// full file set is known. Without this, functions reached via absolute imports
 	// have no incoming edge and read as dead code.
-	resolveCallTargetsWith(allFacts, fileModules, layout, idx)
+	known := resolveCallTargetsWith(allFacts, fileModules, layout, idx, nil)
 	// Before resolveImplementsTargets, which consumes the import bindings a console
 	// script's target may have to be followed through.
 	composeCommandNames(allFacts, fileModules, layout)
@@ -259,8 +274,11 @@ func (e *PythonExtractor) Extract(ctx context.Context, repoPath string, files []
 		}
 	}
 	if len(notebooks) > 0 {
-		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, refsFromNotebook)...)
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, refsFromNotebook, known)...)
 		allFacts = append(allFacts, notebookTableReads(ctx, repoPath, notebooks)...)
+	}
+	if pyTests := pythonFiles(testFiles); len(pyTests) > 0 {
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, pyTests, files, readPyTest, known)...)
 	}
 	return bindPythonImportFiles(allFacts), nil
 }
