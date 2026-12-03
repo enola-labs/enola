@@ -4453,7 +4453,10 @@ import (
 // v813: Python: a class or function declared under a module-level if/else or try/except
 // is a symbol, from its first declaration, unless an import in the statement also binds
 // its name.
-const cacheVersion = "v813"
+// v814: TypeScript/JavaScript: a bare call to a language, browser, Node or test-runner
+// global the file does not declare (String, setTimeout, expect) gets no relation, where it
+// was named as the caller's directory's.
+const cacheVersion = "v814"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -200,11 +200,18 @@ func (ix *tsFileIndex) knownFiles() map[string]bool {
 // directoryName qualifies a name a file neither imports nor binds by its directory.
 // That names a declaration of the file itself, or of a script beside it that shares
 // its globals; a name the directory only passes on from another module is in scope
-// nowhere without an import, so the name is a global's and stands for nothing. values
-// are the names the file declares (moduleValues).
+// nowhere without an import, so the name is a global's and stands for nothing, as is
+// one the language, the browser, Node or a test runner provides (jsGlobals) that the
+// file does not declare. values are the names the file declares (moduleValues).
 func (ix *tsFileIndex) directoryName(dir, name string, values map[string]string) string {
+	if values[name] != "" {
+		return dir + "." + name
+	}
+	if jsGlobals[name] {
+		return ""
+	}
 	target := dir + "." + name
-	if ix != nil && ix.passedOn[target] && values[name] == "" {
+	if ix != nil && ix.passedOn[target] {
 		return ""
 	}
 	return target

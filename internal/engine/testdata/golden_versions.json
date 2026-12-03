@@ -1,5 +1,5 @@
 {
-  "cache_version": "v813",
+  "cache_version": "v814",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -131,7 +131,7 @@
     },
     "py_fastapi_multirepo": {
       "input": "3c6bce43d1ddb43710db912b5fb216282bf2ee3a369e3ba1814ce00389456291",
-      "facts": "fa6d906553a80313fdc170a1670a8eea8bcf27e02a721ae27fefbb27c0674d6b"
+      "facts": "31ff4b2cbe6c2defe281e6a430b8d76eba6b5f917cbee60ec23c063e3afcfca5"
     },
     "py_grpc_multirepo": {
       "input": "52b6172ecedf0aa5a3e6d1c9a51fb3c31ae68c02da8ee581a5b6c515175ec1ea",
@@ -183,11 +183,11 @@
     },
     "ts_ember_sample": {
       "input": "7782a0110102c070a2b05cffef18d5a06f5c29faa2a99cbe3b49c4311f30f826",
-      "facts": "25e577093e50ff509e8f324edbb0a4345ab0fa6c4e48c85ca464f1d0f6345f1a"
+      "facts": "660216fa0ef5d8910f6b04510832cd5cdfe1c1bf402b6b8f34f77e7797d32677"
     },
     "ts_express_multirepo": {
       "input": "92e40a075e8e1ede4aea6ca042457bec818bff4b931fb64069edfcc78521c918",
-      "facts": "e80343b8c719805c712b92fb0fd1dbb102f91e8ffe2f1b018cf9ac4459f15eea"
+      "facts": "58bb728d9ca6fc66c359d2ff199988c63b0e522b610b75d3ebcf6a3020378a55"
     },
     "ts_layers_sample": {
       "input": "08c12c330a827bcaf84da755cb01026b46d835fc4e8c63d11db1195a78c80e6c",
@@ -207,11 +207,11 @@
     },
     "ts_sample": {
       "input": "864a7ff537edccdd3639f8f680aa3f78919da28b68a1b971fb4ded748ed6d613",
-      "facts": "bc3f3c5fa3d6df1d540ef4e0b4836ec7707b741332593d8793cc3dbe35f7f970"
+      "facts": "b6193f156e0aee27ab04a4b87c88a051aed78aa881e77a94f56d1ebeb4d25d45"
     },
     "ts_test_exercises_sample": {
       "input": "1e8056ba2519558553817df2e7202565d3688a6a2c77cd3008f82139e865da8e",
-      "facts": "f28837326ce9e563bffbe13948d5ac0512f840fdec2bbb3388386868a63366f7"
+      "facts": "afe1b4bef1579204ed4f7e767b399c80b1e12d7e9aee04ef26b8a59b03c71f03"
     }
   }
 }
