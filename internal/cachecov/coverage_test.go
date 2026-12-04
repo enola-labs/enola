@@ -394,6 +394,7 @@ var versionCoverage = map[int][]string{
 	819: {"TestWriteJSONLExternalImportTargetsItsDeclaredPackage", "TestWriteJSONLExternalImportIsNotTheSameNamedOwnFact"},
 	823: {"TestSpringRoutes_ControllerMappings"},
 	824: {"TestSpring_EventListenerAndScheduledOfBeanAreRegistered"},
+	825: {"TestMemberImport_BareUseNamesTheObject"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},

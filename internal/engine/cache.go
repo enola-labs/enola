@@ -4482,7 +4482,9 @@ import (
 // container-managed class are marked as the container's to call.
 // v824: Java: event listeners and scheduled methods of a class Spring scans are marked
 // as the container's to call, as in Kotlin.
-const cacheVersion = "v824"
+// v825: Kotlin: a member imported by its own name and used bare names the type that
+// declares it when the member is no symbol (an object's constants).
+const cacheVersion = "v825"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

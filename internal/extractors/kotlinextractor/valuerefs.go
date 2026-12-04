@@ -162,6 +162,17 @@ func (w *astWalker) noteValueSegments(segs []string, prop string) {
 			cands = append(cands, base+strings.Join(append([]string{""}, segs[1:j]...), "."))
 		}
 	}
+	// A member imported by its own name (`import pkg.Headers.SYNC`) and used bare is
+	// a use of the type that declares it: a constant of an object is no symbol of its
+	// own, so the type is the name left to find.
+	if t := w.importMap[segs[0]]; n == 1 && t != "" {
+		if dot := strings.LastIndexByte(t, '.'); dot > 0 {
+			owner := t[:dot]
+			if isCapitalized(owner[strings.LastIndexAny(owner, "/.")+1:]) {
+				cands = append(cands, owner)
+			}
+		}
+	}
 	if len(cands) == 0 {
 		return
 	}
