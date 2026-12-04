@@ -37,3 +37,27 @@ func TestNewSyntax_MultiDollarStrings(t *testing.T) {
 		t.Errorf("rewrote\n%q\nwant\n%q", got, want)
 	}
 }
+
+// An empty collection literal, as a default or an annotation argument, no longer
+// costs the file its declarations. A file with it and a multi-dollar string keeps
+// them too. An index is not a literal.
+func TestNewSyntax_EmptyCollectionLiterals(t *testing.T) {
+	src := "package app\n" +
+		"@ConstraintComposition(CompositionType.OR)\n" +
+		"@Constraint(validatedBy = [])\n" +
+		"annotation class NullOrBlank(\n" +
+		"  val message: String = \"x\",\n" +
+		"  val groups: Array<KClass<out Any>> = [],\n" +
+		")\n" +
+		"class Settings(@param:Value($$\"${a.b}\") val ids: List<String> = listOf()) {\n" +
+		"  fun load(m: Map<String, Int>) = m[\"a\"]\n" +
+		"}\n"
+	all := extractAST(t, src, false)
+	requireSymbols(t, all, "pkg.NullOrBlank", "pkg.Settings", "pkg.Settings.load")
+
+	in := "f(a = [], b = [ ], c = x[], d = \"[]\") // []"
+	want := "f(a = {}, b = { }, c = x[], d = \"[]\") // []"
+	if got, _ := rewriteNewSyntax([]byte(in)); string(got) != want {
+		t.Errorf("rewrote\n%q\nwant\n%q", got, want)
+	}
+}

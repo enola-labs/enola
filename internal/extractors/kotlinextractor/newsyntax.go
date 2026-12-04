@@ -5,6 +5,7 @@ package kotlinextractor
 // every declaration in it is lost:
 //
 //	@Value($$"${server.port}") val port: Int   // a multi-dollar string (2.2)
+//	val groups: Array<KClass<*>> = []          // an empty collection literal
 //
 // rewriteNewSyntax writes each such form over with one the grammar reads, keeping
 // every byte offset, like the other recovery rewrites (sameline.go). The forms are
@@ -18,6 +19,10 @@ func rewriteNewSyntax(src []byte) ([]byte, bool) {
 	changed := false
 	scanKotlinCode(src, func(i int) int {
 		if n := blankMultiDollarString(src, out, i); n > 0 {
+			changed = true
+			return n
+		}
+		if n := emptyCollectionLiteral(src, out, i); n > 0 {
 			changed = true
 			return n
 		}
@@ -106,6 +111,32 @@ func blankMultiDollarString(src, out []byte, i int) int {
 		}
 	}
 	return end - i
+}
+
+// emptyCollectionLiteral rewrites an empty collection literal at i (`[]`, `[ ]`)
+// as an empty lambda, which the grammar reads as an expression, and returns its
+// length, or 0 when none starts there. Only where an expression starts: after `=`,
+// `(` or `,`; after anything else a `[` is an index.
+func emptyCollectionLiteral(src, out []byte, i int) int {
+	if src[i] != '[' {
+		return 0
+	}
+	j := i + 1
+	for j < len(src) && (src[j] == ' ' || src[j] == '\t' || src[j] == '\n' || src[j] == '\r') {
+		j++
+	}
+	if j >= len(src) || src[j] != ']' {
+		return 0
+	}
+	p := i - 1
+	for p >= 0 && (src[p] == ' ' || src[p] == '\t' || src[p] == '\n' || src[p] == '\r') {
+		p--
+	}
+	if p < 0 || (src[p] != '=' && src[p] != '(' && src[p] != ',') {
+		return 0
+	}
+	out[i], out[j] = '{', '}'
+	return j + 1 - i
 }
 
 func isKotlinIdentByte(b byte) bool {
