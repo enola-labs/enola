@@ -393,6 +393,7 @@ var versionCoverage = map[int][]string{
 	818: {"TestManifests_PyprojectArraysReadToTheirEnd", "TestManifests_RequirementsSkipsLinesThatNameNoPackage"},
 	819: {"TestWriteJSONLExternalImportTargetsItsDeclaredPackage", "TestWriteJSONLExternalImportIsNotTheSameNamedOwnFact"},
 	823: {"TestSpringRoutes_ControllerMappings"},
+	824: {"TestSpring_EventListenerAndScheduledOfBeanAreRegistered"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},

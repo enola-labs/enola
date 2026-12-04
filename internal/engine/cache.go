@@ -4480,7 +4480,9 @@ import (
 // v823: Kotlin: a container controller's request mappings are routes handled by their
 // method; exception handlers, event listeners, scheduled methods and bean factories of a
 // container-managed class are marked as the container's to call.
-const cacheVersion = "v823"
+// v824: Java: event listeners and scheduled methods of a class Spring scans are marked
+// as the container's to call, as in Kotlin.
+const cacheVersion = "v824"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
