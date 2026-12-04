@@ -563,28 +563,31 @@ func TestModuleNameSets_ProductionImportPromotesAGuessedTestModule(t *testing.T)
 	}
 }
 
-// The recording builder draws the graph the plain one does, and names each edge's
-// imports: an excluded kind draws no edge and is recorded nowhere.
-func TestBuildModuleGraphWithImports(t *testing.T) {
+// The recording builder draws the graph the plain one does, and hands over each
+// edge's imports: an excluded kind draws no edge and is recorded nowhere.
+func TestBuildModuleGraphRecording(t *testing.T) {
 	s := facts.NewStore()
 	for _, m := range []string{"web/search", "web/search/partials"} {
 		s.Add(facts.Fact{Kind: facts.KindModule, Name: m})
 	}
-	imp := func(file string, line int, target, targetFile, kind string) facts.Fact {
-		props := map[string]any{facts.PropImportFile: targetFile}
+	imp := func(file string, target, kind string) facts.Fact {
+		props := map[string]any{}
 		if kind != "" {
 			props[facts.PropCouplingKind] = kind
 		}
-		return facts.Fact{Kind: facts.KindDependency, File: file, Line: line, Props: props,
+		return facts.Fact{Kind: facts.KindDependency, File: file, Props: props,
 			Relations: []facts.Relation{{Kind: facts.RelImports, Target: target}}}
 	}
 	s.Add(
-		imp("web/search/Page.tsx", 3, "web/search/partials/Hint", "web/search/partials/Hint.tsx", ""),
-		imp("web/search/Page.tsx", 4, "web/search/partials/Picker", "web/search/partials/Picker.tsx", ""),
-		imp("web/search/partials/Picker.tsx", 1, "web/search/types", "web/search/types.ts", ""),
-		imp("web/search/partials/Hint.tsx", 2, "web/search/page.css", "web/search/page.css", facts.CouplingAsset),
+		imp("web/search/Page.tsx", "web/search/partials/Hint", ""),
+		imp("web/search/Page.tsx", "web/search/partials/Picker", ""),
+		imp("web/search/partials/Picker.tsx", "web/search/types", ""),
+		imp("web/search/partials/Hint.tsx", "web/search/page.css", facts.CouplingAsset),
 	)
-	graph, imports := BuildModuleGraphWithImports(s, facts.CouplingAsset)
+	var got []string
+	graph := BuildModuleGraphRecording(s, func(from, to string, dep facts.Fact, target string) {
+		got = append(got, from+">"+to+" "+dep.File+" "+target)
+	}, facts.CouplingAsset)
 	plain := BuildModuleGraphExcluding(s, facts.CouplingAsset)
 	if len(graph) != len(plain) {
 		t.Fatalf("graph %v, plain %v", graph, plain)
@@ -594,12 +597,12 @@ func TestBuildModuleGraphWithImports(t *testing.T) {
 			t.Errorf("%s: %v, plain %v", k, graph[k], v)
 		}
 	}
-	down := imports[ModuleEdge{"web/search", "web/search/partials"}]
-	up := imports[ModuleEdge{"web/search/partials", "web/search"}]
-	if len(down) != 2 || down[0].File != "web/search/Page.tsx" || down[1].Line != 4 {
-		t.Errorf("down %+v", down)
+	want := []string{
+		"web/search>web/search/partials web/search/Page.tsx web/search/partials/Hint",
+		"web/search>web/search/partials web/search/Page.tsx web/search/partials/Picker",
+		"web/search/partials>web/search web/search/partials/Picker.tsx web/search/types",
 	}
-	if len(up) != 1 || up[0].TargetFile != "web/search/types.ts" || up[0].Target != "web/search/types" {
-		t.Errorf("up %+v, want only the Picker import, not the stylesheet", up)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("recorded\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

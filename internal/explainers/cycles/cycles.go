@@ -82,7 +82,7 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 	// page is no load-order cycle. A type-only import is erased by the compiler
 	// and loads nothing either, and a deferred one (inside a function, or under
 	// TYPE_CHECKING) runs after every module has loaded, or never.
-	graph, imports := common.BuildModuleGraphWithImports(store, facts.CouplingAssociation, facts.CouplingReference,
+	graph, imports := moduleGraph(store, facts.CouplingAssociation, facts.CouplingReference,
 		facts.CouplingSymbolRollup, facts.CouplingAsset, facts.CouplingTypeOnly, common.DeferredImports)
 
 	// Which build unit each module compiles into, where the language models one.

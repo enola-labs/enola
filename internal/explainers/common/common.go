@@ -452,29 +452,12 @@ func BuildModuleGraphWhere(store *facts.Store, keep func(dep facts.Fact, target 
 	return buildModuleGraph(store, keep, nil, excludeKinds)
 }
 
-// EdgeImport is one import that draws an edge of the module graph: the importing
-// file and line, the target as written, and the file it resolved to when the
-// extractor resolved one (import_file).
-type EdgeImport struct {
-	File       string
-	Line       int
-	Target     string
-	TargetFile string
-}
-
-// ModuleEdge is an edge of the module graph, as BuildModuleGraphWithImports keys it.
-type ModuleEdge struct{ From, To string }
-
-// BuildModuleGraphWithImports is BuildModuleGraphExcluding that also returns, for
-// each edge, the imports that drew it, in the order the dependency facts are read.
-// The graph is the one BuildModuleGraphExcluding builds from the same arguments.
-func BuildModuleGraphWithImports(store *facts.Store, excludeKinds ...string) (map[string][]string, map[ModuleEdge][]EdgeImport) {
-	imports := map[ModuleEdge][]EdgeImport{}
-	graph := buildModuleGraph(store, nil, func(from, to string, dep facts.Fact, target string) {
-		e := ModuleEdge{from, to}
-		imports[e] = append(imports[e], EdgeImport{File: dep.File, Line: dep.Line, Target: target, TargetFile: dep.PropString(facts.PropImportFile)})
-	}, excludeKinds)
-	return graph, imports
+// BuildModuleGraphRecording is BuildModuleGraphExcluding that also hands record each
+// import that draws an edge: the edge's two nodes, the dependency fact and the target
+// as written. The graph is the one BuildModuleGraphExcluding builds from the same
+// arguments.
+func BuildModuleGraphRecording(store *facts.Store, record func(from, to string, dep facts.Fact, target string), excludeKinds ...string) map[string][]string {
+	return buildModuleGraph(store, nil, record, excludeKinds)
 }
 
 func buildModuleGraph(store *facts.Store, keep func(dep facts.Fact, target string) bool, record func(from, to string, dep facts.Fact, target string), excludeKinds []string) map[string][]string {

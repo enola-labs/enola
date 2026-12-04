@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/enola-labs/enola/internal/explainers/common"
+	"github.com/enola-labs/enola/internal/facts"
 )
 
 // Metric keys a cycle finding carries beside its members.
@@ -21,6 +22,29 @@ const (
 	// count and the first few imports.
 	MetricEdges = "edges"
 )
+
+// edgeImport is one import that draws an edge of the module graph: the importing
+// file and line, the target as written, and the file it resolved to when the
+// extractor resolved one (import_file).
+type edgeImport struct {
+	File       string
+	Line       int
+	Target     string
+	TargetFile string
+}
+
+// moduleEdge is an edge of the module graph.
+type moduleEdge struct{ From, To string }
+
+// moduleGraph is the module graph cycles reads, with the imports behind each edge.
+func moduleGraph(store *facts.Store, excludeKinds ...string) (map[string][]string, map[moduleEdge][]edgeImport) {
+	imports := map[moduleEdge][]edgeImport{}
+	graph := common.BuildModuleGraphRecording(store, func(from, to string, dep facts.Fact, target string) {
+		e := moduleEdge{from, to}
+		imports[e] = append(imports[e], edgeImport{File: dep.File, Line: dep.Line, Target: target, TargetFile: dep.PropString(facts.PropImportFile)})
+	}, excludeKinds...)
+	return graph, imports
+}
 
 // maxEdgeSamples is how many imports each direction of the printed cycle names.
 const maxEdgeSamples = 3
@@ -73,7 +97,7 @@ type fileCheck struct {
 // checkFiles looks for files of the members that import each other in a loop that
 // crosses from one member to another. A loop inside one directory is that directory's
 // own and does not make the cycle between directories one of files.
-func checkFiles(scc []string, imports map[common.ModuleEdge][]common.EdgeImport) fileCheck {
+func checkFiles(scc []string, imports map[moduleEdge][]edgeImport) fileCheck {
 	member := make(map[string]bool, len(scc))
 	for _, m := range scc {
 		member[m] = true
@@ -81,7 +105,7 @@ func checkFiles(scc []string, imports map[common.ModuleEdge][]common.EdgeImport)
 	var fc fileCheck
 	graph := map[string][]string{}
 	modOf := map[string]string{}
-	edges := make([]common.ModuleEdge, 0)
+	edges := make([]moduleEdge, 0)
 	for e := range imports {
 		if member[e.From] && member[e.To] {
 			edges = append(edges, e)
@@ -187,11 +211,11 @@ func shortestPath(a, b string, graph map[string][]string, in map[string]bool) []
 
 // edgeImports describes each direction of the printed cycle by the imports behind
 // it: a sentence for the description and a list for the metrics.
-func edgeImports(cycle []string, imports map[common.ModuleEdge][]common.EdgeImport) (string, []map[string]any) {
+func edgeImports(cycle []string, imports map[moduleEdge][]edgeImport) (string, []map[string]any) {
 	var parts []string
 	var metric []map[string]any
 	for i := 0; i+1 < len(cycle); i++ {
-		e := common.ModuleEdge{From: cycle[i], To: cycle[i+1]}
+		e := moduleEdge{From: cycle[i], To: cycle[i+1]}
 		imps := uniqueImports(imports[e])
 		samples := make([]string, 0, maxEdgeSamples)
 		for _, imp := range imps[:min(len(imps), maxEdgeSamples)] {
@@ -216,9 +240,9 @@ func edgeImports(cycle []string, imports map[common.ModuleEdge][]common.EdgeImpo
 
 // uniqueImports drops the repeats a file's two imports of one target leave, keeping
 // the first.
-func uniqueImports(imps []common.EdgeImport) []common.EdgeImport {
+func uniqueImports(imps []edgeImport) []edgeImport {
 	seen := map[string]bool{}
-	var out []common.EdgeImport
+	var out []edgeImport
 	for _, imp := range imps {
 		k := importLine(imp)
 		if !seen[k] {
@@ -235,7 +259,7 @@ func uniqueImports(imps []common.EdgeImport) []common.EdgeImport {
 	return out
 }
 
-func importLine(imp common.EdgeImport) string {
+func importLine(imp edgeImport) string {
 	at := imp.File
 	if imp.Line > 0 {
 		at = fmt.Sprintf("%s:%d", imp.File, imp.Line)
