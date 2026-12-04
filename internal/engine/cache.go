@@ -4491,7 +4491,9 @@ import (
 // v828: Kotlin: an empty collection literal ([]) is read as an expression on reparse.
 // v829: Kotlin: a trailing comma in type arguments (Map<K, V,>) is blanked on reparse.
 // v830: Kotlin: a guarded when entry (is A if cond ->) reads as two conditions on reparse.
-const cacheVersion = "v830"
+// v831: Vue: a closing </template> broken over two lines still closes, so the root
+// template balances and its references are read.
+const cacheVersion = "v831"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

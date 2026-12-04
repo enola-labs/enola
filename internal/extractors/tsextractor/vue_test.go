@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -983,5 +984,37 @@ func TestVueTemplateContent_NestedTemplates(t *testing.T) {
 	}
 	if vueTemplateContent([]byte(`<template><div><template v-if="a"></div>`)) != nil {
 		t.Error("an unbalanced template should produce nothing")
+	}
+}
+
+// A formatter breaks a closing tag over two lines to keep whitespace out of a slot
+// (`</template` then `>`). The root template still balances, so a function the
+// template calls is used.
+func TestVueTemplateContent_SplitClosingTag(t *testing.T) {
+	ff := extractVue(t, map[string]string{
+		"src/components/TriState.vue": `<template>
+  <v-list-item @click="cycle()">
+    <template #title
+      ><span>{{ label }}</span></template
+    >
+  </v-list-item>
+</template
+
+>
+<script setup lang="ts">
+const label = 'x'
+function cycle() {}
+</script>`,
+	}, false)
+	var targets []string
+	for _, f := range ff {
+		if f.File == "src/components/TriState.vue" && f.Kind == facts.KindFileRef || f.Name == "src/components.TriState" {
+			for _, r := range f.Relations {
+				targets = append(targets, r.Target)
+			}
+		}
+	}
+	if !slices.Contains(targets, "src/components.cycle") {
+		t.Errorf("template refs %v, want src/components.cycle", targets)
 	}
 }

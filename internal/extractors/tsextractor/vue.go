@@ -412,7 +412,7 @@ func vueTemplateContent(src []byte) []byte {
 	depth := 1
 	for pos := openEnd + 1; pos < len(src); {
 		next := bytes.Index(lower[pos:], []byte("<template"))
-		closeAt := bytes.Index(lower[pos:], []byte("</template>"))
+		closeAt, closeLen := templateCloseTag(lower[pos:])
 		if closeAt < 0 {
 			return nil
 		}
@@ -428,9 +428,30 @@ func vueTemplateContent(src []byte) []byte {
 		if depth == 0 {
 			return src[openEnd+1 : pos+closeAt]
 		}
-		pos += closeAt + len("</template>")
+		pos += closeAt + closeLen
 	}
 	return nil
+}
+
+// templateCloseTag returns the offset and length of the first </template> in
+// lower, blanks before its '>' included: a formatter breaks a closing tag over two
+// lines (`</template` then `>`) to keep whitespace out of the slot. -1 when none.
+func templateCloseTag(lower []byte) (int, int) {
+	for from := 0; ; {
+		i := bytes.Index(lower[from:], []byte("</template"))
+		if i < 0 {
+			return -1, 0
+		}
+		i += from
+		j := i + len("</template")
+		for j < len(lower) && (lower[j] == ' ' || lower[j] == '\t' || lower[j] == '\n' || lower[j] == '\r') {
+			j++
+		}
+		if j < len(lower) && lower[j] == '>' {
+			return i, j + 1 - i
+		}
+		from = j
+	}
 }
 
 // asciiLower lowercases A-Z only, so every offset into the result is the same

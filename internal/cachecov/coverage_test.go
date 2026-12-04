@@ -400,6 +400,7 @@ var versionCoverage = map[int][]string{
 	828: {"TestNewSyntax_EmptyCollectionLiterals"},
 	829: {"TestNewSyntax_TrailingTypeArgumentCommas"},
 	830: {"TestNewSyntax_WhenGuards"},
+	831: {"TestVueTemplateContent_SplitClosingTag"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},
