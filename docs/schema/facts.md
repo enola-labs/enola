@@ -27,10 +27,28 @@ serialization.
 | `kind` | string | Relation kind — [Relation kinds](#relation-kinds) |
 | `target` | string | The target fact's **name** |
 | `target_id` | string, 32 lowercase hex chars, when set | Resolved target identity — [Relation target resolution](#relation-target-resolution) |
+| `target_origin` | `stdlib`, `external` or `framework`, when set | The target is outside the repository — [Targets outside the repository](#targets-outside-the-repository) |
 
 Use `target_id` when present. When absent, preserve `target` as an unresolved
 reference. It may name an external target, be ambiguous, or come from a
 historical writer that did not emit IDs.
+
+### Targets outside the repository
+
+A relation without `target_id` whose target no fact names carries `target_origin`
+when the writer can tell it is not the repository's own, with the value the
+dependency facts' `source` prop uses:
+
+- an `imports` relation of a dependency fact: that fact's `source`;
+- any other relation whose target is, or starts with as a whole segment, a name the
+  repository imports from outside (`react.useState` under `react`, `lodash/fp.map`
+  under `lodash/fp`): that import's `source`. A name two of the repository's imports
+  classify differently gives none.
+
+Absent means the writer cannot tell: an internal name no fact carries (a Python
+module-level constant), a bare name (`BaseModel`), or a historical writer. A
+consumer can skip a target with `target_origin` without a lookup and count the rest
+as unresolved. It is written and never stored, like `target_id`.
 
 ### Relation target resolution
 

@@ -4444,7 +4444,26 @@ import (
 // v809: Python: a base class imported through a re-export is the class it re-exports.
 // v810: Python, Rust and TypeScript: a file's own doc (a module docstring, a `//!` doc, an
 // @fileoverview block) that is not its directory's is kept on the module as file_docs.
-const cacheVersion = "v810"
+// v811: Python: beside a same-named submodule, `pkg.Name.member` is a member of what the
+// package re-exports as Name, not of the submodule. An attribute a class body assigns,
+// read through the class (`User.id`), links to the class.
+// v812: Python is test-aware: test references, and a notebook's, resolve against the
+// production symbols, so a call through a chain of re-exports reaches the function and a
+// member read through a re-exported class is the class's.
+// v813: Python: a class or function declared under a module-level if/else or try/except
+// is a symbol, from its first declaration, unless an import in the statement also binds
+// its name.
+// v814: TypeScript/JavaScript: a bare call to a language, browser, Node or test-runner
+// global the file does not declare (String, setTimeout, expect) gets no relation, where it
+// was named as the caller's directory's.
+// v815: facts.jsonl: a relation whose target names no fact carries target_origin
+// (stdlib, external, framework) when the repository imports the name from outside. A
+// writer change, bumped so every golden re-records under one version.
+// v816: Python: a read of an attribute a class body assigns (`Model.column`) links to the
+// class by a names edge, not calls, so the class's I/O does not reach every reader.
+// v817: TypeScript/JavaScript: a global called in a loop (`files.map(f => fetch(u))`) is
+// recorded in the in-loop call lists under its bare name; v814 had dropped it with the edge.
+const cacheVersion = "v817"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

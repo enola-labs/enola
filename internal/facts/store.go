@@ -1184,7 +1184,8 @@ func (s *Store) WriteJSONL(w io.Writer) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	order, err := s.jsonlOrder()
+	roots := s.externalRoots()
+	order, err := s.jsonlOrderWith(roots)
 	if err != nil {
 		return err
 	}
@@ -1198,6 +1199,7 @@ func (s *Store) WriteJSONL(w io.Writer) error {
 	for start := 0; start < n; start += window {
 		part := order[start:min(start+window, n)]
 		if err := inChunks(len(part), func(lo, hi int, ws *wireScratch) error {
+			ws.roots = roots
 			buf := out[lo/jsonlChunk][:0]
 			for _, i := range part[lo:hi] {
 				b, err := s.wireLine(s.facts[i], ws)
@@ -1223,10 +1225,16 @@ func (s *Store) WriteJSONL(w io.Writer) error {
 // jsonlOrder returns the fact indices in the order facts.jsonl lists the facts (see
 // WriteJSONL). The caller must hold s.mu.
 func (s *Store) jsonlOrder() ([]int32, error) {
+	return s.jsonlOrderWith(s.externalRoots())
+}
+
+// jsonlOrderWith is jsonlOrder given the store's externalRoots.
+func (s *Store) jsonlOrderWith(roots map[string]map[string]string) ([]int32, error) {
 	n := len(s.facts)
 	keys := make([]byte, n*jsonlKeyLen)
 	long := make([]bool, n) // the line runs past its key
 	if err := inChunks(n, func(lo, hi int, ws *wireScratch) error {
+		ws.roots = roots
 		for i := lo; i < hi; i++ {
 			// The scalar fields a line opens with are usually the whole key; the
 			// line is marshalled for it only when they are shorter.
@@ -1262,6 +1270,7 @@ func (s *Store) jsonlOrder() ([]int32, error) {
 
 	// Equal keys are equal lines unless a line runs on; those runs are sorted in full.
 	ws := newWireScratch()
+	ws.roots = roots
 	for lo := 0; lo < n; {
 		hi, anyLong := lo+1, long[order[lo]]
 		for hi < n && bytes.Equal(key(order[lo]), key(order[hi])) {
@@ -1484,6 +1493,10 @@ const jsonlKeyLen = 96
 // next one overwrites it, and a per-fact allocation would be paid tens of millions of
 // times on the largest graphs.
 type wireScratch struct {
+	// roots is the store's externalRoots, read for each relation's TargetOrigin.
+	// Every line of one write is marshalled with the same map, the sort's as the
+	// file's, so the order the sort settles is the file's.
+	roots map[string]map[string]string
 	rels  []wireRelation
 	ids   []byte
 	props map[string]any
@@ -1577,6 +1590,9 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 				}
 			}
 			wr.TargetID, ws.ids = factIDInto(ws.ids, k.Repo, k.Kind, k.Name, identityFile(k.Repo, k.File, prefixed))
+		}
+		if wr.TargetID == "" {
+			wr.TargetOrigin = s.targetOrigin(&f, r, ws.roots)
 		}
 		rels = append(rels, wr)
 	}

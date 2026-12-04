@@ -3780,6 +3780,12 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 	}
 	if target != "" {
 		w.recordResolvedCall(n, target)
+	} else if name := w.globalCallee(n); name != "" {
+		// A global (`fetch`, `setTimeout`) names no fact and gets no edge, but a call
+		// to it in a loop is still one: `files.map(f => fetch(...))` is a request per
+		// file.
+		w.recordCall(name)
+		w.noteCallOnLoopElement(n, name)
 	} else if w.metrics != nil && w.loopDepth > 0 {
 		// Method call on an unknown receiver inside a loop (repo.findMany(),
 		// prisma.user.create()). No graph edge today, but its name feeds the perf

@@ -205,7 +205,9 @@ Use `target_id` when present. Current writers resolve it as follows:
 
 When `target_id` is absent, the target may be external, ambiguous, or written by
 an older writer. Preserve `target` as an unresolved reference. Do not select an
-arbitrary matching fact.
+arbitrary matching fact. A target the writer knows is outside the repository
+carries `target_origin` (`stdlib`, `external` or `framework`); see
+[Targets outside the repository](schema/facts.md#targets-outside-the-repository).
 
 `declares` points from the declared fact to its containing module. For example,
 a symbol carries `declares -> module`; there is no inverse module-to-symbol

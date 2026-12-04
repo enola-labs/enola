@@ -110,9 +110,17 @@ if sys.platform == "darwin":
 `,
 	})
 	wantRoutes(t, ff, "GET /debug", "GET /optional")
+	// A guarded def is module scope whichever branch runs: one symbol, and the
+	// routed ones are emitted once, by the route walk.
+	count := map[string]int{}
 	for _, f := range ff {
-		if f.Kind == facts.KindSymbol && f.Name == "app/api.shim" {
-			t.Errorf("a guarded def without a route decorator must stay symbol-less")
+		if f.Kind == facts.KindSymbol {
+			count[f.Name]++
+		}
+	}
+	for name, want := range map[string]int{"app/api.shim": 1, "app/api.debug": 1, "app/api.optional": 1, "app/api.never": 0} {
+		if count[name] != want {
+			t.Errorf("%d symbols %s, want %d", count[name], name, want)
 		}
 	}
 }

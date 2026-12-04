@@ -27,6 +27,13 @@ Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/)
 
 ## Modules, symbols and calls
 
+A class or function declared under a module-level `if`/`else` or `try`/`except` (one
+per LLM provider, a version check) is a symbol of the module, from its first declaration,
+so importers link to it. It is not one when an import in the same statement binds its name
+(`try: from fast import Parser` / `except ImportError: class Parser`): the name means the
+import, and the definition is its fallback. `if TYPE_CHECKING:` and
+`if __name__ == "__main__":` declare nothing.
+
 An internal import with one exact source origin points to that `.py` file, or to
 the package's `__init__.py`. The dependency carries `target_file`, and its exported
 `target_id` names a `file_ref` in that file, including empty package initializers.
@@ -52,6 +59,11 @@ through any chain of modules. An import inside a function or under `if TYPE_CHEC
 attribute of the module and is not followed.
 A base class is resolved the same way: `class S(Base)` after `from .models import Base` is the
 class the package re-exports.
+So are its members: with `from .User import User` in `models/__init__.py`, `user.rename()` on
+an instance and `User.id` are the class's, not the module `models/User.py`'s. An attribute
+the class body assigns (`id = 1`, an enum member) has no symbol of its own, and a read of it
+through the class is a `names` edge to the class: it constructs nothing, so the class's I/O
+does not reach the reader. One the class inherits is left for the inherited-calls binder.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
@@ -117,8 +129,12 @@ test_ref  tests/test_app.py   --calls--> app/api.handler
 
 Test recovery emits references only; test-defined symbols and routes stay out of
 the production graph. Imports of functions defined or re-exported by `__init__.py`
-resolve to their production definitions. Receiver-typed methods that need a global
-production index can still go unresolved in this pass.
+resolve to their production definitions. They are resolved against the symbols the
+production pass emitted, so a call through a chain of re-exports (`app.add()` with
+`app/__init__.py` and `app/api/add/__init__.py` each handing it on) reaches the function,
+and a method or attribute read through a re-exported class is the class's. Notebooks
+resolve the same way. Receiver-typed methods that need a global production index can
+still go unresolved in this pass.
 
 ### Callable values and configured entry points
 

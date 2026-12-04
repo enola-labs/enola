@@ -1100,3 +1100,9 @@ func TestPythonImportsReachOnlyWhatAnotherProjectInstalls(t *testing.T) {
 		}
 	}
 }
+
+// resolveCallTargets is resolveCallTargetsWith with no symbol index and no production
+// pass before it, as a single-file fixture needs.
+func resolveCallTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
+	resolveCallTargetsWith(allFacts, fileModules, layout, nil, nil)
+}
