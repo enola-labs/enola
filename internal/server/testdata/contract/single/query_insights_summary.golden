@@ -9,7 +9,7 @@ Found **5** insight(s).
 
 | Explainer | Confidence | Title |
 |---|---|---|
-| cycles | 1.00 | Cyclic dependency detected (2 modules) |
+| cycles | 1.00 | Cyclic dependency detected (2 packages) |
 | dead-code | 0.80 | Dead code candidate: function pkg/a.GetPath |
 | dead-code | 0.80 | Dead code candidate: function pkg/a.Seed |
 | dead-code | 0.50 | Test-only code candidate: function pkg/a.helper |

@@ -1,8 +1,8 @@
 Found **1** insight(s).
 
-### 1. Cyclic dependency detected (2 modules)
+### 1. Cyclic dependency detected (2 packages)
 - explainer: cycles · confidence: 1.00
-- The following modules form a dependency cycle: pkg/a -> pkg/b -> pkg/a. This can cause initialization issues, make refactoring harder, and indicates tight coupling.
+- The following packages form a dependency cycle: pkg/a -> pkg/b -> pkg/a. This can cause initialization issues, make refactoring harder, and indicates tight coupling. The imports behind each direction: pkg/a -> pkg/b, 1 import (pkg/a/a.go:3 imports pkg/b); pkg/b -> pkg/a, 1 import (pkg/b/b.go:3 imports pkg/a).
 - evidence (2):
     - pkg/a — module "pkg/a" is part of the cycle
     - pkg/b — module "pkg/b" is part of the cycle

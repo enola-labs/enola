@@ -8,6 +8,6 @@ Found **1** insight(s).
 
 | Explainer | Confidence | Title |
 |---|---|---|
-| cycles | 1.00 | Cyclic dependency detected (2 modules) |
+| cycles | 1.00 | Cyclic dependency detected (2 packages) |
 
 _Use output_mode='compact' for descriptions, evidence, and suggested actions, or 'full' for complete JSON._

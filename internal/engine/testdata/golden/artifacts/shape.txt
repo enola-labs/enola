@@ -97,6 +97,11 @@
 [].evidence[].file string
 [].evidence[].line number
 [].evidence[].symbol string
+[].metrics.edges[].from string
+[].metrics.edges[].imports number
+[].metrics.edges[].sample[] string
+[].metrics.edges[].to string
+[].metrics.level string
 [].source string
 [].suggested_actions[] string
 [].title string

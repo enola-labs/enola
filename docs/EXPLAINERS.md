@@ -50,6 +50,16 @@ the entities the claim is about. There are twenty-four, and they fall into six k
   judged test code only by its path (`src/lib/mocks`) is production once production
   code imports it. A component too large to list keeps 12 members as evidence, and
   `metrics.members` carries every one, so only a full read pays for the whole list.
+  The graph's nodes are modules, so a cycle is one of directories (Python,
+  TypeScript, Ruby, PHP), packages (Go, the JVM) or namespaces (.NET), and the title
+  says which: `Cyclic dependency detected (2 directories, no file cycle)`. Where
+  imports resolve to files, it also says whether files of the members import each
+  other in a loop across them (`metrics.file_cycle`). Only such a loop can leave a
+  module half loaded; directories whose files import each other one way each are
+  coupled, not in an import loop, and the description says so instead of warning
+  about initialization. The description and `metrics.edges` name the imports behind
+  each direction of the printed cycle, which is where to decide what to move. The
+  confidence is 1.0 either way: the cycle of directories is there.
   `intent` diffs DECLARED architecture (a repo's
   enola-intent.yaml, or a cluster config's intent block) against the measured
   cross-repo edges: an unexpected or mis-mechanism seam is set difference between
