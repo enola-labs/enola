@@ -2125,6 +2125,10 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 		cands := candidateNames(m.Name, m.Kind)
 		if m.QualifiedOnly {
 			cands = []string{m.Name}
+		} else if !slices.Contains(cands, m.Name) {
+			// A use resolved to the member itself arrives under its full name only: a
+			// route's handled_by names the method it binds, and nothing shortens it.
+			cands = append(cands, m.Name)
 		}
 		for _, cand := range cands {
 			// Production use of a member is production use of the type, and test use
