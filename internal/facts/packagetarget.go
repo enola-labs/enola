@@ -3,15 +3,37 @@ package facts
 import "strings"
 
 // wireIndex is what WriteJSONL reads beside the facts for every line, built once per
-// write: the names each repository imports from outside (externalRoots), and the
-// packages its manifests declare (declaredPackages).
+// write: the names each repository imports from outside (externalRoots), the
+// packages its manifests declare (declaredPackages), and the top-level directories
+// its files are in (topDirs).
 type wireIndex struct {
 	roots    map[string]map[string]string
 	packages map[string]map[string]map[string]int
+	dirs     map[string]map[string]bool
 }
 
 func (s *Store) wireIndexes() *wireIndex {
-	return &wireIndex{roots: s.externalRoots(), packages: s.declaredPackages()}
+	return &wireIndex{roots: s.externalRoots(), packages: s.declaredPackages(), dirs: s.topDirs()}
+}
+
+// topDirs maps each repository to the first path segments of its facts' files that
+// are directories. The caller must hold s.mu.
+func (s *Store) topDirs() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for file, idxs := range s.byFile {
+		dir, _, ok := strings.Cut(file, "/")
+		if !ok || dir == "" {
+			continue
+		}
+		for _, i := range idxs {
+			repo := s.facts[i].Repo
+			if out[repo] == nil {
+				out[repo] = map[string]bool{}
+			}
+			out[repo][dir] = true
+		}
+	}
+	return out
 }
 
 // importEcosystem is the package ecosystem an import written in a language is

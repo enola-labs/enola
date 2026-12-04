@@ -45,7 +45,9 @@ dependency facts' `source` prop uses:
 - any other relation whose target is, or starts with as a whole segment, a name the
   repository imports from outside (`react.useState` under `react`, `lodash/fp.map`
   under `lodash/fp`): that import's `source`. A name two of the repository's imports
-  classify differently gives none.
+  classify differently gives none, and so does a path under one of the repository's
+  own top-level directories (`svelte/src/lib/a.png` beside an npm package `svelte`).
+  An import the extractor classified as the repository's own gives none either.
 
 Absent means the writer cannot tell: an internal name no fact carries (a Python
 module-level constant), a bare name (`BaseModel`), or a historical writer. A

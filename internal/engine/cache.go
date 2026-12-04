@@ -4470,7 +4470,9 @@ import (
 // v819: facts.jsonl: an external import of a package the repository's manifests declare
 // carries that package fact's target_id; an external import does not take the id of a
 // same-named fact of its own repository. A writer change.
-const cacheVersion = "v819"
+// v820: facts.jsonl: an internal import, and a target under one of the repository's own
+// top-level directories, carry no target_origin even where a package shares the name.
+const cacheVersion = "v820"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

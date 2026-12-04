@@ -392,6 +392,7 @@ var versionCoverage = map[int][]string{
 	817: {"TestGlobalCalledInALoopStaysInTheLoop"},
 	818: {"TestManifests_PyprojectArraysReadToTheirEnd", "TestManifests_RequirementsSkipsLinesThatNameNoPackage"},
 	819: {"TestWriteJSONLExternalImportTargetsItsDeclaredPackage", "TestWriteJSONLExternalImportIsNotTheSameNamedOwnFact"},
+	820: {"TestWriteJSONLTargetOrigin"},
 	814: {"TestGlobalsAreNotTheDirectorys", "TestTestRunnerGlobalsAreNotTheDirectorys"},
 	813: {"TestPyDefinitionDeclaredUnderAModuleLevelConditional", "TestRouteForms_GuardedDefinitions"},
 	812: {"TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols"},

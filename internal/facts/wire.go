@@ -87,24 +87,29 @@ func externalSource(src string) string {
 // targetOrigin is the TargetOrigin of a relation of f whose target names no fact:
 // an import's is the dependency's own source; any other target's is that of the
 // longest name the repository imports from outside that it starts with, as a whole
-// segment (`react` for `react.useState`, `lodash/fp` for `lodash/fp.map`).
+// segment (`react` for `react.useState`, `lodash/fp` for `lodash/fp.map`), unless the
+// target is a path under one of the repository's own top-level directories.
 func (s *Store) targetOrigin(f *Fact, r Relation, idx *wireIndex) string {
 	if f.Kind == KindDependency && r.Kind == RelImports {
-		// An import's origin is its own source, whatever else shares the name.
-		if src := externalSource(f.PropString(PropSource)); src != "" {
-			return src
+		// An import's origin is its own source, whatever else shares the name, and an
+		// import the extractor classified as the repository's own has none.
+		if src := f.PropString(PropSource); src != "" {
+			return externalSource(src)
 		}
 	}
 	if _, _, named := s.namedIdxs(r.Target); named {
 		return "" // a fact carries the name; which one is not decided here
 	}
-	var own map[string]string
-	if idx != nil {
-		own = idx.roots[f.Repo]
-	}
-	if len(own) == 0 {
+	if idx == nil || len(idx.roots[f.Repo]) == 0 {
 		return ""
 	}
+	// A target under one of the repository's own top-level directories is a path in
+	// it (`svelte/src/lib/assets/cargo.png`), even where an imported package shares
+	// the directory's name.
+	if dir, _, ok := strings.Cut(r.Target, "/"); ok && idx.dirs[f.Repo][dir] {
+		return ""
+	}
+	own := idx.roots[f.Repo]
 	for t := r.Target; t != ""; {
 		if src, ok := own[t]; ok {
 			return src
