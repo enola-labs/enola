@@ -4486,7 +4486,9 @@ import (
 // declares it when the member is no symbol (an object's constants).
 // v826: Kotlin: a controller the grammar misreads (recovered from an annotated
 // expression, or with its annotations split off) is tagged and routes under its base path.
-const cacheVersion = "v826"
+// v827: Kotlin: a file with a multi-dollar string ($$"...") is parsed again with the
+// string written as one the grammar reads, so its declarations are no longer lost.
+const cacheVersion = "v827"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
