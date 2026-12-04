@@ -571,7 +571,8 @@ func (e *Engine) runProviders(ctx context.Context, absRepo string, preCount int,
 		pattern, ok := provIgnore.Match(rel)
 		return ok && !provPkgs.exempt(rel, pattern, false)
 	}
-	provFacts, records := providers.RunWith(ctx, in)
+	run := providers.RunAll(ctx, in)
+	provFacts, records := run.Facts, run.Records
 	// The join against the extractor's relations runs once per provider over
 	// the facts that survived the merge, and stamps which tree they describe;
 	// both are accounting on the record and change nothing in the graph.
@@ -584,6 +585,9 @@ func (e *Engine) runProviders(ctx context.Context, absRepo string, preCount int,
 	}
 	if typed := providers.LinkDeclaredContracts(e.store, preCount); typed > 0 {
 		log.Printf("[providers] declared contracts typed %d extracted symbol fact(s)", typed)
+	}
+	if marked := providers.LinkEntryPoints(e.store, preCount, run.EntryPoints); marked > 0 {
+		log.Printf("[providers] entry-point marks rooted %d extracted symbol fact(s)", marked)
 	}
 	return records
 }

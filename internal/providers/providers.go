@@ -108,6 +108,10 @@ const (
 	PropDeclaredIn        = "declared_in"
 	PropTyped             = "typed"
 	PropDeclaredSignature = "declared_signature"
+	// PropEntryPoint is how a provider says a framework invokes a symbol, by
+	// which mechanism (entrypoint.go). On a symbol an extractor declared, it
+	// marks that symbol instead of colliding with it.
+	PropEntryPoint = "entry_point"
 )
 
 const (
@@ -182,6 +186,20 @@ var allowedRelationKinds = map[string]bool{
 // RunWith is Run with the engine's cache in hand. Without a cache every
 // provider runs whole-tree exactly as Run does.
 func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecord) {
+	out := RunAll(ctx, in)
+	return out.Facts, out.Records
+}
+
+// Result is one provider run: the facts to merge, the census, and the entry-point
+// marks for symbols the extractors own, which LinkEntryPoints applies.
+type Result struct {
+	Facts       []facts.Fact
+	Records     []facts.ProviderRecord
+	EntryPoints []facts.Fact
+}
+
+// RunAll is RunWith, with the entry-point marks it does not merge.
+func RunAll(ctx context.Context, in Input) Result {
 	taken, ignored := in.Taken, in.Ignored
 	if in.rubydex == nil {
 		in.rubydex = &rubydexEngine{}
@@ -214,6 +232,7 @@ func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecor
 	records := make([]facts.ProviderRecord, len(sorted))
 	keptAll := make([][]facts.Fact, len(sorted))
 	names := make([]string, len(sorted))
+	var marks []facts.Fact
 	for i, p := range sorted {
 		accepted, record := outcomes[i].accepted, outcomes[i].record
 		names[i] = p.Name
@@ -230,9 +249,15 @@ func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecor
 				continue
 			}
 			if taken != nil && taken(f.Kind, f.Name) {
+				if isEntryPointMark(f) {
+					marks = append(marks, f)
+					record.EntryPoints++
+					continue
+				}
 				collided++
 				continue
 			}
+			rootFromEntryPoint(&f)
 			kept = append(kept, f)
 		}
 		if collided > 0 {
@@ -240,6 +265,9 @@ func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecor
 		}
 		if excluded > 0 {
 			log.Printf("[providers] %s: dropped %d fact(s) about files this repository's ignore globs exclude", p.Name, excluded)
+		}
+		if record.EntryPoints > 0 {
+			log.Printf("[providers] %s: marked %d extracted symbol(s) as entry points", p.Name, record.EntryPoints)
 		}
 		record.ExcludedByIgnore = excluded
 		records[i] = record
@@ -262,7 +290,7 @@ func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecor
 			log.Printf("[providers] %s: %d call relation(s) agreed with another provider, %d differed, %d read by it alone", p.Name, records[i].Agreed, records[i].Differing, records[i].OneSided)
 		}
 	}
-	return merged, records
+	return Result{Facts: merged, Records: records, EntryPoints: marks}
 }
 
 // runOne probes one provider's version, runs it, and strictly validates its
@@ -551,6 +579,9 @@ func validateFact(f facts.Fact) error {
 	}
 	if !allowedResolutionLevels[level] {
 		return fmt.Errorf("fact %q carries %s %q, which is not in the vocabulary (allowed: %s)", f.Name, PropResolutionLevel, level, joinSorted(allowedResolutionLevels))
+	}
+	if err := validateEntryPoint(f); err != nil {
+		return err
 	}
 	if via, _ := f.PropAny(PropObservedVia).(string); level == LevelRuntimeObserved && via == "" {
 		return fmt.Errorf("fact %q is %s but carries no %s prop — a runtime fact must name its observation channel", f.Name, LevelRuntimeObserved, PropObservedVia)

@@ -37,6 +37,21 @@ symbol; its `calls`, `instantiates` and `names` count as uses in the dead-code c
 `depends_on` from a `dependency` fact does not: it says one package depends on
 another, and nothing about which of its symbols are used.
 
+A symbol a framework calls itself (an exception handler, an event listener, a bean
+the container constructs) is named by no code, so the dead-code check reports it. A
+provider that knows how it is entered says so with an **`entry_point`** prop on a
+`symbol` fact, naming the mechanism: `route`, `job`, `mailer`, `hook`, `task`,
+`callback` or `registry`, the vocabulary the framework-roots pass writes. Any other
+value, or `entry_point` on another kind, rejects the provider's output. When the
+symbol is one an extractor declared, the fact is not merged: it is a mark, and the
+seam writes its mechanism onto the extractor's symbol as the framework-root prop
+(`root`), with `entry_point_provider` naming the provider. Nothing else of the mark is
+read, a root the extractor set is kept, and the first provider in name order wins a
+symbol two providers mark differently. The receipt counts marks as `entry_points`,
+apart from collisions. A provider's own symbol with `entry_point` is merged with
+`root` set from it. Like the runtime and declared-contract annotations, a mark changes
+an extracted fact, so a delta across two different provider sets is partial.
+
 The `resolution_level` vocabulary is closed, for the same reason the
 kind and relation vocabularies are — a level nothing knows how to
 weigh is a claim nothing can act on: `constant-receiver`,
