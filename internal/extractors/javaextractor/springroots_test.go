@@ -178,3 +178,52 @@ public class NotAnAspect {
 		t.Errorf("@Before outside an @Aspect = %v, want none", got)
 	}
 }
+
+func TestSpring_EventListenerAndScheduledOfBeanAreRegistered(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"app/jobs/Jobs.java": `package app.jobs;
+
+import org.springframework.stereotype.Component;
+import org.springframework.context.event.EventListener;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.scheduling.annotation.Scheduled;
+
+@Component
+public class Jobs {
+    @EventListener
+    public void onReady(ApplicationReadyEvent e) {}
+
+    @TransactionalEventListener
+    public void onCommit(OrderPlaced e) {}
+
+    @Scheduled(fixedRate = 1000)
+    public void tick() {}
+
+    public void plain() {}
+}
+`,
+		"app/util/Loose.java": `package app.util;
+
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
+
+public class Loose {
+    @EventListener
+    public void notScanned(Object e) {}
+
+    @Scheduled(fixedRate = 1000)
+    public void neverFires() {}
+}
+`,
+	})
+	for _, n := range []string{"app/jobs.Jobs.onReady", "app/jobs.Jobs.onCommit", "app/jobs.Jobs.tick"} {
+		if got := propOf(t, ff, n, "framework_registered"); got != true {
+			t.Errorf("%s framework_registered = %v, want true", n, got)
+		}
+	}
+	for _, n := range []string{"app/jobs.Jobs.plain", "app/util.Loose.notScanned", "app/util.Loose.neverFires"} {
+		if got := propOf(t, ff, n, "framework_registered"); got != nil {
+			t.Errorf("%s framework_registered = %v, want none", n, got)
+		}
+	}
+}

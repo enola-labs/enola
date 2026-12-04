@@ -331,3 +331,15 @@ func TestRuntimeProvider_OutputIsSortedAndDeterministic(t *testing.T) {
 		t.Errorf("output lines are not sorted:\n%s", first)
 	}
 }
+
+// A provider says a type is used where something names it, without recording the
+// reference as a call or a construction.
+func TestParseFactLine_NamesIsInTheVocabulary(t *testing.T) {
+	f, err := parseFactLine(`{"kind":"file_ref","name":"src/main/kotlin/web/Api.kt","props":{"resolution_level":"resolved"},"relations":[{"kind":"names","target":"src/main/kotlin/models.Request"}]}`)
+	if err != nil {
+		t.Fatalf("a names relation must validate, got %v", err)
+	}
+	if len(f.Relations) != 1 || f.Relations[0].Kind != facts.RelNames {
+		t.Errorf("relations = %+v", f.Relations)
+	}
+}

@@ -4472,7 +4472,21 @@ import (
 // same-named fact of its own repository. A writer change.
 // v820: facts.jsonl: an internal import, and a target under one of the repository's own
 // top-level directories, carry no target_origin even where a package shares the name.
-const cacheVersion = "v820"
+// v821: Kotlin: a class carrying a container stereotype imported from the container's
+// packages (controller, service, component, ...) is tagged framework/component as in Java.
+// v822: Kotlin: a simple type name no import names is looked for in each package the
+// file imports with a wildcard, after its own: signature types and constructor calls
+// of a star-imported type resolve.
+// v823: Kotlin: a container controller's request mappings are routes handled by their
+// method; exception handlers, event listeners, scheduled methods and bean factories of a
+// container-managed class are marked as the container's to call.
+// v824: Java: event listeners and scheduled methods of a class Spring scans are marked
+// as the container's to call, as in Kotlin.
+// v825: Kotlin: a member imported by its own name and used bare names the type that
+// declares it when the member is no symbol (an object's constants).
+// v826: Kotlin: a controller the grammar misreads (recovered from an annotated
+// expression, or with its annotations split off) is tagged and routes under its base path.
+const cacheVersion = "v826"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -699,8 +699,12 @@ type ProviderRecord struct {
 	// cannot know the configuration, so the seam enforces it; the count is
 	// recorded rather than silent, since a large number means a provider is
 	// reading a vendored tree nobody asked it to read.
-	ExcludedByIgnore int             `json:"excluded_by_ignore,omitempty"`
-	Census           *ProviderCensus `json:"census,omitempty"`
+	ExcludedByIgnore int `json:"excluded_by_ignore,omitempty"`
+	// EntryPoints counts the provider's symbol facts that marked a symbol an
+	// extractor declared as an entry point (providers.PropEntryPoint) instead of
+	// colliding with it: annotations, not facts of their own.
+	EntryPoints int             `json:"entry_points,omitempty"`
+	Census      *ProviderCensus `json:"census,omitempty"`
 	// Reuse says what the engine's cache did for this provider in this run.
 	// Present only when the cache was consulted for a provider that ran, so a
 	// skipped provider never reads as a hit and a run without a cache never

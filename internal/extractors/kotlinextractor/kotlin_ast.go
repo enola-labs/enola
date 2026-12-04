@@ -128,7 +128,12 @@ type astWalker struct {
 	pkg        string
 	extImports map[string]string
 	wildcards  []string
-	scope      *fileScope
+	// springStack parallels typeStack: what each enclosing type tells its methods
+	// (spring.go). consts are the file's string constants, read once on demand.
+	springStack []springScope
+	consts      map[string]string
+	constsRead  bool
+	scope       *fileScope
 	// extReceiver is set inside an extension function: the receiver's canonical
 	// type name, "" when it is not the repository's (receivers.go).
 	extReceiver string
@@ -562,6 +567,7 @@ func (w *astWalker) popLoop(class kotlinLoopClass) {
 
 func (w *astWalker) pushType(name string, methods map[string]bool) {
 	w.typeStack = append(w.typeStack, name)
+	w.springStack = append(w.springStack, springScope{})
 	w.methodStack = append(w.methodStack, methods)
 	w.memberTypes = append(w.memberTypes, make(map[string]string))
 	w.memberExt = append(w.memberExt, make(map[string]string))
@@ -569,6 +575,7 @@ func (w *astWalker) pushType(name string, methods map[string]bool) {
 
 func (w *astWalker) popType() {
 	w.typeStack = w.typeStack[:len(w.typeStack)-1]
+	w.springStack = w.springStack[:len(w.springStack)-1]
 	w.methodStack = w.methodStack[:len(w.methodStack)-1]
 	w.memberTypes = w.memberTypes[:len(w.memberTypes)-1]
 	w.memberExt = w.memberExt[:len(w.memberExt)-1]
@@ -819,6 +826,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 			w.out = append(w.out, *sf)
 		}
 	}
+	w.addSpringProps(&f, symbolKind, annotations, supertypeNames(supertypes)) // spring.go
 
 	// Push this class as the current owner so any constructor calls / @Inject params
 	// found while walking its primary constructor + body attach back to it.
@@ -834,6 +842,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		body = findChildByKind(node, "enum_class_body")
 	}
 	w.pushType(name, collectMethodNames(body, w.src))
+	w.setSpringScope(&f, modifiers, split) // spring.go
 	w.bindMembers(node)
 	w.recordMemberTypes()
 
@@ -1032,6 +1041,7 @@ func (w *astWalker) handleFunctionDeclaration(node *sitter.Node) {
 		f.SetProp(propReturnType, t)
 	}
 	w.noteOperatorDecl(&f, node, modifierText)
+	w.springMethod(&f, modifiers, annotations, int(node.StartPosition().Row)+1) // spring.go
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1
@@ -1513,10 +1523,15 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 						w.relate(owner, facts.RelInstantiates, name)
 						// In Compose it is as often a function; resolveCapitalCalls
 						// keeps the candidate where a function is declared under it.
-						if c := w.typeCandidate(name); c != "" && !isNav {
+						if !isNav {
 							notes, _ := w.out[owner].PropAny(propCapitalCalls).([]string)
-							if !slices.Contains(notes, c) {
-								w.out[owner].SetProp(propCapitalCalls, append(notes, c))
+							for _, c := range w.typeCandidates(name) {
+								if !slices.Contains(notes, c) {
+									notes = append(notes, c)
+								}
+							}
+							if len(notes) > 0 {
+								w.out[owner].SetProp(propCapitalCalls, notes)
 							}
 						}
 					case !isNav:

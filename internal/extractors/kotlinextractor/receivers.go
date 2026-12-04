@@ -127,6 +127,34 @@ func (w *astWalker) typeCandidate(simple string) string {
 	return w.dir + "." + simple
 }
 
+// typeCandidates returns the names a simple type name may have, in the order Kotlin
+// looks it up: an import of it, the file's own package, then each package the file
+// imports with a wildcard. The caller keeps the first that names a declaration.
+// typeCandidate alone stops at the file's package, so a type a wildcard brought in
+// was looked for there and lost.
+func (w *astWalker) typeCandidates(simple string) []string {
+	var out []string
+	if c := w.typeCandidate(simple); c != "" {
+		out = append(out, c)
+	}
+	if simple == "" || strings.Contains(simple, ".") || len(w.wildcards) == 0 {
+		return out
+	}
+	if _, imported := w.importMap[simple]; imported {
+		return out // an import by name shadows every wildcard
+	}
+	for _, wc := range w.wildcards {
+		resolved, external := resolveKotlinImport(wc+"."+simple, w.packageIndex, w.declaredNames, w.sourceRoot, w.basePackage)
+		if external {
+			continue
+		}
+		if c := symbolNameFromResolvedPath(resolved); !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // declaredType reads the type a declaration states: the written type, or with
 // none written, the constructor it is initialised from (`val cache = Cache()`).
 func (w *astWalker) declaredType(decl *sitter.Node) string {
@@ -560,12 +588,19 @@ func resolveCapitalCalls(all []facts.Fact) {
 			continue
 		}
 		f.DelProp(propCapitalCalls)
+		// The candidates of one simple name come in lookup order (typeCandidates):
+		// the first that names a declaration is the one, and the rest are not.
+		found := map[string]bool{}
 		for _, c := range cands {
+			simple := c[strings.LastIndexByte(c, '.')+1:]
+			if found[simple] || (!funcs[c] && !classes[c]) {
+				continue
+			}
+			found[simple] = true
 			if funcs[c] && !f.HasRelation(facts.RelCalls, c) {
 				f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: c})
 			}
 			if classes[c] {
-				simple := c[strings.LastIndexByte(c, '.')+1:]
 				for j := range f.Relations {
 					if r := &f.Relations[j]; r.Kind == facts.RelInstantiates && r.Target == simple {
 						r.Target = c
