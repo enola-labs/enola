@@ -562,3 +562,44 @@ func TestModuleNameSets_ProductionImportPromotesAGuessedTestModule(t *testing.T)
 		t.Errorf("src/stores edges = %v, want [src/lib/mocks]", graph["src/stores"])
 	}
 }
+
+// The recording builder draws the graph the plain one does, and names each edge's
+// imports: an excluded kind draws no edge and is recorded nowhere.
+func TestBuildModuleGraphWithImports(t *testing.T) {
+	s := facts.NewStore()
+	for _, m := range []string{"web/search", "web/search/partials"} {
+		s.Add(facts.Fact{Kind: facts.KindModule, Name: m})
+	}
+	imp := func(file string, line int, target, targetFile, kind string) facts.Fact {
+		props := map[string]any{facts.PropImportFile: targetFile}
+		if kind != "" {
+			props[facts.PropCouplingKind] = kind
+		}
+		return facts.Fact{Kind: facts.KindDependency, File: file, Line: line, Props: props,
+			Relations: []facts.Relation{{Kind: facts.RelImports, Target: target}}}
+	}
+	s.Add(
+		imp("web/search/Page.tsx", 3, "web/search/partials/Hint", "web/search/partials/Hint.tsx", ""),
+		imp("web/search/Page.tsx", 4, "web/search/partials/Picker", "web/search/partials/Picker.tsx", ""),
+		imp("web/search/partials/Picker.tsx", 1, "web/search/types", "web/search/types.ts", ""),
+		imp("web/search/partials/Hint.tsx", 2, "web/search/page.css", "web/search/page.css", facts.CouplingAsset),
+	)
+	graph, imports := BuildModuleGraphWithImports(s, facts.CouplingAsset)
+	plain := BuildModuleGraphExcluding(s, facts.CouplingAsset)
+	if len(graph) != len(plain) {
+		t.Fatalf("graph %v, plain %v", graph, plain)
+	}
+	for k, v := range plain {
+		if strings.Join(graph[k], ",") != strings.Join(v, ",") {
+			t.Errorf("%s: %v, plain %v", k, graph[k], v)
+		}
+	}
+	down := imports[ModuleEdge{"web/search", "web/search/partials"}]
+	up := imports[ModuleEdge{"web/search/partials", "web/search"}]
+	if len(down) != 2 || down[0].File != "web/search/Page.tsx" || down[1].Line != 4 {
+		t.Errorf("down %+v", down)
+	}
+	if len(up) != 1 || up[0].TargetFile != "web/search/types.ts" || up[0].Target != "web/search/types" {
+		t.Errorf("up %+v, want only the Picker import, not the stylesheet", up)
+	}
+}

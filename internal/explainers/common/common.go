@@ -449,6 +449,35 @@ func BuildModuleGraphExcluding(store *facts.Store, excludeKinds ...string) map[s
 // dropped, not the edge: another import between the same two modules still
 // draws it. A nil keep keeps every import.
 func BuildModuleGraphWhere(store *facts.Store, keep func(dep facts.Fact, target string) bool, excludeKinds ...string) map[string][]string {
+	return buildModuleGraph(store, keep, nil, excludeKinds)
+}
+
+// EdgeImport is one import that draws an edge of the module graph: the importing
+// file and line, the target as written, and the file it resolved to when the
+// extractor resolved one (import_file).
+type EdgeImport struct {
+	File       string
+	Line       int
+	Target     string
+	TargetFile string
+}
+
+// ModuleEdge is an edge of the module graph, as BuildModuleGraphWithImports keys it.
+type ModuleEdge struct{ From, To string }
+
+// BuildModuleGraphWithImports is BuildModuleGraphExcluding that also returns, for
+// each edge, the imports that drew it, in the order the dependency facts are read.
+// The graph is the one BuildModuleGraphExcluding builds from the same arguments.
+func BuildModuleGraphWithImports(store *facts.Store, excludeKinds ...string) (map[string][]string, map[ModuleEdge][]EdgeImport) {
+	imports := map[ModuleEdge][]EdgeImport{}
+	graph := buildModuleGraph(store, nil, func(from, to string, dep facts.Fact, target string) {
+		e := ModuleEdge{from, to}
+		imports[e] = append(imports[e], EdgeImport{File: dep.File, Line: dep.Line, Target: target, TargetFile: dep.PropString(facts.PropImportFile)})
+	}, excludeKinds)
+	return graph, imports
+}
+
+func buildModuleGraph(store *facts.Store, keep func(dep facts.Fact, target string) bool, record func(from, to string, dep facts.Fact, target string), excludeKinds []string) map[string][]string {
 	graph := make(map[string][]string)
 
 	var excluded map[string]bool
@@ -529,6 +558,9 @@ func BuildModuleGraphWhere(store *facts.Store, keep func(dep facts.Fact, target 
 			}
 			from, to := keys.Key(dep.Repo, sourceModule), keys.Key(dep.Repo, target)
 			graph[from] = append(graph[from], to)
+			if record != nil {
+				record(from, to, dep, rel.Target)
+			}
 		}
 	}
 
