@@ -157,7 +157,7 @@ func (w *astWalker) noteValueSegments(segs []string, prop string) {
 			cands = append(cands, scope+"."+strings.Join(segs[:j], "."))
 		}
 	}
-	if base := w.typeCandidate(segs[0]); base != "" {
+	for _, base := range w.typeCandidates(segs[0]) {
 		for j := n; j >= 1; j-- {
 			cands = append(cands, base+strings.Join(append([]string{""}, segs[1:j]...), "."))
 		}

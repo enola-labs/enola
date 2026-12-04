@@ -4474,7 +4474,10 @@ import (
 // top-level directories, carry no target_origin even where a package shares the name.
 // v821: Kotlin: a class carrying a container stereotype imported from the container's
 // packages (controller, service, component, ...) is tagged framework/component as in Java.
-const cacheVersion = "v821"
+// v822: Kotlin: a simple type name no import names is looked for in each package the
+// file imports with a wildcard, after its own: signature types and constructor calls
+// of a star-imported type resolve.
+const cacheVersion = "v822"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

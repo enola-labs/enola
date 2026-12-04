@@ -1514,10 +1514,15 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 						w.relate(owner, facts.RelInstantiates, name)
 						// In Compose it is as often a function; resolveCapitalCalls
 						// keeps the candidate where a function is declared under it.
-						if c := w.typeCandidate(name); c != "" && !isNav {
+						if !isNav {
 							notes, _ := w.out[owner].PropAny(propCapitalCalls).([]string)
-							if !slices.Contains(notes, c) {
-								w.out[owner].SetProp(propCapitalCalls, append(notes, c))
+							for _, c := range w.typeCandidates(name) {
+								if !slices.Contains(notes, c) {
+									notes = append(notes, c)
+								}
+							}
+							if len(notes) > 0 {
+								w.out[owner].SetProp(propCapitalCalls, notes)
 							}
 						}
 					case !isNav:
