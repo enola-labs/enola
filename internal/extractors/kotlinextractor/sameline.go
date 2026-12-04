@@ -18,7 +18,7 @@ import (
 
 // recoveryRewrites are the byte-preserving rewrites tried, in order, on a file that
 // does not parse.
-var recoveryRewrites = []func([]byte) ([]byte, bool){separateSameLineCloses, separatePropertyTails}
+var recoveryRewrites = []func([]byte) ([]byte, bool){rewriteNewSyntax, separateSameLineCloses, separatePropertyTails}
 
 // reparseRecovered returns the best of tree and parses of src with each recovery
 // rewrite written in, each applied on top of the last one kept. A parse is kept

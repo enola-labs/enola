@@ -4486,7 +4486,18 @@ import (
 // declares it when the member is no symbol (an object's constants).
 // v826: Kotlin: a controller the grammar misreads (recovered from an annotated
 // expression, or with its annotations split off) is tagged and routes under its base path.
-const cacheVersion = "v826"
+// v827: Kotlin: a file with a multi-dollar string ($$"...") is parsed again with the
+// string written as one the grammar reads, so its declarations are no longer lost.
+// v828: Kotlin: an empty collection literal ([]) is read as an expression on reparse.
+// v829: Kotlin: a trailing comma in type arguments (Map<K, V,>) is blanked on reparse.
+// v830: Kotlin: a guarded when entry (is A if cond ->) reads as two conditions on reparse.
+// v831: Vue: a closing </template> broken over two lines still closes, so the root
+// template balances and its references are read.
+// v832: TypeScript: a function written inline at file scope (an exported object's
+// method, a callback) names the module values it hands on, against the file.
+// v833: Java, Kotlin: JMH @Benchmark/@Setup/@TearDown methods are the harness's to
+// call, and the class holding them a scanned plugin.
+const cacheVersion = "v833"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

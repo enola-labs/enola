@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -135,5 +136,42 @@ if (PlainKind.Double) { console.log("x") }`,
 	}
 	if !fileNames {
 		t.Errorf("a file-scope member read does not name the enum")
+	}
+}
+
+// A function written inline at file scope has no symbol: a plugin object's method,
+// the getter it defines. What it hands on by value is the file's use, as what it
+// calls is; a name it binds itself shadows the module's.
+func TestValueRefs_InlineFunctionsAtFileScope(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/plugins/logger.ts": `export default {
+  install(Vue: any) {
+    Object.defineProperty(Vue.prototype, '$debug', {
+      get: function () {
+        return isDebug() ? console.log.bind(console) : noop
+      },
+    })
+  },
+}
+function isDebug() { return false }
+function noop() {}
+function shadowed() {}`,
+		"src/plugins/register.ts": `function shadowed() {}
+app.use((shadowed: any) => shadowed)
+export default shadowed`,
+	}, false)
+	var refs []facts.Relation
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == "src/plugins/logger.ts" {
+			refs = f.Relations
+		}
+	}
+	if !slices.ContainsFunc(refs, func(r facts.Relation) bool { return r.Kind == facts.RelNames && r.Target == "src/plugins.noop" }) {
+		t.Errorf("the logger file does not name the function its getter returns: %v", refs)
+	}
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == "src/plugins/register.ts" && hasRelation(f, facts.RelNames, "src/plugins.shadowed") {
+			t.Errorf("a parameter of the same name, or the default export, was read as a use: %v", f.Relations)
+		}
 	}
 }

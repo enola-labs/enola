@@ -98,22 +98,32 @@ func fileScopeValueRefs(kinds *tsutil.KindTable, root *sitter.Node, ctx *extract
 	scopeOf := ctx.callScope(kinds, "", nil)
 	scopeOf.values = own
 	w := &tsBodyWalker{callScope: scopeOf, seen: map[string]bool{}, locals: map[string]bool{}}
-	var expr func(n *sitter.Node)
-	expr = func(n *sitter.Node) {
+	// shadow holds the names the functions around n bind: a function written inline
+	// (an object's method, a callback) has no symbol and no walk of its own, so the
+	// file carries what it uses, as it carries what it calls; what it binds itself
+	// shadows the module's.
+	var expr func(n *sitter.Node, shadow map[string]bool)
+	expr = func(n *sitter.Node, shadow map[string]bool) {
 		if n == nil {
 			return
 		}
 		switch k := kindOf(kinds, n); {
-		case tsIsFunctionLike(k), k == "class", k == "class_declaration":
+		case k == "function_declaration", k == "generator_function_declaration", k == "class", k == "class_declaration":
 			return
+		case tsIsFunctionLike(k):
+			inner := boundNames(kinds, n, ctx.src)
+			for name := range shadow {
+				inner[name] = true
+			}
+			shadow = inner
 		case k == "identifier" || k == "shorthand_property_identifier":
-			if !isCallArgument(kinds, n) && !inAssignedTarget(kinds, n) {
+			if !shadow[nodeText(n, ctx.src)] && !isCallArgument(kinds, n) && !inAssignedTarget(kinds, n) {
 				w.noteValueRef(n)
 			}
 			return
 		}
 		for i := range n.ChildCount() {
-			expr(n.Child(i))
+			expr(n.Child(i), shadow)
 		}
 	}
 	var scope func(block *sitter.Node, wrappers int, inWrapper bool)
@@ -121,7 +131,17 @@ func fileScopeValueRefs(kinds *tsutil.KindTable, root *sitter.Node, ctx *extract
 		for i := range block.NamedChildCount() {
 			stmt := block.NamedChild(i)
 			switch kindOf(kinds, stmt) {
-			case "import_statement", "export_statement", "type_alias_declaration", "interface_declaration",
+			case "export_statement":
+				// `export default { install() { ... } }` binds nothing and declares no
+				// symbol: its value is the file's code. An exported declaration is a
+				// symbol, a re-export only binds, and `export default helper` exports
+				// the name, which is no use of it.
+				if v := stmt.ChildByFieldName("value"); v != nil && stmt.ChildByFieldName("declaration") == nil &&
+					kindOf(kinds, v) != "identifier" {
+					expr(v, nil)
+				}
+				continue
+			case "import_statement", "type_alias_declaration", "interface_declaration",
 				"enum_declaration", "internal_module", "module", "ambient_declaration":
 				// Bindings, and declarations that are symbols or only types.
 				continue
@@ -134,7 +154,7 @@ func fileScopeValueRefs(kinds *tsutil.KindTable, root *sitter.Node, ctx *extract
 				for j := range stmt.NamedChildCount() {
 					d := stmt.NamedChild(j)
 					if kindOf(kinds, d) == "variable_declarator" && functionValue(kinds, d) == nil && !hasObjectMembers(kinds, d.ChildByFieldName("value"), ctx.src) {
-						expr(d.ChildByFieldName("value"))
+						expr(d.ChildByFieldName("value"), nil)
 					}
 				}
 				continue
@@ -145,7 +165,7 @@ func fileScopeValueRefs(kinds *tsutil.KindTable, root *sitter.Node, ctx *extract
 				}
 				continue
 			}
-			expr(stmt)
+			expr(stmt, nil)
 		}
 	}
 	scope(root, wrapperDepth, false)

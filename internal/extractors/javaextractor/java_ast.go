@@ -1036,6 +1036,7 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 		props["performs_io"] = true
 	}
 	springCalledMethod(&w.out[ownerIdx], w.currentRoute(), annotations)
+	w.jmhMethod(ownerIdx, annotations) // jmh.go
 	w.metrics, w.loopDepth = savedMetrics, savedDepth
 	w.scalingDepth, w.repeatDepth = savedScaling, savedRepeat
 	w.selfName, w.selfShort = savedName, savedShort
