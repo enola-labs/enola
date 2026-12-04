@@ -4477,7 +4477,10 @@ import (
 // v822: Kotlin: a simple type name no import names is looked for in each package the
 // file imports with a wildcard, after its own: signature types and constructor calls
 // of a star-imported type resolve.
-const cacheVersion = "v822"
+// v823: Kotlin: a container controller's request mappings are routes handled by their
+// method; exception handlers, event listeners, scheduled methods and bean factories of a
+// container-managed class are marked as the container's to call.
+const cacheVersion = "v823"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
