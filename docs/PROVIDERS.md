@@ -28,6 +28,15 @@ prop and named in a partial verdict that says what went ungraded —
 and still declines outright when fact identity itself is in doubt (a
 different enola version or build, repository, or ignore set).
 
+The relation vocabulary a provider may emit is `declares`, `imports`, `calls`,
+`implements`, `depends_on`, `instantiates`, `injects`, `has_method`, `handled_by` and
+`names`. Say what the code does: a call is `calls`, a construction `instantiates`, and
+a type a declaration only names (a parameter, a field, an annotation argument) is
+`names`. A `file_ref` fact carries references that belong to a file rather than to a
+symbol; its `calls`, `instantiates` and `names` count as uses in the dead-code check. A
+`depends_on` from a `dependency` fact does not: it says one package depends on
+another, and nothing about which of its symbols are used.
+
 The `resolution_level` vocabulary is closed, for the same reason the
 kind and relation vocabularies are — a level nothing knows how to
 weigh is a claim nothing can act on: `constant-receiver`,

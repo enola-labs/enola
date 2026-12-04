@@ -174,6 +174,9 @@ var allowedRelationKinds = map[string]bool{
 	facts.RelInjects:      true,
 	facts.RelHasMethod:    true,
 	facts.RelHandledBy:    true,
+	// A type a declaration names without calling or constructing it: a parameter,
+	// a field, an annotation argument. The dead-code check counts it as a use.
+	facts.RelNames: true,
 }
 
 // RunWith is Run with the engine's cache in hand. Without a cache every
