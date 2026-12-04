@@ -819,6 +819,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 			w.out = append(w.out, *sf)
 		}
 	}
+	w.addSpringProps(&f, symbolKind, annotations, supertypeNames(supertypes)) // spring.go
 
 	// Push this class as the current owner so any constructor calls / @Inject params
 	// found while walking its primary constructor + body attach back to it.
