@@ -1,6 +1,8 @@
 package kotlinextractor
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -90,5 +92,40 @@ func TestNewSyntax_TrailingTypeArgumentCommas(t *testing.T) {
 	want := "val m: Map<A, B  /* c */ > = f { a, b, -> a }"
 	if got, _ := rewriteNewSyntax([]byte(in)); string(got) != want {
 		t.Errorf("rewrote\n%q\nwant\n%q", got, want)
+	}
+}
+
+// A guarded when entry no longer breaks the function it is in, and the guard's
+// calls stay with it. An `if` that opens an expression is left alone.
+func TestNewSyntax_WhenGuards(t *testing.T) {
+	src := "package app\n" +
+		"class Publisher(private val repo: Repo) {\n" +
+		"  fun extension(media: Media) =\n" +
+		"    when (media.extension) {\n" +
+		"      is Proxy if media.extension.ready() -> repo.find(media.id)\n" +
+		"      is Epub -> media.extension\n" +
+		"      else -> null\n" +
+		"    }\n" +
+		"\n" +
+		"  fun after() = repo.count()\n" +
+		"}\n"
+	all := extractAST(t, src, false)
+	requireSymbols(t, all, "pkg.Publisher.extension", "pkg.Publisher.after")
+	f, _ := findFact(all, "pkg.Publisher.extension")
+	var calls []string
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelCalls {
+			calls = append(calls, r.Target)
+		}
+	}
+	for _, want := range []string{"ready", "find"} {
+		if !slices.ContainsFunc(calls, func(c string) bool { return strings.HasSuffix(c, want) }) {
+			t.Errorf("extension calls %v, want one to %s", calls, want)
+		}
+	}
+
+	in := "x -> if (a) b else c; } else if (d) { e -> f }; return if (g) h else i; val f = { y -> 1 }"
+	if got, _ := rewriteNewSyntax([]byte(in)); string(got) != in {
+		t.Errorf("rewrote\n%q", got)
 	}
 }

@@ -4490,7 +4490,8 @@ import (
 // string written as one the grammar reads, so its declarations are no longer lost.
 // v828: Kotlin: an empty collection literal ([]) is read as an expression on reparse.
 // v829: Kotlin: a trailing comma in type arguments (Map<K, V,>) is blanked on reparse.
-const cacheVersion = "v829"
+// v830: Kotlin: a guarded when entry (is A if cond ->) reads as two conditions on reparse.
+const cacheVersion = "v830"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

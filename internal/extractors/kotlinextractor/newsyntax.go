@@ -7,6 +7,7 @@ package kotlinextractor
 //	@Value($$"${server.port}") val port: Int   // a multi-dollar string (2.2)
 //	val groups: Array<KClass<*>> = []          // an empty collection literal
 //	fun save(m: Map<String, Dto,>)             // a trailing comma in type arguments
+//	is Proxy if p.ready() -> p.load()          // a guard in a when entry (2.1)
 //
 // rewriteNewSyntax writes each such form over with one the grammar reads, keeping
 // every byte offset, like the other recovery rewrites (sameline.go). The forms are
@@ -30,6 +31,11 @@ func rewriteNewSyntax(src []byte) ([]byte, bool) {
 		if trailingTypeArgumentComma(src, i) {
 			out[i] = ' '
 			changed = true
+		}
+		if whenGuard(src, i) {
+			out[i], out[i+1] = ',', ' '
+			changed = true
+			return 2
 		}
 		return 0
 	})
@@ -169,6 +175,52 @@ func trailingTypeArgumentComma(src []byte, i int) bool {
 			j += 2
 		default:
 			return src[j] == '>'
+		}
+	}
+	return false
+}
+
+// keywordsBeforeIf end a line's text before an `if` that opens an expression.
+var keywordsBeforeIf = map[string]bool{"else": true, "return": true, "throw": true, "in": true, "is": true, "to": true}
+
+// whenGuard reports whether the `if` at i guards a when entry: it follows the end
+// of an expression on its line (a name, `)`, `]`, `>`, a quote) and an arrow
+// follows it on the same line. An `if` opening an expression never comes right
+// after one. The guard becomes a second condition of the entry, `is A, cond ->`,
+// which keeps what it calls.
+func whenGuard(src []byte, i int) bool {
+	if i+2 >= len(src) || src[i] != 'i' || src[i+1] != 'f' || isKotlinIdentByte(src[i+2]) ||
+		(i > 0 && isKotlinIdentByte(src[i-1])) {
+		return false
+	}
+	p := i - 1
+	for p >= 0 && (src[p] == ' ' || src[p] == '\t') {
+		p--
+	}
+	if p < 0 || p == i-1 {
+		return false
+	}
+	switch c := src[p]; {
+	case c == ')' || c == ']' || c == '"':
+	case c == '>' && (p == 0 || src[p-1] != '-'):
+	case isKotlinIdentByte(c):
+		w := p
+		for w > 0 && isKotlinIdentByte(src[w-1]) {
+			w--
+		}
+		if keywordsBeforeIf[string(src[w:p+1])] {
+			return false
+		}
+	default:
+		return false
+	}
+	eol := i
+	for eol < len(src) && src[eol] != '\n' {
+		eol++
+	}
+	for k := i + 2; k+1 < eol; k++ {
+		if src[k] == '-' && src[k+1] == '>' {
+			return true
 		}
 	}
 	return false
