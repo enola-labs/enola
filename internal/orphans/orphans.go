@@ -1346,8 +1346,10 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 					si.UsageOut = true
 				}
 				// A member naming its own type (`CreateLogger<Self>()`,
-				// `typeof(Self)`) is internal use, like a sibling call below.
-				if r.Kind == facts.RelNames && memberOwner(f.Name, f.PropString(propLanguage)) == r.Target {
+				// `typeof(Self)`) or constructing it (a factory behind a private
+				// constructor) is internal use, like a sibling call below. Whoever
+				// calls the member uses the type, through foldMemberUseIntoOwner.
+				if (r.Kind == facts.RelNames || r.Kind == facts.RelInstantiates) && memberOwner(f.Name, f.PropString(propLanguage)) == r.Target {
 					continue
 				}
 				add(r.Target, f.Name)
