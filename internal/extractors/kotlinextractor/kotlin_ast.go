@@ -1042,6 +1042,7 @@ func (w *astWalker) handleFunctionDeclaration(node *sitter.Node) {
 	}
 	w.noteOperatorDecl(&f, node, modifierText)
 	w.springMethod(&f, modifiers, annotations, int(node.StartPosition().Row)+1) // spring.go
+	w.jmhMethod(&f, annotations)                                                // jmh.go
 
 	w.out = append(w.out, f)
 	ownerIdx := len(w.out) - 1

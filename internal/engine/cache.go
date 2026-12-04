@@ -4495,7 +4495,9 @@ import (
 // template balances and its references are read.
 // v832: TypeScript: a function written inline at file scope (an exported object's
 // method, a callback) names the module values it hands on, against the file.
-const cacheVersion = "v832"
+// v833: Java, Kotlin: JMH @Benchmark/@Setup/@TearDown methods are the harness's to
+// call, and the class holding them a scanned plugin.
+const cacheVersion = "v833"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

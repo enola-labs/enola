@@ -72,18 +72,7 @@ func (w *astWalker) addSpringProps(f *facts.Fact, symbolKind string, annotations
 // fromSpring reports whether the file imports simple from the container's
 // packages, by its name or through a wildcard.
 func (w *astWalker) fromSpring(simple string) bool {
-	if q, ok := w.extImports[simple]; ok {
-		return strings.HasPrefix(q, springPackage)
-	}
-	if _, ok := w.importMap[simple]; ok {
-		return false // imported from somewhere else, the repository included
-	}
-	for _, wc := range w.wildcards {
-		if strings.HasPrefix(wc+".", springPackage) {
-			return true
-		}
-	}
-	return false
+	return w.fromPackage(simple, springPackage) // jmh.go
 }
 
 // --- request mappings and the methods the container calls ---
