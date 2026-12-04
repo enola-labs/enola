@@ -6,6 +6,7 @@ package kotlinextractor
 //
 //	@Value($$"${server.port}") val port: Int   // a multi-dollar string (2.2)
 //	val groups: Array<KClass<*>> = []          // an empty collection literal
+//	fun save(m: Map<String, Dto,>)             // a trailing comma in type arguments
 //
 // rewriteNewSyntax writes each such form over with one the grammar reads, keeping
 // every byte offset, like the other recovery rewrites (sameline.go). The forms are
@@ -25,6 +26,10 @@ func rewriteNewSyntax(src []byte) ([]byte, bool) {
 		if n := emptyCollectionLiteral(src, out, i); n > 0 {
 			changed = true
 			return n
+		}
+		if trailingTypeArgumentComma(src, i) {
+			out[i] = ' '
+			changed = true
 		}
 		return 0
 	})
@@ -137,6 +142,36 @@ func emptyCollectionLiteral(src, out []byte, i int) int {
 	}
 	out[i], out[j] = '{', '}'
 	return j + 1 - i
+}
+
+// trailingTypeArgumentComma reports whether the `,` at i is the last thing before
+// the `>` closing a type argument or parameter list, blanks and comments between.
+// No expression puts `>` right after a comma; a lambda's trailing comma is followed
+// by `->`, which starts with `-`.
+func trailingTypeArgumentComma(src []byte, i int) bool {
+	if src[i] != ',' {
+		return false
+	}
+	j := i + 1
+	for j < len(src) {
+		switch {
+		case src[j] == ' ' || src[j] == '\t' || src[j] == '\n' || src[j] == '\r':
+			j++
+		case src[j] == '/' && j+1 < len(src) && src[j+1] == '/':
+			for j < len(src) && src[j] != '\n' {
+				j++
+			}
+		case src[j] == '/' && j+1 < len(src) && src[j+1] == '*':
+			j += 2
+			for j+1 < len(src) && (src[j] != '*' || src[j+1] != '/') {
+				j++
+			}
+			j += 2
+		default:
+			return src[j] == '>'
+		}
+	}
+	return false
 }
 
 func isKotlinIdentByte(b byte) bool {

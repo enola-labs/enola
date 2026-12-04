@@ -398,6 +398,7 @@ var versionCoverage = map[int][]string{
 	826: {"TestSpringRoutes_MisreadControllers"},
 	827: {"TestNewSyntax_MultiDollarStrings"},
 	828: {"TestNewSyntax_EmptyCollectionLiterals"},
+	829: {"TestNewSyntax_TrailingTypeArgumentCommas"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},

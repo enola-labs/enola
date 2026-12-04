@@ -61,3 +61,34 @@ func TestNewSyntax_EmptyCollectionLiterals(t *testing.T) {
 		t.Errorf("rewrote\n%q\nwant\n%q", got, want)
 	}
 }
+
+// A trailing comma in type arguments, with annotated arguments over several lines,
+// no longer costs the file its declarations. A lambda's trailing comma is left.
+func TestNewSyntax_TrailingTypeArgumentCommas(t *testing.T) {
+	src := "package app\n" +
+		"private const val KEY = \"\"\"^[a-z]*$\"\"\"\n" +
+		"@RestController\n" +
+		"class Settings(private val dao: Dao) {\n" +
+		"  @GetMapping(\"list\")\n" +
+		"  fun list(): Map<String, Dto> = dao.findAll()\n" +
+		"\n" +
+		"  fun save(\n" +
+		"    @RequestBody updates: Map<\n" +
+		"      @Pattern(regexp = KEY)\n" +
+		"      String,\n" +
+		"      @Valid\n" +
+		"      Dto,\n" +
+		"    >,\n" +
+		"  ) {\n" +
+		"    updates.forEach { (key, value) -> dao.save(key, value) }\n" +
+		"  }\n" +
+		"}\n"
+	all := extractAST(t, src, false)
+	requireSymbols(t, all, "pkg.Settings", "pkg.Settings.list", "pkg.Settings.save")
+
+	in := "val m: Map<A, B, /* c */ > = f { a, b, -> a }"
+	want := "val m: Map<A, B  /* c */ > = f { a, b, -> a }"
+	if got, _ := rewriteNewSyntax([]byte(in)); string(got) != want {
+		t.Errorf("rewrote\n%q\nwant\n%q", got, want)
+	}
+}
