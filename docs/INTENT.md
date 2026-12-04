@@ -356,6 +356,11 @@ reported five of excalidraw's dependencies as unpinned when its root
 included, locks its own dependencies, so a `Chart.lock` is read only beside its
 own `Chart.yaml`.
 
+In `pyproject.toml` the declared dependencies are `[project] dependencies`, every
+extra in `[project.optional-dependencies]` (users install those, so they are not
+dev dependencies), the `[dependency-groups]` of PEP 735 (dev dependencies, since a
+group is not published), and Poetry's `[tool.poetry.dependencies]` and dev groups.
+
 Each package becomes one `kind: dependency` fact carrying `type: package`,
 named by its Package URL (`pkg:gem/rails`, `pkg:npm/@scope/thing`) so a
 declaration written against an advisory database or a bill of materials joins

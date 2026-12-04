@@ -4463,7 +4463,11 @@ import (
 // class by a names edge, not calls, so the class's I/O does not reach every reader.
 // v817: TypeScript/JavaScript: a global called in a loop (`files.map(f => fetch(u))`) is
 // recorded in the in-loop call lists under its bare name; v814 had dropped it with the edge.
-const cacheVersion = "v817"
+// v818: pyproject.toml: a `]` inside a requirement (`"pkg[extra]>=1"`) no longer ends the
+// dependencies array; [project.optional-dependencies] and [dependency-groups] are read;
+// extras are stripped from a direct reference's name; escaped quotes in markers, `name@url`
+// and `name (==1.0)` are read; a line that is no PEP 508 name is no package.
+const cacheVersion = "v818"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

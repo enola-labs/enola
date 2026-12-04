@@ -390,6 +390,7 @@ var versionCoverage = map[int][]string{
 	815: {"TestWriteJSONLTargetOrigin"},
 	816: {"TestPyMembersOfAClassInASameNamedSubmodule", "TestPyInheritedAttributeIsNotTheSubclass"},
 	817: {"TestGlobalCalledInALoopStaysInTheLoop"},
+	818: {"TestManifests_PyprojectArraysReadToTheirEnd", "TestManifests_RequirementsSkipsLinesThatNameNoPackage"},
 	814: {"TestGlobalsAreNotTheDirectorys", "TestTestRunnerGlobalsAreNotTheDirectorys"},
 	813: {"TestPyDefinitionDeclaredUnderAModuleLevelConditional", "TestRouteForms_GuardedDefinitions"},
 	812: {"TestPyTestAndNotebookReferencesResolveAgainstProductionSymbols"},
