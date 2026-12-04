@@ -1,5 +1,5 @@
 {
-  "cache_version": "v831",
+  "cache_version": "v832",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -183,7 +183,7 @@
     },
     "ts_ember_sample": {
       "input": "7782a0110102c070a2b05cffef18d5a06f5c29faa2a99cbe3b49c4311f30f826",
-      "facts": "d380c2c32555922a27a783ebca01f1eee5224d6440548ef1a8cd7864af3334a7"
+      "facts": "2651c30b3957a66e8e6238b007ec38af583a3b88b1c928d0517783dd8f2ac28c"
     },
     "ts_express_multirepo": {
       "input": "92e40a075e8e1ede4aea6ca042457bec818bff4b931fb64069edfcc78521c918",

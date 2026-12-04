@@ -4493,7 +4493,9 @@ import (
 // v830: Kotlin: a guarded when entry (is A if cond ->) reads as two conditions on reparse.
 // v831: Vue: a closing </template> broken over two lines still closes, so the root
 // template balances and its references are read.
-const cacheVersion = "v831"
+// v832: TypeScript: a function written inline at file scope (an exported object's
+// method, a callback) names the module values it hands on, against the file.
+const cacheVersion = "v832"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
