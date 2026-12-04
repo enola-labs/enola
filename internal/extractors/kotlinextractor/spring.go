@@ -122,9 +122,18 @@ func parseKtAnnotations(modifiers *sitter.Node, src []byte) []ktAnnotation {
 	if modifiers == nil {
 		return nil
 	}
-	var out []ktAnnotation
+	var nodes []*sitter.Node
 	for i := uint(0); i < modifiers.ChildCount(); i++ {
-		c := modifiers.Child(i)
+		nodes = append(nodes, modifiers.Child(i))
+	}
+	return parseKtAnnotationNodes(nodes, src)
+}
+
+// parseKtAnnotationNodes reads annotation nodes with their arguments; other nodes
+// are skipped.
+func parseKtAnnotationNodes(nodes []*sitter.Node, src []byte) []ktAnnotation {
+	var out []ktAnnotation
+	for _, c := range nodes {
 		if kindOf(c) != "annotation" {
 			continue
 		}
@@ -264,7 +273,29 @@ func (w *astWalker) requestMappingVerbs(a ktAnnotation) []string {
 
 // setSpringScope fills the scope pushType gave a class, from the stereotype
 // addSpringProps tagged it with and its own annotations.
-func (w *astWalker) setSpringScope(f *facts.Fact, modifiers *sitter.Node) {
+func (w *astWalker) setSpringScope(f *facts.Fact, modifiers *sitter.Node, split *pendingAnnotations) {
+	w.setSpringScopeFrom(f, append(parseKtAnnotations(modifiers, w.src), splitKtAnnotations(split, w.src)...))
+}
+
+// splitKtAnnotations reads annotations the grammar split off the declaration. The
+// arguments of the last one come out as an expression after it:
+// `@RequestMapping("api/files")` as an annotation and `("api/files")`.
+func splitKtAnnotations(split *pendingAnnotations, src []byte) []ktAnnotation {
+	if split == nil {
+		return nil
+	}
+	out := parseKtAnnotationNodes(split.nodes, src)
+	if n := len(split.nodes); n > 0 && len(out) > 0 {
+		last := &out[len(out)-1]
+		if arg := split.nodes[n-1]; kindOf(arg) == "parenthesized_expression" && arg.NamedChildCount() == 1 &&
+			len(last.positional) == 0 && len(last.named) == 0 {
+			last.positional = []*sitter.Node{arg.NamedChild(0)}
+		}
+	}
+	return out
+}
+
+func (w *astWalker) setSpringScopeFrom(f *facts.Fact, annotations []ktAnnotation) {
 	role := f.PropString("component")
 	if role == "" || f.PropString("framework") != "spring" || len(w.springStack) == 0 {
 		return
@@ -274,7 +305,7 @@ func (w *astWalker) setSpringScope(f *facts.Fact, modifiers *sitter.Node) {
 		handlerHost: role == "controller" || role == "controller_advice",
 		beanHost:    true,
 	}
-	for _, a := range parseKtAnnotations(modifiers, w.src) {
+	for _, a := range annotations {
 		if a.name == "RequestMapping" {
 			paths, ok := w.mappingPaths(a)
 			if !ok {

@@ -176,12 +176,14 @@ func (w *astWalker) emitRecoveredClass(at *sitter.Node, keyword, name, modifiers
 	if w.isAndroid {
 		addAndroidProps(&f, name, annotations, "")
 	}
+	w.addSpringProps(&f, kind, annotations, nil)
 	w.out = append(w.out, f)
 	w.pushOwner(len(w.out) - 1)
 	for _, a := range annNodes {
 		w.noteAnnotation(a)
 	}
 	w.pushType(name, collectMethodNames(body, w.src))
+	w.setSpringScopeFrom(&f, parseKtAnnotationNodes(annNodes, w.src))
 	if body != nil {
 		into := w.memberTypes[len(w.memberTypes)-1]
 		for i := uint(0); i < body.NamedChildCount(); i++ {

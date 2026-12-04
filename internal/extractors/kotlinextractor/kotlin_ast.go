@@ -842,7 +842,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		body = findChildByKind(node, "enum_class_body")
 	}
 	w.pushType(name, collectMethodNames(body, w.src))
-	w.setSpringScope(&f, modifiers) // spring.go
+	w.setSpringScope(&f, modifiers, split) // spring.go
 	w.bindMembers(node)
 	w.recordMemberTypes()
 

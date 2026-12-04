@@ -4484,7 +4484,9 @@ import (
 // as the container's to call, as in Kotlin.
 // v825: Kotlin: a member imported by its own name and used bare names the type that
 // declares it when the member is no symbol (an object's constants).
-const cacheVersion = "v825"
+// v826: Kotlin: a controller the grammar misreads (recovered from an annotated
+// expression, or with its annotations split off) is tagged and routes under its base path.
+const cacheVersion = "v826"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
