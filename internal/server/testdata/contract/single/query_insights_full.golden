@@ -1,8 +1,8 @@
 [
   {
-    "title": "Cyclic dependency detected (2 modules)",
+    "title": "Cyclic dependency detected (2 packages)",
     "source": "cycles",
-    "description": "The following modules form a dependency cycle: example.com/gosample/pkg/a -\u003e example.com/gosample/pkg/b -\u003e example.com/gosample/pkg/a. This can cause initialization issues, make refactoring harder, and indicates tight coupling.",
+    "description": "The following packages form a dependency cycle: example.com/gosample/pkg/a -\u003e example.com/gosample/pkg/b -\u003e example.com/gosample/pkg/a. This can cause initialization issues, make refactoring harder, and indicates tight coupling. The imports behind each direction: example.com/gosample/pkg/a -\u003e example.com/gosample/pkg/b, 1 import (pkg/a/a.go:3 imports example.com/gosample/pkg/b); example.com/gosample/pkg/b -\u003e example.com/gosample/pkg/a, 1 import (pkg/b/b.go:3 imports example.com/gosample/pkg/a).",
     "confidence": 1,
     "evidence": [
       {
@@ -18,7 +18,28 @@
       "Introduce an interface to break the cycle",
       "Extract shared types to a separate package",
       "Consider merging tightly coupled modules"
-    ]
+    ],
+    "metrics": {
+      "edges": [
+        {
+          "from": "example.com/gosample/pkg/a",
+          "imports": 1,
+          "sample": [
+            "pkg/a/a.go:3 imports example.com/gosample/pkg/b"
+          ],
+          "to": "example.com/gosample/pkg/b"
+        },
+        {
+          "from": "example.com/gosample/pkg/b",
+          "imports": 1,
+          "sample": [
+            "pkg/b/b.go:3 imports example.com/gosample/pkg/a"
+          ],
+          "to": "example.com/gosample/pkg/a"
+        }
+      ],
+      "level": "packages"
+    }
   },
   {
     "title": "Dead code candidate: function example.com/gosample/pkg/a.GetPath",

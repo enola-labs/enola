@@ -751,7 +751,14 @@ func TestExplain_LargeCycleOutsideAutoloadIsACycle(t *testing.T) {
 				t.Fatalf("want one insight, got %d: %+v", len(insights), insights)
 			}
 			in := insights[0]
-			if want := fmt.Sprintf("Cyclic dependency detected (%d modules)", n); in.Title != want {
+			level := map[string]string{"typescript": "directories", "kotlin": "packages", "ruby with one typescript module": "directories"}[tc.name]
+			if level == "" {
+				level = "modules"
+			}
+			if in.Metrics[MetricLevel] != level {
+				t.Errorf("level = %v, want %s", in.Metrics[MetricLevel], level)
+			}
+			if want := fmt.Sprintf("Cyclic dependency detected (%d %s)", n, level); in.Title != want {
 				t.Errorf("title = %q, want %q", in.Title, want)
 			}
 			if !strings.Contains(in.Description, "real cycle") || strings.Contains(in.Description, "resolve lazily") {
@@ -823,7 +830,7 @@ func TestExplain_LargeCycleEvidenceStaysWithinComponent(t *testing.T) {
 				t.Errorf("%d modules: evidence names an empty module: %+v", n, ev)
 			}
 		}
-		if !strings.Contains(in.Description, fmt.Sprintf("lists %d of the %d modules", want, n)) {
+		if !strings.Contains(in.Description, fmt.Sprintf("lists %d of the %d packages", want, n)) {
 			t.Errorf("%d modules: description: %s", n, in.Description)
 		}
 	}

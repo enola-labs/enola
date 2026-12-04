@@ -2,8 +2,10 @@ package manifestextractor
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -751,4 +753,72 @@ func TestManifests_ListsEveryManifestRead(t *testing.T) {
 	if strings.Join(listed, ",") != strings.Join(want, ",") {
 		t.Errorf("manifests = %v, want %v", listed, want)
 	}
+}
+
+// A pyproject shaped like a real one: extras mid-array, comment lines carrying
+// brackets, a direct reference with extras, optional dependencies and PEP 735 groups.
+// A `]` inside a requirement used to end the array and drop everything after it.
+func TestManifests_PyprojectArraysReadToTheirEnd(t *testing.T) {
+	got := extract(t, map[string]string{"pyproject.toml": `[project]
+name = "app"
+dependencies = [
+    "openai>=1.80.1",
+    "fastapi-users[sqlalchemy]>=15.0.2",
+    # a comment with [brackets] and "quotes"
+    "numpy>=1.26.4, <=4.0.0",
+    "ladybug==0.22.3 ; sys_platform != 'darwin'",
+    "dlt[sqlalchemy]>=1.9.0,<1.31", "tenacity>=9.0.0",  # two on a line
+    "core[postgres,docs] @ file:///src/core",
+    "ibmmq>=2.0.6; platform_machine != \"aarch64\" and platform_machine != \"arm64\"",
+    "theme@https://example.org/theme-0.3.14-py3-none-any.whl",
+    "baml-py (==0.206.0)",
+]
+
+[project.optional-dependencies]
+instructor = ["instructor>=1.9.1,<1.15.3"]
+otel = [
+    "opentelemetry-api>=1.20.0,<2",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    {include-group = "lint"},
+]
+lint = ["ruff"]
+
+[tool.ruff]
+select = ["E"]
+`})
+	for name, dev := range map[string]bool{
+		"pkg:pypi/openai": false, "pkg:pypi/fastapi-users": false, "pkg:pypi/numpy": false,
+		"pkg:pypi/ladybug": false, "pkg:pypi/dlt": false, "pkg:pypi/tenacity": false,
+		"pkg:pypi/core": false, "pkg:pypi/instructor": false, "pkg:pypi/opentelemetry-api": false,
+		"pkg:pypi/ibmmq": false, "pkg:pypi/theme": false, "pkg:pypi/baml-py": false,
+		"pkg:pypi/httpx": true, "pkg:pypi/ruff": true,
+	} {
+		if f := mustHave(t, got, name); f.PropBool("dev") != dev {
+			t.Errorf("%s dev=%v, want %v", name, f.PropBool("dev"), dev)
+		}
+	}
+	for _, name := range []string{"pkg:pypi/lint", "pkg:pypi/e", "pkg:pypi/quotes"} {
+		if _, ok := got[name]; ok {
+			t.Errorf("%s is not a package", name)
+		}
+	}
+	if len(got) != 14 {
+		t.Errorf("%d packages, want 14: %v", len(got), slices.Sorted(maps.Keys(got)))
+	}
+	if f := mustHave(t, got, "pkg:pypi/baml-py"); f.PropString("constraint") != "==0.206.0" {
+		t.Errorf("baml-py constraint %q", f.PropString("constraint"))
+	}
+}
+
+// A requirements line that names no package (a template tag) is no dependency.
+func TestManifests_RequirementsSkipsLinesThatNameNoPackage(t *testing.T) {
+	got := extract(t, map[string]string{"requirements.txt": "{% if params %}\nrequests==2.31.0\n{% endif %}\n"})
+	if len(got) != 1 {
+		t.Errorf("packages %v, want only requests", slices.Sorted(maps.Keys(got)))
+	}
+	mustHave(t, got, "pkg:pypi/requests")
 }

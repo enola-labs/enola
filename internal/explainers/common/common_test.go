@@ -562,3 +562,47 @@ func TestModuleNameSets_ProductionImportPromotesAGuessedTestModule(t *testing.T)
 		t.Errorf("src/stores edges = %v, want [src/lib/mocks]", graph["src/stores"])
 	}
 }
+
+// The recording builder draws the graph the plain one does, and hands over each
+// edge's imports: an excluded kind draws no edge and is recorded nowhere.
+func TestBuildModuleGraphRecording(t *testing.T) {
+	s := facts.NewStore()
+	for _, m := range []string{"web/search", "web/search/partials"} {
+		s.Add(facts.Fact{Kind: facts.KindModule, Name: m})
+	}
+	imp := func(file string, target, kind string) facts.Fact {
+		props := map[string]any{}
+		if kind != "" {
+			props[facts.PropCouplingKind] = kind
+		}
+		return facts.Fact{Kind: facts.KindDependency, File: file, Props: props,
+			Relations: []facts.Relation{{Kind: facts.RelImports, Target: target}}}
+	}
+	s.Add(
+		imp("web/search/Page.tsx", "web/search/partials/Hint", ""),
+		imp("web/search/Page.tsx", "web/search/partials/Picker", ""),
+		imp("web/search/partials/Picker.tsx", "web/search/types", ""),
+		imp("web/search/partials/Hint.tsx", "web/search/page.css", facts.CouplingAsset),
+	)
+	var got []string
+	graph := BuildModuleGraphRecording(s, func(from, to string, dep facts.Fact, target string) {
+		got = append(got, from+">"+to+" "+dep.File+" "+target)
+	}, facts.CouplingAsset)
+	plain := BuildModuleGraphExcluding(s, facts.CouplingAsset)
+	if len(graph) != len(plain) {
+		t.Fatalf("graph %v, plain %v", graph, plain)
+	}
+	for k, v := range plain {
+		if strings.Join(graph[k], ",") != strings.Join(v, ",") {
+			t.Errorf("%s: %v, plain %v", k, graph[k], v)
+		}
+	}
+	want := []string{
+		"web/search>web/search/partials web/search/Page.tsx web/search/partials/Hint",
+		"web/search>web/search/partials web/search/Page.tsx web/search/partials/Picker",
+		"web/search/partials>web/search web/search/partials/Picker.tsx web/search/types",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("recorded\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

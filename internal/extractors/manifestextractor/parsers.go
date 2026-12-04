@@ -611,32 +611,51 @@ func readRequirements(rc *readCtx, relFile string) []pkgDep {
 	return out
 }
 
-// readPyproject reads PEP 621 `[project] dependencies` and Poetry's
-// `[tool.poetry.dependencies]`, which are the two spellings in the wild.
+// readPyproject reads PEP 621 `[project] dependencies` and its
+// `[project.optional-dependencies]` extras, PEP 735 `[dependency-groups]`, and
+// Poetry's `[tool.poetry.dependencies]`.
+//
+// An extra is something a user installs (`pip install app[postgres]`), so it is not
+// a dev dependency; a dependency group is not published with the package, so it is.
 func readPyproject(rc *readCtx, relFile string) []pkgDep {
 	resolved, unread := pythonResolution(rc, relFile)
 	var out []pkgDep
 	section := ""
-	inArray := false
+	inArray, dev := false, false
+	add := func(entries []string) {
+		for _, q := range entries {
+			if d := pep508Dep(q, relFile, resolved, unread, dev); d.Name != "" {
+				out = append(out, d)
+			}
+		}
+	}
 	for _, ln := range lines(rc.read(relFile)) {
 		t := strings.TrimSpace(ln)
+		if inArray {
+			entries, closed := pyArrayLine(t)
+			add(entries)
+			inArray = !closed
+			continue
+		}
 		if strings.HasPrefix(t, "[") {
-			section, inArray = strings.Trim(t, "[]"), false
+			section = strings.Trim(t, "[]")
 			continue
 		}
 		switch section {
-		case "project":
-			if strings.HasPrefix(t, "dependencies") && strings.Contains(t, "[") {
-				inArray = !strings.Contains(t, "]")
-				out = append(out, pep621Entries(t, relFile, resolved, unread)...)
+		case "project", "project.optional-dependencies", "dependency-groups":
+			key, value, ok := strings.Cut(t, "=")
+			key = strings.TrimSpace(key)
+			if !ok || strings.HasPrefix(key, "#") || section == "project" && key != "dependencies" {
 				continue
 			}
-			if inArray {
-				if strings.Contains(t, "]") {
-					inArray = false
-				}
-				out = append(out, pep621Entries(t, relFile, resolved, unread)...)
+			value = strings.TrimSpace(value)
+			if !strings.HasPrefix(value, "[") {
+				continue
 			}
+			dev = section == "dependency-groups"
+			entries, closed := pyArrayLine(value[1:])
+			add(entries)
+			inArray = !closed
 		case "tool.poetry.dependencies", "tool.poetry.dev-dependencies", "tool.poetry.group.dev.dependencies":
 			name, value, ok := strings.Cut(t, "=")
 			if !ok {
@@ -658,52 +677,71 @@ func readPyproject(rc *readCtx, relFile string) []pkgDep {
 	return out
 }
 
-// pep621Entries reads the requirement strings on one line of a dependencies
-// array.
+// pyArrayLine reads one line of a TOML array of requirement strings: the strings
+// on it, and whether the array closes on it.
 //
-// It extracts QUOTED SPANS rather than splitting on commas, because commas
-// appear on both sides of the quotes and splitting is wrong in both directions.
-// A single requirement may contain them —
-// `"pydantic-settings>=2.2.1,!=2.12.*,<3"` is one dependency — and a line may
-// carry a trailing `# comment` after its entry. Worse, an array is routinely
-// interrupted by whole comment lines, and reading those as entries produced
-// facts named `# GHSA-4xgf-cpjx-pc3j: 2.12.0–2.14.1 vulnerable` on cognee:
-// thirty-three of them, every one a package that does not exist.
-func pep621Entries(line, relFile string, resolved map[string]string, unread string) []pkgDep {
-	var out []pkgDep
-	for _, q := range quotedSpans(line) {
-		name, constraint := splitPythonRequirement(q)
-		if name == "" {
-			continue
+// It reads quoted strings rather than splitting on commas, because commas appear on
+// both sides of the quotes: `"pydantic-settings>=2.2.1,!=2.12.*,<3"` is one
+// requirement. A bracket counts only outside quotes: `"fastapi-users[sqlalchemy]"`
+// closes nothing, where reading any `]` as the end of the array dropped every
+// requirement after it. A comment ends the line, so a comment line is no entry (it
+// produced packages named `# GHSA-4xgf-cpjx-pc3j: …` on one repository), and a string
+// inside an inline table (`{include-group = "test"}`) is no requirement.
+func pyArrayLine(line string) (entries []string, closed bool) {
+	braces := 0
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; c {
+		case '#':
+			return entries, false
+		case '{':
+			braces++
+		case '}':
+			braces--
+		case ']':
+			if braces == 0 {
+				return entries, true
+			}
+		case '"', '\'':
+			end := tomlStringEnd(line, i)
+			if end < 0 {
+				return entries, false // half a requirement is not one
+			}
+			if span := strings.TrimSpace(line[i+1 : end]); span != "" && braces == 0 {
+				entries = append(entries, strings.ReplaceAll(span, `\"`, `"`))
+			}
+			i = end
 		}
-		out = append(out, pkgDep{
-			Name: name, Ecosystem: EcosystemPyPI,
-			Constraint: constraint, Resolved: pythonResolved(name, constraint, resolved),
-			Manifest: relFile, LockUnread: unread,
-		})
 	}
-	return out
+	return entries, false
 }
 
-// quotedSpans returns the contents of every complete quoted string on a line.
-// An unterminated quote yields nothing: half a requirement is not one.
-func quotedSpans(line string) []string {
-	var out []string
-	for i := 0; i < len(line); i++ {
-		q := line[i]
-		if q != '\'' && q != '"' {
-			continue
+// tomlStringEnd is the index of the quote closing the string that opens at line[open],
+// or -1. A basic string ("…") escapes with a backslash (`"ibmmq; platform_machine !=
+// \"arm64\""`); a literal one ('…') does not.
+func tomlStringEnd(line string, open int) int {
+	q := line[open]
+	for j := open + 1; j < len(line); j++ {
+		switch line[j] {
+		case '\\':
+			if q == '"' {
+				j++
+			}
+		case q:
+			return j
 		}
-		end := strings.IndexByte(line[i+1:], q)
-		if end < 0 {
-			return out
-		}
-		if span := strings.TrimSpace(line[i+1 : i+1+end]); span != "" {
-			out = append(out, span)
-		}
-		i += end + 1
 	}
-	return out
+	return -1
+}
+
+// pep508Dep is one requirement string as a dependency. Its Name is empty when the
+// string names no package.
+func pep508Dep(spec, relFile string, resolved map[string]string, unread string, dev bool) pkgDep {
+	name, constraint := splitPythonRequirement(spec)
+	return pkgDep{
+		Name: name, Ecosystem: EcosystemPyPI,
+		Constraint: constraint, Resolved: pythonResolved(name, constraint, resolved),
+		Dev: dev, Manifest: relFile, LockUnread: unread,
+	}
 }
 
 // pythonResolved prefers the lockfile and falls back to an `==` pin written in
@@ -785,21 +823,38 @@ func splitPythonRequirement(spec string) (string, string) {
 		spec = spec[:i]
 	}
 	spec = strings.TrimSpace(spec)
-	// A PEP 508 direct reference — `cognee @ file:///path` — names a package and
-	// a place to get it. The place is not a version, and without this the whole
-	// string became the package name.
-	if name, _, ok := strings.Cut(spec, " @ "); ok {
-		return strings.TrimSpace(name), ""
-	}
+	// Extras first: `cognee[postgres,docs] @ file:///path` is the package cognee.
 	if i := strings.Index(spec, "["); i >= 0 {
 		if j := strings.Index(spec, "]"); j > i {
 			spec = spec[:i] + spec[j+1:]
 		}
 	}
-	if i := strings.IndexAny(spec, "=<>!~"); i >= 0 {
-		return strings.TrimSpace(spec[:i]), strings.TrimSpace(spec[i:])
+	// A direct reference, with or without spaces (`pkg @ file:///x`, `pkg@https://…`),
+	// names a package and a place to get it; the place is not a version.
+	if name, _, ok := strings.Cut(spec, "@"); ok {
+		return pep508Name(name), ""
 	}
-	return strings.TrimSpace(spec), ""
+	if i := strings.IndexAny(spec, "=<>!~("); i >= 0 {
+		return pep508Name(spec[:i]), strings.Trim(strings.TrimSpace(spec[i:]), "()")
+	}
+	return pep508Name(spec), ""
+}
+
+// pep508Name is name when it is a valid PEP 508 distribution name, else "": a
+// template line (`{% if … %}`) or the tail of a marker is no package.
+func pep508Name(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && (i == 0 || i == len(name)-1 || c != '-' && c != '_' && c != '.') {
+			return ""
+		}
+	}
+	return name
 }
 
 // splitRubyArgs splits a `gem` line's arguments on commas outside quotes, so a

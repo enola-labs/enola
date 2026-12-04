@@ -33,6 +33,13 @@ func TestWriteJSONLTargetOrigin(t *testing.T) {
 			{Kind: RelCalls, Target: "app/models.User.id"},
 		}},
 		Fact{Kind: KindSymbol, Name: "web.g", File: "web/f.ts", Repo: "r"},
+		// An internal import, and a call into a directory named like an imported
+		// package, are the repository's own paths.
+		dep("svelte -> asset", DepSourceInternal, "svelte/src/lib/assets/cargo.png"),
+		dep("web -> svelte", DepSourceExternal, "svelte"),
+		Fact{Kind: KindSymbol, Name: "svelte/src/lib.h", File: "svelte/src/lib/h.ts", Repo: "r", Relations: []Relation{
+			{Kind: RelCalls, Target: "svelte/src/lib.gone"},
+		}},
 	)
 	var buf bytes.Buffer
 	if err := s.WriteJSONL(&buf); err != nil {
@@ -51,15 +58,18 @@ func TestWriteJSONLTargetOrigin(t *testing.T) {
 		}
 	}
 	for target, want := range map[string]string{
-		"typing":             DepSourceStdlib,
-		"react":              DepSourceExternal,
-		"react.useState":     DepSourceExternal,
-		"lodash/fp.map":      DepSourceExternal,
-		"reactive.thing":     "",
-		"mixed.x":            "",
-		"web.g":              "",
-		"app/models":         "",
-		"app/models.User.id": "",
+		"typing":                          DepSourceStdlib,
+		"react":                           DepSourceExternal,
+		"react.useState":                  DepSourceExternal,
+		"lodash/fp.map":                   DepSourceExternal,
+		"reactive.thing":                  "",
+		"mixed.x":                         "",
+		"web.g":                           "",
+		"app/models":                      "",
+		"app/models.User.id":              "",
+		"svelte":                          DepSourceExternal,
+		"svelte/src/lib/assets/cargo.png": "",
+		"svelte/src/lib.gone":             "",
 	} {
 		if got[target] != want {
 			t.Errorf("target_origin of %s = %q, want %q", target, got[target], want)

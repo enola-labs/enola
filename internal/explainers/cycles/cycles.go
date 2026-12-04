@@ -3,6 +3,7 @@ package cycles
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -81,7 +82,7 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 	// page is no load-order cycle. A type-only import is erased by the compiler
 	// and loads nothing either, and a deferred one (inside a function, or under
 	// TYPE_CHECKING) runs after every module has loaded, or never.
-	graph := common.BuildModuleGraphExcluding(store, facts.CouplingAssociation, facts.CouplingReference,
+	graph, imports := moduleGraph(store, facts.CouplingAssociation, facts.CouplingReference,
 		facts.CouplingSymbolRollup, facts.CouplingAsset, facts.CouplingTypeOnly, common.DeferredImports)
 
 	// Which build unit each module compiles into, where the language models one.
@@ -124,19 +125,21 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 			})
 		}
 
-		cyclePath := describeCycle(scc, graph)
-		description := fmt.Sprintf("%s. This can cause initialization issues, make refactoring harder, and indicates tight coupling.", cyclePath)
-		actions := []string{
-			"Introduce an interface to break the cycle",
-			"Extract shared types to a separate package",
-			"Consider merging tightly coupled modules",
-		}
+		level := cycleLevel(scc, langOf)
+		files := checkFiles(scc, imports)
+		cycle := cycleThrough(scc, graph)
+		cyclePath := describeCycle(scc, cycle, level)
+		behind, edgeMetric := edgeImports(cycle, imports)
+		filesSentence, actions := fileFindings(level, files)
+		description := cyclePath + ". " + filesSentence
 		if large {
+			if !files.measured {
+				filesSentence = "Their imports are loaded, not resolved lazily, so this is a real cycle and not autoload coupling."
+			}
 			description = fmt.Sprintf(
-				"%s. Their imports are loaded, not resolved lazily, so this is a real cycle and not "+
-					"autoload coupling. It is too large to break in one step; the evidence lists %d of the %d modules, "+
+				"%s. %s It is too large to break in one step; the evidence lists %d of the %d %s, "+
 					"and metrics.members in the full output names every one.",
-				describeLargeCycle(scc, graph), len(listed), len(scc),
+				describeLargeCycle(scc, cycle, level), filesSentence, len(listed), len(scc), level,
 			)
 			actions = []string{
 				"Break the cycle printed above first: it is the shortest one through the component",
@@ -159,10 +162,16 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 				"Consider merging directories that cannot be separated anyway",
 			}
 		}
+		description += " " + behind
+		metrics := map[string]any{MetricLevel: level, MetricEdges: edgeMetric}
+		maps.Copy(metrics, membersMetric(scc, large))
+		if files.measured {
+			metrics[MetricFileCycle] = files.cycle != nil
+		}
 
 		insights = append(insights, facts.Insight{
 			// Title prefix is parsed by pkg/explain (Code health section); keep stable.
-			Title: fmt.Sprintf("Cyclic dependency detected (%d modules)", len(scc)),
+			Title: fmt.Sprintf("Cyclic dependency detected (%d %s%s)", len(scc), level, files.titleSuffix()),
 			// Confidence stays 1.0 either way: the cycle is a structural fact, and
 			// what an intra-unit cycle changes is what it MEANS, not whether it is
 			// there. Lowering it would also move the finding under any
@@ -171,7 +180,7 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 			Confidence:  1.0, // Deterministic
 			Evidence:    evidence,
 			Actions:     actions,
-			Metrics:     membersMetric(scc, large),
+			Metrics:     metrics,
 		})
 	}
 
@@ -187,21 +196,20 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 // modules that all reach each other, and it usually holds several cycles, so what
 // is printed is one of them, walked along real edges, and the members beside it
 // when that cycle does not pass through all of them.
-func describeCycle(scc []string, graph map[string][]string) string {
-	cycle := cycleThrough(scc, graph)
+func describeCycle(scc, cycle []string, level string) string {
 	path := strings.Join(cycle, " -> ")
 	if len(cycle) == len(scc)+1 {
-		return "The following modules form a dependency cycle: " + path
+		return fmt.Sprintf("The following %s form a dependency cycle: %s", level, path)
 	}
-	return fmt.Sprintf("The %d modules %s depend on each other through more than one cycle. One of them: %s",
-		len(scc), strings.Join(scc, ", "), path)
+	return fmt.Sprintf("The %d %s %s depend on each other through more than one cycle. One of them: %s",
+		len(scc), level, strings.Join(scc, ", "), path)
 }
 
 // describeLargeCycle states an oversized component without naming every member,
 // which for a 60-module component would bury the one cycle worth reading.
-func describeLargeCycle(scc []string, graph map[string][]string) string {
-	return fmt.Sprintf("%d modules depend on each other through more than one cycle. One of them: %s",
-		len(scc), strings.Join(cycleThrough(scc, graph), " -> "))
+func describeLargeCycle(scc, cycle []string, level string) string {
+	return fmt.Sprintf("%d %s depend on each other through more than one cycle. One of them: %s",
+		len(scc), level, strings.Join(cycle, " -> "))
 }
 
 // cycleThrough returns a shortest cycle through the component's first member, as the

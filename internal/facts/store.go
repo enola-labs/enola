@@ -1184,8 +1184,8 @@ func (s *Store) WriteJSONL(w io.Writer) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	roots := s.externalRoots()
-	order, err := s.jsonlOrderWith(roots)
+	idx := s.wireIndexes()
+	order, err := s.jsonlOrderWith(idx)
 	if err != nil {
 		return err
 	}
@@ -1199,7 +1199,7 @@ func (s *Store) WriteJSONL(w io.Writer) error {
 	for start := 0; start < n; start += window {
 		part := order[start:min(start+window, n)]
 		if err := inChunks(len(part), func(lo, hi int, ws *wireScratch) error {
-			ws.roots = roots
+			ws.idx = idx
 			buf := out[lo/jsonlChunk][:0]
 			for _, i := range part[lo:hi] {
 				b, err := s.wireLine(s.facts[i], ws)
@@ -1225,16 +1225,16 @@ func (s *Store) WriteJSONL(w io.Writer) error {
 // jsonlOrder returns the fact indices in the order facts.jsonl lists the facts (see
 // WriteJSONL). The caller must hold s.mu.
 func (s *Store) jsonlOrder() ([]int32, error) {
-	return s.jsonlOrderWith(s.externalRoots())
+	return s.jsonlOrderWith(s.wireIndexes())
 }
 
-// jsonlOrderWith is jsonlOrder given the store's externalRoots.
-func (s *Store) jsonlOrderWith(roots map[string]map[string]string) ([]int32, error) {
+// jsonlOrderWith is jsonlOrder given the store's wireIndexes.
+func (s *Store) jsonlOrderWith(idx *wireIndex) ([]int32, error) {
 	n := len(s.facts)
 	keys := make([]byte, n*jsonlKeyLen)
 	long := make([]bool, n) // the line runs past its key
 	if err := inChunks(n, func(lo, hi int, ws *wireScratch) error {
-		ws.roots = roots
+		ws.idx = idx
 		for i := lo; i < hi; i++ {
 			// The scalar fields a line opens with are usually the whole key; the
 			// line is marshalled for it only when they are shorter.
@@ -1270,7 +1270,7 @@ func (s *Store) jsonlOrderWith(roots map[string]map[string]string) ([]int32, err
 
 	// Equal keys are equal lines unless a line runs on; those runs are sorted in full.
 	ws := newWireScratch()
-	ws.roots = roots
+	ws.idx = idx
 	for lo := 0; lo < n; {
 		hi, anyLong := lo+1, long[order[lo]]
 		for hi < n && bytes.Equal(key(order[lo]), key(order[hi])) {
@@ -1493,10 +1493,10 @@ const jsonlKeyLen = 96
 // next one overwrites it, and a per-fact allocation would be paid tens of millions of
 // times on the largest graphs.
 type wireScratch struct {
-	// roots is the store's externalRoots, read for each relation's TargetOrigin.
-	// Every line of one write is marshalled with the same map, the sort's as the
-	// file's, so the order the sort settles is the file's.
-	roots map[string]map[string]string
+	// idx is the store's wireIndexes, read for each relation's target_id and
+	// TargetOrigin. Every line of one write is marshalled with the same index, the
+	// sort's as the file's, so the order the sort settles is the file's.
+	idx   *wireIndex
 	rels  []wireRelation
 	ids   []byte
 	props map[string]any
@@ -1572,10 +1572,14 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 		if r.Kind == RelImports {
 			wr.TargetFile = importFile
 		}
-		if tf, ok := s.fileEndpoint(wr.TargetFile, f.Repo); ok {
+		if p := s.declaredPackage(&f, r, ws.idx); p >= 0 {
+			// An external import of a package the repository's manifests declare.
+			tf := s.facts[p]
+			wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
+		} else if tf, ok := s.fileEndpoint(wr.TargetFile, f.Repo); ok {
 			wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
 		} else if t := s.targetFactFor(r.Target, f.Repo); t >= 0 {
-			if tf := s.facts[t]; LandsByName(f, r, tf) {
+			if tf := s.facts[t]; LandsByName(f, r, tf) && !externalImportOfOwnPath(&f, r, tf) {
 				wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
 			}
 		} else if k, ok := s.targetAliases[r.Target]; ok {
@@ -1592,7 +1596,7 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 			wr.TargetID, ws.ids = factIDInto(ws.ids, k.Repo, k.Kind, k.Name, identityFile(k.Repo, k.File, prefixed))
 		}
 		if wr.TargetID == "" {
-			wr.TargetOrigin = s.targetOrigin(&f, r, ws.roots)
+			wr.TargetOrigin = s.targetOrigin(&f, r, ws.idx)
 		}
 		rels = append(rels, wr)
 	}

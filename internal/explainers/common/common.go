@@ -449,6 +449,18 @@ func BuildModuleGraphExcluding(store *facts.Store, excludeKinds ...string) map[s
 // dropped, not the edge: another import between the same two modules still
 // draws it. A nil keep keeps every import.
 func BuildModuleGraphWhere(store *facts.Store, keep func(dep facts.Fact, target string) bool, excludeKinds ...string) map[string][]string {
+	return buildModuleGraph(store, keep, nil, excludeKinds)
+}
+
+// BuildModuleGraphRecording is BuildModuleGraphExcluding that also hands record each
+// import that draws an edge: the edge's two nodes, the dependency fact and the target
+// as written. The graph is the one BuildModuleGraphExcluding builds from the same
+// arguments.
+func BuildModuleGraphRecording(store *facts.Store, record func(from, to string, dep facts.Fact, target string), excludeKinds ...string) map[string][]string {
+	return buildModuleGraph(store, nil, record, excludeKinds)
+}
+
+func buildModuleGraph(store *facts.Store, keep func(dep facts.Fact, target string) bool, record func(from, to string, dep facts.Fact, target string), excludeKinds []string) map[string][]string {
 	graph := make(map[string][]string)
 
 	var excluded map[string]bool
@@ -529,6 +541,9 @@ func BuildModuleGraphWhere(store *facts.Store, keep func(dep facts.Fact, target 
 			}
 			from, to := keys.Key(dep.Repo, sourceModule), keys.Key(dep.Repo, target)
 			graph[from] = append(graph[from], to)
+			if record != nil {
+				record(from, to, dep, rel.Target)
+			}
 		}
 	}
 
