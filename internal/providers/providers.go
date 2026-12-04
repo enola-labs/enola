@@ -183,13 +183,6 @@ var allowedRelationKinds = map[string]bool{
 	facts.RelNames: true,
 }
 
-// RunWith is Run with the engine's cache in hand. Without a cache every
-// provider runs whole-tree exactly as Run does.
-func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecord) {
-	out := RunAll(ctx, in)
-	return out.Facts, out.Records
-}
-
 // Result is one provider run: the facts to merge, the census, and the entry-point
 // marks for symbols the extractors own, which LinkEntryPoints applies.
 type Result struct {
@@ -198,7 +191,9 @@ type Result struct {
 	EntryPoints []facts.Fact
 }
 
-// RunAll is RunWith, with the entry-point marks it does not merge.
+// RunAll runs every provider, with the engine's cache in hand when it lends one;
+// without a cache every provider runs whole-tree. It returns the facts to merge,
+// the census, and the entry-point marks it did not merge.
 func RunAll(ctx context.Context, in Input) Result {
 	taken, ignored := in.Taken, in.Ignored
 	if in.rubydex == nil {

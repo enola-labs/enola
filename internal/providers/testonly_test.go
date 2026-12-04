@@ -20,6 +20,13 @@ import (
 // vendored dependency the extractors never read must not enter the graph
 // through the seam instead. Run never fails the snapshot: every per-provider
 // failure mode is a named skip in the census.
+// RunWith is RunAll without the entry-point marks, for the tests that read only the
+// merged facts and the census.
+func RunWith(ctx context.Context, in Input) ([]facts.Fact, []facts.ProviderRecord) {
+	out := RunAll(ctx, in)
+	return out.Facts, out.Records
+}
+
 func Run(ctx context.Context, providers []Provider, repoPath string, taken func(kind, name string) bool, ignored func(file string) bool) ([]facts.Fact, []facts.ProviderRecord) {
 	return RunWith(ctx, Input{Providers: providers, RepoPath: repoPath, Taken: taken, Ignored: ignored})
 }
