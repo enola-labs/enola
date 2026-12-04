@@ -39,7 +39,9 @@ A relation without `target_id` whose target no fact names carries `target_origin
 when the writer can tell it is not the repository's own, with the value the
 dependency facts' `source` prop uses:
 
-- an `imports` relation of a dependency fact: that fact's `source`;
+- an `imports` relation of a dependency fact: that fact's `source`, unless the
+  import resolved to the package its manifests declare (rule 5 below), when it
+  carries that package's `target_id` instead;
 - any other relation whose target is, or starts with as a whole segment, a name the
   repository imports from outside (`react.useState` under `react`, `lodash/fp.map`
   under `lodash/fp`): that import's `source`. A name two of the repository's imports
@@ -66,6 +68,21 @@ Current writers resolve `target_id` using the source fact's repository:
    declares under its own name for it. The target keeps the consumer's spelling:
    `github.com/acme/auth.AuthService.Login` resolves to the `auth` repository's
    `..AuthService.Login`.
+5. An `imports` relation of a dependency fact whose `source` is `external` resolves,
+   before any of the above, to the package fact (`type: package`) the repository's
+   manifests declare for it, in the ecosystem of the fact's `language`: npm for
+   TypeScript and JavaScript, PyPI for Python, Go, Cargo for Rust, RubyGems for Ruby,
+   pub for Dart. The target is read the way the ecosystem spells an import of the
+   package: `@scope/name` or the first segment for npm, the longest dotted prefix for
+   PyPI (compared under PEP 503, so `google.cloud.storage` is `google-cloud-storage`
+   and `fastapi_users` is `fastapi-users`), the longest `/` prefix for Go, the crate
+   before `::` with `-` and `_` alike for Cargo, the longest `/` prefix read with `-`
+   for RubyGems (`rspec/core` is `rspec-core`), the name after `package:` for pub. An
+   import name that differs from its distribution's (`yaml` for PyYAML) is not
+   guessed. The target keeps the import's spelling. An import with a `source` from
+   outside the repository never resolves by name to a fact of that repository: its
+   `svelte/` directory is not the npm package `svelte`, nor its `datasets` table the
+   PyPI package `datasets`.
 
 Do not choose an arbitrary fact when `target_id` is absent.
 

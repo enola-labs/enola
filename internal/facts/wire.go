@@ -88,16 +88,20 @@ func externalSource(src string) string {
 // an import's is the dependency's own source; any other target's is that of the
 // longest name the repository imports from outside that it starts with, as a whole
 // segment (`react` for `react.useState`, `lodash/fp` for `lodash/fp.map`).
-func (s *Store) targetOrigin(f *Fact, r Relation, roots map[string]map[string]string) string {
-	if _, _, named := s.namedIdxs(r.Target); named {
-		return "" // a fact carries the name; which one is not decided here
-	}
+func (s *Store) targetOrigin(f *Fact, r Relation, idx *wireIndex) string {
 	if f.Kind == KindDependency && r.Kind == RelImports {
+		// An import's origin is its own source, whatever else shares the name.
 		if src := externalSource(f.PropString(PropSource)); src != "" {
 			return src
 		}
 	}
-	own := roots[f.Repo]
+	if _, _, named := s.namedIdxs(r.Target); named {
+		return "" // a fact carries the name; which one is not decided here
+	}
+	var own map[string]string
+	if idx != nil {
+		own = idx.roots[f.Repo]
+	}
 	if len(own) == 0 {
 		return ""
 	}

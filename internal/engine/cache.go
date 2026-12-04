@@ -4467,7 +4467,10 @@ import (
 // dependencies array; [project.optional-dependencies] and [dependency-groups] are read;
 // extras are stripped from a direct reference's name; escaped quotes in markers, `name@url`
 // and `name (==1.0)` are read; a line that is no PEP 508 name is no package.
-const cacheVersion = "v818"
+// v819: facts.jsonl: an external import of a package the repository's manifests declare
+// carries that package fact's target_id; an external import does not take the id of a
+// same-named fact of its own repository. A writer change.
+const cacheVersion = "v819"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
