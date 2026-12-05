@@ -806,6 +806,11 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	w.relateAnnotations(modifiers, owner)
 	w.relateAnnotations(node.ChildByFieldName("parameters"), owner)
 	w.relateParamTypes(node.ChildByFieldName("parameters"), owner)
+	// A supertype's type arguments (`extends Base<Dto>`) are uses, resolved with the
+	// type's own type parameters in scope but not its members.
+	for _, st := range w.supertypeNodes(node) {
+		w.relateTypeArguments(st, owner)
+	}
 
 	// Enter the type scope.
 	body := classBody(node)

@@ -198,3 +198,40 @@ public class Api {
 		t.Errorf("generic names %s.T: a method type parameter bound to a repository type", rest)
 	}
 }
+
+// TestJavaSupertypeTypeArgumentsNameTheType: a type argument of a superclass or an
+// implemented or extended interface is a use of the type by the declaring type. The
+// declaring type's own type parameter names nothing.
+func TestJavaSupertypeTypeArgumentsNameTheType(t *testing.T) {
+	files := map[string]string{
+		"rest/src/main/java/com/example/rest/Dto.java":    "package com.example.rest;\npublic class Dto {}\n",
+		"rest/src/main/java/com/example/rest/Key.java":    "package com.example.rest;\npublic class Key {}\n",
+		"rest/src/main/java/com/example/rest/Nested.java": "package com.example.rest;\npublic class Nested {}\n",
+		"rest/src/main/java/com/example/rest/Event.java":  "package com.example.rest;\npublic class Event {}\n",
+		"rest/src/main/java/com/example/rest/Base.java":   "package com.example.rest;\npublic abstract class Base<T> {}\n",
+		"rest/src/main/java/com/example/rest/Repo.java":   "package com.example.rest;\npublic interface Repo<T, ID> {}\n",
+		"svc/src/main/java/com/example/svc/DtoRepo.java": `package com.example.svc;
+import com.example.rest.*;
+import java.util.List;
+public abstract class DtoRepo<T> extends Base<List<Dto>> implements Repo<Key, T> {}
+`,
+		"svc/src/main/java/com/example/svc/Listener.java": `package com.example.svc;
+import com.example.rest.*;
+public interface Listener extends Repo<Event, ? extends Nested> {}
+`,
+	}
+	ff := extractAll(t, files)
+	const svc = "svc/src/main/java/com/example/svc"
+	assertNames(t, ff, []struct{ owner, target, how string }{
+		{svc + ".DtoRepo", restDir + ".Dto", "a nested type argument of the superclass"},
+		{svc + ".DtoRepo", restDir + ".Key", "a type argument of an implemented interface"},
+		{svc + ".Listener", restDir + ".Event", "a type argument of an extended interface"},
+		{svc + ".Listener", restDir + ".Nested", "a wildcard bound in a supertype"},
+	})
+	f, _ := findFactKind(ff, facts.KindSymbol, svc+".DtoRepo")
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelNames && !strings.HasPrefix(r.Target, restDir+".") {
+			t.Errorf("DtoRepo names %s: only repository types are uses", r.Target)
+		}
+	}
+}

@@ -405,6 +405,7 @@ var versionCoverage = map[int][]string{
 	833: {"TestJMH_BenchmarksAreEntryPoints"},
 	834: {"TestTSConfigPathsAtAnyDepth", "TestWebpackAliases", "TestWebpackDefaultConfigAndUnconditionalAssign"},
 	835: {"TestMethodReferences_BlockArgumentOperandIsWalked"},
+	836: {"TestJavaSupertypeTypeArgumentsNameTheType"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},
