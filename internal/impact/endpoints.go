@@ -124,10 +124,27 @@ func reachers(graph *facts.Graph, seeds []string, base int, into map[string]int)
 
 // InterfaceDispatch maps each implementing method outside test and mock code to the
 // interface methods it implements, including a method an implementer promotes from
-// a type it embeds: the hops a call through an interface can take.
+// a type it embeds: the hops a call through an interface can take. Both sides are
+// graph keys: an interface method declared in several repositories is its own
+// repository's node, and so is the implementing method of that repository.
 func InterfaceDispatch(store *facts.Store, graph *facts.Graph) map[string][]string {
 	impls, _ := interfaceMethods(store, graph)
 	return impls
+}
+
+// byName is impls keyed and listed by bare name, for the endpoint walk, whose reach
+// names one repository's node of a shared name by the name alone.
+func byName(impls map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(impls))
+	for _, k := range slices.Sorted(maps.Keys(impls)) {
+		_, impl := facts.SplitScoped(k)
+		for _, v := range impls[k] {
+			if _, im := facts.SplitScoped(v); !slices.Contains(out[impl], im) {
+				out[impl] = append(out[impl], im)
+			}
+		}
+	}
+	return out
 }
 
 // interfaceMethods maps an implementing method ("pkg.T.M") to the interface methods
@@ -136,7 +153,10 @@ func InterfaceDispatch(store *facts.Store, graph *facts.Graph) map[string][]stri
 // promotes from a type it embeds (methodOf). Implementations in test code are left
 // out: a test double is not what the served code calls.
 //
-// sole reports whether an interface method can call one implementation only. The
+// An interface method declared in several repositories is reached by its scoped key
+// (facts.ScopedName), and implemented by the types of that repository.
+//
+// sole, asked by bare interface method name, reports whether an interface method can call one implementation only. The
 // recorded implementers cannot say so: the Go extractor records a type it infers by
 // method set only where that is unambiguous, and none beside a stated one. So every
 // type outside test and mock code whose methods cover the interface's method names
@@ -159,7 +179,7 @@ func interfaceMethods(store *facts.Store, graph *facts.Graph) (impls map[string]
 		}
 	}
 	impls = map[string][]string{}
-	ifaceOf := map[string]string{} // interface method -> its interface
+	ifaceOf := map[string]string{} // interface method, by name -> its interface
 	// In interface order: a method implementing several interfaces lists theirs in the
 	// order they are met, and a walk crosses them in the order listed.
 	for _, iface := range slices.Sorted(maps.Keys(implementers)) {
@@ -167,17 +187,17 @@ func interfaceMethods(store *facts.Store, graph *facts.Graph) (impls map[string]
 		slices.Sort(types)
 		types = slices.Compact(types)
 		for _, e := range graph.ForwardEdges(iface) {
-			if e.RelKind != facts.RelHasMethod || !strings.HasPrefix(e.Target, iface+".") {
+			repo, m := facts.SplitScoped(e.Target)
+			if e.RelKind != facts.RelHasMethod || !strings.HasPrefix(m, iface+".") {
 				continue
 			}
-			m := e.Target
 			method := m[len(iface)+1:]
 			for _, t := range types {
-				impl := methodOf(store, graph, t, method)
-				if impl == "" || slices.Contains(impls[impl], m) {
+				impl := methodOf(store, graph, t, method, repo)
+				if impl == "" || slices.Contains(impls[impl], e.Target) {
 					continue
 				}
-				impls[impl] = append(impls[impl], m)
+				impls[impl] = append(impls[impl], e.Target)
 				ifaceOf[m] = iface
 			}
 		}
@@ -199,10 +219,11 @@ func interfaceMethods(store *facts.Store, graph *facts.Graph) (impls map[string]
 		}
 		var cover map[string]bool
 		for _, e := range graph.ForwardEdges(iface) {
-			if e.RelKind != facts.RelHasMethod || !strings.HasPrefix(e.Target, iface+".") {
+			_, m := facts.SplitScoped(e.Target)
+			if e.RelKind != facts.RelHasMethod || !strings.HasPrefix(m, iface+".") {
 				continue
 			}
-			types := owners[e.Target[len(iface)+1:]]
+			types := owners[m[len(iface)+1:]]
 			if cover == nil {
 				cover = maps.Clone(types)
 				continue
@@ -224,14 +245,36 @@ const maxEmbedDepth = 4
 // through what it embeds, such as a struct composing one handler per endpoint, has no
 // method of its own by that name. Two at the same depth are an ambiguous selector Go
 // rejects, and "" is returned, as it is when there is none.
-func methodOf(store *facts.Store, graph *facts.Graph, t, name string) string {
-	frontier := []string{t}
-	seen := map[string]bool{t: true}
+//
+// repo, when not "", is the repository of the interface method's node, a name
+// several repositories declare. Each of them has its own interface, so only a t
+// declared there implements it: t is walked from its node in repo, and the method
+// is repo's, named by its graph key. Otherwise an embedded type declared in several
+// repositories is reached by its scoped key, and its method is looked up by the name
+// the key scopes.
+func methodOf(store *facts.Store, graph *facts.Graph, t, name, repo string) string {
+	start := t
+	if repo != "" {
+		if start = keyIn(store, graph, t, repo, false); start == "" {
+			return ""
+		}
+	}
+	frontier := []string{start}
+	seen := map[string]bool{start: true}
 	for depth := 0; depth <= maxEmbedDepth && len(frontier) > 0; depth++ {
 		var found, next []string
 		for _, typ := range frontier {
-			if m := typ + "." + name; servedCode(store.LookupByExactName(m)) {
-				found = append(found, m)
+			_, bare := facts.SplitScoped(typ)
+			m := bare + "." + name
+			if repo != "" {
+				m = keyIn(store, graph, m, repo, true)
+			} else if !servedCode(store.LookupByExactName(m)) {
+				m = ""
+			}
+			if m != "" {
+				if !slices.Contains(found, m) {
+					found = append(found, m)
+				}
 				continue
 			}
 			for _, e := range graph.ForwardEdges(typ) {
@@ -248,6 +291,17 @@ func methodOf(store *facts.Store, graph *facts.Graph, t, name string) string {
 			return found[0]
 		default:
 			return ""
+		}
+	}
+	return ""
+}
+
+// keyIn is the graph key of name's declaration in repo, outside test and mock code
+// when served is set, or "" when repo declares none.
+func keyIn(store *facts.Store, graph *facts.Graph, name, repo string, served bool) string {
+	for _, f := range store.LookupByExactName(name) {
+		if f.Kind == facts.KindSymbol && f.Repo == repo && (!served || servedCode([]facts.Fact{f})) {
+			return graph.KeyOf(&f)
 		}
 	}
 	return ""
@@ -360,7 +414,7 @@ func stringList(v any) []string {
 
 func endpointsOf(store *facts.Store, graph *facts.Graph, seeds []string, packages map[string]int) (out []Endpoint, truncated bool) {
 	impls, sole := interfaceMethods(store, graph)
-	return endpointsReaching(store, graph, seeds, packages, impls, sole)
+	return endpointsReaching(store, graph, seeds, packages, byName(impls), sole)
 }
 
 // EndpointFinder returns the served endpoints whose handlers reach any of seeds, by
@@ -371,6 +425,7 @@ type EndpointFinder func(seeds []string) []Endpoint
 // behind each interface are worked out once, for every question it is asked.
 func NewEndpointFinder(store *facts.Store, graph *facts.Graph) EndpointFinder {
 	impls, sole := interfaceMethods(store, graph)
+	impls = byName(impls)
 	return func(seeds []string) []Endpoint {
 		out, _ := endpointsReaching(store, graph, seeds, nil, impls, sole)
 		return out
