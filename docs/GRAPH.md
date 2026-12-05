@@ -100,7 +100,7 @@ The linker then connects them from evidence the extractors already found:
 - **Imports:** a shared library one repository imports from another.
 - **Shared code:** two repositories declaring the same distinctive types are recorded as coupled, without a direction and without an edge.
 
-A module or symbol name declared in several repositories is a node per repository, named `repo:<label> <name>`. The tools that take a name (`explore`, `query_facts`, `show_symbol`, `locate`, `traverse`, `find_path`, `impact_analysis`) read that form as the name in that repository.
+A module or symbol name declared in several repositories is a node per repository, named `repo:<label> <name>`. The tools that take a name (`explore`, `query_facts`, `show_symbol`, `locate`, `traverse`, `find_path`, `impact_analysis`) read that form as the name in that repository. `explore` on a bare module name several repositories declare lists those modules in that form instead of answering for one of them.
 
 Each link becomes a `dependency` fact whose `via` property says how it was established. A call enola detected but could not match is **counted as unresolved**, never guessed at, and `enola coverage` reports those counts per service. Because links are ordinary edges, every traversal and impact question reaches across repositories with no extra step.
 

@@ -112,39 +112,38 @@ func inRepo(fs []facts.Fact, repo string) []facts.Fact {
 }
 
 // lookupModule finds the module facts focus names: one per language that filed a
-// module under that directory (a Go package beside its cgo C sources is two), all
-// from one repo, in a fixed order. A focus that starts with a repo label, the form
-// every file path in a multi-repo store takes, names that repo's module without the
-// label; module names never carry it. Without this the path fell through to the file
-// match, where the only fact filed under a directory is its own module, and explore
-// answered "Total facts: 1".
+// module under that directory (a Go package beside its cgo C sources is two), in a
+// fixed order. A focus that starts with a repo label, the form every file path in a
+// multi-repo store takes, names that repo's module without the label; module names
+// never carry it. Without this the path fell through to the file match, where the
+// only fact filed under a directory is its own module, and explore answered "Total
+// facts: 1".
 //
 // Returning only the first match made the answer depend on store order, which differs
 // between a fresh generate and a restore from disk: the same directory read as C after
-// one and as Go after the other.
+// one and as Go after the other. For the same reason every repository's module is
+// returned when several declare the name: keeping the first one's answered for
+// whichever repository loaded first, and said nothing of the others.
 //
 // focus may be the graph's own name for one repository's node of a shared name,
 // repo:<label> <name> (facts.ScopedName): the name, looked up in that repository.
 func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
 	scope, focus := facts.SplitScoped(focus)
-	// find returns the module facts named name, from repo when repo is set, else from
-	// the repo of the first match, sorted so the order is the same however they loaded.
+	byRepoLangFile := func(a, b facts.Fact) int {
+		la, _ := a.PropAny("language").(string)
+		lb, _ := b.PropAny("language").(string)
+		return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(la, lb), cmp.Compare(a.File, b.File))
+	}
+	// find returns the module facts named name, from repo when repo is set, sorted so
+	// the order is the same however they loaded.
 	find := func(name, repo string) []facts.Fact {
 		var out []facts.Fact
 		for _, f := range store.LookupByExactName(name) {
-			if f.Kind != facts.KindModule || (repo != "" && f.Repo != repo) {
-				continue
+			if f.Kind == facts.KindModule && (repo == "" || f.Repo == repo) {
+				out = append(out, f)
 			}
-			if repo == "" {
-				repo = f.Repo
-			}
-			out = append(out, f)
 		}
-		slices.SortStableFunc(out, func(a, b facts.Fact) int {
-			la, _ := a.PropAny("language").(string)
-			lb, _ := b.PropAny("language").(string)
-			return cmp.Or(cmp.Compare(la, lb), cmp.Compare(a.File, b.File))
-		})
+		slices.SortStableFunc(out, byRepoLangFile)
 		return out
 	}
 	if mods := find(focus, scope); len(mods) > 0 {
@@ -152,24 +151,17 @@ func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
 	}
 	// A Go package is named by its import path and filed under its directory, which is
 	// how a reader writes it: the repo-prefixed path a multi-repo store's files carry,
-	// or the bare directory. The first matching repository answers, as find does.
+	// or the bare directory, which several repositories may hold.
 	var byDir []facts.Fact
 	for _, f := range store.ByKind(facts.KindModule) {
 		if !facts.IsGoPackage(f) || f.File == "" || f.File == f.Name || (f.File != focus && f.IdentityFile() != focus) ||
 			(scope != "" && f.Repo != scope) {
 			continue
 		}
-		if len(byDir) > 0 && f.Repo != byDir[0].Repo {
-			continue
-		}
 		byDir = append(byDir, f)
 	}
 	if len(byDir) > 0 {
-		slices.SortStableFunc(byDir, func(a, b facts.Fact) int {
-			la, _ := a.PropAny("language").(string)
-			lb, _ := b.PropAny("language").(string)
-			return cmp.Or(cmp.Compare(la, lb), cmp.Compare(a.File, b.File))
-		})
+		slices.SortStableFunc(byDir, byRepoLangFile)
 		return byDir
 	}
 	if scope != "" {
@@ -183,6 +175,47 @@ func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
 		}
 	}
 	return nil
+}
+
+// writeModuleCandidates writes, for a module name several repositories declare, each
+// repository's module in the form that explores it, and reports whether it did. The
+// modules are unrelated (each repository's lib), so one answer for all of them would
+// mix their symbols and dependents, and an answer for one would hide the others.
+func writeModuleCandidates(focus string, mods []facts.Fact, sb *strings.Builder) bool {
+	var repos []string
+	names := map[string][]string{}
+	for _, m := range mods {
+		if !slices.Contains(repos, m.Repo) {
+			repos = append(repos, m.Repo)
+		}
+		if !slices.Contains(names[m.Repo], m.Name) {
+			names[m.Repo] = append(names[m.Repo], m.Name)
+		}
+	}
+	if len(repos) < 2 {
+		return false
+	}
+	shared := map[string]int{}
+	for _, r := range repos {
+		for _, n := range names[r] {
+			shared[n]++
+		}
+	}
+	fmt.Fprintf(sb, "# Module: %s\n\n", focus)
+	fmt.Fprintf(sb, "`%s` names a module in %d repositories, which are different modules. Explore one of them:\n\n", focus, len(repos))
+	listed := map[string]bool{}
+	for _, m := range mods {
+		key := m.Name
+		if shared[m.Name] > 1 {
+			key = facts.ScopedName(m.Repo, m.Name)
+		}
+		if line := fmt.Sprintf("- %s (%s)\n", key, m.File); !listed[line] {
+			listed[line] = true
+			sb.WriteString(line)
+		}
+	}
+	sb.WriteString("\n")
+	return true
 }
 
 // moduleProps returns the distinct string values of prop across mods, sorted.
@@ -201,6 +234,9 @@ func (s *Server) exploreModule(store *facts.Store, focus string, depth int, mode
 	mods := s.lookupModule(store, focus)
 	if len(mods) == 0 {
 		return false
+	}
+	if writeModuleCandidates(focus, mods, sb) {
+		return true
 	}
 	mod := &mods[0]
 	// The packwerk section reads one module's props; it is the Ruby one if any is.
