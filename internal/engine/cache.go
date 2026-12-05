@@ -4498,7 +4498,10 @@ import (
 // v833: Java, Kotlin: JMH @Benchmark/@Setup/@TearDown methods are the harness's to
 // call, and the class holding them a scanned plugin.
 // v834: TypeScript: tsconfig paths are read at any directory depth, not only the top
-// two levels, so a package config three directories down declares its aliases.
+// two levels, so a package config three directories down declares its aliases. A
+// webpack config's resolve.alias is read too (the default config and any a package
+// script passes with --config), resolved_via webpack-alias; a name the builds map
+// differently (an alias reassigned under a condition) resolves to none of them.
 const cacheVersion = "v834"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
