@@ -1,6 +1,7 @@
 package dartextractor
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -56,9 +57,11 @@ class Alias = Base<Applied> with Tagged<int>;
 			t.Errorf("DtoRepo must implement %s: %v", want, repo.Relations)
 		}
 	}
-	for _, rel := range repo.Relations {
-		if rel.Kind == relDartTypeRef {
-			t.Errorf("unresolved type reference left on DtoRepo: %v", rel)
+	for _, name := range []string{"lib.DtoRepo", "lib.Listener", "lib.Alias"} {
+		for _, rel := range findFact(all, facts.KindSymbol, name).Relations {
+			if rel.Kind == relDartSupertypeArg || rel.Kind == facts.RelNames && !strings.HasPrefix(rel.Target, "lib.") {
+				t.Errorf("%s: only the repository's types are uses, got %v", name, rel)
+			}
 		}
 	}
 }

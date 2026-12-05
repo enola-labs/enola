@@ -227,6 +227,10 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 			case relDartTypeRef:
 				// Bound names become uses; the rest stay this kind and are dropped below.
 				typesOf(rel, facts.RelNames, nil)
+			case relDartSupertypeArg:
+				// Names bound to the repository's types become uses; the rest stay this
+				// kind and are dropped below.
+				typesOf(rel, facts.RelNames, inRepo)
 			case facts.RelCalls:
 				before := rel.Target
 				rel.Target = resolved[j]
@@ -372,7 +376,7 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 		seen := map[facts.Relation]bool{}
 		relations := f.Relations[:0]
 		for _, rel := range f.Relations {
-			if rel.Kind == relDartTypeRef || rel.Kind == relDartCtorRef || rel.Kind == relDartPrefixedCtor {
+			if rel.Kind == relDartTypeRef || rel.Kind == relDartSupertypeArg || rel.Kind == relDartCtorRef || rel.Kind == relDartPrefixedCtor {
 				continue
 			}
 			if rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates {

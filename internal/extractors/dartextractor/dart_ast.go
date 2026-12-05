@@ -490,8 +490,8 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 		}
 	}
 
-	// A supertype's type arguments (`extends Base<Dto>`) are uses, bound once the
-	// library's types are indexed, as an annotation's are. A widget state's
+	// A supertype's type arguments (`extends Base<Dto>`) are uses of the repository's
+	// types, bound once the library's types are indexed. A widget state's
 	// `extends State<W>` names the widget that builds it, not one it uses: counted,
 	// it would keep an unused widget and its state alive through each other.
 	var mixinDecl *sitter.Node
@@ -501,7 +501,7 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 	typeParams, _ := props["type_parameters"].([]string)
 	ownerArgs := props["flutter_role"] != "widget_state"
 	for _, name := range supertypeTypeArgumentNames(clauses, mixinDecl, typeParams, ownerArgs, w.src) {
-		rels = append(rels, facts.Relation{Kind: relDartTypeRef, Target: name})
+		rels = append(rels, facts.Relation{Kind: relDartSupertypeArg, Target: name})
 	}
 
 	// The class's own metadata names what it registers (`@DriftDatabase(tables:

@@ -15,6 +15,12 @@ import (
 // a call: a use that keeps the type out of the dead-code report and out of coupling.
 const relDartTypeRef = "dart_type_ref"
 
+// relDartSupertypeArg carries a type name a supertype's type arguments spell
+// (`extends Base<Dto>`), from the walk to resolveCallTargets. One that binds to a
+// type the repository declares becomes a RelNames edge, as Java and Kotlin record
+// it; an SDK or package type (`int`, `List`) and an unbound name are dropped.
+const relDartSupertypeArg = "dart_supertype_arg"
+
 // relDartCtorRef carries a `Foo.named(...)` spelled outside a function body, from the
 // walk to resolveCallTargets. The walker cannot tell a named constructor from a static
 // method or a getter-returned callable, so the relation keeps the spelling until the
