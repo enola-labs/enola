@@ -248,8 +248,15 @@ func ValidatePatchScope(files []PatchFile, outputDir string) error {
 }
 
 func applyPatch(root string, files []PatchFile) error {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
 	for _, f := range files {
 		target := filepath.Join(root, filepath.FromSlash(f.Path))
+		if err := insideCopy(realRoot, target, f.Path); err != nil {
+			return err
+		}
 		switch f.Op {
 		case OpCreate:
 			if err := applyCreate(target, f); err != nil {
@@ -264,6 +271,35 @@ func applyPatch(root string, files []PatchFile) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// insideCopy refuses a patch path that reaches out of the scratch copy through a
+// symbolic link. copyTree recreates the repository's links as they are, so a link to an
+// absolute path, or one climbing out of the repository, would have the patch read and
+// write the file it points at: outside the copy, and possibly in the working tree. The
+// path is checked at its deepest part that exists, which for a created file is the
+// directory it would be written into. A link that stays inside the copy is allowed.
+func insideCopy(realRoot, target, name string) error {
+	p := target
+	for {
+		if _, err := os.Lstat(p); err == nil {
+			break
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			break
+		}
+		p = parent
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return fmt.Errorf("the patch targets %s, which cannot be resolved inside the scratch copy: %v", name, err)
+	}
+	rel, err := filepath.Rel(realRoot, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("the patch targets %s, which a symbolic link resolves outside the scratch copy; a patch is applied only to files inside the repository", name)
 	}
 	return nil
 }

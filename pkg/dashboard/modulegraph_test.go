@@ -219,3 +219,68 @@ func TestBuildModuleGraphCapsOverviewEdges(t *testing.T) {
 		t.Fatalf("overview edges = %d, omitted = %d", len(view.Edges), view.OmittedEdges)
 	}
 }
+
+// A module name two repositories both declare is two modules, as the fact graph keys
+// them: each keeps its own repository, its own importers and its own dependencies.
+// Keyed by the bare name they folded into one node that carried the first repo's
+// file, the union of both repos' dependencies, and no importers, because every edge
+// into a shared name targets one repository's scoped node.
+func TestBuildModuleGraphKeepsAModuleSharedAcrossReposApart(t *testing.T) {
+	mod := func(repo, name string) facts.Fact {
+		return facts.Fact{Kind: facts.KindModule, Name: name, File: repo + "/" + name, Repo: repo, RepoPrefixed: true}
+	}
+	dep := func(repo, from, to string) facts.Fact {
+		return facts.Fact{Kind: facts.KindDependency, Name: from + " -> " + to, File: repo + "/" + from + "/a.ts", Repo: repo, RepoPrefixed: true,
+			Relations: []facts.Relation{{Kind: facts.RelImports, Target: to}}}
+	}
+	st := facts.NewStore()
+	st.Add(
+		mod("sdk", "lib"), mod("sdk", "hooks"), mod("sdk", "booker"),
+		mod("app", "lib"), mod("app", "pages"), mod("app", "components"),
+		dep("sdk", "hooks", "lib"), dep("sdk", "booker", "lib"),
+		dep("app", "pages", "lib"), dep("app", "lib", "components"),
+	)
+	st.BuildGraph()
+
+	view := buildModuleGraphFocused(st, "")
+	if view == nil {
+		t.Fatal("view = nil, want a module graph")
+	}
+	nodes := map[string]moduleNode{}
+	for _, n := range view.Nodes {
+		nodes[n.Name] = n
+	}
+	for _, tc := range []struct {
+		key, repo, file string
+		in, out         int
+	}{
+		{facts.ScopedName("sdk", "lib"), "sdk", "sdk/lib", 2, 0},
+		{facts.ScopedName("app", "lib"), "app", "app/lib", 1, 1},
+	} {
+		n, ok := nodes[tc.key]
+		if !ok {
+			t.Errorf("no node %q; nodes = %v", tc.key, view.Nodes)
+			continue
+		}
+		if n.Repo != tc.repo || n.File != tc.file || n.FanIn != tc.in || n.FanOut != tc.out {
+			t.Errorf("%s = repo %q file %q in %d out %d, want repo %q file %q in %d out %d",
+				tc.key, n.Repo, n.File, n.FanIn, n.FanOut, tc.repo, tc.file, tc.in, tc.out)
+		}
+	}
+	if _, ok := nodes["lib"]; ok {
+		t.Error("the bare name lib is a node: two repositories' modules merged into one")
+	}
+	if len(view.Edges) != 4 {
+		t.Errorf("edges = %d, want 4 (hooks, booker and pages into their own lib, app lib into components)", len(view.Edges))
+	}
+
+	focused := buildModuleGraphFocused(st, facts.ScopedName("app", "lib"))
+	if focused == nil || !focused.Focused || len(focused.Nodes) != 3 {
+		t.Fatalf("focus on app's lib = %+v, want it with its importer and its dependency", focused)
+	}
+	for _, n := range focused.Nodes {
+		if n.Repo != "app" {
+			t.Errorf("focus on app's lib shows %s from repo %q", n.Name, n.Repo)
+		}
+	}
+}

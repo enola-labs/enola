@@ -101,6 +101,9 @@ func (s *Server) registerHistoryTools() {
 // snapshots of all its members together, which no member's history holds.
 func (s *Server) readHistory(repoPath string) (entries []history.Entry, root, note string, err error) {
 	historyDir := s.cfg.History.Dir
+	// fromRepo is set when historyDir came from a cluster config inside the repository
+	// path rather than from the server's own config.
+	fromRepo := false
 	var members []string
 	source := ""
 	if repoPath == "" && s.eng != nil {
@@ -126,7 +129,7 @@ func (s *Server) readHistory(repoPath string) (entries []history.Entry, root, no
 			return nil, "", "", err
 		}
 		if dir != "" {
-			historyDir = dir
+			historyDir, fromRepo = dir, true
 		}
 	}
 
@@ -151,6 +154,16 @@ func (s *Server) readHistory(repoPath string) (entries []history.Entry, root, no
 	}
 	if err != nil {
 		return nil, "", "", fmt.Errorf("cannot locate the history: %w", err)
+	}
+	if s.roots != nil && fromRepo {
+		// Like the members, the history.dir a cluster config names can lie outside the
+		// roots. One that does not exist holds nothing to read and is left to the
+		// nothing-recorded answer below.
+		if _, statErr := os.Lstat(root); statErr == nil {
+			if err := s.roots.Confine(root); err != nil {
+				return nil, "", "", fmt.Errorf("the history.dir of %s: %w", source, err)
+			}
+		}
 	}
 	entries, err = history.ReadRecorded(root)
 	if err != nil {

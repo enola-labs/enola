@@ -255,3 +255,46 @@ func TestCopyTreeSkips(t *testing.T) {
 		}
 	}
 }
+
+// The scratch copy keeps the repository's symlinks, so a patch path can name a link
+// that points out of the copy. The patch must never be applied through it: the file
+// the link points at is outside the scratch copy, and may be the working tree itself.
+// A link that stays inside the copy is applied as before.
+func TestApplyPatch_RefusesWritesThroughSymlinksOutOfTheCopy(t *testing.T) {
+	outside := t.TempDir()
+	canary := filepath.Join(outside, "canary.txt")
+	writeFile(t, canary, "hello outside\n")
+
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "real.go"), "package a\n")
+	for link, to := range map[string]string{"ext.go": canary, "data": outside, "inner.go": "real.go"} {
+		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, diff := range map[string]string{
+		"modify through a linked file": "--- a/ext.go\n+++ b/ext.go\n@@ -1 +1 @@\n-hello outside\n+escaped\n",
+		"create through a linked dir":  "--- /dev/null\n+++ b/data/created.txt\n@@ -0,0 +1 @@\n+escaped\n",
+		"delete through a linked dir":  "--- a/data/canary.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-hello outside\n",
+	} {
+		err := applyPatch(root, mustParse(t, diff))
+		if err == nil || !strings.Contains(err.Error(), "outside the scratch copy") {
+			t.Errorf("%s: want a refusal naming the scratch copy, got %v", name, err)
+		}
+	}
+	if got := readFile(t, canary); got != "hello outside\n" {
+		t.Errorf("the file outside the copy was written: %q", got)
+	}
+	if _, err := os.Lstat(filepath.Join(outside, "created.txt")); err == nil {
+		t.Error("a file was created outside the copy")
+	}
+
+	inner := "--- a/inner.go\n+++ b/inner.go\n@@ -1 +1 @@\n-package a\n+package b\n"
+	if err := applyPatch(root, mustParse(t, inner)); err != nil {
+		t.Fatalf("a link inside the copy: %v", err)
+	}
+	if got := readFile(t, filepath.Join(root, "real.go")); got != "package b\n" {
+		t.Errorf("a link inside the copy was not followed: %q", got)
+	}
+}

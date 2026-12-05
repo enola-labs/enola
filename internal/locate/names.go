@@ -39,8 +39,10 @@ type NamedSymbol struct {
 // `Graph.nodeFor`, `internal/facts.Graph.nodeFor`. A symbol answers to a name when its
 // qualified name is the name or ends in it at a `.` or `/` boundary, case included, so
 // `nodeFor` finds `Graph.nodeFor` but not `Graph.nodeForID` or `NodeFor`. Qualifying the
-// name narrows it; a trailing `()` is ignored. One call resolves every name, which a substring search over the
-// facts cannot do.
+// name narrows it; a trailing `()` is ignored. A name scoped `repo:<label> <name>`, the
+// graph's name for one repository's node of a name several declare (facts.ScopedName),
+// answers with that repository's symbols only. One call resolves every name, which a
+// substring search over the facts cannot do.
 func (ix *Index) Names(names []string) []NameResult {
 	byLast := map[string][]Symbol{}
 	for _, f := range ix.files {
@@ -51,9 +53,10 @@ func (ix *Index) Names(names []string) []NameResult {
 	out := make([]NameResult, 0, len(names))
 	for _, name := range names {
 		r := NameResult{Name: name, Match: NameNone}
+		scope, name := facts.SplitScoped(strings.TrimSpace(name))
 		name = strings.TrimSuffix(strings.TrimSpace(name), "()")
 		for _, s := range byLast[lastSegment(name)] {
-			if namesSymbol(s.Name, name) {
+			if (scope == "" || s.Repo == scope) && namesSymbol(s.Name, name) {
 				r.Symbols = append(r.Symbols, ix.named(s))
 			}
 		}

@@ -2065,7 +2065,9 @@ Three input forms:
   would-be witness, and its `because:`), **resolved** (violations the
   patch would clear), and **unchanged**. A patch that does not apply,
   or that touches files outside the snapshot's scope, is a named
-  error, never a guess.
+  error, never a guess. The scratch copy keeps the repository's
+  symbolic links, so a patch path that a link resolves outside the
+  copy is refused before anything is read or written through it.
 
 `--json` emits the report as a stable machine-readable document —
 targets with their governing rules and blast radius, the snapshot's

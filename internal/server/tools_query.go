@@ -322,6 +322,43 @@ func (q *querySummary) render(total int) string {
 	return sb.String()
 }
 
+// unscopeQueryNames rewrites a name or names written in the graph's scoped form,
+// repo:<label> <name> (facts.ScopedName), as the bare name and a repo filter, which is
+// what the form means. One query has one repo filter, so names scoped to different
+// repositories, or mixed with names that are not scoped, are refused with a message.
+func unscopeQueryNames(args *queryFactsArgs) string {
+	repos := map[string]bool{}
+	bare := false
+	if scope, name := facts.SplitScoped(args.Name); scope != "" {
+		repos[scope] = true
+		args.Name = name
+	}
+	for i, n := range args.Names {
+		scope, name := facts.SplitScoped(n)
+		if scope == "" {
+			bare = true
+			continue
+		}
+		repos[scope] = true
+		args.Names[i] = name
+	}
+	if len(repos) == 0 {
+		return ""
+	}
+	var scope string
+	for r := range repos {
+		scope = r
+	}
+	if len(repos) > 1 || (bare && args.Repo != scope) {
+		return "names scoped with repo:<label> filter the query to that repository, so they must name one repository and every name must be scoped: query one repository at a time"
+	}
+	if args.Repo != "" && args.Repo != scope {
+		return fmt.Sprintf("name is scoped to repository %q but repo=%q", scope, args.Repo)
+	}
+	args.Repo = scope
+	return ""
+}
+
 // registerQueryFactsTool registers the query_facts tool.
 func (s *Server) registerQueryFactsTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
@@ -337,6 +374,12 @@ func (s *Server) registerQueryFactsTool() {
 		}
 		if !facts.ValidPropOp(args.PropOp) {
 			return errorResult(fmt.Sprintf("prop_op %q is not one of %s", args.PropOp, strings.Join(facts.PropOps, ", "))), nil, nil
+		}
+
+		// The graph's name for one repository's node of a shared name is the name
+		// scoped repo:<label> <name>: the name, in that repository.
+		if msg := unscopeQueryNames(&args); msg != "" {
+			return errorResult(msg), nil, nil
 		}
 
 		// Normalize absolute filesystem paths to store-relative paths.
@@ -585,7 +628,12 @@ const maxShowSymbolNames = 10
 
 // showSymbol renders the source of the symbols name matches, or says that none
 // does (false).
+//
+// name may be scoped repo:<label> <name> (facts.ScopedName), the graph's name for one
+// repository's node of a shared name: the name, in that repository only.
 func (s *Server) showSymbol(store *facts.Store, name string, contextLines int) (string, bool) {
+	query := name
+	scope, name := facts.SplitScoped(name)
 	// Prefer exact match to avoid substring noise (e.g. "Transaction" matching "AutoTransactionsTogglePatch").
 	results := store.LookupByExactName(name)
 	// Filter to symbols only
@@ -595,7 +643,7 @@ func (s *Server) showSymbol(store *facts.Store, name string, contextLines int) (
 			symbolResults = append(symbolResults, r)
 		}
 	}
-	results = symbolResults
+	results = inRepo(symbolResults, scope)
 	if len(results) == 0 {
 		for _, n := range s.resolver(store).Spellings(store, name) {
 			for _, r := range store.LookupByExactName(n) {
@@ -604,13 +652,14 @@ func (s *Server) showSymbol(store *facts.Store, name string, contextLines int) (
 				}
 			}
 		}
+		results = inRepo(results, scope)
 	}
 	exact := len(results) > 0
 	if len(results) == 0 {
-		results = store.Query("symbol", "", name, "")
+		results = inRepo(store.Query("symbol", "", name, ""), scope)
 	}
 	if len(results) == 0 {
-		return fmt.Sprintf("No symbols matching %q", name), false
+		return fmt.Sprintf("No symbols matching %q", query), false
 	}
 
 	var sb strings.Builder

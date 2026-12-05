@@ -49,3 +49,26 @@ func TestNames(t *testing.T) {
 		t.Errorf("name cited %s/%d, location cited %s/%d", c.CitedHash, c.CitedLines, loc.CitedHash, loc.CitedLines)
 	}
 }
+
+// The graph names one repository's node of a name several repositories declare
+// repo:<label> <name>; that form answers with the symbols of that repository alone.
+func TestNamesScopedToARepository(t *testing.T) {
+	a := sym("lib.helper", "alpha/lib/util.ts", 1, 3, "a")
+	a.Repo = "alpha"
+	b := sym("lib.helper", "beta/lib/util.ts", 1, 3, "b")
+	b.Repo = "beta"
+	ix := NewIndex([]facts.Fact{a, b})
+
+	got := ix.Names([]string{"repo:beta lib.helper", "repo:beta helper()", "lib.helper", "repo:gamma lib.helper"})
+	for _, r := range got[:2] {
+		if r.Match != NameOne || r.Symbols[0].Repo != "beta" {
+			t.Errorf("%q: want beta's declaration alone, got %+v", r.Name, r)
+		}
+	}
+	if r := got[2]; r.Match != NameSeveral || len(r.Symbols) != 2 {
+		t.Errorf("a bare name still finds every repository's declaration: %+v", r)
+	}
+	if r := got[3]; r.Match != NameNone {
+		t.Errorf("a repository that declares nothing of the name answers none: %+v", r)
+	}
+}

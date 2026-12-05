@@ -902,6 +902,19 @@ func (g *Graph) TraverseDispatching(starts []string, direction string, relKinds,
 	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, dispatch)
 }
 
+// dispatchOf is the dispatch entry of node id: the one under its name, and, when it
+// is one repository's node of a name several declare, the one under its scoped key,
+// which holds the hops of that repository alone.
+func (g *Graph) dispatchOf(dispatch map[string][]string, id uint32) []string {
+	out := dispatch[g.names[id]]
+	if k, ok := g.scoped[id]; ok {
+		if own := dispatch[k]; len(own) > 0 {
+			out = append(out[:len(out):len(out)], own...)
+		}
+	}
+	return out
+}
+
 // RollupSeeds returns name plus, when name is a type symbol
 // (struct/class/interface/type), its methods (via has_method edges) and its
 // constructor (New<Type> in the same package). For any other node it returns just
@@ -1069,12 +1082,12 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			visit(tid, item.depth+1, relKind, false)
 		}
 
-		for _, other := range dispatch[g.names[item.id]] {
+		for _, other := range g.dispatchOf(dispatch, item.id) {
 			tid, ok := g.lookup(other)
 			if !ok {
 				continue
 			}
-			impl, iface := g.names[item.id], other
+			impl, iface := g.names[item.id], g.names[tid]
 			if !reverse {
 				impl, iface = other, g.names[item.id]
 			}
@@ -1228,7 +1241,7 @@ func (g *Graph) findPath(from, to string, relKinds []string, maxDepth int, dispa
 			}
 			queue = append(queue, queueItem{id: tid, depth: item.depth + 1})
 		}
-		for _, impl := range dispatch[g.names[item.id]] {
+		for _, impl := range g.dispatchOf(dispatch, item.id) {
 			if found {
 				break
 			}
@@ -1454,7 +1467,7 @@ func (g *Graph) findPathBetween(froms, tos []string, relKinds []string, maxDepth
 			}
 			queue = append(queue, queueItem{id: tid, depth: item.depth + 1})
 		}
-		for _, impl := range dispatch[g.names[item.id]] {
+		for _, impl := range g.dispatchOf(dispatch, item.id) {
 			if found {
 				break
 			}
@@ -2664,11 +2677,9 @@ func (g *Graph) ReverseReach(seeds, relKinds []string, maxDepth, maxNodes int) (
 	}
 	reach = make(map[string]int, len(depth))
 	for id, d := range depth {
-		// One repository's node of a shared name reports under the bare name, at the
-		// nearest depth any of them was reached.
-		if prev, ok := reach[g.names[id]]; !ok || d < prev {
-			reach[g.names[id]] = d
-		}
+		// One repository's node of a shared name reports under its scoped key, so a
+		// walk continued from it stays in that repository.
+		reach[g.keyOf(id)] = d
 	}
 	return reach, truncated
 }
@@ -2706,7 +2717,7 @@ func (g *Graph) reachableTally(seeds []string, maxDepth int, dispatch map[string
 		tgts, _ := g.adjOf(item.id, true)
 		// A call through an interface reaches an implementation from the interface
 		// method, as the walk above crosses it.
-		for _, other := range dispatch[g.names[item.id]] {
+		for _, other := range g.dispatchOf(dispatch, item.id) {
 			if tid, ok := g.lookup(other); ok {
 				tgts = append(tgts[:len(tgts):len(tgts)], tid)
 			}

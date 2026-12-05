@@ -71,17 +71,24 @@ func buildModuleGraphFocused(store *facts.Store, focus string) *moduleGraphView 
 		return nil
 	}
 
+	// A node is keyed the way the fact graph keys it: a name several repositories
+	// declare is one node per repository (facts.ScopedName), and the edges into it
+	// name that scoped key. Keyed by the bare name, those repositories' modules
+	// folded into one node and every edge into it was dropped.
+	keys := common.NewModuleKeys(store)
 	byName := make(map[string]*moduleRaw, len(mods))
 	for _, m := range mods {
 		if role, _ := m.PropAny(facts.PropModuleRole).(string); role == facts.ModuleRoleTest {
 			continue
 		}
-		if _, exists := byName[m.Name]; !exists {
-			byName[m.Name] = &moduleRaw{name: m.Name, file: m.File, repo: m.Repo, out: map[string]bool{}}
+		key := keys.Key(m.Repo, m.Name)
+		if _, exists := byName[key]; !exists {
+			byName[key] = &moduleRaw{name: key, file: m.File, repo: m.Repo, out: map[string]bool{}}
 		}
 	}
 	for _, m := range mods {
-		r := byName[m.Name]
+		key := keys.Key(m.Repo, m.Name)
+		r := byName[key]
 		if r == nil {
 			continue
 		}
@@ -91,7 +98,7 @@ func buildModuleGraphFocused(store *facts.Store, focus string) *moduleGraphView 
 		type importEdge struct{ kind, target string }
 		edges := make([]importEdge, 0)
 		if graph := store.Graph(); graph != nil {
-			for _, edge := range graph.ForwardEdges(m.Name) {
+			for _, edge := range graph.ForwardEdges(key) {
 				edges = append(edges, importEdge{kind: edge.RelKind, target: edge.Target})
 			}
 		} else {
@@ -100,7 +107,7 @@ func buildModuleGraphFocused(store *facts.Store, focus string) *moduleGraphView 
 			}
 		}
 		for _, edge := range edges {
-			if edge.kind != facts.RelImports || edge.target == m.Name || byName[edge.target] == nil || r.out[edge.target] {
+			if edge.kind != facts.RelImports || edge.target == key || byName[edge.target] == nil || r.out[edge.target] {
 				continue
 			}
 			r.out[edge.target] = true
@@ -231,7 +238,7 @@ func buildModuleGraphFocused(store *facts.Store, focus string) *moduleGraphView 
 				node.FanIn, node.FanOut, node.Degree = stats[0], stats[1], stats[0]+stats[1]
 			} else {
 				r := byRankedName[id]
-				node.Name, node.Display, node.File, node.Repo = r.name, moduleLabel(r.name), r.file, r.repo
+				node.Name, node.Display, node.File, node.Repo = r.name, nodeLabel(r.name), r.file, r.repo
 				node.Role = roles[id]
 				node.Tooltip = r.name
 				node.FanIn, node.FanOut, node.Degree = r.in, len(r.out), r.in+len(r.out)
@@ -470,13 +477,23 @@ func condenseCycles(ranked []*moduleRaw) (layers map[string]int, clusters map[st
 // The ⟲ glyph is a self-explanatory visual flag: dashed borders alone are easy
 // to miss or forget the meaning of at a glance.
 func clusterLabel(rep string, members []string) string {
-	return fmt.Sprintf("⟲ %s +%d", moduleLabel(rep), len(members)-1)
+	return fmt.Sprintf("⟲ %s +%d", nodeLabel(rep), len(members)-1)
 }
 
 // clusterTooltip is the hover title for a cluster node — it names every
 // member up front, since the collapsed label alone only names one of them.
 func clusterTooltip(members []string) string {
 	return fmt.Sprintf("%d modules import each other in a cycle: %s\nClick to see them, or click a name to explore just that one.", len(members), strings.Join(members, ", "))
+}
+
+// nodeLabel is the box text for a module key: one repository's node of a shared
+// name shows that repository before the shortened name, so the two read apart.
+func nodeLabel(key string) string {
+	repo, name := facts.SplitScoped(key)
+	if repo == "" {
+		return moduleLabel(name)
+	}
+	return repo + ": " + moduleLabel(name)
 }
 
 func moduleLabel(name string) string {

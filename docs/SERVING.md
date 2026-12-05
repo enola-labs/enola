@@ -54,7 +54,12 @@ resolved; a link inside a root that points out of it is refused, and so is a pat
 does not exist. That covers every argument whose name ends in `_path` or `_paths`, and
 `baseline` when it names a directory rather than `pinned` or `previous`. It also covers
 what an argument only leads to: every repository a snapshot reads, including the
-members a `cluster.yaml` inside a root lists, is checked again before it is read.
+members a `cluster.yaml` inside a root lists, is checked again before it is read. The
+same holds for the `history.dir` such a config names: `architecture_history` and
+`architecture_blame` read a cluster's history there only when it lies inside a root.
+A `plan_check` patch is applied to a scratch copy of the repository, which keeps its
+symbolic links; a patch path that a link resolves outside that copy is refused, so a
+patch cannot write the file a link points at.
 
 There is no default repository. A call that names none is refused, rather than given the
 directory the service manager started enola in.

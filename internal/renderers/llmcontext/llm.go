@@ -228,17 +228,17 @@ func (r *LLMContextRenderer) renderRepoMap(snapshot *facts.Snapshot) string {
 	}
 
 	// Group symbols by module
-	symbolCounts := make(map[string]int)
-	exportedCounts := make(map[string]int)
+	symbolCounts := newModuleCounts(modules)
+	exportedCounts := newModuleCounts(modules)
 	for _, f := range snapshot.Facts {
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
 		for _, rel := range f.Relations {
 			if rel.Kind == facts.RelDeclares {
-				symbolCounts[rel.Target]++
+				symbolCounts.add(f.Repo, rel.Target)
 				if exported, ok := f.PropAny("exported").(bool); ok && exported {
-					exportedCounts[rel.Target]++
+					exportedCounts.add(f.Repo, rel.Target)
 				}
 			}
 		}
@@ -273,7 +273,7 @@ func (r *LLMContextRenderer) renderRepoMap(snapshot *facts.Snapshot) string {
 	sb.WriteString("|--------|----------|---------|----------|\n")
 	for _, mod := range unique {
 		fmt.Fprintf(&sb, "| `%s` | %s | %d | %d |\n",
-			mod.Name, moduleLanguage(mod), symbolCounts[mod.Name], exportedCounts[mod.Name])
+			symbolCounts.label(mod), moduleLanguage(mod), symbolCounts.of(mod), exportedCounts.of(mod))
 	}
 	sb.WriteString("\n")
 	return sb.String()
@@ -288,7 +288,7 @@ func (r *LLMContextRenderer) renderRepoMap(snapshot *facts.Snapshot) string {
 // the one a reader wants first: which parts of this tree hold the code. The full
 // census remains a query away, and the line below says so rather than leaving a
 // reader to wonder what was dropped.
-func writeRepoMapSummary(sb *strings.Builder, modules []facts.Fact, symbolCounts map[string]int, labelled bool) {
+func writeRepoMapSummary(sb *strings.Builder, modules []facts.Fact, symbolCounts moduleCounts, labelled bool) {
 	type area struct {
 		name    string
 		modules int
@@ -308,8 +308,8 @@ func writeRepoMapSummary(sb *strings.Builder, modules []facts.Fact, symbolCounts
 			order = append(order, key)
 		}
 		a.modules++
-		a.symbols += symbolCounts[m.Name]
-		totalSymbols += symbolCounts[m.Name]
+		a.symbols += symbolCounts.of(m)
+		totalSymbols += symbolCounts.of(m)
 		if l := moduleLanguage(m); l != "unknown" {
 			a.langs[l] = true
 		}
@@ -342,22 +342,73 @@ func writeRepoMapSummary(sb *strings.Builder, modules []facts.Fact, symbolCounts
 
 	largest := append([]facts.Fact(nil), modules...)
 	sort.Slice(largest, func(i, j int) bool {
-		if symbolCounts[largest[i].Name] != symbolCounts[largest[j].Name] {
-			return symbolCounts[largest[i].Name] > symbolCounts[largest[j].Name]
+		if ci, cj := symbolCounts.of(largest[i]), symbolCounts.of(largest[j]); ci != cj {
+			return ci > cj
 		}
-		return largest[i].Name < largest[j].Name
+		if largest[i].Name != largest[j].Name {
+			return largest[i].Name < largest[j].Name
+		}
+		return largest[i].Repo < largest[j].Repo
 	})
 	if len(largest) > maxLargestModules {
 		largest = largest[:maxLargestModules]
 	}
 	sb.WriteString("\nLargest modules:\n")
 	for _, m := range largest {
-		if symbolCounts[m.Name] == 0 {
+		if symbolCounts.of(m) == 0 {
 			continue
 		}
-		fmt.Fprintf(sb, "- `%s` — %d symbols (%s)\n", m.Name, symbolCounts[m.Name], moduleLanguage(m))
+		fmt.Fprintf(sb, "- `%s` — %d symbols (%s)\n", symbolCounts.label(m), symbolCounts.of(m), moduleLanguage(m))
 	}
 	sb.WriteString("\n")
+}
+
+// moduleCounts counts symbols per module. A module name several repositories
+// declare is a module per repository, the way the fact graph keys it, so its
+// count is the declaring repository's own; summed by the bare declares target,
+// every repository's row showed all of them together. A name one repository
+// declares keeps the count by name alone.
+type moduleCounts struct {
+	byName map[string]int
+	byRepo map[[2]string]int // {repo, name} of a shared name
+	repos  map[string]map[string]bool
+}
+
+func newModuleCounts(modules []facts.Fact) moduleCounts {
+	c := moduleCounts{byName: map[string]int{}, byRepo: map[[2]string]int{}, repos: map[string]map[string]bool{}}
+	for _, m := range modules {
+		if c.repos[m.Name] == nil {
+			c.repos[m.Name] = map[string]bool{}
+		}
+		c.repos[m.Name][m.Repo] = true
+	}
+	return c
+}
+
+func (c moduleCounts) shared(name string) bool { return len(c.repos[name]) > 1 }
+
+func (c moduleCounts) add(repo, module string) {
+	c.byName[module]++
+	if c.shared(module) {
+		c.byRepo[[2]string{repo, module}]++
+	}
+}
+
+// of is m's count: its own repository's when its name is shared.
+func (c moduleCounts) of(m facts.Fact) int {
+	if c.shared(m.Name) {
+		return c.byRepo[[2]string{m.Repo, m.Name}]
+	}
+	return c.byName[m.Name]
+}
+
+// label names m the way the graph does, so two repositories' modules of one name
+// read apart and the label resolves in a query.
+func (c moduleCounts) label(m facts.Fact) string {
+	if c.shared(m.Name) && m.Repo != "" {
+		return facts.ScopedName(m.Repo, m.Name)
+	}
+	return m.Name
 }
 
 // areaOf names the part of the tree a module belongs to: its first path segment,
