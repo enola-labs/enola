@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +94,57 @@ func TestReadHistory_EmptiedHistoryIsNotNeverRecorded(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "no architecture history recorded") ||
 		!strings.Contains(err.Error(), "has been removed") || !strings.Contains(err.Error(), "generate_snapshot") {
 		t.Fatalf("emptied: want an error saying the revisions were removed and how to record again, got %v", err)
+	}
+}
+
+// On a served instance, the history directory a cluster config names with history.dir
+// is checked against the roots like the members it lists: absolute or relative, a
+// directory outside every root is refused before its log is read. One inside a root,
+// and any directory on a local server, is read as before.
+func TestReadHistory_ServedClusterHistoryDirIsConfined(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	root := filepath.Join(base, "root")
+	api, web := filepath.Join(root, "api"), filepath.Join(root, "web")
+	for _, m := range []string{api, web} {
+		if err := os.MkdirAll(filepath.Join(m, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roots, err := NewRoots([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := &Server{cfg: config.Default(), roots: roots}
+	local := &Server{cfg: config.Default()}
+	cfg := filepath.Join(root, "cluster.yaml")
+
+	for _, dir := range []string{filepath.Join(base, "outside-history"), "../../outside-rel"} {
+		clusterRoot, err := history.ClusterRoot([]string{api, web}, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		appendEntry(t, clusterRoot, "sha256:out")
+		if err := os.WriteFile(cfg, []byte("repos:\n  - api\n  - web\nhistory:\n  dir: \""+dir+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := served.readHistory(root); err == nil || !errors.Is(err, ErrOutsideRoots) {
+			t.Errorf("served, history.dir %s: want a refusal outside the roots, got %v", dir, err)
+		}
+		if entries, _, _, err := local.readHistory(root); err != nil || len(entries) != 1 {
+			t.Errorf("local, history.dir %s: want the history read as before, got %v %v", dir, entries, err)
+		}
+	}
+
+	clusterRoot, err := history.ClusterRoot([]string{api, web}, "history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEntry(t, clusterRoot, "sha256:in")
+	if err := os.WriteFile(cfg, []byte("repos:\n  - api\n  - web\nhistory:\n  dir: history\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if entries, got, _, err := served.readHistory(root); err != nil || got != clusterRoot || len(entries) != 1 {
+		t.Errorf("served, history.dir inside the root: read %s %v err %v, want %s", got, entries, err, clusterRoot)
 	}
 }
