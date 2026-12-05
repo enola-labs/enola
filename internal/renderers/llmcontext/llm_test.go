@@ -585,3 +585,51 @@ func TestExtractionQuality_UnresolvedReasonsRendered(t *testing.T) {
 		}
 	}
 }
+
+// A module name two repositories both declare is two modules, each with its own
+// symbols. Counted by the bare declares target, each row showed the sum of both
+// repositories' symbols, and the largest-modules list printed one name twice with
+// that sum. Each row counts its own repository's symbols and names its repository.
+func TestRepoMap_ModuleSharedAcrossReposCountsItsOwnSymbols(t *testing.T) {
+	mod := func(repo, name string) facts.Fact {
+		return facts.Fact{Kind: facts.KindModule, Name: name, File: repo + "/" + name, Repo: repo,
+			Props: map[string]any{"language": "typescript"}}
+	}
+	symbols := func(repo, module string, n int) []facts.Fact {
+		var out []facts.Fact
+		for i := 0; i < n; i++ {
+			out = append(out, facts.Fact{Kind: facts.KindSymbol, Name: fmt.Sprintf("%s.s%d", module, i), Repo: repo,
+				Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: module}}})
+		}
+		return out
+	}
+	build := func(filler int) *facts.Snapshot {
+		ff := []facts.Fact{mod("sdk", "lib"), mod("app", "lib")}
+		ff = append(ff, symbols("sdk", "lib", 2)...)
+		ff = append(ff, symbols("app", "lib", 5)...)
+		for i := 0; i < filler; i++ {
+			ff = append(ff, mod("app", fmt.Sprintf("pages/p%03d", i)))
+		}
+		return &facts.Snapshot{Facts: ff}
+	}
+
+	table := New(100000).renderRepoMap(build(0))
+	for _, want := range []string{"| `repo:sdk lib` | typescript | 2 |", "| `repo:app lib` | typescript | 5 |"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("module table missing %q:\n%s", want, table)
+		}
+	}
+
+	summary := New(100000).renderRepoMap(build(maxTableRows))
+	for _, want := range []string{
+		"| `sdk/lib` | 1 | 2 | typescript |",
+		"| `app/lib` | 1 | 5 | typescript |",
+		"- `repo:app lib` — 5 symbols (typescript)",
+		"- `repo:sdk lib` — 2 symbols (typescript)",
+		" 7 symbols, grouped by area",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("repository map summary missing %q:\n%s", want, summary)
+		}
+	}
+}
