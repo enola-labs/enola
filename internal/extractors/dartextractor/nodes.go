@@ -1,7 +1,6 @@
 package dartextractor
 
 import (
-	"slices"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -234,9 +233,9 @@ func supertypeNames(n *sitter.Node, src []byte) []string {
 // arguments of the supertypes `clauses` holds (`extends Base<Dto>`, `with M<A>`,
 // `implements R<K, V>`, a mixin application's base) and, for a mixin, of its `on`
 // types, at any depth. A name keeps its import prefix (`p.Dto`), as supertypeNames
-// does; the declaration's own type parameters are left out, and so is the
-// superclass's own argument list when superclassArgs is false.
-func supertypeTypeArgumentNames(clauses, mixin *sitter.Node, typeParams []string, superclassArgs bool, src []byte) []string {
+// does. A name skip reports is left out, and so is the superclass's own argument
+// list when superclassArgs is false.
+func supertypeTypeArgumentNames(clauses, mixin *sitter.Node, skip func(string) bool, superclassArgs bool, src []byte) []string {
 	var out []string
 	seen := map[string]bool{}
 	var names func(*sitter.Node)
@@ -259,7 +258,7 @@ func supertypeTypeArgumentNames(clauses, mixin *sitter.Node, typeParams []string
 			joinable, end = true, c.EndByte()
 		}
 		for _, name := range spelled {
-			if !seen[name] && !slices.Contains(typeParams, name) {
+			if !seen[name] && !skip(name) {
 				seen[name] = true
 				out = append(out, name)
 			}
@@ -286,6 +285,45 @@ func supertypeTypeArgumentNames(clauses, mixin *sitter.Node, typeParams []string
 			if kindOf(c) == "type_arguments" {
 				names(c)
 			}
+		}
+	}
+	return out
+}
+
+// stateBuilders maps each class a file declares with a `createState` method to the
+// names that method's body spells: a widget's `createState() => _HomeState()` is
+// how it builds its state, so `_HomeState` is in the set for `Home`.
+func stateBuilders(root *sitter.Node, src []byte) map[string]map[string]bool {
+	var out map[string]map[string]bool
+	for _, n := range namedChildren(root) {
+		if kindOf(n) != "class_definition" {
+			continue
+		}
+		kids := namedChildren(childOfKind(n, "class_body"))
+		for i, k := range kids {
+			if kindOf(k) != "method_signature" || signatureName(childOfKind(k, "function_signature"), src) != "createState" {
+				continue
+			}
+			body := nextBody(kids, i)
+			if body == nil {
+				continue
+			}
+			built := map[string]bool{}
+			var visit func(*sitter.Node)
+			visit = func(x *sitter.Node) {
+				switch kindOf(x) {
+				case "identifier", "type_identifier":
+					built[x.Utf8Text(src)] = true
+				}
+				for _, c := range namedChildren(x) {
+					visit(c)
+				}
+			}
+			visit(body)
+			if out == nil {
+				out = map[string]map[string]bool{}
+			}
+			out[identifierChild(n, src)] = built
 		}
 	}
 	return out

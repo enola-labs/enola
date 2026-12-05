@@ -73,6 +73,8 @@ type walker struct {
 	// unnamedExtensions counts the file's unnamed extensions per extended type, so a
 	// second `extension on T` in one file gets its own name.
 	unnamedExtensions map[string]int
+	// stateBuilders maps a class of this file to what its createState spells.
+	stateBuilders map[string]map[string]bool
 }
 
 // extractFile parses one Dart file and returns its facts.
@@ -147,6 +149,7 @@ func extractFileWith(src []byte, relFile string, pkgs *packageIndex, inheritedIm
 	}
 	w.valueFunctions = w.fileCallableValues(root)
 	w.fileGetters = w.fileGetterNames(root)
+	w.stateBuilders = stateBuilders(root, w.src)
 	w.walkDeclarations(root)
 	w.emitFieldInitializerReferences()
 	w.moduleValueReferences(root)
@@ -499,9 +502,12 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 		mixinDecl = n
 	}
 	typeParams, _ := props["type_parameters"].([]string)
+	skip := func(arg string) bool {
+		return arg == name || slices.Contains(typeParams, arg) || w.stateBuilders[arg][name]
+	}
 	ownerArgs := props["flutter_role"] != "widget_state"
-	for _, name := range supertypeTypeArgumentNames(clauses, mixinDecl, typeParams, ownerArgs, w.src) {
-		rels = append(rels, facts.Relation{Kind: relDartSupertypeArg, Target: name})
+	for _, arg := range supertypeTypeArgumentNames(clauses, mixinDecl, skip, ownerArgs, w.src) {
+		rels = append(rels, facts.Relation{Kind: relDartSupertypeArg, Target: arg})
 	}
 
 	// The class's own metadata names what it registers (`@DriftDatabase(tables:

@@ -93,3 +93,42 @@ class _ScreenState extends State<Screen> with Holds<Ticker> {}
 		t.Errorf("a mixin's type argument on a widget state must stay a use: %v", state.Relations)
 	}
 }
+
+// TestDartStateThroughABaseDoesNotNameItsWidget: a state that reaches State through
+// a generic base of its own (`extends BasePageState<Data, Page>`), in a file that
+// imports Flutter only through another package, still names its widget only as the
+// widget that builds it: the widget's createState spells the state. Its other type
+// arguments stay uses, and a type naming itself (`extends Provider<Self>`) records
+// no use of itself.
+func TestDartStateThroughABaseDoesNotNameItsWidget(t *testing.T) {
+	all := dartReviewFacts(t, map[string]string{
+		"lib/base.dart": `abstract class BasePageState<T, W> {}
+abstract class Provider<T> {}
+class Data {}
+`,
+		"lib/page.dart": `import 'package:ui_kit/ui_kit.dart';
+import 'base.dart';
+class Page extends StatefulWidget {
+  @override
+  State<Page> createState() {
+    return _PageState();
+  }
+}
+class _PageState extends BasePageState<Data, Page> {}
+class Image extends Provider<Image> {}
+`,
+	})
+	state := findFact(all, facts.KindSymbol, "lib._PageState")
+	if state == nil {
+		t.Fatal("no symbol lib._PageState")
+	}
+	if hasRelation(state, facts.RelNames, "lib.Page") {
+		t.Errorf("a state named the widget that builds it: %v", state.Relations)
+	}
+	if !hasRelation(state, facts.RelNames, "lib.Data") {
+		t.Errorf("the state's other type argument must stay a use: %v", state.Relations)
+	}
+	if image := findFact(all, facts.KindSymbol, "lib.Image"); hasRelation(image, facts.RelNames, "lib.Image") {
+		t.Errorf("a type named itself: %v", image.Relations)
+	}
+}
