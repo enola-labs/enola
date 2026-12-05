@@ -407,6 +407,7 @@ var versionCoverage = map[int][]string{
 	835: {"TestMethodReferences_BlockArgumentOperandIsWalked"},
 	836: {"TestJavaSupertypeTypeArgumentsNameTheType", "TestSupertypeTypeArgumentsNameTheirType", "TestDartSupertypeTypeArgumentsNameTheirType", "TestDartWidgetStateDoesNotNameItsWidget", "TestDartStateThroughABaseDoesNotNameItsWidget"},
 	837: {"TestScalaClassesRegisteredInServiceFiles"},
+	838: {"TestWebpackDefaultConfigOnlyBesidePackageJSON", "TestTSConfigPathIntoNodeModulesIsThePackage"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},

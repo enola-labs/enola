@@ -81,14 +81,16 @@ func webpackConfigs(repoPath, dir string, names map[string]bool) []string {
 		seen[p] = true
 		out = append(out, p)
 	}
+	// A webpack.config.* elsewhere is a config some package's script names, read
+	// with that package: on its own it would be a package with no dependencies.
+	if !names["package.json"] {
+		return out
+	}
 	for _, name := range webpackConfigNames {
 		if names[name] {
 			add(filepath.Join(dir, name))
 			break
 		}
-	}
-	if !names["package.json"] {
-		return out
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "package.json")) //factpath:host
 	if err != nil {

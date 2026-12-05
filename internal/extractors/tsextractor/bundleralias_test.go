@@ -483,3 +483,21 @@ func TestTSConfigPathsAtAnyDepth(t *testing.T) {
 		}
 	}
 }
+
+// A tsconfig paths target inside node_modules is that installed package, as it is
+// for a bundler alias: the import stays external, named by the package.
+func TestTSConfigPathIntoNodeModulesIsThePackage(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"packages/admin/plugin/tsconfig.json": `{"compilerOptions": {"paths": {"@babel/types": ["../../../node_modules/@babel/types"], "#vendor/*": ["../../../node_modules/vendor-lib/*"]}}}`,
+		"packages/admin/plugin/src/babel.ts":  "import * as t from '@babel/types'\nimport { v } from '#vendor/sub'",
+	}, false)
+	for line, want := range map[int]string{1: "@babel/types", 2: "vendor-lib/sub"} {
+		f := depAt(t, ff, "packages/admin/plugin/src/babel.ts", line)
+		if got := depTarget(f); got != want {
+			t.Errorf("line %d resolves to %q, want %q", line, got, want)
+		}
+		if src, _ := f.Props["source"].(string); src != "external" {
+			t.Errorf("line %d source = %q, want external", line, src)
+		}
+	}
+}

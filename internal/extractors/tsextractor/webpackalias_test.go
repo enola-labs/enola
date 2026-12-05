@@ -115,3 +115,28 @@ module.exports = { resolve: { alias: alias } };
 		t.Errorf("target %q via %v, want web/src/a via %s", depTarget(f), f.Props["resolved_via"], aliasViaWebpack)
 	}
 }
+
+// A webpack.config.js in a directory with no package.json is a config a package's
+// script names, not a package of its own: its aliases are the package's, read with
+// the package's dependencies. Read as its own package, a name only one build maps
+// (vue in a Vue 3 build) resolved there although the package depends on vue.
+func TestWebpackDefaultConfigOnlyBesidePackageJSON(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"package.json": `{"scripts": {"webpack": "webpack --config config/webpack.config.js"},
+  "dependencies": {"vue": "2"}}`,
+		"config/webpack.config.js": `const path = require('path');
+const ROOT_PATH = path.resolve(__dirname, '..');
+const USE_VUE3 = process.env.VUE_VERSION === '3';
+const VUE_VERSION = require('vue/package.json').version;
+const alias = { '~': path.join(ROOT_PATH, 'app/assets/javascripts') };
+if (USE_VUE3) {
+  Object.assign(alias, { vue: path.join(ROOT_PATH, 'app/assets/javascripts/compat/vue.js') });
+}
+module.exports = { resolve: { alias } };
+`,
+		"app/assets/javascripts/compat/vue.js": `export default {}`,
+	}, false)
+	if got := depTarget(depAt(t, ff, "config/webpack.config.js", 4)); got != "vue/package.json" {
+		t.Errorf("config's require of vue/package.json resolves to %q, want the vue package", got)
+	}
+}

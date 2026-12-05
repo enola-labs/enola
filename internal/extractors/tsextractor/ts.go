@@ -2214,6 +2214,26 @@ func bindAliasFiles(roots []tsAliasRoot, known map[string]bool) {
 // target is what the alias maps rest (the part of the specifier its prefix did not
 // match) to: the first of its targets that names an indexed module, or the first
 // target when none does or the specifier names a file that is not a module.
+// installedPackage is a tsconfig paths entry whose target lies inside node_modules:
+// the installed package, external and named by the package, as a bundler alias into
+// node_modules is.
+func installedPackage(a tsAlias) tsAlias {
+	r := factpath.Clean(a.replacement)
+	i := strings.LastIndex("/"+r, "/node_modules/")
+	if i < 0 {
+		return a
+	}
+	pkg := r[i+len("node_modules/"):]
+	if pkg == "" {
+		return a
+	}
+	if strings.HasSuffix(a.replacement, "/") {
+		pkg += "/"
+	}
+	a.replacement, a.external, a.alts = pkg, true, nil
+	return a
+}
+
 func (a tsAlias) target(rest, importPath string) string {
 	first := a.replacement + rest + a.suffix
 	if len(a.alts) == 0 || a.known == nil || !isModuleSpecifier(importPath) {
@@ -2344,7 +2364,7 @@ func walkTSAliasRoots(repoPath, dir string, out *[]tsAliasRoot) {
 				}
 				a.alts = alts
 			}
-			qualified[prefix] = a
+			qualified[prefix] = installedPackage(a)
 		}
 		for prefix, a := range bundler {
 			qualified[prefix] = a

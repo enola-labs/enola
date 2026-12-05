@@ -4507,7 +4507,10 @@ import (
 // v836: Java, Scala, Dart: a supertype's type arguments (extends Base<Dto>) are uses of those types.
 // v837: Scala: a class named in META-INF/services (or another resource file that
 // registers classes by name) is used, by the rule Java and Kotlin follow.
-const cacheVersion = "v837"
+// v838: TypeScript: a default webpack.config.* is read only beside a package.json,
+// so a config a script names is read once, with its package's dependencies; a
+// tsconfig paths target inside node_modules is that installed package, external.
+const cacheVersion = "v838"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
