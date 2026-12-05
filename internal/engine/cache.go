@@ -4497,7 +4497,9 @@ import (
 // method, a callback) names the module values it hands on, against the file.
 // v833: Java, Kotlin: JMH @Benchmark/@Setup/@TearDown methods are the harness's to
 // call, and the class holding them a scanned plugin.
-const cacheVersion = "v833"
+// v834: TypeScript: tsconfig paths are read at any directory depth, not only the top
+// two levels, so a package config three directories down declares its aliases.
+const cacheVersion = "v834"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

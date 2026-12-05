@@ -403,6 +403,7 @@ var versionCoverage = map[int][]string{
 	831: {"TestVueTemplateContent_SplitClosingTag"},
 	832: {"TestValueRefs_InlineFunctionsAtFileScope"},
 	833: {"TestJMH_BenchmarksAreEntryPoints"},
+	834: {"TestTSConfigPathsAtAnyDepth"},
 	822: {"TestStarImport_SignatureTypesResolve", "TestStarImport_OwnPackageWins"},
 	821: {"TestSpringStereotypes_TagContainerManagedClasses"},
 	820: {"TestWriteJSONLTargetOrigin"},

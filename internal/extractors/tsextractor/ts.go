@@ -2282,19 +2282,38 @@ type tsAliasRoot struct {
 // collectTSAliasRoots finds every directory whose tsconfig.json (or
 // tsconfig.base.json) declares path aliases — unlike findTSRoot, which stops
 // at the first match, this covers monorepos with one tsconfig per package.
+// The walk goes as deep as the repository does: a package's config is no less
+// its config for sitting three directories down (apps/api/v2).
 func collectTSAliasRoots(repoPath string) []tsAliasRoot {
-	maxDepth := 2
-	if isDeepNestedProject(repoPath) {
-		maxDepth = 8
-	}
 	var roots []tsAliasRoot
-	walkTSAliasRoots(repoPath, repoPath, 0, maxDepth, &roots)
+	walkTSAliasRoots(repoPath, repoPath, &roots)
 	return roots
 }
 
-func walkTSAliasRoots(repoPath, dir string, depth, maxDepth int, out *[]tsAliasRoot) {
-	aliases, ok := aliasesAtDir(dir)
-	bundler := bundlerAliasesAtDir(repoPath, dir)
+// walkTSAliasRoots visits dir and then its subdirectories, so an ancestor's root
+// is always in out before a descendant's. It reads each directory once and opens
+// a config only where the listing names one.
+func walkTSAliasRoots(repoPath, dir string, out *[]tsAliasRoot) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	names := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names[entry.Name()] = true
+		}
+	}
+	// A linked worktree nested in the repository is another checkout of it.
+	if dir != repoPath && names[".git"] && workspace.IsLinkedWorktree(dir) {
+		return
+	}
+	var aliases map[string]tsAlias
+	ok := false
+	if names["tsconfig.json"] || names["tsconfig.base.json"] || names["tsconfig.app.json"] {
+		aliases, ok = aliasesAtDir(dir)
+	}
+	bundler := bundlerAliasesAtDir(repoPath, dir, names)
 	if ok || len(bundler) > 0 {
 		rel, err := filepath.Rel(repoPath, dir)
 		if err != nil || rel == "." {
@@ -2332,18 +2351,11 @@ func walkTSAliasRoots(repoPath, dir string, depth, maxDepth int, out *[]tsAliasR
 		}
 		*out = append(*out, tsAliasRoot{dir: rel, aliases: qualified})
 	}
-	if depth >= maxDepth {
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || tsSkipDirs[entry.Name()] {
 			continue
 		}
-		walkTSAliasRoots(repoPath, filepath.Join(dir, entry.Name()), depth+1, maxDepth, out)
+		walkTSAliasRoots(repoPath, filepath.Join(dir, entry.Name()), out)
 	}
 }
 

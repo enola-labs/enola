@@ -78,7 +78,9 @@ var (
 // what resolves the import when the code runs, so these win over tsconfig paths.
 // Replacements are repository-relative, unlike tsconfig ones, which walkTSAliasRoots
 // qualifies with the root's directory.
-func bundlerAliasesAtDir(repoPath, dir string) map[string]tsAlias {
+//
+// names is dir's listing: only a config it names is opened.
+func bundlerAliasesAtDir(repoPath, dir string, names map[string]bool) map[string]tsAlias {
 	rel, err := filepath.Rel(repoPath, dir)
 	if err != nil {
 		return nil
@@ -89,12 +91,18 @@ func bundlerAliasesAtDir(repoPath, dir string) map[string]tsAlias {
 	}
 	out := map[string]tsAlias{}
 	for _, name := range mixConfigNames {
+		if !names[name] {
+			continue
+		}
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
 			readConfigAliases(out, src, dir, rel, aliasViaMix, false)
 			break
 		}
 	}
 	for _, name := range nuxtConfigNames {
+		if !names[name] {
+			continue
+		}
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
 			addNuxtBuiltinAliases(out, dir, rel, src)
 			readConfigAliases(out, src, dir, rel, aliasViaNuxt, true)
@@ -102,6 +110,9 @@ func bundlerAliasesAtDir(repoPath, dir string) map[string]tsAlias {
 		}
 	}
 	for _, name := range viteConfigNames {
+		if !names[name] {
+			continue
+		}
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
 			if laravelViteRe.Match(src) {
 				addStringAlias(out, "@", tsAlias{replacement: joinRel(rel, "resources/js"), via: aliasViaVite})
