@@ -98,8 +98,8 @@ class _ScreenState extends State<Screen> with Holds<Ticker> {}
 // a generic base of its own (`extends BasePageState<Data, Page>`), in a file that
 // imports Flutter only through another package, still names its widget only as the
 // widget that builds it: the widget's createState spells the state. Its other type
-// arguments stay uses, and a type naming itself (`extends Provider<Self>`) records
-// no use of itself.
+// arguments stay uses, and a type naming itself (`extends Provider<Self>`, also
+// through an import prefix) records no use of itself.
 func TestDartStateThroughABaseDoesNotNameItsWidget(t *testing.T) {
 	all := dartReviewFacts(t, map[string]string{
 		"lib/base.dart": `abstract class BasePageState<T, W> {}
@@ -117,6 +117,10 @@ class Page extends StatefulWidget {
 class _PageState extends BasePageState<Data, Page> {}
 class Image extends Provider<Image> {}
 `,
+		"lib/self.dart": `import 'self.dart' as own;
+import 'base.dart';
+class Row extends Provider<own.Row> {}
+`,
 	})
 	state := findFact(all, facts.KindSymbol, "lib._PageState")
 	if state == nil {
@@ -128,7 +132,9 @@ class Image extends Provider<Image> {}
 	if !hasRelation(state, facts.RelNames, "lib.Data") {
 		t.Errorf("the state's other type argument must stay a use: %v", state.Relations)
 	}
-	if image := findFact(all, facts.KindSymbol, "lib.Image"); hasRelation(image, facts.RelNames, "lib.Image") {
-		t.Errorf("a type named itself: %v", image.Relations)
+	for _, self := range []string{"lib.Image", "lib.Row"} {
+		if f := findFact(all, facts.KindSymbol, self); hasRelation(f, facts.RelNames, self) {
+			t.Errorf("a type named itself: %v", f.Relations)
+		}
 	}
 }

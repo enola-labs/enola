@@ -228,9 +228,12 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 				// Bound names become uses; the rest stay this kind and are dropped below.
 				typesOf(rel, facts.RelNames, nil)
 			case relDartSupertypeArg:
-				// Names bound to the repository's types become uses; the rest stay this
-				// kind and are dropped below.
-				typesOf(rel, facts.RelNames, inRepo)
+				// Names bound to the repository's types become uses; the rest, and a
+				// type naming itself through an import prefix, stay this kind and are
+				// dropped below.
+				if typesOf(rel, facts.RelNames, inRepo) && rel.Target == f.Name {
+					rel.Kind = relDartSupertypeArg
+				}
 			case facts.RelCalls:
 				before := rel.Target
 				rel.Target = resolved[j]
