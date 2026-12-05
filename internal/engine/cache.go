@@ -4504,8 +4504,6 @@ import (
 // differently (an alias reassigned under a condition) resolves to none of them.
 // v835: Ruby: the operand of a block argument other than a symbol (&Foo.new,
 // &CONST, &method(:x)) is walked like a plain argument, so its uses are recorded.
-// v836: Java: a supertype's type arguments (extends Base<Dto>) are uses of those types.
-// v836: Java, Scala: a supertype's type arguments (extends Base<Dto>) are uses of those types.
 // v836: Java, Scala, Dart: a supertype's type arguments (extends Base<Dto>) are uses of those types.
 // v837: Scala: a class named in META-INF/services (or another resource file that
 // registers classes by name) is used, by the rule Java and Kotlin follow.
