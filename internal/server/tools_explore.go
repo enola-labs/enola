@@ -65,6 +65,9 @@ func (s *Server) registerExploreTool() {
 		case focus != "." && s.exploreSymbol(store, focus, depth, &sb):
 		case s.exploreDirectory(store, focus, &sb):
 		default:
+			if scope, name := facts.SplitScoped(focus); scope != "" {
+				return errorResult(fmt.Sprintf("No module or symbol matching %q in repository %q.", name, scope)), nil, nil
+			}
 			return errorResult(fmt.Sprintf("No facts matching focus %q. Try a module name, file path, symbol name, or directory prefix.", focus)), nil, nil
 		}
 
@@ -98,6 +101,16 @@ func sameRepo(fs []facts.Fact, repo string) []facts.Fact {
 	return out
 }
 
+// inRepo keeps the facts of repo, and everything when repo is empty. Unlike sameRepo
+// it drops a fact with no repo: a name scoped to a repository asks for that
+// repository's facts alone.
+func inRepo(fs []facts.Fact, repo string) []facts.Fact {
+	if repo == "" {
+		return fs
+	}
+	return slices.DeleteFunc(fs, func(f facts.Fact) bool { return f.Repo != repo })
+}
+
 // lookupModule finds the module facts focus names: one per language that filed a
 // module under that directory (a Go package beside its cgo C sources is two), all
 // from one repo, in a fixed order. A focus that starts with a repo label, the form
@@ -109,7 +122,11 @@ func sameRepo(fs []facts.Fact, repo string) []facts.Fact {
 // Returning only the first match made the answer depend on store order, which differs
 // between a fresh generate and a restore from disk: the same directory read as C after
 // one and as Go after the other.
+//
+// focus may be the graph's own name for one repository's node of a shared name,
+// repo:<label> <name> (facts.ScopedName): the name, looked up in that repository.
 func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
+	scope, focus := facts.SplitScoped(focus)
 	// find returns the module facts named name, from repo when repo is set, else from
 	// the repo of the first match, sorted so the order is the same however they loaded.
 	find := func(name, repo string) []facts.Fact {
@@ -130,7 +147,7 @@ func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
 		})
 		return out
 	}
-	if mods := find(focus, ""); len(mods) > 0 {
+	if mods := find(focus, scope); len(mods) > 0 {
 		return mods
 	}
 	// A Go package is named by its import path and filed under its directory, which is
@@ -138,7 +155,8 @@ func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
 	// or the bare directory. The first matching repository answers, as find does.
 	var byDir []facts.Fact
 	for _, f := range store.ByKind(facts.KindModule) {
-		if !facts.IsGoPackage(f) || f.File == "" || f.File == f.Name || (f.File != focus && f.IdentityFile() != focus) {
+		if !facts.IsGoPackage(f) || f.File == "" || f.File == f.Name || (f.File != focus && f.IdentityFile() != focus) ||
+			(scope != "" && f.Repo != scope) {
 			continue
 		}
 		if len(byDir) > 0 && f.Repo != byDir[0].Repo {
@@ -153,6 +171,9 @@ func (s *Server) lookupModule(store *facts.Store, focus string) []facts.Fact {
 			return cmp.Or(cmp.Compare(la, lb), cmp.Compare(a.File, b.File))
 		})
 		return byDir
+	}
+	if scope != "" {
+		return nil
 	}
 	for _, label := range s.repoLabels() {
 		if rest, ok := strings.CutPrefix(focus, label+"/"); ok && rest != "" {
@@ -190,7 +211,11 @@ func (s *Server) exploreModule(store *facts.Store, focus string, depth int, mode
 		}
 	}
 
-	sb.WriteString(fmt.Sprintf("# Module: %s\n\n", mod.Name))
+	title := mod.Name
+	if scope, _ := facts.SplitScoped(focus); scope != "" {
+		title = facts.ScopedName(mod.Repo, mod.Name)
+	}
+	sb.WriteString(fmt.Sprintf("# Module: %s\n\n", title))
 
 	// Props summary, over every language that filed a module here.
 	if langs := moduleProps(mods, "language"); len(langs) > 0 {
@@ -712,9 +737,11 @@ func (s *Server) exploreFile(store *facts.Store, focus string, depth int, sb *st
 	return true
 }
 
-// exploreSymbol renders a symbol exploration if the focus matches symbol names via substring.
+// exploreSymbol renders a symbol exploration if the focus matches symbol names via
+// substring. A focus scoped repo:<label> <name> matches in that repository only.
 func (s *Server) exploreSymbol(store *facts.Store, focus string, depth int, sb *strings.Builder) bool {
-	results := store.Query(facts.KindSymbol, "", focus, "")
+	scope, name := facts.SplitScoped(focus)
+	results := inRepo(store.Query(facts.KindSymbol, "", name, ""), scope)
 	if len(results) == 0 {
 		return false
 	}

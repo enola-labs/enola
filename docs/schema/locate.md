@@ -81,7 +81,9 @@ instead. The ids and spans `locate` returns are the same under either.
 A name is an identifier as code and notes write it: `nodeFor`, `Graph.nodeFor`, or either
 with its package path in front. A symbol answers to it when its qualified name is the name or
 ends in it at a `.` or `/` boundary, case included, so `nodeFor` finds `Graph.nodeFor` and not
-`Graph.nodeForID` or `NodeFor`. A trailing `()` is ignored.
+`Graph.nodeForID` or `NodeFor`. A trailing `()` is ignored. A name written `repo:<label> <name>`,
+the way the graph names one repository's node of a name several repositories declare, is
+answered by that repository's symbols only.
 
 | Field | Type | Presence | Meaning |
 |---|---|---|---|
