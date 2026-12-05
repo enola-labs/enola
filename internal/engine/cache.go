@@ -4505,6 +4505,7 @@ import (
 // v835: Ruby: the operand of a block argument other than a symbol (&Foo.new,
 // &CONST, &method(:x)) is walked like a plain argument, so its uses are recorded.
 // v836: Java: a supertype's type arguments (extends Base<Dto>) are uses of those types.
+// v836: Java, Scala: a supertype's type arguments (extends Base<Dto>) are uses of those types.
 const cacheVersion = "v836"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

@@ -91,3 +91,37 @@ class State
 		}
 	}
 }
+
+// `class DtoRepo extends Base[List[Dto]] with Repository[Other, Long]`: a type
+// argument of a supertype, at any depth, is a use by the declaring type, of a class
+// and of an enum case alike. The supertypes stay implements edges.
+func TestSupertypeTypeArgumentsNameTheirType(t *testing.T) {
+	ff := runPasses(t, map[string]string{
+		"a/Repo.scala": `package org.ex.a
+
+abstract class Base[T]
+trait Repository[T, ID]
+class Dto
+class Other
+class Event
+class DtoRepo extends Base[List[Dto]] with Repository[Other, Long]
+enum Signal[T] {
+  case Fired extends Signal[Event]
+}
+`,
+	}, nil)
+	repo := findFact(t, ff, "a.DtoRepo")
+	for _, want := range []string{"a.Dto", "a.Other"} {
+		if !hasRelation(repo, facts.RelNames, want) {
+			t.Errorf("DtoRepo must name %s; names = %v", want, namesTargets(repo))
+		}
+	}
+	for _, want := range []string{"a.Base", "a.Repository"} {
+		if !hasRelation(repo, facts.RelImplements, want) {
+			t.Errorf("DtoRepo must implement %s; relations = %v", want, repo.Relations)
+		}
+	}
+	if fired := findFact(t, ff, "a.Signal.Fired"); !hasRelation(fired, facts.RelNames, "a.Event") {
+		t.Errorf("case Fired extends Signal[Event] must name Event; names = %v", namesTargets(fired))
+	}
+}
