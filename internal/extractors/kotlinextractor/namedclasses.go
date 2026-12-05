@@ -51,24 +51,7 @@ func (w *astWalker) noteNamedClass(lit *sitter.Node) {
 // resolveNamedClasses gives each declaration a names edge to the classes its string
 // literals name, and returns the references of the files that register classes.
 func resolveNamedClasses(repoPath string, files []string, packageDirs map[string][]string, all []facts.Fact) []facts.Fact {
-	types := make(map[string]bool)
-	for i := range all {
-		switch all[i].PropString("symbol_kind") {
-		case facts.SymbolClass, facts.SymbolInterface:
-			types[all[i].Name] = true
-		}
-	}
-	// The longest declared package that leaves a class it declares.
-	resolve := func(fqn string) string {
-		for i := strings.LastIndexByte(fqn, '.'); i > 0; i = strings.LastIndexByte(fqn[:i], '.') {
-			for _, dir := range packageDirs[fqn[:i]] {
-				if name := dir + fqn[i:]; types[name] {
-					return name
-				}
-			}
-		}
-		return ""
-	}
+	resolve := jvmsrc.ClassResolver(packageDirs, all)
 	for i := range all {
 		f := &all[i]
 		notes, ok := f.PropAny(propNamedClasses).([]string)

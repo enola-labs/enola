@@ -161,7 +161,8 @@ func (e *ScalaExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// The cross-language package index spans .scala, .java and .kt, so a Scala
 	// import of a Java type in a sibling Maven module resolves to the directory
 	// that declares it instead of being written off as an external dependency.
-	packageIndex := jvmsrc.BuildPackageIndex(repoPath, files)
+	packageDirs := jvmsrc.BuildPackageDirs(repoPath, files)
+	packageIndex := jvmsrc.IndexOf(packageDirs)
 	scalatra := usesScalatra(repoPath)
 
 	// extractFileFacts is a pure function of (src, relFile); parse in parallel and
@@ -198,6 +199,9 @@ func (e *ScalaExtractor) Extract(ctx context.Context, repoPath string, files []s
 
 	canonicalizeTargets(allFacts, packageIndex, filePkg)
 	allFacts = dropEmptyFileRefs(allFacts)
+	// A class a resource file registers by name (META-INF/services and the like) is
+	// loaded by the framework, and the file is its reference.
+	allFacts = append(allFacts, jvmsrc.RegistrationRefs(repoPath, files, "scala", jvmsrc.ClassResolver(packageDirs, allFacts))...)
 	// After canonicalization, so the closure walks edges that point at real facts:
 	// run before it and every cross-file call target would still be a bare name and
 	// the propagation would stop at the first hop.

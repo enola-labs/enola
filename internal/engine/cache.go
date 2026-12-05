@@ -4507,7 +4507,9 @@ import (
 // v836: Java: a supertype's type arguments (extends Base<Dto>) are uses of those types.
 // v836: Java, Scala: a supertype's type arguments (extends Base<Dto>) are uses of those types.
 // v836: Java, Scala, Dart: a supertype's type arguments (extends Base<Dto>) are uses of those types.
-const cacheVersion = "v836"
+// v837: Scala: a class named in META-INF/services (or another resource file that
+// registers classes by name) is used, by the rule Java and Kotlin follow.
+const cacheVersion = "v837"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

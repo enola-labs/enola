@@ -75,6 +75,29 @@ func RegistrationRefs(repoPath string, files []string, language string, resolve 
 	return out
 }
 
+// ClassResolver returns the rule a registration file's class names resolve by, for an
+// extractor that names a type "<dir>.<Type>": the longest declared package that leaves
+// a class or interface all declares. It returns "" for a class not declared there.
+func ClassResolver(packageDirs map[string][]string, all []facts.Fact) func(fqn string) string {
+	types := make(map[string]bool)
+	for i := range all {
+		switch all[i].PropString("symbol_kind") {
+		case facts.SymbolClass, facts.SymbolInterface:
+			types[all[i].Name] = true
+		}
+	}
+	return func(fqn string) string {
+		for i := strings.LastIndexByte(fqn, '.'); i > 0; i = strings.LastIndexByte(fqn[:i], '.') {
+			for _, dir := range packageDirs[fqn[:i]] {
+				if name := dir + fqn[i:]; types[name] {
+					return name
+				}
+			}
+		}
+		return ""
+	}
+}
+
 // RegisteredClasses returns the class names a registration file lists, in order, each
 // as source code writes it: the class loader's `Outer$Inner` is `Outer.Inner`.
 func RegisteredClasses(relFile string, src []byte) []string {
