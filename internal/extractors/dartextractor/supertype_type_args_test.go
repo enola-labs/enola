@@ -1,0 +1,92 @@
+package dartextractor
+
+import (
+	"testing"
+
+	"github.com/enola-labs/enola/internal/facts"
+)
+
+// TestDartSupertypeTypeArgumentsNameTheirType: a type argument of a superclass, a
+// mixin, an interface, a mixin's `on` type or a mixin application's base, at any
+// depth and through an import prefix, is a use by the declaring type. The
+// declaring type's own type parameter, and a name no type of the repository
+// declares, name nothing; the supertypes stay implements edges.
+func TestDartSupertypeTypeArgumentsNameTheirType(t *testing.T) {
+	all := dartReviewFacts(t, map[string]string{
+		"lib/types.dart": `abstract class Base<T> {}
+abstract class Repository<T, ID> {}
+mixin Tagged<T> {}
+class Dto {}
+class Other {}
+class Key {}
+class Event {}
+class Mixed {}
+class Applied {}
+class T {}
+`,
+		"lib/repo.dart": `import 'types.dart' as p;
+import 'types.dart';
+class DtoRepo<T> extends Base<List<p.Dto>> with Tagged<Mixed> implements Repository<Other, T> {}
+mixin Listener on Base<Event> implements Repository<Key, int> {}
+class Alias = Base<Applied> with Tagged<int>;
+`,
+	})
+	for _, tc := range []struct{ owner, target, how string }{
+		{"lib.DtoRepo", "lib.Dto", "a nested, prefixed type argument of the superclass"},
+		{"lib.DtoRepo", "lib.Mixed", "a type argument of a mixin"},
+		{"lib.DtoRepo", "lib.Other", "a type argument of an interface"},
+		{"lib.Listener", "lib.Event", "a type argument of a mixin's on type"},
+		{"lib.Listener", "lib.Key", "a type argument of a mixin's interface"},
+		{"lib.Alias", "lib.Applied", "a type argument of a mixin application's base"},
+	} {
+		f := findFact(all, facts.KindSymbol, tc.owner)
+		if f == nil {
+			t.Fatalf("no symbol %s", tc.owner)
+		}
+		if !hasRelation(f, facts.RelNames, tc.target) {
+			t.Errorf("%s (%s): want names -> %s, got %v", tc.owner, tc.how, tc.target, f.Relations)
+		}
+	}
+	repo := findFact(all, facts.KindSymbol, "lib.DtoRepo")
+	if hasRelation(repo, facts.RelNames, "lib.T") {
+		t.Errorf("DtoRepo's own type parameter T named the class T: %v", repo.Relations)
+	}
+	for _, want := range []string{"lib.Base", "lib.Tagged", "lib.Repository"} {
+		if !hasRelation(repo, facts.RelImplements, want) {
+			t.Errorf("DtoRepo must implement %s: %v", want, repo.Relations)
+		}
+	}
+	for _, rel := range repo.Relations {
+		if rel.Kind == relDartTypeRef {
+			t.Errorf("unresolved type reference left on DtoRepo: %v", rel)
+		}
+	}
+}
+
+// TestDartWidgetStateDoesNotNameItsWidget: `class _S extends State<W>` names the
+// widget that builds the state, not one the state uses, so it records no use of W:
+// an unused widget and its state would otherwise keep each other alive. A mixin's
+// type argument on the same state is still a use.
+func TestDartWidgetStateDoesNotNameItsWidget(t *testing.T) {
+	all := dartReviewFacts(t, map[string]string{
+		"lib/screen.dart": `import 'package:flutter/widgets.dart';
+class Ticker {}
+mixin Holds<T> {}
+class Screen extends StatefulWidget {
+  @override
+  State<Screen> createState() => _ScreenState();
+}
+class _ScreenState extends State<Screen> with Holds<Ticker> {}
+`,
+	})
+	state := findFact(all, facts.KindSymbol, "lib._ScreenState")
+	if state == nil {
+		t.Fatal("no symbol lib._ScreenState")
+	}
+	if hasRelation(state, facts.RelNames, "lib.Screen") {
+		t.Errorf("a widget state named its own widget: %v", state.Relations)
+	}
+	if !hasRelation(state, facts.RelNames, "lib.Ticker") {
+		t.Errorf("a mixin's type argument on a widget state must stay a use: %v", state.Relations)
+	}
+}

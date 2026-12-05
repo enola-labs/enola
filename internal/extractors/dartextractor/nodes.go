@@ -1,6 +1,7 @@
 package dartextractor
 
 import (
+	"slices"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -227,6 +228,67 @@ func supertypeNames(n *sitter.Node, src []byte) []string {
 		}
 	}
 	return unique
+}
+
+// supertypeTypeArgumentNames returns every type name written inside the type
+// arguments of the supertypes `clauses` holds (`extends Base<Dto>`, `with M<A>`,
+// `implements R<K, V>`, a mixin application's base) and, for a mixin, of its `on`
+// types, at any depth. A name keeps its import prefix (`p.Dto`), as supertypeNames
+// does; the declaration's own type parameters are left out, and so is the
+// superclass's own argument list when superclassArgs is false.
+func supertypeTypeArgumentNames(clauses, mixin *sitter.Node, typeParams []string, superclassArgs bool, src []byte) []string {
+	var out []string
+	seen := map[string]bool{}
+	var names func(*sitter.Node)
+	names = func(args *sitter.Node) {
+		var spelled []string
+		var end uint
+		joinable := false
+		for _, c := range namedChildren(args) {
+			if kindOf(c) != "type_identifier" {
+				joinable = false
+				names(c)
+				continue
+			}
+			name := c.Utf8Text(src)
+			if joinable && strings.TrimSpace(string(src[end:c.StartByte()])) == "." {
+				spelled[len(spelled)-1] += "." + name
+			} else {
+				spelled = append(spelled, name)
+			}
+			joinable, end = true, c.EndByte()
+		}
+		for _, name := range spelled {
+			if !seen[name] && !slices.Contains(typeParams, name) {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	var arguments func(*sitter.Node)
+	arguments = func(n *sitter.Node) {
+		for _, c := range namedChildren(n) {
+			switch kindOf(c) {
+			case "type_arguments":
+				if superclassArgs || kindOf(n) != "superclass" {
+					names(c)
+				}
+			case "superclass", "interfaces", "mixins", "enum_interfaces", "mixin_application":
+				arguments(c)
+			}
+		}
+	}
+	if clauses != nil {
+		arguments(clauses)
+	}
+	if mixin != nil {
+		for _, c := range namedChildren(mixin) {
+			if kindOf(c) == "type_arguments" {
+				names(c)
+			}
+		}
+	}
+	return out
 }
 
 // dartBareTypeNames drops the import prefix of each name, for the checks that match a
