@@ -4502,7 +4502,9 @@ import (
 // webpack config's resolve.alias is read too (the default config and any a package
 // script passes with --config), resolved_via webpack-alias; a name the builds map
 // differently (an alias reassigned under a condition) resolves to none of them.
-const cacheVersion = "v834"
+// v835: Ruby: the operand of a block argument other than a symbol (&Foo.new,
+// &CONST, &method(:x)) is walked like a plain argument, so its uses are recorded.
+const cacheVersion = "v835"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
