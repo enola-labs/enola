@@ -2677,11 +2677,9 @@ func (g *Graph) ReverseReach(seeds, relKinds []string, maxDepth, maxNodes int) (
 	}
 	reach = make(map[string]int, len(depth))
 	for id, d := range depth {
-		// One repository's node of a shared name reports under the bare name, at the
-		// nearest depth any of them was reached.
-		if prev, ok := reach[g.names[id]]; !ok || d < prev {
-			reach[g.names[id]] = d
-		}
+		// One repository's node of a shared name reports under its scoped key, so a
+		// walk continued from it stays in that repository.
+		reach[g.keyOf(id)] = d
 	}
 	return reach, truncated
 }

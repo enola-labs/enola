@@ -89,6 +89,24 @@ func TestAnalyze_SharedInterfaceMethodReachesItsCallers(t *testing.T) {
 		t.Errorf("endpoints = %v, want a /things call", got)
 	}
 
+	// b's helper reaches b's interface method and its caller, and no endpoint of a.
+	report, err = Analyze(r, Request{Target: facts.ScopedName("b", "svc.helper")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, viaIface = dependentsByRepo(report)
+	if !slices.Equal(viaIface, []string{"b:svc.Service.Do"}) || !slices.Contains(all, "b:svc.caller") {
+		t.Errorf("b's dependents %v, through an interface %v, want b:svc.Service.Do and b:svc.caller", all, viaIface)
+	}
+	for _, d := range all {
+		if d[:2] != "b:" {
+			t.Errorf("dependent %s is in the other repository: %v", d, all)
+		}
+	}
+	if len(report.Endpoints) != 0 {
+		t.Errorf("b's helper reaches endpoints %v, served only by a", endpointPrecisions(report))
+	}
+
 	// The forward walk and the path search cross the same hop, from the interface
 	// method to the implementation in its repository.
 	g := s.Graph()
