@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/conformance"
 	"github.com/enola-labs/enola/internal/diff"
@@ -287,10 +288,15 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 		}
 		fmt.Fprintf(os.Stderr, "%s check: comparing against %s, where this branch left %s\n", r.name(), short(mb), *baseRef)
 	}
-	for i, repoPath := range repoPaths {
-		if _, err := eng.GenerateSnapshot(ctx, repoPath, i > 0); err != nil {
-			r.checkFatal("snapshot generation failed for %s: %v", repoPath, err)
+	if err := snapshotting(ctx, "Checking", repoPaths, func(ctx context.Context) error {
+		for i, repoPath := range repoPaths {
+			if _, err := eng.GenerateSnapshot(ctx, repoPath, i > 0); err != nil {
+				return fmt.Errorf("snapshot generation failed for %s: %w", repoPath, err)
+			}
 		}
+		return nil
+	}); err != nil {
+		r.checkFatal("%v", err)
 	}
 	if *write {
 		if err := eng.WriteGraph(); err != nil {
@@ -475,6 +481,7 @@ func (r *Runner) checkFatal(format string, args ...any) { r.cmdFatal("check", fo
 // because the command did not run at all. The command name is a parameter so a shared
 // helper cannot misattribute an error to the wrong subcommand.
 func (r *Runner) cmdFatal(cmd, format string, args ...any) {
+	clilog.Failing()
 	r.writeFatal(os.Stderr, cmd, format, args...)
 	os.Exit(check.StatusUsageError.ExitCode())
 }
@@ -556,7 +563,10 @@ func (r *Runner) Baseline(args []string) {
 			fmt.Fprintf(os.Stderr, r.name()+" baseline: the snapshot written %s matches every working tree under this build and config; pinned without regenerating\n", generatedAt)
 		} else {
 			fmt.Fprintf(os.Stderr, r.name()+" baseline: regenerating, %s\n", stale)
-			if _, err := eng.GenerateCluster(context.Background(), tgt.repoPaths, false); err != nil {
+			if err := snapshotting(context.Background(), "Generating", tgt.repoPaths, func(ctx context.Context) error {
+				_, err := eng.GenerateCluster(ctx, tgt.repoPaths, false)
+				return err
+			}); err != nil {
 				r.checkFatal("%v", err)
 			}
 			if err := eng.WriteGraph(); err != nil {

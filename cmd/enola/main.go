@@ -321,10 +321,10 @@ func main() {
 			os.Exit(0)
 		}
 
-		clilog.Status("%s", generatingStatus(repoPaths))
+		clilog.Status("Generating %s …", command.RunSubject(repoPaths))
 		// One linked graph over every repository, linked, explained and published
 		// once, over the whole union. See engine.Engine.GenerateCluster.
-		snaps, err := eng.GenerateCluster(withStatus(ctx, repoPaths), repoPaths, false)
+		snaps, err := eng.GenerateCluster(command.WithStatus(ctx, repoPaths), repoPaths, false)
 		if err != nil {
 			clilog.Fatalf("%v", err)
 		}
@@ -575,13 +575,13 @@ func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 	// but never write to .enola.
 	eng.SetPersistCache(false)
 	if clilog.Active() {
-		clilog.Status("%s", analyzingStatus(repoPaths))
+		clilog.Status("Analyzing %s …", command.RunSubject(repoPaths))
 	} else {
 		for _, repoPath := range repoPaths {
 			fmt.Fprintf(os.Stderr, "Analyzing %s …\n", repoPath)
 		}
 	}
-	if _, err := eng.GenerateCluster(withStatus(ctx, repoPaths), repoPaths, false); err != nil {
+	if _, err := eng.GenerateCluster(command.WithStatus(ctx, repoPaths), repoPaths, false); err != nil {
 		clilog.Fatalf("%v", err)
 	}
 	clilog.Done()
@@ -666,7 +666,7 @@ func runRefresh(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 		clilog.Fatalf("the restored union does not hold %s; run a full --generate so every configured repository is in it", target)
 	}
 	clilog.Status("Re-reading %s into the union of %d repositories …", filepath.Base(target), len(repoPaths))
-	snapshot, err := eng.GenerateSnapshot(withStatus(ctx, []string{target}), target, true)
+	snapshot, err := eng.GenerateSnapshot(command.WithStatus(ctx, []string{target}), target, true)
 	if err != nil {
 		clilog.Fatalf("refresh failed for %s: %v", target, err)
 	}
@@ -715,21 +715,4 @@ func graphUnchanged(eng *bootstrap.Engine, repoPaths []string, repoArg, cfgPath 
 		printDashboardHint(os.Stderr, repoArg, cfgPath)
 	}
 	return true
-}
-
-// generatingStatus and analyzingStatus say what a quiet run is working on: the
-// repository by name, or how many make up the cluster.
-func generatingStatus(repoPaths []string) string {
-	return "Generating " + runSubject(repoPaths) + " …"
-}
-
-func analyzingStatus(repoPaths []string) string {
-	return "Analyzing " + runSubject(repoPaths) + " …"
-}
-
-func runSubject(repoPaths []string) string {
-	if len(repoPaths) == 1 {
-		return filepath.Base(repoPaths[0])
-	}
-	return fmt.Sprintf("a cluster of %d repositories", len(repoPaths))
 }

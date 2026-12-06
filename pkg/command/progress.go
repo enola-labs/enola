@@ -1,4 +1,4 @@
-package main
+package command
 
 import (
 	"context"
@@ -10,16 +10,39 @@ import (
 	"github.com/enola-labs/enola/internal/engine"
 )
 
-// withStatus returns ctx under which the snapshot's progress keeps the status
+// WithStatus returns ctx under which the snapshot's progress keeps the status
 // line of a quiet run current: which repository is being extracted and how far,
 // how many of a cluster's are done, then which stage the run is in. A run that
 // is not quiet gets ctx unchanged, and its log says all of this already.
-func withStatus(ctx context.Context, repoPaths []string) context.Context {
+func WithStatus(ctx context.Context, repoPaths []string) context.Context {
 	if !clilog.Active() {
 		return ctx
 	}
 	t := &statusTracker{total: len(repoPaths), repos: map[string]engine.Progress{}}
 	return engine.WithProgress(ctx, t.report)
+}
+
+// snapshotting runs build, which takes the snapshot this command answers from,
+// under the status line of a quiet run, then prints the warnings it collected:
+// a command can end anywhere after this, often in os.Exit, and they would be lost.
+// doing names what the command is doing, as in "Checking".
+func snapshotting(ctx context.Context, doing string, repoPaths []string, build func(context.Context) error) error {
+	clilog.Status("%s %s …", doing, RunSubject(repoPaths))
+	err := build(WithStatus(ctx, repoPaths))
+	clilog.End(err)
+	if err == nil {
+		clilog.FlushWarnings()
+	}
+	return err
+}
+
+// RunSubject names what a run works on: the repository, or how many repositories
+// make up the cluster.
+func RunSubject(repoPaths []string) string {
+	if len(repoPaths) == 1 {
+		return filepath.Base(repoPaths[0])
+	}
+	return fmt.Sprintf("a cluster of %d repositories", len(repoPaths))
 }
 
 // statusTracker turns progress reports, which arrive from every repository a

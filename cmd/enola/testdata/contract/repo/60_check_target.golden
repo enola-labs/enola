@@ -55,3 +55,4 @@ looks like. Inspect the list above if it is more than you expected.
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola check: repo <TMP>/go_sample (built-in default config)
+Checking go_sample …

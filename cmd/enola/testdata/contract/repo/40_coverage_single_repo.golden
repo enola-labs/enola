@@ -11,3 +11,4 @@ in one graph. Index a cluster and re-run:
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola coverage: repo <TMP>/go_sample (built-in default config)
+Snapshotting go_sample …

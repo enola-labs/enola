@@ -55,8 +55,10 @@ var hubBudgets = map[string]int{
 	// 21: internal/explainers/importclosure, so query_insights asks the explainer's own
 	// graph builder whether it had input, instead of a copy of its edge rules.
 	"internal/server": 21,
-	"pkg/command":     33,
-	"pkg/check":       11,
+	// 34: internal/clilog, so a command shows its answer instead of every step of the
+	// snapshot it answers from.
+	"pkg/command": 34,
+	"pkg/check":   11,
 	// 5: internal/facts, so the default ignore globs for Dart codegen output are
 	// built from the extractor's own suffix list instead of a copy that had fallen
 	// behind it.

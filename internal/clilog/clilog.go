@@ -87,6 +87,8 @@ type quietState struct {
 	warnings map[string]*warning
 	status   string // the step on screen, drawn without a newline on a terminal
 	detail   string // how far the step has got, from Update
+	busy     bool   // a Status is current: warnings are collected, not printed
+	failed   bool   // the last step Status named ended in an error: its log is worth showing
 	started  time.Time
 	frame    int
 	stop     chan struct{} // closed by Done; the ticker redrawing the line stops
@@ -140,9 +142,10 @@ func (s *quietState) tail() []string {
 	return append(append([]string(nil), s.ring[s.next:]...), s.ring[:s.next]...)
 }
 
-// Warnf logs a warning. In a quiet run it is collected instead, keyed by format so
-// the same warning from twenty repositories is one line with a count, and printed
-// by FlushWarnings. Otherwise it is log.Printf, byte for byte.
+// Warnf logs a warning. In a quiet run, while a Status is current, it is collected
+// instead, keyed by format so the same warning from twenty repositories is one
+// line with a count, and printed by FlushWarnings; with no Status current it is
+// printed at once. Otherwise it is log.Printf, byte for byte.
 func Warnf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	mu.Lock()
@@ -153,6 +156,12 @@ func Warnf(format string, args ...any) {
 	}
 	defer mu.Unlock()
 	q.remember(msg)
+	if !q.busy {
+		// Nothing is running that could repeat it, and a command may exit before
+		// anything would print what was collected.
+		_, _ = fmt.Fprintln(q.out, msg)
+		return
+	}
 	if w, ok := q.warnings[format]; ok {
 		w.count++
 		return
@@ -208,6 +217,7 @@ func Status(format string, args ...any) {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
+	q.busy, q.failed = true, false
 	if !q.tty {
 		_, _ = fmt.Fprintln(q.out, msg)
 		return
@@ -234,6 +244,18 @@ func Update(format string, args ...any) {
 	q.detail = fmt.Sprintf(format, args...)
 }
 
+// End clears the status line like Done, and records whether the step failed: a
+// failure reported after it then shows the step's log.
+func End(err error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil {
+		return
+	}
+	q.endStatus()
+	q.failed = err != nil
+}
+
 // Done clears the status line, before the result is printed.
 func Done() {
 	mu.Lock()
@@ -245,6 +267,7 @@ func Done() {
 }
 
 func (s *quietState) endStatus() {
+	s.busy = false
 	s.clearStatus()
 	s.status, s.detail = "", ""
 	if s.stop != nil {
@@ -322,32 +345,52 @@ func terminalWidth(out io.Writer) int {
 	return 80
 }
 
-// Fatalf ends the run with an error. In a quiet run it first prints the warnings
-// collected and the tail of the pipeline log, so the context of a failure is on
-// screen without running it again, and says where the rest is. Otherwise it is
-// log.Fatalf, byte for byte.
-func Fatalf(format string, args ...any) {
+// Say prints a line for the user above the status line. Otherwise (a run that is
+// not quiet) it prints the line as it is.
+func Say(format string, args ...any) {
 	mu.Lock()
+	defer mu.Unlock()
 	if q == nil {
-		mu.Unlock()
-		log.Fatalf(format, args...)
+		_, _ = fmt.Fprintf(os.Stderr, format+"\n", args...)
+		return
 	}
+	q.clearStatus()
+	_, _ = fmt.Fprintf(q.out, format+"\n", args...)
+	q.drawStatus()
+}
+
+// Failing is what a quiet run prints before its error: the status line goes, the
+// warnings collected are printed, then the tail of the pipeline log, so the
+// context of a failure is on screen without running it again. The caller prints
+// the error after it, last on screen. It prints nothing in a run that is not
+// quiet, whose log is already on screen.
+func Failing() {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil {
+		return
+	}
+	busy := q.busy
 	q.endStatus()
 	q.flushWarnings()
 	tail := q.tail()
-	if len(tail) > 0 {
-		_, _ = fmt.Fprintf(q.out, "\nLast %d lines of the pipeline log:\n", len(tail))
-		for _, l := range tail {
-			_, _ = fmt.Fprintln(q.out, "  "+l)
-		}
-		_, _ = fmt.Fprintln(q.out)
+	if (!busy && !q.failed) || len(tail) == 0 {
+		// A failure outside the pipeline (a usage error, a missing baseline) is
+		// not explained by its log.
+		return
 	}
-	out := q.out
-	mu.Unlock()
+	_, _ = fmt.Fprintf(q.out, "\nLast %d lines of the pipeline log (all of it with --verbose):\n", len(tail))
+	for _, l := range tail {
+		_, _ = fmt.Fprintln(q.out, "  "+l)
+	}
+	_, _ = fmt.Fprintln(q.out)
+}
+
+// Fatalf ends the run with an error, after what Failing prints. In a run that is
+// not quiet it is log.Fatalf, byte for byte.
+func Fatalf(format string, args ...any) {
+	Failing()
 	_ = log.Output(2, fmt.Sprintf(format, args...))
-	if len(tail) > 0 {
-		_, _ = fmt.Fprintln(out, "Run again with --verbose for the full log.")
-	}
 	os.Exit(1)
 }
 

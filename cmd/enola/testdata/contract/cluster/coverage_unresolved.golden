@@ -19,3 +19,4 @@ consumer — 1 unresolved call site:
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
 enola coverage: config <TMP>/services/cluster.yaml
+Snapshotting a cluster of 2 repositories …

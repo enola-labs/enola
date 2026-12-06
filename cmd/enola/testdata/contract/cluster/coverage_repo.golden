@@ -15,3 +15,4 @@ enola's extraction. Load the missing repository and re-run to tell them apart.
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
 enola coverage: config <TMP>/services/cluster.yaml
+Snapshotting a cluster of 2 repositories …

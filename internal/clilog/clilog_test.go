@@ -2,6 +2,7 @@ package clilog
 
 import (
 	"bytes"
+	"errors"
 	"log"
 	"os"
 	"os/exec"
@@ -57,6 +58,8 @@ func TestWarningsAreDeduplicatedByFormat(t *testing.T) {
 	reset(t)
 	var buf bytes.Buffer
 	install(&buf, false)
+	Status("Indexing")
+	buf.Reset()
 	for _, f := range []string{"a.rb", "b.rb", "c.rb"} {
 		Warnf("[ruby-extractor] cannot parse %s", f)
 	}
@@ -156,6 +159,7 @@ func TestStatusOffATerminalPrintsLines(t *testing.T) {
 func TestFatalfPrintsWarningsTailAndHint(t *testing.T) {
 	if os.Getenv("CLILOG_FATAL_CHILD") == "1" {
 		install(os.Stderr, false)
+		Status("Indexing")
 		log.Printf("[engine] running extractor: go")
 		Warnf("[go-extractor] skipped %s", "x.go")
 		Fatalf("extraction failed: %s", "boom")
@@ -170,10 +174,9 @@ func TestFatalfPrintsWarningsTailAndHint(t *testing.T) {
 	got := string(out)
 	for _, want := range []string{
 		"Warnings (1):\n  [go-extractor] skipped x.go\n",
-		"Last 2 lines of the pipeline log:\n",
+		"Last 2 lines of the pipeline log (all of it with --verbose):\n",
 		"[engine] running extractor: go\n",
 		"extraction failed: boom\n",
-		"Run again with --verbose for the full log.\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -181,5 +184,51 @@ func TestFatalfPrintsWarningsTailAndHint(t *testing.T) {
 	}
 	if strings.Index(got, "extraction failed") < strings.Index(got, "Last 2 lines") {
 		t.Errorf("the error should come after the tail, last on screen:\n%s", got)
+	}
+}
+
+func TestWarningsOutsideAStatusPrintAtOnce(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	Warnf("[history] warning: could not record history: %s", "disk full")
+	if buf.String() != "[history] warning: could not record history: disk full\n" {
+		t.Fatalf("got %q", buf.String())
+	}
+	buf.Reset()
+	FlushWarnings()
+	if buf.Len() != 0 {
+		t.Fatalf("printed twice: %q", buf.String())
+	}
+}
+
+func TestNoTailBeforeARunStarts(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	log.Printf("[bootstrap] loaded config")
+	Failing()
+	if buf.Len() != 0 {
+		t.Fatalf("a usage error printed the log: %q", buf.String())
+	}
+}
+
+func TestTailOnlyForAFailedStep(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	Status("Checking")
+	log.Printf("[engine] running extractor: go")
+	End(nil)
+	buf.Reset()
+	Failing() // a missing baseline, after a snapshot that succeeded
+	if buf.Len() != 0 {
+		t.Fatalf("printed the log of a step that succeeded: %q", buf.String())
+	}
+	Status("Checking")
+	End(errors.New("boom"))
+	Failing()
+	if !strings.Contains(buf.String(), "[engine] running extractor: go") {
+		t.Fatalf("no log for the step that failed: %q", buf.String())
 	}
 }

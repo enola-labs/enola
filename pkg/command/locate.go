@@ -232,7 +232,10 @@ func (r *Runner) locateFacts(ctx context.Context, repoArg, at, factsPath string,
 		say("reading the snapshot written %s, which matches the working tree", generatedAt)
 	} else {
 		say("taking a snapshot for this run, %s", stale)
-		if _, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false); err != nil {
+		if err := snapshotting(ctx, "Snapshotting", tgt.repoPaths, func(ctx context.Context) error {
+			_, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false)
+			return err
+		}); err != nil {
 			return nil, nil, err
 		}
 	}

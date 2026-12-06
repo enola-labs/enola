@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/updatecheck"
@@ -147,6 +148,14 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		args = helpPath(args)
 	}
 
+	// A command shows its answer, not every step of the snapshot it answers from;
+	// --verbose shows those. Not the server and the dashboard, whose stderr is their
+	// log, nor hook, which discards it, nor the commands whose whole output is
+	// about the machine (install, doctor, providers).
+	if slices.Contains(Subcommands(), args[0]) && !slices.Contains(loggingCommands, args[0]) {
+		clilog.Quiet(os.Stderr)
+	}
+
 	switch args[0] {
 	case "check":
 		r.Check(ctx, args[1:]) // exits with the verdict's code
@@ -225,6 +234,9 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 	}
 	return true
 }
+
+// loggingCommands keep the full log without --verbose.
+var loggingCommands = []string{"hook", "serve", "dashboard", "install", "uninstall", "doctor", "providers"}
 
 // UnknownArgHelp explains a rejected argument in terms of what the caller probably meant.
 //

@@ -4,6 +4,7 @@ exit: 2
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola check: repo <TMP>/go_sample (built-in default config)
+Checking go_sample …
 enola check: no pinned baseline at <TMP>/go_sample/.enola/baseline
 
 The gate needs a "before" to compare against, pinned BEFORE you edit:
