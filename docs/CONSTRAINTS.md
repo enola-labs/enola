@@ -595,6 +595,14 @@ broken. The edge forms (`forbid`, `allow`, `protect`) also need a
 inclusion — the include/extend/prepend edges the Ruby extractor
 emits — so who-may-include rules need no form of their own.
 
+`imports` covers the module edges enola infers as well as the ones it reads.
+Where a language has no import statement (Ruby, PHP), the module-edges binder
+rolls resolved calls up into module edges (`module-edge: A -> B`, with
+`derived: symbol-rollup`). A breach on such an edge, or a `forbid_reach` path
+through one, reports at 0.8 and says the edge is inferred: it is a candidate to
+verify and fails no `check --fail-on` at the default 1.0 floor. A module whose
+imports are complete (a Swift package or Xcode target) gets no inferred edge.
+
 ```yaml
 rules:
   - id: domain-stays-pure        # forbid: this component must not reach that one

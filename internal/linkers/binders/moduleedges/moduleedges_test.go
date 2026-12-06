@@ -568,3 +568,29 @@ func TestBind_TheModuleGraphReadsADerivedEdgeFromItsSourceModule(t *testing.T) {
 		}
 	}
 }
+
+// A module whose imports are complete derives no edge: a compilation unit uses
+// another only through an import the extractor read, so a pair with none is a
+// symbol edge resolved past what the code can see. A module without the mark, in
+// the same store, still derives its edges.
+func TestBind_ModuleWithCompleteImportsDerivesNothing(t *testing.T) {
+	closed := module("Sources/SaveCore")
+	closed.Props[facts.PropImportsComplete] = true
+	store := facts.NewStore()
+	store.Add(
+		closed, module("Sources/DiskCore"), module("App/Feature"),
+		symbol("Sources/SaveCore.save", "Sources/SaveCore/Save.swift", calls("Sources/DiskCore.DiskStore.flush")...),
+		symbol("App/Feature.run", "App/Feature/Run.swift", calls("Sources/DiskCore.DiskStore.flush")...),
+		symbol("Sources/DiskCore.DiskStore.flush", "Sources/DiskCore/DiskStore.swift"),
+	)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	got := derivedEdges(store)
+	if _, ok := got["Sources/SaveCore -> Sources/DiskCore"]; ok {
+		t.Errorf("a module with complete imports derived %v", got)
+	}
+	if _, ok := got["App/Feature -> Sources/DiskCore"]; !ok {
+		t.Errorf("a module without the mark derives its edge: %v", got)
+	}
+}

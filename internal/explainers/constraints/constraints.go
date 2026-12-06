@@ -119,6 +119,89 @@ const advisoryConfidence = 0.9
 
 const exemptedConfidence = 0.9
 
+// inferredEdgeConfidence is what a breach reports at when an edge it rides is a
+// module edge the module-edges binder inferred from resolved symbol edges rather
+// than an import or manifest dependency an extractor read. The rule is as decided
+// as ever; the edge is not, so the breach is a candidate to verify, below check's
+// 1.0 floor and below an advisory rule's 0.9.
+const inferredEdgeConfidence = 0.8
+
+// inferredEdge reports a dependency fact the module-edges binder derived.
+func inferredEdge(f facts.Fact) bool {
+	return f.Kind == facts.KindDependency && f.PropString(facts.PropDerived) == facts.DerivedSymbolRollup
+}
+
+// edgeConfidence is the rule's confidence, capped at inferredEdgeConfidence when
+// the edge is inferred.
+func (r rule) edgeConfidence(inferred bool) float64 {
+	if c := r.confidence(); !inferred || c < inferredEdgeConfidence {
+		return c
+	}
+	return inferredEdgeConfidence
+}
+
+// conditionOf returns the conditional-compilation condition an edge is compiled
+// under, or "" when it is compiled in every build: the condition a dependency fact
+// read inside a #if carries, or the one a caller makes the call under.
+func conditionOf(f facts.Fact, rel facts.Relation) string {
+	if f.Kind == facts.KindDependency {
+		if f.PropBool(facts.PropConditional) {
+			return f.PropString(facts.PropCondition)
+		}
+		return ""
+	}
+	cond, _ := facts.ConditionOfCall(f, rel.Target)
+	return cond
+}
+
+// conditionSentence tells a reader which builds a breach holds in, when the edge
+// is compiled only under a condition.
+func conditionSentence(f facts.Fact, rel facts.Relation) string {
+	if cond := conditionOf(f, rel); cond != "" {
+		return fmt.Sprintf(" The edge is compiled only when %s holds, so the breach is in those builds alone.", cond)
+	}
+	return ""
+}
+
+// conditionDetail is conditionSentence for an evidence detail.
+func conditionDetail(f facts.Fact, rel facts.Relation) string {
+	if cond := conditionOf(f, rel); cond != "" {
+		return " (under #if " + cond + ")"
+	}
+	return ""
+}
+
+// edgeClaim states what the graph holds of an edge: measured exactly, or inferred.
+func edgeClaim(f facts.Fact) string {
+	if inferredEdge(f) {
+		return "the graph infers this edge"
+	}
+	return "the graph measures exactly this edge"
+}
+
+// breachClause closes a verdict's reasoning: a decided breach for a measured
+// edge, a candidate for an inferred one, with the count of symbol edges behind it.
+func breachClause(f facts.Fact) string {
+	if !inferredEdge(f) {
+		return "so this is a decided-rule breach, not a heuristic"
+	}
+	return fmt.Sprintf("but no import or manifest declares the edge: it is inferred from %d resolved symbol edge(s) between the two modules, so this is a candidate to verify, not a decided-rule breach", symbolEdges(f))
+}
+
+// symbolEdges reads facts.PropSymbolEdges, an int when the binder wrote it and a
+// float64 when the fact was read back from JSON.
+func symbolEdges(f facts.Fact) int {
+	switch v := f.PropAny(facts.PropSymbolEdges).(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	}
+	return 0
+}
+
 const deadExemptionConfidence = 0.4
 
 // edgeSkipConfidence caps the require_edge unmeasurable-member advisory, for
@@ -973,13 +1056,13 @@ func (e *Explainer) verdictForbid(r rule, resolve *resolver, ground *grounding) 
 			}
 			out = append(out, facts.Insight{
 				Title:       r.titled(fmt.Sprintf("%s -> %s via %s", f.Name, rel.Target, r.via)),
-				Description: fmt.Sprintf("%s must not reach %s via %s, and the graph measures exactly this edge. The rule is declared, %s, so this is a decided-rule breach, not a heuristic. Because: %s", r.forbid, forbidFarEnd(r), r.via, forbidFarBasis(r, from, onto), r.because),
-				Confidence:  r.confidence(),
+				Description: fmt.Sprintf("%s must not reach %s via %s, and %s. The rule is declared, %s, %s.%s Because: %s", r.forbid, forbidFarEnd(r), r.via, edgeClaim(f), forbidFarBasis(r, from, onto), breachClause(f), conditionSentence(f, rel), r.because),
+				Confidence:  r.edgeConfidence(inferredEdge(f)),
 				Evidence: []facts.Evidence{{
 					File:   f.File,
 					Symbol: f.Name,
 					Fact:   rel.Target,
-					Detail: "forbidden " + r.via + " edge",
+					Detail: "forbidden " + r.via + " edge" + conditionDetail(f, rel),
 				}},
 				Actions: []string{
 					cutForEdge(resolve, r.to, f, rel.Target),
@@ -1084,7 +1167,11 @@ func (e *Explainer) verdictForbidReach(r rule, graphWalk []facts.Fact, resolve *
 		toSet[name] = true
 		targetBasisOf[name] = exactBasis
 	}
+	inferredHop := map[string]bool{}
 	for _, f := range graphWalk {
+		if inferredEdge(f) {
+			inferredHop[f.Name] = true
+		}
 		for _, rel := range f.Relations {
 			if !viaSet[rel.Kind] {
 				continue
@@ -1144,10 +1231,21 @@ func (e *Explainer) verdictForbidReach(r rule, graphWalk []facts.Fact, resolve *
 		for _, path := range reachWitnesses(adjacency, source, toSet) {
 			target := path[len(path)-1]
 			f := sourceFacts[source]
+			hops := "and every hop is a measured edge, so this is a decided-rule breach, not a heuristic"
+			inferred := ""
+			for _, name := range path {
+				if inferredHop[name] {
+					inferred = name
+					break
+				}
+			}
+			if inferred != "" {
+				hops = fmt.Sprintf("but the hop %s is a module edge inferred from resolved symbol edges, which no import or manifest declares, so this is a candidate to verify, not a decided-rule breach", inferred)
+			}
 			out = append(out, facts.Insight{
 				Title:       r.titled(fmt.Sprintf("%s reaches %s", source, target)),
-				Description: fmt.Sprintf("%s must not reach %s through any measured path over %s, and the graph measures one: %s. The rule is declared, %s, and every hop is a measured edge, so this is a decided-rule breach, not a heuristic. Because: %s", r.forbidReach, r.to, viaWords, strings.Join(path, " -> "), edgeBasis(sourceBasisOf[source], targetBasisOf[target]), r.because),
-				Confidence:  r.confidence(),
+				Description: fmt.Sprintf("%s must not reach %s through any measured path over %s, and the graph measures one: %s. The rule is declared, %s, %s. Because: %s", r.forbidReach, r.to, viaWords, strings.Join(path, " -> "), edgeBasis(sourceBasisOf[source], targetBasisOf[target]), hops, r.because),
+				Confidence:  r.edgeConfidence(inferred != ""),
 				Evidence: []facts.Evidence{{
 					File:   f.File,
 					Symbol: source,
@@ -1267,13 +1365,13 @@ func (e *Explainer) verdictAllowOnly(r rule, resolve *resolver, resolvable landi
 			}
 			out = append(out, facts.Insight{
 				Title:       r.titled(fmt.Sprintf("%s -> %s via %s", f.Name, rel.Target, r.via)),
-				Description: fmt.Sprintf("%s may reach only %s via %s, and the graph measures this edge landing in none of them. The rule is declared, %s, so this is a decided-rule breach, not a heuristic. Because: %s", r.allow, strings.Join(r.only, ", "), r.via, disallowedBasis(from, onto), r.because),
-				Confidence:  r.confidence(),
+				Description: fmt.Sprintf("%s may reach only %s via %s, and the graph measures this edge landing in none of them. The rule is declared, %s, %s.%s Because: %s", r.allow, strings.Join(r.only, ", "), r.via, disallowedBasis(from, onto), breachClause(f), conditionSentence(f, rel), r.because),
+				Confidence:  r.edgeConfidence(inferredEdge(f)),
 				Evidence: []facts.Evidence{{
 					File:   f.File,
 					Symbol: f.Name,
 					Fact:   rel.Target,
-					Detail: "disallowed " + r.via + " edge",
+					Detail: "disallowed " + r.via + " edge" + conditionDetail(f, rel),
 				}},
 				Actions: []string{
 					"Reroute the edge into an allowed component if the rule stands",
@@ -1357,13 +1455,13 @@ func (e *Explainer) verdictProtect(r rule, graphWalk []facts.Fact, resolve *reso
 			}
 			out = append(out, facts.Insight{
 				Title:       r.titled(fmt.Sprintf("%s -> %s via %s", f.Name, rel.Target, r.via)),
-				Description: fmt.Sprintf("Only %s may reach members of %s via %s, and the graph measures this edge arriving from outside every owner. The rule is declared, %s, so this is a decided-rule breach, not a heuristic. Because: %s", strings.Join(r.owners, ", "), r.protect, r.via, reverseBasis(onto, "owners:"), r.because),
-				Confidence:  r.confidence(),
+				Description: fmt.Sprintf("Only %s may reach members of %s via %s, and the graph measures this edge arriving from outside every owner. The rule is declared, %s, %s.%s Because: %s", strings.Join(r.owners, ", "), r.protect, r.via, reverseBasis(onto, "owners:"), breachClause(f), conditionSentence(f, rel), r.because),
+				Confidence:  r.edgeConfidence(inferredEdge(f)),
 				Evidence: []facts.Evidence{{
 					File:   f.File,
 					Symbol: f.Name,
 					Fact:   rel.Target,
-					Detail: "unowned " + r.via + " edge",
+					Detail: "unowned " + r.via + " edge" + conditionDetail(f, rel),
 				}},
 				Actions: []string{
 					cutForEdge(resolve, r.protect, f, rel.Target),

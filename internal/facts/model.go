@@ -267,6 +267,23 @@ const PropInheritedCalls = "inherited_calls"
 // module edge rolled up from it points against the import that exists.
 const PropStoredCalls = "stored_calls"
 
+// PropImportsComplete marks a module fact whose language requires an import to use
+// another module and whose extractor read every import it makes: a Swift package or
+// Xcode target is a compilation unit, and a use of another one compiles only through
+// an import of it. A module edge inferred from its symbol edges can then add only
+// edges nobody can write, so the module-edges binder derives none from it.
+const PropImportsComplete = "imports_complete"
+
+// PropDerived names what a dependency fact was inferred from rather than read, so a
+// reader can tell it from an import an extractor read; DerivedSymbolRollup is the
+// module-edges binder's value, an edge rolled up from resolved symbol edges.
+// PropSymbolEdges is the number of resolved symbol edges such an edge stands on.
+const (
+	PropDerived         = "derived"
+	DerivedSymbolRollup = "symbol-rollup"
+	PropSymbolEdges     = "symbol_edges"
+)
+
 // Kotlin Multiplatform exports a file's top-level functions to Swift as static
 // members of the file's facade class (`main.ios.kt` is `Main_iosKt`), in the Apple
 // framework a Gradle module builds. PropKMPFramework (the framework's name) and

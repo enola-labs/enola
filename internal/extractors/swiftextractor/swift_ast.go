@@ -105,14 +105,19 @@ type astWalker struct {
 	// scripts that invoke their own top-level functions. Mirrors the Ruby extractor.
 	fileRefIdx int
 
-	// condDepth is the current #if/#elseif/#else conditional-compilation nesting
-	// depth. Tree-sitter walks BOTH branches of a #if/#else block (it does not
-	// evaluate the compile-time condition), so a type declared once per branch
-	// yields two same-name symbol facts. Symbols emitted while condDepth > 0 are
-	// tagged conditional=true so consumers can group/dedupe them (GAP-SW-10). The
-	// grammar emits directives as flat sibling `directive` nodes, not containers,
-	// so depth is tracked by the ordered walk loops (walkSourceFile, walkTypeBody).
-	condDepth int
+	// condStack holds one frame per open #if/#elseif/#else block. Tree-sitter walks
+	// BOTH branches of a #if/#else block (it does not evaluate the compile-time
+	// condition), so a type declared once per branch yields two same-name symbol
+	// facts. Symbols emitted inside a block are tagged conditional=true so
+	// consumers can group/dedupe them (GAP-SW-10), with the branch's condition, and
+	// so are imports and calls (conditional.go). The grammar emits directives as
+	// flat sibling `directive` nodes, not containers, so the stack is kept by the
+	// ordered walks (walkSourceFile, walkTypeBody, walkForCalls).
+	condStack []condFrame
+
+	// condTracked caches, per owner index, whether the owner's source holds a #if,
+	// the only case its unconditional calls are worth noting.
+	condTracked map[int]bool
 
 	// constrainedMembers counts, per member name, the file's constrained extensions
 	// declaring it (constrainedext.go).
@@ -272,6 +277,10 @@ func swiftBoundedForCollection(coll *sitter.Node, src []byte) bool {
 		return false
 	}
 	switch kindOf(coll) {
+	case "array_literal", "dictionary_literal":
+		// `for list in [first, second]`: as many iterations as elements written,
+		// as `[a, b].forEach` (swiftConstantBoundReceiver).
+		return true
 	case "range_expression":
 		return isIntegerLiteralNode(coll.ChildByFieldName("start")) &&
 			isIntegerLiteralNode(coll.ChildByFieldName("end"))
@@ -285,8 +294,38 @@ func swiftBoundedForCollection(coll *sitter.Node, src []byte) bool {
 	return false
 }
 
+// isIntegerLiteralNode reports an integer literal, negated or not (`-4`).
 func isIntegerLiteralNode(n *sitter.Node) bool {
+	if n != nil && kindOf(n) == "prefix_expression" && n.NamedChildCount() == 1 {
+		if inner := n.NamedChild(0); kindOf(inner) == "integer_literal" && n.Child(0) != nil && kindOf(n.Child(0)) == "-" {
+			return true
+		}
+	}
 	return n != nil && kindOf(n) == "integer_literal"
+}
+
+// sameNode reports whether a and b are the same node of one tree.
+func sameNode(a, b *sitter.Node) bool {
+	return a.StartByte() == b.StartByte() && a.EndByte() == b.EndByte() && kindOf(a) == kindOf(b)
+}
+
+// optionalCombinator reports a map or flatMap call on an Optional, which runs its
+// closure at most once: through optional chaining (`id?.map { … }`), or with its
+// result the left side of `??` (`id.map { … } ?? false`), which an Array's map
+// never is. Scala's Option combinators are discounted the same way.
+func optionalCombinator(call *sitter.Node, name string) bool {
+	if name != "map" && name != "flatMap" {
+		return false
+	}
+	if callee := firstNamedChild(call); callee != nil && kindOf(callee) == "navigation_expression" {
+		for i := uint(0); i < callee.ChildCount(); i++ {
+			if kindOf(callee.Child(i)) == "?" {
+				return true
+			}
+		}
+	}
+	p := call.Parent()
+	return p != nil && kindOf(p) == "nil_coalescing_expression" && p.NamedChildCount() > 0 && sameNode(p.NamedChild(0), call)
 }
 
 // isSubscriptCall reports whether a call_expression is actually a subscript access
@@ -342,10 +381,55 @@ func (w *astWalker) recordCallMetrics(target string, call *sitter.Node) {
 		return
 	}
 	if (target == w.selfShort || target == w.selfName || target == "self."+w.selfShort) &&
-		w.callArgsMatchSelf(call) {
+		w.callArgsMatchSelf(call) && w.callReentersSelf(call) {
 		w.metrics.recursive = true
 	}
 	w.recordInLoopCall(target)
+}
+
+// callReentersSelf reports whether a self-named call re-enters the function while
+// it runs. It does not when the name is bound inside the function (a loop binding
+// `for (key, compile) in compilers`, a parameter, a nested `func hex`): the call
+// is to that. Nor when it sits in a closure that is not a synchronous iterator's
+// (`asyncAfter { self?.blink() }`, a button action): the closure runs later, on
+// a stack of its own, once per scheduling.
+func (w *astWalker) callReentersSelf(call *sitter.Node) bool {
+	if callee := firstNamedChild(call); callee != nil && kindOf(callee) == "simple_identifier" {
+		if name := nodeText(callee, w.src); w.boundInScope(callee, name) {
+			return false
+		}
+	}
+	for p := call.Parent(); p != nil; p = p.Parent() {
+		switch kindOf(p) {
+		case "function_declaration", "init_declaration", "deinit_declaration", "subscript_declaration", "class_body", "source_file":
+			return true
+		case "lambda_literal":
+			if !w.iteratorClosure(p) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// iteratorClosure reports whether a closure is the closure of a synchronous
+// iterator call (`items.forEach { … }`), which runs it while the caller waits.
+func (w *astWalker) iteratorClosure(lambda *sitter.Node) bool {
+	for p := lambda.Parent(); p != nil; p = p.Parent() {
+		switch kindOf(p) {
+		case "call_expression":
+			if callee := firstNamedChild(p); callee != nil {
+				name, _, _, _ := calleeInfo(callee, w.src)
+				return swiftIterators[name]
+			}
+			return false
+		case "annotated_lambda", "call_suffix", "value_argument", "value_arguments":
+			continue
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // callArgsMatchSelf reports whether a call's argument labels match the enclosing
@@ -483,6 +567,9 @@ func (w *astWalker) addOwnerEdge(kind, target string) {
 	if idx < 0 || target == "" {
 		return
 	}
+	if kind == facts.RelCalls || kind == facts.RelInstantiates {
+		w.noteCallCondition(idx, target)
+	}
 	for _, r := range w.out[idx].Relations {
 		if r.Kind == kind && r.Target == target {
 			return
@@ -521,15 +608,10 @@ func (w *astWalker) applyDirective(node *sitter.Node) bool {
 	if kindOf(node) != "directive" {
 		return false
 	}
-	if fields := strings.Fields(nodeText(node, w.src)); len(fields) > 0 {
-		switch fields[0] {
-		case "#if":
-			w.condDepth++
-		case "#endif":
-			if w.condDepth > 0 {
-				w.condDepth--
-			}
-		}
+	text := nodeText(node, w.src)
+	if fields := strings.Fields(text); len(fields) > 0 {
+		cond := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), fields[0]))
+		w.applyCondition(fields[0], cond)
 	}
 	return true
 }
@@ -540,9 +622,10 @@ func (w *astWalker) applyDirective(node *sitter.Node) bool {
 // (appended during the recursive body walk) are tagged together. Idempotent, so a
 // member already tagged by a nested walkTypeBody is harmlessly re-tagged.
 func (w *astWalker) stampConditional(from int) {
-	if w.condDepth <= 0 {
+	if len(w.condStack) == 0 {
 		return
 	}
+	condition := w.condition()
 	for i := from; i < len(w.out); i++ {
 		if w.out[i].Kind != facts.KindSymbol {
 			continue
@@ -550,7 +633,8 @@ func (w *astWalker) stampConditional(from int) {
 		if w.out[i].Props == nil {
 			w.out[i].Props = map[string]any{}
 		}
-		w.out[i].SetProp("conditional", true)
+		w.out[i].SetProp(facts.PropConditional, true)
+		w.out[i].SetProp(facts.PropCondition, condition)
 	}
 }
 
@@ -623,7 +707,7 @@ func (w *astWalker) walkFileScopeCalls(root *sitter.Node) {
 	w.pushOwner(owner)
 	for i := uint(0); i < uint(root.ChildCount()); i++ {
 		child := root.Child(i)
-		if fileScopeDecls[kindOf(child)] {
+		if w.applyDirective(child) || fileScopeDecls[kindOf(child)] {
 			continue
 		}
 		w.walkForCalls(child)
@@ -700,6 +784,10 @@ func (w *astWalker) handleImport(node *sitter.Node) {
 				{Kind: facts.RelImports, Target: name},
 			},
 		})
+		if len(w.condStack) > 0 {
+			w.out[len(w.out)-1].SetProp(facts.PropConditional, true)
+			w.out[len(w.out)-1].SetProp(facts.PropCondition, w.condition())
+		}
 	}
 }
 
@@ -769,6 +857,9 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	// executable, a command line tool, a compiler plugin. The runtime enters it.
 	if containsAnnotation(attrs, "main") {
 		f.SetProp("framework_registered", true)
+	}
+	if containsAnnotation(attrs, "resultBuilder") {
+		f.SetProp(propResultBuilder, true) // compilerentry.go
 	}
 	for _, st := range supertypes {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImplements, Target: st})
@@ -1138,6 +1229,7 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 	if isObjCRuntimeEntry(modifiers, w.src) {
 		f.SetProp("framework_registered", true) // objcroots.go
 	}
+	markCompilerEntered(&f, name, modifiers, w.src) // compilerentry.go
 	if enclosing != "" && isDelegateCallback(node, name, w.src) {
 		f.SetProp(propDelegateCallback, true)
 	}
@@ -1460,6 +1552,12 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		return
 	}
 	kind := kindOf(node)
+	if kind == "directive" {
+		// A #if inside a body is a flat sibling of the statements it guards, so
+		// the in-order walk opens and closes the block around them.
+		w.applyDirective(node)
+		return
+	}
 	if kind == "property_declaration" && w.localTypes != nil {
 		w.bindLocal(node)
 	}
@@ -1515,11 +1613,20 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 				w.metrics.loopDepth = w.loopDepth + 1
 			}
 		}
+		// The collection expression runs once, before the first iteration: an
+		// iterator in it (`for x in xs.compactMap { … }`) runs beside the loop,
+		// not inside it, so it is walked at the depth outside the loop.
+		collection := node.ChildByFieldName("collection")
+		if collection != nil {
+			w.walkForCalls(collection)
+		}
 		if !bounded {
 			w.loopDepth++
 		}
 		for i := uint(0); i < uint(node.ChildCount()); i++ {
-			w.walkForCalls(node.Child(i))
+			if c := node.Child(i); collection == nil || !sameNode(c, collection) {
+				w.walkForCalls(c)
+			}
 		}
 		if !bounded {
 			w.loopDepth--
@@ -1543,6 +1650,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 
 	if kind == "call_expression" {
 		var iterClosure *sitter.Node
+		iterOnce := false
 		if callee := operatorCallee(firstNamedChild(node), w.src); callee != nil {
 			if member := implicitMember(callee, w.src); member != "" {
 				w.noteImplicitCall(member, node)
@@ -1639,6 +1747,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			// run once.
 			if w.metrics != nil && swiftIterators[name] {
 				iterClosure = trailingClosure(node)
+				iterOnce = optionalCombinator(node, name)
 			}
 		}
 		if iterClosure != nil {
@@ -1646,8 +1755,8 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			// fixed number of times: still a loop (cyclomatic) but its closure body
 			// walks at the SAME depth, so any inner scaling loop or per-iteration I/O
 			// is measured against the real input, not multiplied by a constant.
-			bounded := false
-			if callee := firstNamedChild(node); callee != nil {
+			bounded := iterOnce
+			if callee := firstNamedChild(node); callee != nil && !bounded {
 				bounded = swiftConstantBoundReceiver(callee.ChildByFieldName("target"), w.src)
 			}
 			w.metrics.loopCount++

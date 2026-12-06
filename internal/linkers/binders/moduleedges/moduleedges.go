@@ -24,6 +24,11 @@
 // readings that already narrow the graph by kind can decide about it. A
 // pair an extractor already connected is left alone: this adds the edges
 // nobody emitted, it does not restate the ones somebody did.
+//
+// A module whose extractor marks its imports complete (facts.PropImportsComplete)
+// derives nothing. In a language that compiles a use of another module only through
+// an import of it, a pair nobody emitted is a pair with no dependency, and the edge
+// would be a resolution guess stated as an import.
 package moduleedges
 
 import (
@@ -40,13 +45,13 @@ import (
 
 // WeightProp is the number of resolved symbol edges a derived module edge
 // stands on.
-const WeightProp = "symbol_edges"
+const WeightProp = facts.PropSymbolEdges
 
 // DerivedProp names what the edge was derived from, so a reader can tell it
 // from an import an extractor read.
-const DerivedProp = "derived"
+const DerivedProp = facts.PropDerived
 
-const derivedFromSymbols = "symbol-rollup"
+const derivedFromSymbols = facts.DerivedSymbolRollup
 
 // rolledRelations are the symbol relations that mean "this code needs that code".
 //
@@ -131,6 +136,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 		return nil
 	}
 	res := &resolver{production: production, test: test, dirs: dirs}
+	closedModules := importsCompleteModules(store)
 
 	// Keyed by (repo, name), never by name alone: 82 of this cluster's symbol
 	// names are carried by more than one repository, and a name-keyed map
@@ -226,6 +232,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	unresolved, crossRepo := 0, 0
 	unresolvedReasons := map[string]int{}
 	unresolvedTargets := map[string]map[string]int{}
+	closedPairs := map[edge]bool{}
 	countUnresolved := func(reason string, f facts.Fact, r facts.Relation) {
 		unresolved++
 		language := f.PropString("language")
@@ -299,11 +306,22 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				continue
 			}
 			e := edge{source: sourceModule, target: target.module, repo: f.Repo}
+			// A module whose imports are complete reaches another only through an
+			// import the extractor already read. A pair with no import is a symbol
+			// edge resolved past what the code can see, and rolling it up would
+			// state, as an import, a dependency the compiler would refuse.
+			if closedModules[[2]string{f.Repo, sourceModule}] {
+				closedPairs[e] = true
+				continue
+			}
 			weights[e]++
 			if prior, ok := sites[e]; !ok || f.File < prior.file || f.File == prior.file && f.Line < prior.line {
 				sites[e] = site{file: f.File, line: f.Line, prefixed: f.RepoPrefixed}
 			}
 		}
+	}
+	if len(closedPairs) > 0 {
+		log.Printf("[module-edges] %d pair(s) not derived: the source module's imports are complete", len(closedPairs))
 	}
 	if len(weights) == 0 {
 		return nil
@@ -437,6 +455,18 @@ func moduleNames(store *facts.Store) (production, test map[string]bool) {
 		production[m.Name] = true
 	}
 	return production, test
+}
+
+// importsCompleteModules returns the (repo, module) pairs whose module fact carries
+// facts.PropImportsComplete.
+func importsCompleteModules(store *facts.Store) map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for _, m := range store.ByKind(facts.KindModule) {
+		if m.PropBool(facts.PropImportsComplete) {
+			out[[2]string{m.Repo, m.Name}] = true
+		}
+	}
+	return out
 }
 
 // resolve names the module a fact's file belongs to, through the same

@@ -4510,7 +4510,24 @@ import (
 // v838: TypeScript: a default webpack.config.* is read only beside a package.json,
 // so a config a script names is read once, with its package's dependencies; a
 // tsconfig paths target inside node_modules is that installed package, external.
-const cacheVersion = "v838"
+// v839: Swift: a call through a protocol-typed value binds to the requirement even
+// when one type outside the tests conforms; it no longer binds to that conformer.
+// v840: Swift: a SwiftPM, XcodeGen or convention target's module fact carries
+// imports_complete, so the module-edges binder infers no module edge from it.
+// v841: Swift: an import or a call inside #if carries conditional and the
+// condition as written; declarations carry the condition too.
+// v842: Swift: a variable named like a declaration modifier (`open.x += 1`) and a
+// bodiless @_silgen_name declaration no longer cost the parse of what follows.
+// v843: Swift: @_cdecl and @_silgen_name exports, operators and @resultBuilder build
+// methods are framework_registered; a call through a bodiless @_silgen_name binds
+// to the exporting function; Self.f in value position is a use of f.
+// v844: Swift: a capitalized call to a function calls it, a bare call naming a
+// stored property of the enclosing type calls the property, and a module name
+// qualifying a call is no callee.
+// v845: Swift: a self-named call to a local binding or from an escaping closure is
+// no recursion; a for collection, an Optional's map, an array literal and a
+// negative literal stride add no loop depth.
+const cacheVersion = "v845"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

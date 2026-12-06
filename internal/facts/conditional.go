@@ -83,3 +83,30 @@ func DistinctByNode(fs []Fact, g *Graph) []Fact {
 	}
 	return out
 }
+
+// A fact read inside a conditional-compilation block (#if) carries
+// PropConditional=true and PropCondition, the condition its branch compiles under,
+// as written: `WITH_FAULTS`, or `!(WITH_FAULTS) && DEBUG` for an #elseif, with the
+// conditions of enclosing blocks joined by &&. A dependency fact carries them when
+// its import sits inside the block. Relations carry no props, so a caller lists
+// the calls it makes only inside such a block in PropConditionalCalls, with the
+// condition of each at the same index of PropConditionalCallConditions.
+const (
+	PropConditional               = "conditional"
+	PropCondition                 = "condition"
+	PropConditionalCalls          = "conditional_calls"
+	PropConditionalCallConditions = "conditional_call_conditions"
+)
+
+// ConditionOfCall returns the condition a caller makes its call to target under,
+// and whether it makes that call only inside a conditional-compilation block.
+func ConditionOfCall(f Fact, target string) (string, bool) {
+	calls := f.PropStrings(PropConditionalCalls)
+	conds := f.PropStrings(PropConditionalCallConditions)
+	for i, c := range calls {
+		if c == target && i < len(conds) {
+			return conds[i], true
+		}
+	}
+	return "", false
+}

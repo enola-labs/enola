@@ -22,11 +22,21 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `Box(value: 1)` | `instantiates` the type and `calls` the init its labels name | relations |
 | `compute()` declared in an imported target | `calls` that target's function | relation |
 | a C function called from Swift | `calls` the function in the imported C target | relation |
+| `@_cdecl("x")`, or `@_silgen_name("x")` with a body | `framework_registered`, `c_symbol=x` | props |
+| a call to a bodiless `@_silgen_name("x")` declaration | `calls` the function that exports `x` | relation |
+| an operator function, a `@resultBuilder` type's `build…` methods | `framework_registered` (the compiler enters them) | props |
+| `.map(Self.normalise)` | `calls` the method, listed in `value_refs` | relation |
+| `Digest(3)` where `Digest` is a function, not a type | `calls` the function, by the rule a lowercase call follows | relation |
+| `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
+| `Lib.compute(1)`, `Swift.max(1, 2)` | `calls Sources/Lib.compute`; the module name is no callee | relation |
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
-| a method that calls itself | `recursive_self=true` | props |
+| a method that calls itself | `recursive_self=true`; not when the name is a local binding or nested function, or the call sits in a closure no synchronous iterator runs (`asyncAfter { self?.blink() }`) | props |
+| loops | `loop_depth` counts nesting; an iterator in a `for` collection, an Optional's `map` (`x?.map`, `x.map { … } ?? d`), a `for` over an array literal and a literal `stride` (negative steps too) add none | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |
 | a method that only *calls* one that does I/O | `performs_io=true`, transitively | props |
-| `#if DEBUG` around a declaration | `conditional=true` | props |
+| `#if DEBUG` around a declaration | `conditional=true`, `condition=DEBUG` | props |
+| `#if WITH_FAULTS` around an `import` | the dependency with `conditional=true`, `condition=WITH_FAULTS` | `dependency` |
+| a call made only inside `#if WITH_FAULTS` | the call listed in `conditional_calls`, its condition in `conditional_call_conditions` | props |
 | a `TargetType`-style endpoint enum | one client route per case, at the composed path | `route` |
 | `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it | `dependency` |
 | a dependency `Package.swift` declares and no file of the target imports | the same, with `declared_only=true` | `dependency` |
@@ -205,10 +215,11 @@ import CShim                // a SwiftPM C target; shim_flush() calls Sources/CS
 ```
 
 A call on a value typed by a protocol, written `Store`, `some Store`, `any Store` or
-`(any Store)?`, binds to the one type outside the tests that conforms and implements the
-method, as before. When several do, it binds to the requirement `Store.flush`, and
-`impact`, `traverse` and `find_path` cross from the requirement to every implementation, so
-`impact` on `DiskStore.flush` lists the callers that reach it through `Store`. A
+`(any Store)?`, binds to the requirement `Store.flush`, however many types conform. Which
+implementation runs is decided at run time, and the conformer may sit in a target the
+caller does not import, so the graph does not guess it. `impact`, `traverse`, `find_path`
+and flows cross from the requirement to every implementation, so `impact` on
+`DiskStore.flush` lists the callers that reach it through `Store`. A
 conformance names the protocol's declaration (`implements Sources/Lib.Store`); a framework
 protocol stays as written. A requirement a protocol extension implements by default is that
 implementation's symbol. Dead-code analysis does not report a requirement on its own, as it
@@ -287,7 +298,10 @@ evaluate.
 - **Xcode build settings.** `.xcconfig` files are not read; a module name built from
   variables falls back to the target's name.
 - **`#if` branches** are all parsed; enola does not evaluate build configurations, but the
-  affected declarations carry `conditional=true` so you can tell.
+  affected declarations, imports and calls carry `conditional=true` and the condition as
+  written (`!WITH_FAULTS && DEBUG` for an `#elseif`), so you can tell. A call counts as
+  conditional only when every call of that name in the function sits inside a block. A
+  constraint breach on such an edge names the condition.
 
 ---
 
