@@ -277,6 +277,10 @@ func swiftBoundedForCollection(coll *sitter.Node, src []byte) bool {
 		return false
 	}
 	switch kindOf(coll) {
+	case "array_literal", "dictionary_literal":
+		// `for list in [first, second]`: as many iterations as elements written,
+		// as `[a, b].forEach` (swiftConstantBoundReceiver).
+		return true
 	case "range_expression":
 		return isIntegerLiteralNode(coll.ChildByFieldName("start")) &&
 			isIntegerLiteralNode(coll.ChildByFieldName("end"))
@@ -290,8 +294,38 @@ func swiftBoundedForCollection(coll *sitter.Node, src []byte) bool {
 	return false
 }
 
+// isIntegerLiteralNode reports an integer literal, negated or not (`-4`).
 func isIntegerLiteralNode(n *sitter.Node) bool {
+	if n != nil && kindOf(n) == "prefix_expression" && n.NamedChildCount() == 1 {
+		if inner := n.NamedChild(0); kindOf(inner) == "integer_literal" && n.Child(0) != nil && kindOf(n.Child(0)) == "-" {
+			return true
+		}
+	}
 	return n != nil && kindOf(n) == "integer_literal"
+}
+
+// sameNode reports whether a and b are the same node of one tree.
+func sameNode(a, b *sitter.Node) bool {
+	return a.StartByte() == b.StartByte() && a.EndByte() == b.EndByte() && kindOf(a) == kindOf(b)
+}
+
+// optionalCombinator reports a map or flatMap call on an Optional, which runs its
+// closure at most once: through optional chaining (`id?.map { … }`), or with its
+// result the left side of `??` (`id.map { … } ?? false`), which an Array's map
+// never is. Scala's Option combinators are discounted the same way.
+func optionalCombinator(call *sitter.Node, name string) bool {
+	if name != "map" && name != "flatMap" {
+		return false
+	}
+	if callee := firstNamedChild(call); callee != nil && kindOf(callee) == "navigation_expression" {
+		for i := uint(0); i < callee.ChildCount(); i++ {
+			if kindOf(callee.Child(i)) == "?" {
+				return true
+			}
+		}
+	}
+	p := call.Parent()
+	return p != nil && kindOf(p) == "nil_coalescing_expression" && p.NamedChildCount() > 0 && sameNode(p.NamedChild(0), call)
 }
 
 // isSubscriptCall reports whether a call_expression is actually a subscript access
@@ -347,10 +381,55 @@ func (w *astWalker) recordCallMetrics(target string, call *sitter.Node) {
 		return
 	}
 	if (target == w.selfShort || target == w.selfName || target == "self."+w.selfShort) &&
-		w.callArgsMatchSelf(call) {
+		w.callArgsMatchSelf(call) && w.callReentersSelf(call) {
 		w.metrics.recursive = true
 	}
 	w.recordInLoopCall(target)
+}
+
+// callReentersSelf reports whether a self-named call re-enters the function while
+// it runs. It does not when the name is bound inside the function (a loop binding
+// `for (key, compile) in compilers`, a parameter, a nested `func hex`): the call
+// is to that. Nor when it sits in a closure that is not a synchronous iterator's
+// (`asyncAfter { self?.blink() }`, a button action): the closure runs later, on
+// a stack of its own, once per scheduling.
+func (w *astWalker) callReentersSelf(call *sitter.Node) bool {
+	if callee := firstNamedChild(call); callee != nil && kindOf(callee) == "simple_identifier" {
+		if name := nodeText(callee, w.src); w.boundInScope(callee, name) {
+			return false
+		}
+	}
+	for p := call.Parent(); p != nil; p = p.Parent() {
+		switch kindOf(p) {
+		case "function_declaration", "init_declaration", "deinit_declaration", "subscript_declaration", "class_body", "source_file":
+			return true
+		case "lambda_literal":
+			if !w.iteratorClosure(p) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// iteratorClosure reports whether a closure is the closure of a synchronous
+// iterator call (`items.forEach { … }`), which runs it while the caller waits.
+func (w *astWalker) iteratorClosure(lambda *sitter.Node) bool {
+	for p := lambda.Parent(); p != nil; p = p.Parent() {
+		switch kindOf(p) {
+		case "call_expression":
+			if callee := firstNamedChild(p); callee != nil {
+				name, _, _, _ := calleeInfo(callee, w.src)
+				return swiftIterators[name]
+			}
+			return false
+		case "annotated_lambda", "call_suffix", "value_argument", "value_arguments":
+			continue
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // callArgsMatchSelf reports whether a call's argument labels match the enclosing
@@ -1534,11 +1613,20 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 				w.metrics.loopDepth = w.loopDepth + 1
 			}
 		}
+		// The collection expression runs once, before the first iteration: an
+		// iterator in it (`for x in xs.compactMap { … }`) runs beside the loop,
+		// not inside it, so it is walked at the depth outside the loop.
+		collection := node.ChildByFieldName("collection")
+		if collection != nil {
+			w.walkForCalls(collection)
+		}
 		if !bounded {
 			w.loopDepth++
 		}
 		for i := uint(0); i < uint(node.ChildCount()); i++ {
-			w.walkForCalls(node.Child(i))
+			if c := node.Child(i); collection == nil || !sameNode(c, collection) {
+				w.walkForCalls(c)
+			}
 		}
 		if !bounded {
 			w.loopDepth--
@@ -1562,6 +1650,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 
 	if kind == "call_expression" {
 		var iterClosure *sitter.Node
+		iterOnce := false
 		if callee := operatorCallee(firstNamedChild(node), w.src); callee != nil {
 			if member := implicitMember(callee, w.src); member != "" {
 				w.noteImplicitCall(member, node)
@@ -1658,6 +1747,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			// run once.
 			if w.metrics != nil && swiftIterators[name] {
 				iterClosure = trailingClosure(node)
+				iterOnce = optionalCombinator(node, name)
 			}
 		}
 		if iterClosure != nil {
@@ -1665,8 +1755,8 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			// fixed number of times: still a loop (cyclomatic) but its closure body
 			// walks at the SAME depth, so any inner scaling loop or per-iteration I/O
 			// is measured against the real input, not multiplied by a constant.
-			bounded := false
-			if callee := firstNamedChild(node); callee != nil {
+			bounded := iterOnce
+			if callee := firstNamedChild(node); callee != nil && !bounded {
 				bounded = swiftConstantBoundReceiver(callee.ChildByFieldName("target"), w.src)
 			}
 			w.metrics.loopCount++

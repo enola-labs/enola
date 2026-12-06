@@ -30,7 +30,8 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
 | `Lib.compute(1)`, `Swift.max(1, 2)` | `calls Sources/Lib.compute`; the module name is no callee | relation |
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
-| a method that calls itself | `recursive_self=true` | props |
+| a method that calls itself | `recursive_self=true`; not when the name is a local binding or nested function, or the call sits in a closure no synchronous iterator runs (`asyncAfter { self?.blink() }`) | props |
+| loops | `loop_depth` counts nesting; an iterator in a `for` collection, an Optional's `map` (`x?.map`, `x.map { … } ?? d`), a `for` over an array literal and a literal `stride` (negative steps too) add none | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |
 | a method that only *calls* one that does I/O | `performs_io=true`, transitively | props |
 | `#if DEBUG` around a declaration | `conditional=true`, `condition=DEBUG` | props |

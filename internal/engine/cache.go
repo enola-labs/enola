@@ -4524,7 +4524,10 @@ import (
 // v844: Swift: a capitalized call to a function calls it, a bare call naming a
 // stored property of the enclosing type calls the property, and a module name
 // qualifying a call is no callee.
-const cacheVersion = "v844"
+// v845: Swift: a self-named call to a local binding or from an escaping closure is
+// no recursion; a for collection, an Optional's map, an array literal and a
+// negative literal stride add no loop depth.
+const cacheVersion = "v845"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
