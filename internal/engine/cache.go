@@ -4521,7 +4521,10 @@ import (
 // v843: Swift: @_cdecl and @_silgen_name exports, operators and @resultBuilder build
 // methods are framework_registered; a call through a bodiless @_silgen_name binds
 // to the exporting function; Self.f in value position is a use of f.
-const cacheVersion = "v843"
+// v844: Swift: a capitalized call to a function calls it, a bare call naming a
+// stored property of the enclosing type calls the property, and a module name
+// qualifying a call is no callee.
+const cacheVersion = "v844"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

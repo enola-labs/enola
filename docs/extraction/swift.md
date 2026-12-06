@@ -26,6 +26,9 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | a call to a bodiless `@_silgen_name("x")` declaration | `calls` the function that exports `x` | relation |
 | an operator function, a `@resultBuilder` type's `build…` methods | `framework_registered` (the compiler enters them) | props |
 | `.map(Self.normalise)` | `calls` the method, listed in `value_refs` | relation |
+| `Digest(3)` where `Digest` is a function, not a type | `calls` the function, by the rule a lowercase call follows | relation |
+| `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
+| `Lib.compute(1)`, `Swift.max(1, 2)` | `calls Sources/Lib.compute`; the module name is no callee | relation |
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
 | a method that calls itself | `recursive_self=true` | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |

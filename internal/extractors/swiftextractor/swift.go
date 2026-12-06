@@ -240,6 +240,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	resolveImplicitCalls(allFacts, index)
 	resolveMethodCalls(allFacts, index)
 	resolveFreeFunctionCalls(allFacts, index, vis)
+	fixCallShapes(allFacts, index, vis)
 
 	// Resolve dangling inherited-method calls (a subclass calling a base-class or
 	// protocol-extension method) to the declaring ancestor's method fact, so class /
