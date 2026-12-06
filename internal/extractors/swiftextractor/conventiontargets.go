@@ -208,6 +208,8 @@ func conventionTargetFacts(targets []conventionTarget, declared map[string]bool)
 			"language":         "swift",
 			"module_role":      t.role,
 			"project_manifest": t.manifest,
+			// A target is a compilation unit, used from another only through an import.
+			facts.PropImportsComplete: true,
 		}
 		if t.role == facts.ModuleRoleProduction && count[t.name] == 1 {
 			props["xcode_target"] = t.name

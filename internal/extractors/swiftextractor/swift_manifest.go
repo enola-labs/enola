@@ -50,6 +50,9 @@ func parsePackageManifest(src []byte, manifestRel string, dirToFile map[string]s
 				"spm_target":  t.Name,
 				"spm_package": m.Package,
 				"module_role": role,
+				// A target is a compilation unit: another target's code is used
+				// only through an import of it, which resolveImports reads.
+				facts.PropImportsComplete: true,
 			},
 		})
 	}

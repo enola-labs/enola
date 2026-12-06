@@ -109,3 +109,25 @@ final class Request {
 		t.Errorf("resume calls %v, want the one implementation", got)
 	}
 }
+
+// A SwiftPM target is a compilation unit whose imports the extractor read, so its
+// module fact says so; a loose directory no target describes does not.
+func TestSwiftTargetModulesMarkTheirImportsComplete(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift":            requirementsManifest,
+		"Sources/Lib/Lib.swift":    "public func compute() -> Int { 1 }\n",
+		"Scripts/Tools/Tool.swift": "func tool() {}\n",
+	})
+	modules := map[string]facts.Fact{}
+	for _, f := range ff {
+		if f.Kind == facts.KindModule {
+			modules[f.Name] = f
+		}
+	}
+	if !modules["Sources/Lib"].PropBool(facts.PropImportsComplete) {
+		t.Errorf("Sources/Lib = %v, want %s", modules["Sources/Lib"].Props, facts.PropImportsComplete)
+	}
+	if m, ok := modules["Scripts/Tools"]; !ok || m.PropBool(facts.PropImportsComplete) {
+		t.Errorf("Scripts/Tools = %v (present %v), want a module without the mark", m.Props, ok)
+	}
+}

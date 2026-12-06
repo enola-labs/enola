@@ -560,6 +560,9 @@ func emitXcodeGenFacts(r *moduleResolver, xp *xcodeProject, spmRoots map[string]
 				"xcode_target": name,
 				"xcode_type":   xp.targets[name].Type,
 				"module_role":  moduleRoleForXcodeType(xp.targets[name].Type),
+				// A whole target (a subdivided one has no identity here) is a
+				// compilation unit, used from another only through an import.
+				facts.PropImportsComplete: true,
 			},
 		})
 	}

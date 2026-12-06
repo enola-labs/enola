@@ -4512,7 +4512,9 @@ import (
 // tsconfig paths target inside node_modules is that installed package, external.
 // v839: Swift: a call through a protocol-typed value binds to the requirement even
 // when one type outside the tests conforms; it no longer binds to that conformer.
-const cacheVersion = "v839"
+// v840: Swift: a SwiftPM, XcodeGen or convention target's module fact carries
+// imports_complete, so the module-edges binder infers no module edge from it.
+const cacheVersion = "v840"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
