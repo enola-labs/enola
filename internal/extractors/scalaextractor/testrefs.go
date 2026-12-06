@@ -2,12 +2,12 @@ package scalaextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	scala "github.com/enola-labs/enola/internal/extractors/scalaextractor/grammar"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -48,7 +48,7 @@ func (e *ScalaExtractor) ExtractTestRefs(ctx context.Context, repoPath string, t
 	perFile := parallel.MapFiles(ctx, scalaFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[scala-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[scala-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		return testRefsFromFile(src, relFile)

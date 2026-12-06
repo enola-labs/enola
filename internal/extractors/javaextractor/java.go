@@ -2,11 +2,11 @@ package javaextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
@@ -87,7 +87,7 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 	perFileFacts := parallel.MapFiles(ctx, javaFiles, func(relFile string) javaFileResult {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[java-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[java-extractor] error reading %s: %v", relFile, err)
 			return javaFileResult{}
 		}
 		r := javaFileResult{ff: extractFileAST(src, relFile)}

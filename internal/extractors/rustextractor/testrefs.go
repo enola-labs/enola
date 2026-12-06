@@ -2,10 +2,10 @@ package rustextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -46,7 +46,7 @@ func walkTestFiles(ctx context.Context, repoPath string, testFiles, prodRustFile
 	return parallel.MapFiles(ctx, rsFiles, func(relFile string) rustFileOut {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[rust-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[rust-extractor] error reading test file %s: %v", relFile, err)
 			return rustFileOut{}
 		}
 		return extractRustFile(src, relFile, crates, moduleDirs, moduleFiles, true).testRefsOnly()

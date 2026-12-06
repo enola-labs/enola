@@ -12,10 +12,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/filelock"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
@@ -116,7 +116,7 @@ func Append(root string, e pkghistory.Entry, opts Options) (bool, error) {
 		return false, err
 	}
 	if err := stampFormat(root); err != nil {
-		log.Printf("[history] warning: could not stamp the format marker: %v", err)
+		clilog.Warnf("[history] warning: could not stamp the format marker: %v", err)
 	}
 
 	if last, ok := pkghistory.Last(entries); ok && sameRevision(last, e) {
@@ -136,7 +136,7 @@ func Append(root string, e pkghistory.Entry, opts Options) (bool, error) {
 	if opts.Contents != nil {
 		blob, err := writeBlob(root, entries, e, *opts.Contents, opts.BlobKeep)
 		if err != nil {
-			log.Printf("[history] warning: could not store the contents of revision %s: %v", e.Short(), err)
+			clilog.Warnf("[history] warning: could not store the contents of revision %s: %v", e.Short(), err)
 		} else {
 			e.Blob = blob
 		}

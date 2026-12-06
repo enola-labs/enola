@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
-	"log"
 	"maps"
 	"os"
 	"path"
@@ -16,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/enola-labs/enola/internal/clientspec"
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/facts"
@@ -3012,7 +3012,7 @@ func (e *TSExtractor) ExtractTestRefs(ctx context.Context, repoPath string, file
 	perFile := parallel.MapFiles(ctx, testFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ts-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[ts-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		if isMinifiedSource(src) {

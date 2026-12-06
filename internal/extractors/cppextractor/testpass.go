@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/linkers/binders/inheritedcalls"
@@ -98,7 +99,7 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	perFile := parallel.MapFiles(ctx, tp.files, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[cpp-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[cpp-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		return extractFileAST(src, relFile, tp.lang[relFile], tp.macros)

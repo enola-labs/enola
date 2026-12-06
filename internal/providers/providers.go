@@ -42,6 +42,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/providerspec"
 )
@@ -232,7 +233,7 @@ func RunAll(ctx context.Context, in Input) Result {
 		accepted, record := outcomes[i].accepted, outcomes[i].record
 		names[i] = p.Name
 		if record.Skipped {
-			log.Printf("[providers] %s skipped: %s", p.Name, record.Reason)
+			clilog.Warnf("[providers] %s skipped: %s", p.Name, record.Reason)
 			records[i] = record
 			continue
 		}

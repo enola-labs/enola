@@ -2,7 +2,6 @@ package rubyextractor
 
 import (
 	"bytes"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -44,7 +44,7 @@ func extractAllRoutes(repoPath string, files []string) ([]facts.Fact, map[string
 	readSrc := func(relFile string) ([]byte, bool) {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ruby-extractor] error reading route file %s: %v", relFile, err)
+			clilog.Warnf("[ruby-extractor] error reading route file %s: %v", relFile, err)
 			return nil, false
 		}
 		return src, true

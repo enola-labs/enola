@@ -12,11 +12,11 @@ package phpextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -130,7 +130,7 @@ func (e *PHPExtractor) Extract(ctx context.Context, repoPath string, files []str
 	perFileFacts := parallel.MapFiles(ctx, phpFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[php-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[php-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		// extractFileAST emits symbols, use-imports, inheritance, calls, and

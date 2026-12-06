@@ -1,11 +1,11 @@
 package rubyextractor
 
 import (
-	"log"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/gqlscan"
 )
@@ -259,7 +259,7 @@ func bindGraphQLMounts(all []facts.Fact) []facts.Fact {
 		kept = append(kept, f)
 	}
 	if dropped > 0 {
-		log.Printf("[ruby-extractor] graphql-ruby: %d mounted mutation(s) whose class or graphql_name could not be read", dropped)
+		clilog.Warnf("[ruby-extractor] graphql-ruby: %d mounted mutation(s) whose class or graphql_name could not be read", dropped)
 	}
 	return kept
 }

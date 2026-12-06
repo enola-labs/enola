@@ -2,11 +2,11 @@ package pythonextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
 )
@@ -59,7 +59,7 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 	perFile := parallel.MapFiles(ctx, refFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[python-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[python-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		return read(relFile, src)

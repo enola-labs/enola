@@ -4,13 +4,13 @@ import (
 	"bufio"
 	"context"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -142,7 +142,7 @@ func (e *RubyExtractor) Extract(ctx context.Context, repoPath string, files []st
 	perFileFacts := parallel.MapFiles(ctx, rbFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ruby-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[ruby-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		exported := isPublicAPI(relFile, pkgInfo)
@@ -318,7 +318,7 @@ func (e *RubyExtractor) Extract(ctx context.Context, repoPath string, files []st
 	tmplFacts := parallel.MapFiles(ctx, tmplFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ruby-extractor] error reading template %s: %v", relFile, err)
+			clilog.Warnf("[ruby-extractor] error reading template %s: %v", relFile, err)
 			return nil
 		}
 		ff := extractTemplateRefs(src, relFile)
@@ -362,7 +362,7 @@ func (e *RubyExtractor) ExtractTestRefs(ctx context.Context, repoPath string, te
 	perFile := parallel.MapFiles(ctx, rbFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ruby-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[ruby-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		return extractTestRefsAST(src, relFile)

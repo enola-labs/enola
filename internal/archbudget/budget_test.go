@@ -49,7 +49,9 @@ const modulePath = "github.com/enola-labs/enola/"
 var hubBudgets = map[string]int{
 	// 16: internal/workspace, so the engine walk prunes linked worktrees by the same test
 	// the extractors that walk the tree themselves use.
-	"internal/engine": 16,
+	// 17: internal/clilog, so a failure the pipeline reports reaches a quiet
+	// command-line run as a warning instead of the buffer only --verbose shows.
+	"internal/engine": 17,
 	// 21: internal/explainers/importclosure, so query_insights asks the explainer's own
 	// graph builder whether it had input, instead of a copy of its edge rules.
 	"internal/server": 21,

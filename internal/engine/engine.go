@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/enola-labs/enola/internal/clientspec"
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/explainers"
 	"github.com/enola-labs/enola/internal/extractors"
@@ -339,7 +340,7 @@ func (e *Engine) RestoreFromDir(dir string, repoPaths map[string]string, singleR
 	for _, b := range e.binders.All() {
 		if ib, ok := b.(plugin.IndexBinder); ok {
 			if err := ib.Bind(context.Background(), work); err != nil {
-				log.Printf("[engine] restore: rebuilding the %s index failed: %v", ib.Name(), err)
+				clilog.Warnf("[engine] restore: rebuilding the %s index failed: %v", ib.Name(), err)
 			}
 		}
 	}
@@ -633,7 +634,7 @@ func (e *Engine) runBinders(ctx context.Context, stage plugin.BindStage) []strin
 	var ran []string
 	for _, b := range e.binders.Stage(stage) {
 		if err := b.Bind(ctx, e.store); err != nil {
-			log.Printf("[engine] binder %s (%s) error: %v", b.Name(), stage, err)
+			clilog.Warnf("[engine] binder %s (%s) error: %v", b.Name(), stage, err)
 			continue
 		}
 		ran = append(ran, b.Name())
@@ -707,7 +708,7 @@ func (e *Engine) linkCrossRepo(repoPaths map[string]string) {
 	// snapshot here would trade a graph linked with default vocabulary for no graph.
 	v, err := e.cfg.LinkingVocab()
 	if err != nil {
-		log.Printf("[engine] invalid linking vocabulary, using defaults: %v", err)
+		clilog.Warnf("[engine] invalid linking vocabulary, using defaults: %v", err)
 		v = vocab.Default()
 	}
 	// The store's own facts, not a copy: the linker and its signals only read them, and
@@ -908,7 +909,7 @@ func (e *Engine) runExtractors(ctx context.Context, repoPath string, files, test
 
 		detected, err := e.detect(ext, repoPath, allNames)
 		if err != nil {
-			log.Printf("[engine] extractor %s detect error: %v", ext.Name(), err)
+			clilog.Warnf("[engine] extractor %s detect error: %v", ext.Name(), err)
 			parseErrs = append(parseErrs, facts.ParseError{Extractor: ext.Name(), Msg: "detect: " + err.Error()})
 			continue
 		}
@@ -957,7 +958,7 @@ func (e *Engine) runExtractors(ctx context.Context, repoPath string, files, test
 			if errors.As(err, &fatal) {
 				return nil, nil, nil, fmt.Errorf("extractor %s: %w", ext.Name(), fatal.Err)
 			}
-			log.Printf("[engine] extractor %s error: %v", ext.Name(), err)
+			clilog.Warnf("[engine] extractor %s error: %v", ext.Name(), err)
 			parseErrs = append(parseErrs, facts.ParseError{Extractor: ext.Name(), Msg: err.Error()})
 			continue
 		}
@@ -995,7 +996,7 @@ func (e *Engine) reportShadowed(repoPath string, shadowed []string) {
 	if e.cfg.SourcePath != "" {
 		where = e.cfg.SourcePath
 	}
-	log.Printf("[engine] warning: extractor(s) %s detected %s but are absent from the extractors: list in %s — they contribute no facts. An explicit extractors: list REPLACES the built-in defaults; add them to index these languages.",
+	clilog.Warnf("[engine] warning: extractor(s) %s detected %s but are absent from the extractors: list in %s — they contribute no facts. An explicit extractors: list REPLACES the built-in defaults; add them to index these languages.",
 		strings.Join(shadowed, ", "), repoPath, where)
 }
 
@@ -1069,7 +1070,7 @@ func (e *Engine) runTestRefExtractors(ctx context.Context, repoPath string, test
 		// must not depend on which extractor owns the file.
 		refFacts, err := tr.ExtractTestRefs(ctx, repoPath, owned, prodFiles)
 		if err != nil {
-			log.Printf("[engine] extractor %s test-ref error: %v", ext.Name(), err)
+			clilog.Warnf("[engine] extractor %s test-ref error: %v", ext.Name(), err)
 			continue
 		}
 		e.store.Add(refFacts...)
@@ -1101,7 +1102,7 @@ func (e *Engine) runRenderers(ctx context.Context, snapshot *facts.Snapshot, rep
 			artifacts, err = rnd.Render(ctx, snapshot)
 		}
 		if err != nil {
-			log.Printf("[engine] renderer %s error: %v", rnd.Name(), err)
+			clilog.Warnf("[engine] renderer %s error: %v", rnd.Name(), err)
 			continue
 		}
 
@@ -1167,7 +1168,7 @@ func (e *Engine) writeClusterHome(b *snapshotBundle, members []string) error {
 	// given a config that does not say it, the dashboard's included, still finds it.
 	if e.cfg.Output.ClusterDir != "" {
 		if err := e.cfg.RecordClusterDir(members, dir); err != nil {
-			log.Printf("[engine] warning: could not record where the cluster's graph is: %v", err)
+			clilog.Warnf("[engine] warning: could not record where the cluster's graph is: %v", err)
 		}
 	}
 	return nil
@@ -1295,7 +1296,7 @@ func (e *Engine) writeBundle(b *snapshotBundle, outDir string, repoPath, absRepo
 	// the immediately-preceding run with no explicit pin, then publish. The pinned
 	// baseline/ (SetBaseline) is left untouched here.
 	if err := rotatePrevious(outDir); err != nil {
-		log.Printf("[engine] warning: could not rotate previous snapshot: %v", err)
+		clilog.Warnf("[engine] warning: could not rotate previous snapshot: %v", err)
 	}
 	if err := publishStaged(stage, outDir); err != nil {
 		return err
@@ -1353,7 +1354,7 @@ func (e *Engine) writeBundle(b *snapshotBundle, outDir string, repoPath, absRepo
 	// Say which agent session wrote this run. Rotated into previous/ with the rest by
 	// the next write, where it tells a diff whose run it is comparing against.
 	if err := e.writeSessionMark(outDir, RunMarkFile); err != nil {
-		log.Printf("[engine] warning: could not record the run's session: %v", err)
+		clilog.Warnf("[engine] warning: could not record the run's session: %v", err)
 	}
 	return nil
 }

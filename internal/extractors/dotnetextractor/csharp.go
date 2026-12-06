@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
@@ -140,7 +141,7 @@ func (e *CSharpExtractor) Extract(ctx context.Context, repoPath string, files []
 	perFileFacts := parallel.MapFiles(ctx, csFiles, func(relFile string) fileResult {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[dotnet-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[dotnet-extractor] error reading %s: %v", relFile, err)
 			return fileResult{}
 		}
 		if isGeneratedSource(relFile, src) {
@@ -332,7 +333,7 @@ func runLangPass(ctx context.Context, repoPath string, p langPass, note func(rel
 	results := parallel.MapFiles(ctx, p.files, func(relFile string) result {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[dotnet-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[dotnet-extractor] error reading %s: %v", relFile, err)
 			return result{}
 		}
 		ff, read := p.scan(relFile, src)

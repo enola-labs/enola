@@ -2,13 +2,13 @@ package swiftextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -104,7 +104,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// behaviour for loose Swift projects.
 	xp, xerr := parseXcodeGenProject(repoPath, projectManifestName)
 	if xerr != nil {
-		log.Printf("[swift-extractor] project.yml parse error: %v", xerr)
+		clilog.Warnf("[swift-extractor] project.yml parse error: %v", xerr)
 	}
 	fromPBXProj := false
 	if xp == nil {
@@ -163,7 +163,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	perFileFacts := parallel.MapFiles(ctx, swiftFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[swift-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[swift-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		dir := moduleForFile(relFile)
@@ -208,7 +208,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		absFile := filepath.Join(repoPath, relFile)
 		src, err := os.ReadFile(absFile)
 		if err != nil {
-			log.Printf("[swift-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[swift-extractor] error reading %s: %v", relFile, err)
 			continue
 		}
 		mf := parsePackageManifest(src, relFile, dirToFile, cTargets)
@@ -691,7 +691,7 @@ func extractTypeReferences(absFile string) []string {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		log.Printf("[swift-extractor] error reading %s: %v", absFile, err)
+		clilog.Warnf("[swift-extractor] error reading %s: %v", absFile, err)
 	}
 
 	return refs

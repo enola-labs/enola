@@ -2,12 +2,12 @@ package kotlinextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
@@ -135,7 +135,7 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	perFileFacts := parallel.MapFiles(ctx, kotlinFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[kotlin-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[kotlin-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		// A test declares fake endpoints to exercise the client; they are not
@@ -542,7 +542,7 @@ func kotlinFileSourceRoot(repoPath, relFile string) (string, bool) {
 		return "", true // package found but dir doesn't mirror it — root is ""
 	}
 	if err := scanner.Err(); err != nil {
-		log.Printf("[kotlin-extractor] error reading %s: %v", relFile, err)
+		clilog.Warnf("[kotlin-extractor] error reading %s: %v", relFile, err)
 	}
 	return "", false
 }

@@ -2,12 +2,12 @@ package dotnetextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	csharp "github.com/enola-labs/enola/internal/extractors/dotnetextractor/grammar"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -47,7 +47,7 @@ func (e *CSharpExtractor) ExtractTestRefs(ctx context.Context, repoPath string, 
 	perFile := parallel.MapFiles(ctx, csFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[dotnet-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[dotnet-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		if isGeneratedSource(relFile, src) {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"unicode/utf8"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
@@ -153,7 +154,7 @@ func readTSSources(ctx context.Context, repoPath string, tsFiles []string) map[s
 	sources := make(map[string][]byte, len(tsFiles))
 	for i, read := range readSources {
 		if read.err != nil {
-			log.Printf("[ts-extractor] error reading %s: %v", tsFiles[i], read.err)
+			clilog.Warnf("[ts-extractor] error reading %s: %v", tsFiles[i], read.err)
 			continue
 		}
 		sources[tsFiles[i]] = read.src
@@ -243,7 +244,7 @@ func scanAngularTemplates(ctx context.Context, repoPath string, htmlFiles []stri
 	scans := parallel.MapFiles(ctx, htmlFiles, func(relFile string) *angularTemplate {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ts-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[ts-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		return scanAngularTemplate(src, relFile)

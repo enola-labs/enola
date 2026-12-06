@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/workspace"
@@ -89,7 +89,7 @@ func (e *OpenAPIExtractor) Extract(ctx context.Context, repoPath string, _ []str
 
 		routeFacts, exposed, parseErr := parseSpec(path, relFile)
 		if parseErr != nil {
-			log.Printf("[openapi-extractor] skipping %s: %v", relFile, parseErr)
+			clilog.Warnf("[openapi-extractor] skipping %s: %v", relFile, parseErr)
 			return nil
 		}
 		allFacts = append(allFacts, routeFacts...)
