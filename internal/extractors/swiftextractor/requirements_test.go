@@ -46,6 +46,28 @@ public func flushDisk(_ store: DiskStore) -> Int { store.flush() }
 	}
 }
 
+// With one conformer the call still binds to the requirement. The conformer sits in
+// a target the caller does not import, so binding to it gave the caller's module an
+// edge into a target it does not depend on.
+func TestSwiftCallThroughAProtocolWithOneConformerBindsToTheRequirement(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+let package = Package(name: "K", targets: [
+  .target(name: "StoreContract"),
+  .target(name: "DiskCore", dependencies: ["StoreContract"]),
+  .target(name: "SaveCore", dependencies: ["StoreContract"]),
+])
+`,
+		"Sources/StoreContract/Store.swift": "public protocol Store {\n  func flush() -> Int\n}\n",
+		"Sources/DiskCore/DiskStore.swift":  "import StoreContract\n\npublic struct DiskStore: Store {\n  public init() {}\n  public func flush() -> Int { 1 }\n}\n",
+		"Sources/SaveCore/Save.swift":       "import StoreContract\n\npublic func save(_ store: any Store) -> Int {\n  store.flush()\n}\n",
+	})
+	if got := freeCallTargets(ff, "Sources/SaveCore.save"); !slices.Equal(got, []string{"Sources/StoreContract.Store.flush"}) {
+		t.Errorf("save calls %v, want the requirement Sources/StoreContract.Store.flush", got)
+	}
+}
+
 // A protocol extension's default implementation is the one symbol of the name, an
 // ordinary method; a requirement is no candidate for a bare call by name, so the
 // one implementation of a name still binds an untyped receiver's call.

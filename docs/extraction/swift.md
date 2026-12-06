@@ -205,10 +205,11 @@ import CShim                // a SwiftPM C target; shim_flush() calls Sources/CS
 ```
 
 A call on a value typed by a protocol, written `Store`, `some Store`, `any Store` or
-`(any Store)?`, binds to the one type outside the tests that conforms and implements the
-method, as before. When several do, it binds to the requirement `Store.flush`, and
-`impact`, `traverse` and `find_path` cross from the requirement to every implementation, so
-`impact` on `DiskStore.flush` lists the callers that reach it through `Store`. A
+`(any Store)?`, binds to the requirement `Store.flush`, however many types conform. Which
+implementation runs is decided at run time, and the conformer may sit in a target the
+caller does not import, so the graph does not guess it. `impact`, `traverse`, `find_path`
+and flows cross from the requirement to every implementation, so `impact` on
+`DiskStore.flush` lists the callers that reach it through `Store`. A
 conformance names the protocol's declaration (`implements Sources/Lib.Store`); a framework
 protocol stays as written. A requirement a protocol extension implements by default is that
 implementation's symbol. Dead-code analysis does not report a requirement on its own, as it

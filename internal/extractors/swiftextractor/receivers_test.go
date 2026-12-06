@@ -169,7 +169,9 @@ final class OrdersState {
 `,
 	})
 	refresh := swCalls(t, ff, "Sources/App.OrdersState.refresh")
-	for _, want := range []string{"Sources/App.LoadOrders.execute", "Sources/App.OrdersAPI.list"} {
+	// The protocol-typed property binds to the requirement, though one type outside
+	// the tests conforms: impact crosses from it to OrdersAPI.list.
+	for _, want := range []string{"Sources/App.LoadOrders.execute", "Sources/App.OrdersService.list"} {
 		if !slices.Contains(refresh, want) {
 			t.Errorf("refresh calls %v, want %s", refresh, want)
 		}

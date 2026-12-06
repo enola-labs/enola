@@ -940,9 +940,6 @@ type swiftHierarchy struct {
 	typeSupers   map[string][]string            // simple type -> supertype simple names
 	methodByType map[string]map[string][]string // simple type -> (method short -> qualified names)
 	typeNames    map[string][]string            // simple type -> its qualified names
-	// conformers lists, per protocol or class, the types outside test sources that
-	// name it as a supertype.
-	conformers map[string][]string
 	// requirements holds the qualified names of protocol requirements (requirements.go).
 	requirements map[string]bool
 }
@@ -955,7 +952,6 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 		typeSupers:   make(map[string][]string),
 		methodByType: make(map[string]map[string][]string),
 		typeNames:    make(map[string][]string),
-		conformers:   make(map[string][]string),
 		requirements: make(map[string]bool),
 	}
 	for i := range allFacts {
@@ -974,9 +970,6 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 			for _, r := range f.Relations {
 				if r.Kind == facts.RelImplements {
 					h.typeSupers[simple] = append(h.typeSupers[simple], r.Target)
-					if !isSwiftTestFile(f.File) && !facts.IsTestPath(f.File) {
-						h.conformers[r.Target] = append(h.conformers[r.Target], simple)
-					}
 				}
 			}
 		case facts.SymbolMethod:
@@ -1006,32 +999,17 @@ func newSwiftHierarchy(allFacts []facts.Fact, prodOnly bool) *swiftHierarchy {
 // ancestor of typ (inclusive), or "" if none declares it, as called from the fact
 // named from. Nearest-first BFS matches Swift override order. A type declared under
 // one name in several modules (a client generated into each feature that uses it)
-// resolves to the declaration nearest the caller. A protocol records no facts for its requirements,
-// so a call through a value typed as one binds to the method its conforming type
-// declares, when one type outside the tests conforms and declares it: the
-// `apiService: EntitlementAPIServiceInterface` a repository holds is the one
-// EntitlementAPIService, whatever mocks the tests add.
+// resolves to the declaration nearest the caller.
+//
+// A call through a value typed by a protocol binds to the requirement, however many
+// types conform. It used to bind to the conformer when exactly one outside the tests
+// declared the method, which was a guess about dispatch: the edge pointed into a
+// target the caller need not import (the very dependency a contract target exists to
+// cut), and it moved when a second conformer appeared, though the call had not
+// changed. impact, traverse and flows cross from a requirement to every
+// implementation, so what reaches the implementation is still answered.
 func (h *swiftHierarchy) resolve(typ, short, from string) string {
-	up := h.resolveUp(typ, short, from)
-	if up != "" && !h.requirements[up] {
-		return up
-	}
-	// A protocol's requirement runs its conforming type's implementation: the one
-	// type outside the tests that conforms and declares the method is what the call
-	// reaches. Several, or none that declares it, leave the requirement itself.
-	found := ""
-	for _, c := range h.conformers[typ] {
-		if q := h.resolveUp(c, short, from); q != "" && q != found && !h.requirements[q] {
-			if found != "" {
-				return up
-			}
-			found = q
-		}
-	}
-	if found != "" {
-		return found
-	}
-	return up
+	return h.resolveUp(typ, short, from)
 }
 
 // inheritedSpelling returns a call of short on typ spelled through typ's own

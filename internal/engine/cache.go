@@ -4510,7 +4510,9 @@ import (
 // v838: TypeScript: a default webpack.config.* is read only beside a package.json,
 // so a config a script names is read once, with its package's dependencies; a
 // tsconfig paths target inside node_modules is that installed package, external.
-const cacheVersion = "v838"
+// v839: Swift: a call through a protocol-typed value binds to the requirement even
+// when one type outside the tests conforms; it no longer binds to that conformer.
+const cacheVersion = "v839"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
