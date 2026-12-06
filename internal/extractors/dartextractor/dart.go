@@ -26,12 +26,12 @@ package dartextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -233,7 +233,7 @@ func (e *DartExtractor) Extract(ctx context.Context, repoPath string, files []st
 	read := func(relFile string) []byte {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[dart-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[dart-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		return src

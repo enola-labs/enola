@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola locate: --at needs a recorded revision, and <TMP>/go_sample has none left: every revision this history recorded has been removed (gc --prune-working removes snapshots of uncommitted trees)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

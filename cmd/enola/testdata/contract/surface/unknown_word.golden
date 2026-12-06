@@ -5,3 +5,5 @@ exit: 1
 unknown command "frobnicate" (expected one of: check, cluster, constraints, plan, coverage, endpoint, impact, locate, touched, flows, doctor, providers, dashboard, baseline, log, show, diff, blame, gc, history, install, uninstall, hook, serve, upgrade, help), and it is not a path either.
 
 Run `enola --help`.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

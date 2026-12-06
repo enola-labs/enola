@@ -128,6 +128,9 @@ layers:
       # internal/workspace is core, and depends on nothing of enola's: it finds the git
       # repositories under a folder for the CLI, the subcommands and the MCP server.
       - "internal/workspace/**"
+      # internal/clilog is core, and depends on nothing of enola's: what a command-line
+      # run shows on stderr, and the Warnf every layer logs a warning through.
+      - "internal/clilog/**"
       - "pkg/plugin/**"
       - "pkg/history/**"
       - "pkg/coverage/**"

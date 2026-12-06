@@ -32,3 +32,5 @@ Written — 2 files as previewed.
 Restart your agent session for the hooks to take effect.
 Then `enola doctor` will tell you whether they are actually firing.
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

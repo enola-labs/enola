@@ -39,3 +39,5 @@ Flags:
     	hops of impact to follow (1-10) (default 3)
   -max-nodes int
     	cap on the nodes listed (1-500); the total reported stays exact (default 200)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

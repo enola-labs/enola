@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"path/filepath"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/pathglob"
 	"github.com/enola-labs/enola/pkg/plugin"
@@ -80,7 +80,7 @@ func (e *Engine) extractFiles(ctx context.Context, root, repoLabel string, files
 			if errors.As(err, &fatal) {
 				return nil, fmt.Errorf("extractor %s: %w", ext.Name(), fatal.Err)
 			}
-			log.Printf("[engine] extractor %s error: %v", ext.Name(), err)
+			clilog.Warnf("[engine] extractor %s error: %v", ext.Name(), err)
 			continue
 		}
 		store.Add(extracted...)

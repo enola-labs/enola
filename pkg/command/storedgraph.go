@@ -89,6 +89,8 @@ func (r *Runner) loadGraph(ctx context.Context, tgt target, factsDir string, say
 		return nil
 	}
 	say("taking a snapshot for this run, %s", stale)
-	_, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false)
-	return err
+	return snapshotting(ctx, "Snapshotting", tgt.repoPaths, func(ctx context.Context) error {
+		_, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false)
+		return err
+	})
 }

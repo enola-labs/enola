@@ -2,12 +2,12 @@ package rubyextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -86,7 +86,7 @@ func extractGrapeRoutes(ctx context.Context, repoPath string, classFacts []facts
 	perFile := parallel.MapFiles(ctx, grapeFiles, func(relFile string) []grapeClass {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[ruby-extractor] error reading grape file %s: %v", relFile, err)
+			clilog.Warnf("[ruby-extractor] error reading grape file %s: %v", relFile, err)
 			return nil
 		}
 		return parseGrapeFile(src, relFile)

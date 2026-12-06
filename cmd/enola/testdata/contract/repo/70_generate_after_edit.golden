@@ -4,6 +4,7 @@ exit: 0
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 Generating: go_sample: pkg/b/gamma.go added (checked in <DURATION>)
+Generating go_sample …
 
 Snapshot complete:
   Repository:  <TMP>/go_sample
@@ -12,3 +13,5 @@ Snapshot complete:
   Artifacts:   3
   Duration:    <DURATION>
   Output:      <TMP>/go_sample/.enola
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

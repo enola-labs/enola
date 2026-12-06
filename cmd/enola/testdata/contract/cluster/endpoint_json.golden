@@ -31,3 +31,5 @@ exit: 0
 enola: using config <TMP>/services/cluster.yaml
 enola endpoint: config <TMP>/services/cluster.yaml
 enola endpoint: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

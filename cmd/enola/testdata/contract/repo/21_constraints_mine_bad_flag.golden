@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola constraints: --min-confidence 7 is outside (0..1] — a floor of nothing admits everything, and one above 1 admits nothing
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

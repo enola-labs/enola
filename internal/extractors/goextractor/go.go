@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -121,17 +121,17 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 		absFile := filepath.Join(repoPath, f)
 		src, err := os.ReadFile(absFile)
 		if err != nil {
-			log.Printf("[go-extractor] error reading %s: %v", f, err)
+			clilog.Warnf("[go-extractor] error reading %s: %v", f, err)
 			continue
 		}
 		parsed, err := parser.ParseFile(fset, absFile, src, parser.ParseComments)
 		if err != nil {
 			parsed = keepCleanDecls(parsed)
 			if parsed == nil {
-				log.Printf("[go-extractor] error parsing %s: %v", f, err)
+				clilog.Warnf("[go-extractor] error parsing %s: %v", f, err)
 				continue
 			}
-			log.Printf("[go-extractor] read %s in part, leaving out what failed to parse: %v", f, err)
+			clilog.Warnf("[go-extractor] read %s in part, leaving out what failed to parse: %v", f, err)
 		}
 		if pp.pkgName == "" {
 			pp.pkgName = parsed.Name.Name

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/pkg/plugin"
 )
@@ -68,7 +69,7 @@ func (e *Engine) runAnnotators(ctx context.Context) {
 				continue
 			}
 			if errs[i] != nil {
-				log.Printf("[engine] annotator %s error: %v", exp.Name(), errs[i])
+				clilog.Warnf("[engine] annotator %s error: %v", exp.Name(), errs[i])
 			}
 			if applies[i] == nil {
 				applies[i] = func() {}
@@ -83,7 +84,7 @@ func (e *Engine) runAnnotators(ctx context.Context) {
 		}
 		log.Printf("[engine] running annotator: %s", exp.Name())
 		if err := exp.(plugin.Annotator).Annotate(ctx, e.store); err != nil {
-			log.Printf("[engine] annotator %s error: %v", exp.Name(), err)
+			clilog.Warnf("[engine] annotator %s error: %v", exp.Name(), err)
 		}
 	}
 }
@@ -170,7 +171,7 @@ func (e *Engine) runExplainers(ctx context.Context, allNames []string) ([]facts.
 	for i, exp := range exps {
 		insights, err := results[i].insights, results[i].err
 		if err != nil {
-			log.Printf("[engine] explainer %s error: %v", exp.Name(), err)
+			clilog.Warnf("[engine] explainer %s error: %v", exp.Name(), err)
 			continue
 		}
 		// Tag each insight with its producing explainer so clients can fetch and

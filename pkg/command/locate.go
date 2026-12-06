@@ -29,7 +29,7 @@ import (
 // --facts answers from a stored snapshot alone: no working tree and no snapshot taken, so
 // a service that keeps the facts.jsonl it ingested resolves against exactly that graph.
 func (r *Runner) Locate(ctx context.Context, args []string) {
-	os.Exit(r.runLocate(ctx, args, os.Stdin, os.Stdout, os.Stderr))
+	r.exit(r.runLocate(ctx, args, os.Stdin, os.Stdout, os.Stderr))
 }
 
 func (r *Runner) runLocate(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -232,7 +232,10 @@ func (r *Runner) locateFacts(ctx context.Context, repoArg, at, factsPath string,
 		say("reading the snapshot written %s, which matches the working tree", generatedAt)
 	} else {
 		say("taking a snapshot for this run, %s", stale)
-		if _, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false); err != nil {
+		if err := snapshotting(ctx, "Snapshotting", tgt.repoPaths, func(ctx context.Context) error {
+			_, err := tgt.engine.GenerateCluster(ctx, tgt.repoPaths, false)
+			return err
+		}); err != nil {
 			return nil, nil, err
 		}
 	}

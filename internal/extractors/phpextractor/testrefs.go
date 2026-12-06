@@ -2,12 +2,12 @@ package phpextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -47,7 +47,7 @@ func (e *PHPExtractor) ExtractTestRefs(ctx context.Context, repoPath string, tes
 	perFile := parallel.MapFiles(ctx, phpFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[php-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[php-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		return testRefsFromFile(src, relFile)

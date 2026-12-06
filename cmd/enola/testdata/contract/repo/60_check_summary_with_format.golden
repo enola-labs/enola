@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola check: --summary is -format summary; it does not go with -format sarif
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

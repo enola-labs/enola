@@ -15,3 +15,5 @@ Snapshot unchanged:
   Generated:   <TIME>
   Output:      <TMP>/.enola/graphs/services-cluster-<KEY>
   Nothing changed since; pass --force to generate again anyway.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

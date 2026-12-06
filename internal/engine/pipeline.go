@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/intent"
 	"github.com/enola-labs/enola/internal/version"
@@ -382,7 +383,7 @@ func (e *Engine) extract(r *snapshotRun) error {
 		// when this cache was opened non-persisting, and it creates its own
 		// directory, so neither condition is repeated here.
 		if err := cache.save(); err != nil {
-			log.Printf("[engine] could not write extractor cache: %v", err)
+			clilog.Warnf("[engine] could not write extractor cache: %v", err)
 		}
 	}
 
@@ -639,7 +640,7 @@ func (e *Engine) publish(r *snapshotRun, snapshot *facts.Snapshot) {
 	// across an unload and restore. After Freeze, which sorts relations.
 	tStage = time.Now()
 	if err := r.work.SortLikeJSONL(); err != nil {
-		log.Printf("[engine] warning: facts left in extraction order: %v", err)
+		clilog.Warnf("[engine] warning: facts left in extraction order: %v", err)
 	}
 	log.Printf("[engine] sorted fact store in %s", time.Since(tStage).Round(time.Millisecond))
 

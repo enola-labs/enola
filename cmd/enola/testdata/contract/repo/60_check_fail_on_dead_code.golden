@@ -36,3 +36,6 @@ looks like. Inspect the list above if it is more than you expected.
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola check: repo <TMP>/go_sample (built-in default config)
+Checking go_sample …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

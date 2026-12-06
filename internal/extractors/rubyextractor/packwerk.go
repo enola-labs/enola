@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"gopkg.in/yaml.v3"
@@ -120,7 +121,7 @@ func parsePackwerk(repoPath string) *packwerkInfo {
 
 	var cfg packwerkConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		log.Printf("[ruby-extractor] error parsing packwerk.yml: %v", err)
+		clilog.Warnf("[ruby-extractor] error parsing packwerk.yml: %v", err)
 		return info
 	}
 
@@ -144,7 +145,7 @@ func parsePackwerk(repoPath string) *packwerkInfo {
 		// Expand glob patterns (e.g. "packages/*").
 		matches, err := filepath.Glob(filepath.Join(repoPath, pattern))
 		if err != nil {
-			log.Printf("[ruby-extractor] error globbing %s: %v", pattern, err)
+			clilog.Warnf("[ruby-extractor] error globbing %s: %v", pattern, err)
 			continue
 		}
 		for _, match := range matches {
@@ -166,13 +167,13 @@ func parsePackwerk(repoPath string) *packwerkInfo {
 		pkgYmlPath := filepath.Join(repoPath, pkgDir, "package.yml")
 		pkgData, err := os.ReadFile(pkgYmlPath)
 		if err != nil {
-			log.Printf("[ruby-extractor] error reading %s: %v", pkgYmlPath, err)
+			clilog.Warnf("[ruby-extractor] error reading %s: %v", pkgYmlPath, err)
 			continue
 		}
 
 		var pkgCfg packageConfig
 		if err := yaml.Unmarshal(pkgData, &pkgCfg); err != nil {
-			log.Printf("[ruby-extractor] error parsing %s: %v", pkgYmlPath, err)
+			clilog.Warnf("[ruby-extractor] error parsing %s: %v", pkgYmlPath, err)
 			continue
 		}
 
@@ -255,7 +256,7 @@ func readPackageTodo(path string) []string {
 	}
 	var todo packageTodo
 	if err := yaml.Unmarshal(data, &todo); err != nil {
-		log.Printf("[ruby-extractor] error parsing %s: %v", path, err)
+		clilog.Warnf("[ruby-extractor] error parsing %s: %v", path, err)
 		return nil
 	}
 	var out []string

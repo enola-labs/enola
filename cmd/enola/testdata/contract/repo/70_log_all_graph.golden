@@ -7,3 +7,5 @@ exit: 0
 note: no commit ancestry is available, so the revisions below are strung together
 in the order they were taken. This is a timeline, not a history: it says what
 happened next, never which revision descends out of which.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
@@ -233,7 +234,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	perFileFacts := parallel.MapFiles(ctx, cppFiles, func(relFile string) []facts.Fact {
 		src, err := units.read(relFile)
 		if err != nil {
-			log.Printf("[cpp-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[cpp-extractor] error reading %s: %v", relFile, err)
 			return nil
 		}
 		return units.parse(src, relFile, langByFile[relFile], macros)

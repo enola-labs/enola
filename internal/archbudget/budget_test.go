@@ -49,12 +49,16 @@ const modulePath = "github.com/enola-labs/enola/"
 var hubBudgets = map[string]int{
 	// 16: internal/workspace, so the engine walk prunes linked worktrees by the same test
 	// the extractors that walk the tree themselves use.
-	"internal/engine": 16,
+	// 17: internal/clilog, so a failure the pipeline reports reaches a quiet
+	// command-line run as a warning instead of the buffer only --verbose shows.
+	"internal/engine": 17,
 	// 21: internal/explainers/importclosure, so query_insights asks the explainer's own
 	// graph builder whether it had input, instead of a copy of its edge rules.
 	"internal/server": 21,
-	"pkg/command":     33,
-	"pkg/check":       11,
+	// 34: internal/clilog, so a command shows its answer instead of every step of the
+	// snapshot it answers from.
+	"pkg/command": 34,
+	"pkg/check":   11,
 	// 5: internal/facts, so the default ignore globs for Dart codegen output are
 	// built from the extractor's own suffix list instead of a copy that had fallen
 	// behind it.
@@ -66,7 +70,9 @@ var hubBudgets = map[string]int{
 	// one shared rule (a Go package is named by import path, not by its directory)
 	// instead of a copy of it.
 	"pkg/explain": 8,
-	"cmd/enola":   13,
+	// 14: internal/clilog, so a one-shot run shows its result instead of every step of
+	// the pipeline, and --verbose restores the full log.
+	"cmd/enola": 14,
 }
 
 // maxChainBudget is the number of packages on the longest import chain. Today:

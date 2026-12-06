@@ -55,10 +55,15 @@ func (r *Runner) Coverage(ctx context.Context, args []string) {
 
 	// Read-only, like `check` and `--explain`: reporting on a graph must not rewrite it.
 	tgt.engine.SetPersistCache(false)
-	for i, repoPath := range tgt.repoPaths {
-		if _, err := tgt.engine.GenerateSnapshot(ctx, repoPath, i > 0); err != nil {
-			r.coverageFatal("snapshot generation failed for %s: %v", repoPath, err)
+	if err := snapshotting(ctx, "Snapshotting", tgt.repoPaths, func(ctx context.Context) error {
+		for i, repoPath := range tgt.repoPaths {
+			if _, err := tgt.engine.GenerateSnapshot(ctx, repoPath, i > 0); err != nil {
+				return fmt.Errorf("snapshot generation failed for %s: %w", repoPath, err)
+			}
 		}
+		return nil
+	}); err != nil {
+		r.coverageFatal("%v", err)
 	}
 
 	report := coverage.Build(tgt.engine.Store(), *service)

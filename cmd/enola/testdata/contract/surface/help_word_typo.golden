@@ -5,3 +5,5 @@ exit: 1
 no help for "flwos", did you mean "flows"?
 
     enola help flows
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

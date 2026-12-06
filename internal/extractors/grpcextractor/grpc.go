@@ -12,12 +12,12 @@ package grpcextractor
 import (
 	"context"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/workspace"
@@ -81,7 +81,7 @@ func (e *GRPCExtractor) Extract(ctx context.Context, repoPath string, files []st
 		}
 		src, err := os.ReadFile(filepath.Join(repoPath, rel))
 		if err != nil {
-			log.Printf("[grpc-extractor] error reading %s: %v", rel, err)
+			clilog.Warnf("[grpc-extractor] error reading %s: %v", rel, err)
 			continue
 		}
 		pf := scanProto(src)

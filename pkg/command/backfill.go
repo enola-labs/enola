@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/diff"
 	"github.com/enola-labs/enola/internal/facts"
@@ -109,6 +110,12 @@ func (r *Runner) runBackfill(args backfillArgs) {
 	// real: backfilling cognee's newest 3 release tags and then the remaining 77 left
 	// v1.2.1 declaring itself the start of a three-year history.
 	work := selected[:lastTodoIndex(selected, done)+1]
+	// Quiet, the shared status line counts the commits; with --verbose the pipeline
+	// log runs between the counter's redraws, as it always has.
+	quiet := clilog.Active()
+	if quiet {
+		clilog.Status("Backfilling %d commit(s) of %s …", len(work), filepath.Base(repoPath))
+	}
 	for i, c := range work {
 		if done[c.SHA] {
 			if snap := loadRecorded(root, c.SHA); snap != nil {
@@ -116,11 +123,19 @@ func (r *Runner) runBackfill(args backfillArgs) {
 			}
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "\r[%d/%d] %s %s", i+1, len(work), c.SHA[:12], strings.Repeat(" ", 20))
+		if quiet {
+			clilog.Update("%d/%d %s", i+1, len(work), c.SHA[:12])
+		} else {
+			fmt.Fprintf(os.Stderr, "\r[%d/%d] %s %s", i+1, len(work), c.SHA[:12], strings.Repeat(" ", 20))
+		}
 
 		snap, factLines, err := snapshotCommit(eng, repoPath, c.SHA)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "\r  %s: %v\n", c.SHA[:12], err)
+			if quiet {
+				clilog.Say("  %s: %v", c.SHA[:12], err)
+			} else {
+				fmt.Fprintf(os.Stderr, "\r  %s: %v\n", c.SHA[:12], err)
+			}
 			skipped++
 			continue
 		}
@@ -162,7 +177,12 @@ func (r *Runner) runBackfill(args backfillArgs) {
 		prev = snap
 	}
 
-	fmt.Fprintf(os.Stderr, "\r%s\r", strings.Repeat(" ", 60))
+	if quiet {
+		clilog.Done()
+		clilog.FlushWarnings()
+	} else {
+		fmt.Fprintf(os.Stderr, "\r%s\r", strings.Repeat(" ", 60))
+	}
 	if fixed := r.reconcileInitial(root); fixed > 0 {
 		fmt.Fprintf(os.Stderr, "Corrected %d revision(s) that had claimed to be the start of the history.\n", fixed)
 	}

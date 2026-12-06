@@ -6,3 +6,5 @@ enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola impact: repo <TMP>/go_sample (built-in default config)
 enola impact: reading the snapshot written <TIME>, which matches the working tree
 enola impact: no facts matching "no-such-thing"
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

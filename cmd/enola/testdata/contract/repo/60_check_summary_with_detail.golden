@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola check: --detail prints the full delta; it does not go with --summary
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

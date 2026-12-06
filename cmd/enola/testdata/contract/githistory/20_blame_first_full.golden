@@ -9,3 +9,5 @@ exit: 0
 
 1 event across 2 searched revisions.
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

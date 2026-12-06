@@ -5,12 +5,12 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/workspace"
@@ -72,7 +72,7 @@ func (e *Extractor) Extract(ctx context.Context, repoPath string, _ []string) ([
 		rel := factpath.Slash(rawRel)
 		ff, parseErr := parseFile(path, rel, repoPath)
 		if parseErr != nil {
-			log.Printf("[asyncapi-extractor] skipping %s: %v", rel, parseErr)
+			clilog.Warnf("[asyncapi-extractor] skipping %s: %v", rel, parseErr)
 			return nil
 		}
 		result = append(result, ff...)

@@ -13,11 +13,11 @@ package scalaextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
@@ -172,7 +172,7 @@ func (e *ScalaExtractor) Extract(ctx context.Context, repoPath string, files []s
 	perFileFacts := parallel.MapFiles(ctx, scalaFiles, func(relFile string) fileResult {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[scala-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[scala-extractor] error reading %s: %v", relFile, err)
 			return fileResult{}
 		}
 		ff, pkg := extractFileFacts(src, relFile, packageIndex, scalatra)

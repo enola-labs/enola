@@ -2,11 +2,11 @@ package kotlinextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -49,7 +49,7 @@ func (e *KotlinExtractor) ExtractTestRefs(ctx context.Context, repoPath string, 
 	perFile := parallel.MapFiles(ctx, ktFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[kotlin-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[kotlin-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		return testRefsFromFile(src, relFile, prodTypes)

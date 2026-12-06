@@ -66,7 +66,10 @@ func (r *Runner) baseAtRef(ctx context.Context, cfgPath, repo, ref string) (*fac
 		return nil, "", err
 	}
 	eng.SetPersistCache(false)
-	if _, err := eng.GenerateSnapshot(ctx, dir, false); err != nil {
+	if err := snapshotting(ctx, "Snapshotting "+short(mb)+" of", []string{repo}, func(ctx context.Context) error {
+		_, err := eng.GenerateSnapshot(ctx, dir, false)
+		return err
+	}); err != nil {
 		return nil, "", fmt.Errorf("snapshotting %s at %s: %w", repo, short(mb), err)
 	}
 	snap := eng.Snapshot()

@@ -19,3 +19,6 @@ consumer — 1 unresolved call site:
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
 enola coverage: config <TMP>/services/cluster.yaml
+Snapshotting a cluster of 2 repositories …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

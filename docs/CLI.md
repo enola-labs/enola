@@ -594,6 +594,7 @@ Every path argument follows the same rule: **a directory is a repository, a file
 | `--no-cluster` | With `--generate` on a directory holding several git repositories, index it as one repository instead of as a cluster. |
 | `--force` | With `--generate`, generate even when nothing changed. Without it, `--generate` first compares every repository with the graph on disk (its commit, every file enola reads, the build and the config) and, when all match, prints `Snapshot unchanged` and exits `0` without writing. Files whose size and modification time are the recorded ones are not read, so the check takes seconds on a large cluster. |
 | `--no-parallel` | With `--generate`, extract one repository of a cluster at a time and run one explainer at a time: slower, and less memory at once. Same as `cluster_jobs: 1` and `analysis_jobs: 1`. |
+| `--verbose` | Show every step of the pipeline as it runs, as every run did before. Without it, `--generate`, `--explain` and the commands that build a snapshot show one line saying what they are working on (redrawn in place on a terminal), then the result, then each warning once with a count of the others like it. A failed run prints the last lines of the pipeline log either way. The MCP server always logs in full. |
 | `--explain [repo_path\|config_path]` | Print the statistics report above and exit. Read-only: nothing is written to `.enola/`. A directory is a repository; a file is a config, so a `repos:` config reports over the whole cluster. |
 | `--summary` | With `--explain`, print the [plain-language summary](#plain-language-summary) instead of the report. With `--json` as well, print it as JSON. Refused on its own. |
 | `--list` | List the MCP tools this build serves, with one-line summaries. |
@@ -610,7 +611,7 @@ enola releases often, so it tells you when you are behind — without ever makin
 
 A background check runs at most once every 12 hours and caches its answer in `~/.enola/update.json`. Every notice you see is a read of that file, so no command ever blocks on a request, and a machine with no network behaves exactly like one that is up to date. The check itself runs only where nothing is waiting on it: a detached child process any enola command starts when the cache is due, the session-start hook, and the MCP server's startup. The child is what makes the notice reach a shell-only install - one that has no agent hooks and never starts a server still gets told.
 
-When a newer release exists, `check`, `--generate` and `doctor` print one line on **stderr** (never stdout, so `--json` output stays a clean document), and `enola upgrade` installs it. A command that fails outright prints it too, after the error: when the extractors have moved, an old build detecting no language is not a fact about your repository, and `snapshot produced no facts` deserves the line that explains it.
+When a newer release exists, every command you run from a shell ends with one line on **stderr** (never stdout, so `--json` output stays a clean document), after its result and its warnings, and `enola upgrade` installs it. `doctor` reports it in its own output; the hooks, `serve` and `dashboard` never print it. A command that fails outright prints it too, after the error: when the extractors have moved, an old build detecting no language is not a fact about your repository, and `snapshot produced no facts` deserves the line that explains it.
 
 ```
 enola v0.3.12 is available (you have v0.3.2) — extractors changed since your build,
@@ -622,6 +623,8 @@ The second clause is the only detail the notice carries, and it is the one worth
 Deliberately, the notice does **not** summarise what changed. Release titles are narrow, so any one headline undersells a ten-version gap and oversells a one-version gap — and the changes that matter most are the least visible, since a release adding one language while fixing another language's routing reads as neither to the person who needed the fix.
 
 Your agent gets the same information once per session, appended to its first MCP tool result. That wording is different on purpose: it states the fact, assigns the decision to you, and names no command. An agent told to run `enola upgrade` would run it mid-task on a machine it was not asked to modify — and would achieve nothing visible, because replacing the binary leaves the already-running server on the old one.
+
+A build from source (version `dev`) cannot be compared with a release, so instead every command it runs from a shell ends with a line saying it is a local build that may not match the published enola, and that `enola upgrade` installs the latest release. That line is always printed, whatever `CI` or the opt-out below say: someone handed a local build cannot tell otherwise.
 
 The check never runs for a build from source (it is ahead of the last release, not behind it), never when `CI` is set, and not at all with:
 

@@ -2,12 +2,12 @@ package pythonextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -124,7 +124,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	perFileFacts := parallel.MapFiles(ctx, pyFiles, func(relFile string) pyFileResult {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[python-extractor] error reading %s: %v", relFile, err)
+			clilog.Warnf("[python-extractor] error reading %s: %v", relFile, err)
 			return pyFileResult{}
 		}
 		ff, topo, local, pending, doc := extractFileIndexed(src, relFile, isDjango, isFlask, isFastAPI, walkModules)

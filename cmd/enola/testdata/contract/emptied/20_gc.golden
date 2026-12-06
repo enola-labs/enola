@@ -5,3 +5,5 @@ exit: 0
 
 No revisions left: every revision this history recorded has been removed (gc --prune-working removes snapshots of uncommitted trees).
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

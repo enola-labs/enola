@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/version"
 )
@@ -264,7 +265,7 @@ func (e *Engine) WriteGlobalReceipt() error {
 
 	path, err := globalReceiptPath()
 	if err != nil {
-		log.Printf("[engine] global receipt skipped: %v", err)
+		clilog.Warnf("[engine] global receipt skipped: %v", err)
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -295,12 +296,12 @@ func (e *Engine) WriteGlobalReceipt() error {
 	// restores THIS graph rather than a sibling terminal's. Non-fatal — the
 	// global receipt is still a usable fallback.
 	if err := e.writeWorkspaceReceipt(b, data); err != nil {
-		log.Printf("[engine] warning: workspace receipt not written: %v", err)
+		clilog.Warnf("[engine] warning: workspace receipt not written: %v", err)
 	}
 	// And this session's own, which the workspace receipt cannot be: every agent
 	// session started in the same directory shares that one. Non-fatal as well.
 	if err := e.writeSessionReceipt(b, data); err != nil {
-		log.Printf("[engine] warning: session receipt not written: %v", err)
+		clilog.Warnf("[engine] warning: session receipt not written: %v", err)
 	}
 	return nil
 }
@@ -539,7 +540,7 @@ func readPriorGraphReceipt(path string) map[string]facts.GraphRepoEntry {
 	}
 	var prev facts.GraphReceipt
 	if err := json.Unmarshal(data, &prev); err != nil {
-		log.Printf("[engine] warning: ignoring corrupt global receipt %s: %v", path, err)
+		clilog.Warnf("[engine] warning: ignoring corrupt global receipt %s: %v", path, err)
 		return nil
 	}
 	byLabel := make(map[string]facts.GraphRepoEntry, len(prev.Repos))

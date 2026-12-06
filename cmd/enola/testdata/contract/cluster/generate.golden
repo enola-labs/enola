@@ -3,6 +3,7 @@ exit: 0
 --- stdout
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
+Generating a cluster of 2 repositories …
 
 Snapshot complete:
   Repositories: 2
@@ -13,3 +14,5 @@ Snapshot complete:
   Artifacts:   3
   Duration:    <DURATION>
   Output:      <TMP>/.enola/graphs/services-cluster-<KEY>
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

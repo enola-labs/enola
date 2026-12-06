@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/diff"
 	"github.com/enola-labs/enola/internal/facts"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
@@ -94,7 +95,7 @@ func (r *Recorder) Record(rec Record) {
 		root, err = pkghistory.Root(rec.RepoPath, r.opts.Dir)
 	}
 	if err != nil {
-		log.Printf("[history] warning: cannot locate history dir: %v", err)
+		clilog.Warnf("[history] warning: cannot locate history dir: %v", err)
 		return
 	}
 	if r.recorded[root] == rec.Meta.SnapshotID {
@@ -141,7 +142,7 @@ func (r *Recorder) Record(rec Record) {
 	}
 	recorded, err := Append(root, entry, opts)
 	if err != nil {
-		log.Printf("[history] warning: could not record history: %v", err)
+		clilog.Warnf("[history] warning: could not record history: %v", err)
 		return
 	}
 	if r.recorded == nil {
@@ -169,7 +170,7 @@ func (r *Recorder) contents(meta facts.SnapshotMeta, snap *facts.Snapshot, facts
 	}
 	insightLines, err := pkghistory.InsightLines(snap.Insights)
 	if err != nil {
-		log.Printf("[history] warning: could not serialize insights for the history: %v", err)
+		clilog.Warnf("[history] warning: could not serialize insights for the history: %v", err)
 		return nil
 	}
 	return &Contents{
@@ -247,7 +248,7 @@ func predecessor(rec Record, root string, last pkghistory.Entry) *previousSide {
 	}
 	snap, err := pkghistory.Load(root, last)
 	if err != nil {
-		log.Printf("[history] warning: could not rebuild revision %s to compare against: %v", last.Short(), err)
+		clilog.Warnf("[history] warning: could not rebuild revision %s to compare against: %v", last.Short(), err)
 		return nil
 	}
 	return &previousSide{facts: diff.SliceSource(snap.Facts), insights: snap.Insights, meta: snap.Meta}
@@ -364,7 +365,7 @@ func summarize(current *facts.Snapshot, previous *previousSide) pkghistory.Summa
 		// The previous snapshot is unreadable. Record the revision with absolute
 		// counts rather than dropping it: a history with a gap is worse than one
 		// whose delta is missing, and the cause is logged.
-		log.Printf("[history] warning: could not summarize the delta against previous/: %v", err)
+		clilog.Warnf("[history] warning: could not summarize the delta against previous/: %v", err)
 		s.Initial = true
 		return s
 	}

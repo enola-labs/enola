@@ -5,3 +5,5 @@ exit: 1
 "./no/such/path" is neither a directory (a repository) nor an existing file (a config).
 
 A path naming a DIRECTORY is treated as a repository; one naming a FILE is treated as a config.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

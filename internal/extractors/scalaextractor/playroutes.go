@@ -1,12 +1,12 @@
 package scalaextractor
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/linescan"
 )
@@ -191,7 +191,7 @@ func parsePlayRoutesFile(absPath, rel string) *playRoutesFile {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		log.Printf("[scala-extractor] error reading %s: %v", rel, err)
+		clilog.Warnf("[scala-extractor] error reading %s: %v", rel, err)
 	}
 	return out
 }

@@ -19,7 +19,7 @@ import (
 // changed most often. It extracts only the files each commit changed, so a long history
 // costs what its commits changed and not a full snapshot per commit.
 func (r *Runner) Touched(ctx context.Context, args []string) {
-	os.Exit(r.runTouched(ctx, args, os.Stdout, os.Stderr))
+	r.exit(r.runTouched(ctx, args, os.Stdout, os.Stderr))
 }
 
 func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr io.Writer) int {

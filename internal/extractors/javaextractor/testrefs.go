@@ -2,12 +2,12 @@ package javaextractor
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -50,7 +50,7 @@ func (e *JavaExtractor) ExtractTestRefs(ctx context.Context, repoPath string, te
 	perFile := parallel.MapFiles(ctx, javaFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
-			log.Printf("[java-extractor] error reading test file %s: %v", relFile, err)
+			clilog.Warnf("[java-extractor] error reading test file %s: %v", relFile, err)
 			return nil
 		}
 		return testRefsFromFileIn(src, relFile, prodTypes)

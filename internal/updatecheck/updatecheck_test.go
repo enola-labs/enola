@@ -189,7 +189,12 @@ func TestRefreshSuppressed(t *testing.T) {
 			if _, err := os.Stat(path); err == nil {
 				t.Error("wrote a cache file while suppressed")
 			}
-			if HumanLine("v1") != "" || AgentLine("v1") != "" {
+			// A dev build still says it is one; that is not an update notice.
+			want := ""
+			if version.Version == "dev" {
+				want = DevLine()
+			}
+			if HumanLine("v1") != want || AgentLine("v1") != "" {
 				t.Error("produced a notice while suppressed")
 			}
 		})
@@ -501,5 +506,20 @@ func TestHumanLineNamesPipForAPipInstall(t *testing.T) {
 	// method must not have quietly given it one.
 	if agent := AgentLine("v193"); strings.Contains(strings.ToLower(agent), "pip install") {
 		t.Errorf("agent notice gained a command an agent will run:\n%s", agent)
+	}
+}
+
+// A build from source always says what it is, even where the update notice is
+// switched off: someone given one cannot tell from its output otherwise.
+func TestHumanLineForADevBuild(t *testing.T) {
+	isolate(t, "dev")
+	t.Setenv("CI", "1")
+	t.Setenv(DisableEnv, "1")
+	got := HumanLine("v1")
+	if !strings.Contains(got, "local build") || strings.Contains(got, "is available") {
+		t.Fatalf("dev build line = %q", got)
+	}
+	if AgentLine("v1") != "" {
+		t.Errorf("the agent line is for updates only, and a dev build has none")
 	}
 }

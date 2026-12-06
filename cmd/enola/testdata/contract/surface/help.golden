@@ -214,6 +214,10 @@ FLAGS
   --no-parallel       With --generate: extract one repository of a cluster at a time and
                       run one explainer at a time. Slower, and holds less memory at once.
                       Same as cluster_jobs: 1 and analysis_jobs: 1 in the config.
+  --verbose           Show every step of the pipeline as it runs. Without it, --generate,
+                      --explain and the commands that build a snapshot show one line saying
+                      what they are working on, then the result, then each warning once.
+                      A failed run prints the last lines of the log either way.
   --version           Print version information
   --version --json    Print the version and the extractor version as JSON, on stdout.
                       This is the release manifest: what a build is called, and what it
@@ -367,7 +371,8 @@ UPDATES
   bit is the one that matters for your data: it means snapshots from your build
   are missing facts a current enola would extract.
 
-  It is silent for a dev build, and disabled entirely by:
+  A dev build is a local build, not a release: in place of the notice, every
+  command it runs says so, always. The check is disabled entirely by:
 
     export ENOLA_NO_UPDATE_CHECK=1
 

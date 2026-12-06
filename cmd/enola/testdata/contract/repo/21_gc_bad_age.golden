@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola gc: --thin-older-than "soon" is neither a day count (90d) nor a duration (720h)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

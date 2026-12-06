@@ -237,6 +237,9 @@ func For(extractorVersion string) Notice {
 // Callers must print it to STDERR. Several of them — `check --json`, `--version --json`
 // — have machine-readable stdout, and a notice is not part of any of those contracts.
 func HumanLine(extractorVersion string) string {
+	if version.Version == "dev" {
+		return DevLine()
+	}
 	n := For(extractorVersion)
 	if !n.Available {
 		return ""
@@ -246,6 +249,14 @@ func HumanLine(extractorVersion string) string {
 		msg += " — extractors changed since your build, so this graph is missing facts a current enola would extract"
 	}
 	return msg + ". " + upgradeImperative()
+}
+
+// DevLine is what a build from source says in place of the update notice, on every
+// command, whatever CI or the opt-out say: the update check cannot compare it with a
+// release, and someone handed a local build does not know that unless told. It
+// names the way to the published enola without claiming this build is behind it.
+func DevLine() string {
+	return "This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release."
 }
 
 // upgradeImperative names the command that actually works for how this build was

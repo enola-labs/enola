@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/enola-labs/enola/internal/clientspec"
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/explainers/complexity"
@@ -623,7 +624,7 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	// the same fallback the engine applies, kept here so it is visible at wiring time.
 	linkVocab, err := cfg.LinkingVocab()
 	if err != nil {
-		log.Printf("[bootstrap] invalid linking vocabulary, using defaults: %v", err)
+		clilog.Warnf("[bootstrap] invalid linking vocabulary, using defaults: %v", err)
 		linkVocab = vocab.Default()
 	}
 
@@ -1006,7 +1007,7 @@ func autoLoad(eng *Engine, cfg *config.Config) (map[string]int, string) {
 	// empty result rather than an error.
 	label := restoredLabel(dir, repoPath)
 	if err := restoreWhole(eng, dir, map[string]string{label: repoPath}, label); err != nil {
-		log.Printf("[bootstrap] warning: failed to restore snapshot from %s: %v", dir, err)
+		clilog.Warnf("[bootstrap] warning: failed to restore snapshot from %s: %v", dir, err)
 		return nil, ""
 	}
 	log.Printf("[bootstrap] restored single-repo snapshot for %s", label)
@@ -1243,7 +1244,7 @@ func restoreFromGlobalReceipt(eng *Engine, cfg *config.Config, gr *facts.GraphRe
 	}
 
 	if err := restoreWhole(eng, completeDir, repoPaths, singleLabel); err != nil {
-		log.Printf("[bootstrap] warning: multi-repo restore from %s failed: %v", completeDir, err)
+		clilog.Warnf("[bootstrap] warning: multi-repo restore from %s failed: %v", completeDir, err)
 		return false
 	}
 	if got := eng.Store().Count(); gr.FactCount > 0 && got != gr.FactCount {

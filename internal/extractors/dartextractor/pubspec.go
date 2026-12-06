@@ -2,13 +2,13 @@ package dartextractor
 
 import (
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/linescan"
 	"github.com/enola-labs/enola/internal/workspace"
@@ -224,7 +224,7 @@ func parsePubspec(path string) *pubPackage {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		log.Printf("[dart-extractor] error reading %s: %v", path, err)
+		clilog.Warnf("[dart-extractor] error reading %s: %v", path, err)
 	}
 	return p
 }

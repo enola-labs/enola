@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/updatecheck"
@@ -41,6 +42,9 @@ type Runner struct {
 	// accepts, so they belong in the typo suggestions and the "expected one of" list —
 	// otherwise `enola upgrad` is told upgrade is not a command of any kind.
 	own []string
+	// helpOnly is set when this run only prints a command's help, which ends
+	// without the update notice.
+	helpOnly bool
 }
 
 // newEngine builds an engine for a shared command. Every command that needs one must go
@@ -106,6 +110,20 @@ func (r *Runner) updateNotice(w io.Writer) {
 	updatecheck.Fprint(w, engine.ExtractorVersion())
 }
 
+// exit ends a command that ran, with the update notice last on screen: a command
+// that answered is the moment someone at a shell can act on it. doctor reports the
+// update in its own output, and the server, the dashboard and the hooks never end
+// this way.
+func (r *Runner) exit(code int) {
+	if !r.helpOnly { // a help page is about the command, not the build
+		r.updateNotice(os.Stderr)
+	}
+	osExit(code)
+}
+
+// osExit is os.Exit, indirected so a test can see a command end without ending.
+var osExit = os.Exit
+
 // Subcommands are the commands Dispatch handles. Exported so a binary's --help can be
 // checked against what it can actually run: the shared help documents all of these, and
 // a binary that advertises one it does not dispatch sends the caller into whatever its
@@ -145,6 +163,15 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 
 	if slices.Contains(Subcommands(), args[0]) && HelpRequested(args[1:]) {
 		args = helpPath(args)
+		r.helpOnly = true
+	}
+
+	// A command shows its answer, not every step of the snapshot it answers from;
+	// --verbose shows those. Not the server and the dashboard, whose stderr is their
+	// log, nor hook, which discards it, nor the commands whose whole output is
+	// about the machine (install, doctor, providers).
+	if slices.Contains(Subcommands(), args[0]) && !slices.Contains(loggingCommands, args[0]) {
+		clilog.Quiet(os.Stderr)
 	}
 
 	switch args[0] {
@@ -152,7 +179,7 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		r.Check(ctx, args[1:]) // exits with the verdict's code
 	case "cluster":
 		r.Cluster(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "constraints":
 		// lint exits with its own verdict (0 valid, 1 problems, 2 could not run) and
 		// mine exits 0 itself, but init and explain RETURN on success — and a handler
@@ -162,16 +189,16 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		// failure for as long as the command had existed, so a caller scripting it
 		// had to read what it wrote and ignore the code it exited with.
 		r.Constraints(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "plan":
 		r.Plan(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "coverage":
 		r.Coverage(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "endpoint":
 		r.Endpoint(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "impact":
 		r.Impact(ctx, args[1:]) // exits with its own code
 	case "locate":
@@ -185,46 +212,49 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		os.Exit(0)
 	case "providers":
 		r.Providers(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "dashboard":
 		r.Dashboard(ctx, args[1:])
 		os.Exit(0)
 	case "baseline":
 		r.Baseline(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "log":
 		r.Log(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "show":
 		r.Show(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "diff":
 		r.Diff(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "blame":
 		r.Blame(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "gc":
 		r.GC(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "history":
 		r.History(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "hook":
 		r.Hook(ctx, args[1:]) // always exits 0; never disturbs a session
 	case "serve":
 		r.Serve(ctx, args[1:]) // exits with its own code
 	case "install":
 		r.Install(args[1:], false)
-		os.Exit(0)
+		r.exit(0)
 	case "uninstall":
 		r.Install(args[1:], true)
-		os.Exit(0)
+		r.exit(0)
 	default:
 		return false
 	}
 	return true
 }
+
+// loggingCommands keep the full log without --verbose.
+var loggingCommands = []string{"hook", "serve", "dashboard", "install", "uninstall", "doctor", "providers"}
 
 // UnknownArgHelp explains a rejected argument in terms of what the caller probably meant.
 //

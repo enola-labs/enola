@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -123,13 +124,13 @@ func refsFromGoTestDir(repoPath, dir string, tests, prods []string, mods goModul
 func parseGoTest(repoPath, relFile string) *ast.File {
 	src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 	if err != nil {
-		log.Printf("[go-extractor] error reading test file %s: %v", relFile, err)
+		clilog.Warnf("[go-extractor] error reading test file %s: %v", relFile, err)
 		return nil
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), relFile, src, parser.SkipObjectResolution)
 	if err != nil {
 		if f = keepCleanDecls(f); f == nil {
-			log.Printf("[go-extractor] error parsing test file %s: %v", relFile, err)
+			clilog.Warnf("[go-extractor] error parsing test file %s: %v", relFile, err)
 			return nil
 		}
 		log.Printf("[go-extractor] read test file %s in part: %v", relFile, err)
