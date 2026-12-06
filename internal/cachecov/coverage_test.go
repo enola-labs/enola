@@ -34,6 +34,7 @@ import (
 // implicit baseline (no changelog line), so coverage starts at v2.
 var versionCoverage = map[int][]string{
 	845: {"TestSwiftLoopShapesAndRecursion"},
+	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
 	843: {"TestSwiftCompilerEnteredDeclarationsAreRegistered", "TestSwiftSilgenCallBindsToTheCdeclFunction"},
 	842: {"TestSwiftModifierNamedVariableInASwitchCaseParses", "TestSwiftBodilessSilgenDeclarationKeepsTopLevelCalls"},

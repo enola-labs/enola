@@ -32,6 +32,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
 | a method that calls itself | `recursive_self=true`; not when the name is a local binding or nested function, or the call sits in a closure no synchronous iterator runs (`asyncAfter { self?.blink() }`) | props |
 | loops | `loop_depth` counts nesting; an iterator in a `for` collection, an Optional's `map` (`x?.map`, `x.map { … } ?? d`), a `for` over an array literal and a literal `stride` (negative steps too) add none | props |
+| loops through a function | an iterator method given a function in place of a closure is a loop: `xs.forEach(f)`, `xs.reduce(0, +)`, `xs.sorted(by: <)`, `xs.first(where: p)`, `xs.compactMap(\.x)`. `map` and `flatMap`, which Optional has too, count only in a chain that shows a sequence (`xs.map(String.init).joined()`, `xs.split(separator: ",").map(String.init)`); a call that builds the function (`r.map(const(x))`) and a labelled `reduce(into:action:)` are none | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |
 | a method that only *calls* one that does I/O | `performs_io=true`, transitively | props |
 | `#if DEBUG` around a declaration | `conditional=true`, `condition=DEBUG` | props |
