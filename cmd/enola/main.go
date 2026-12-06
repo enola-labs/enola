@@ -324,7 +324,7 @@ func main() {
 		clilog.Status("%s", generatingStatus(repoPaths))
 		// One linked graph over every repository, linked, explained and published
 		// once, over the whole union. See engine.Engine.GenerateCluster.
-		snaps, err := eng.GenerateCluster(ctx, repoPaths, false)
+		snaps, err := eng.GenerateCluster(withStatus(ctx, repoPaths), repoPaths, false)
 		if err != nil {
 			clilog.Fatalf("%v", err)
 		}
@@ -581,7 +581,7 @@ func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 			fmt.Fprintf(os.Stderr, "Analyzing %s …\n", repoPath)
 		}
 	}
-	if _, err := eng.GenerateCluster(ctx, repoPaths, false); err != nil {
+	if _, err := eng.GenerateCluster(withStatus(ctx, repoPaths), repoPaths, false); err != nil {
 		clilog.Fatalf("%v", err)
 	}
 	clilog.Done()
@@ -666,7 +666,7 @@ func runRefresh(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 		clilog.Fatalf("the restored union does not hold %s; run a full --generate so every configured repository is in it", target)
 	}
 	clilog.Status("Re-reading %s into the union of %d repositories …", filepath.Base(target), len(repoPaths))
-	snapshot, err := eng.GenerateSnapshot(ctx, target, true)
+	snapshot, err := eng.GenerateSnapshot(withStatus(ctx, []string{target}), target, true)
 	if err != nil {
 		clilog.Fatalf("refresh failed for %s: %v", target, err)
 	}

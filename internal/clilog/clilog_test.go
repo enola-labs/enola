@@ -94,11 +94,49 @@ func TestStatusOnATerminalIsRedrawnAroundMessages(t *testing.T) {
 	reset(t)
 	var buf bytes.Buffer
 	install(&buf, true)
+	mu.Lock()
+	q.width = 80
+	mu.Unlock()
 	Status("Indexing augur")
 	log.Printf("note to the user")
 	Done()
-	want := "Indexing augur" + "\r\033[K"
-	if !strings.HasPrefix(buf.String(), want) || !strings.Contains(buf.String(), "note to the user\nIndexing augur\r\033[K") {
+	got := buf.String()
+	if !strings.HasPrefix(got, "⠋ Indexing augur\r\033[K") || !strings.Contains(got, "note to the user\n⠋ Indexing augur\r\033[K") {
+		t.Fatalf("got %q", got)
+	}
+	mu.Lock()
+	stopped := q.stop == nil
+	mu.Unlock()
+	if !stopped {
+		t.Fatal("Done left the ticker running")
+	}
+}
+
+func TestStatusLineFitsTheTerminal(t *testing.T) {
+	reset(t)
+	install(&bytes.Buffer{}, true)
+	mu.Lock()
+	q.width = 20
+	mu.Unlock()
+	Status("Analyzing a cluster of 23 repositories …")
+	Update("5/23 extracted · payments-api: extracting 120/4000 files")
+	mu.Lock()
+	line := q.line()
+	mu.Unlock()
+	Done()
+	if n := len([]rune(line)); n != 19 || !strings.HasSuffix(line, "…") {
+		t.Fatalf("line %q is %d runes, want 19 ending in …", line, n)
+	}
+}
+
+func TestUpdateOffATerminalPrintsNothing(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	Status("Indexing augur")
+	Update("extracting 1/2 files")
+	Done()
+	if buf.String() != "Indexing augur\n" {
 		t.Fatalf("got %q", buf.String())
 	}
 }

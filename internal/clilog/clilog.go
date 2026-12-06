@@ -25,8 +25,10 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // tailLines is how much of the pipeline log a failed run prints.
@@ -83,7 +85,12 @@ type quietState struct {
 	next     int
 	full     bool
 	warnings map[string]*warning
-	status   string // the line on screen, drawn without a newline on a terminal
+	status   string // the step on screen, drawn without a newline on a terminal
+	detail   string // how far the step has got, from Update
+	started  time.Time
+	frame    int
+	stop     chan struct{} // closed by Done; the ticker redrawing the line stops
+	width    int           // the terminal's, when a test fixes it
 }
 
 // logStamp is the standard logger's date and time prefix, the only flags enola
@@ -190,9 +197,10 @@ func (s *quietState) flushWarnings() {
 }
 
 // Status says what the run is doing. On a terminal it is one line, redrawn in
-// place and cleared by Done; elsewhere (CI, a pipe) each call prints a line, so a
-// caller says only what is worth a line in a log. It prints nothing in a run that
-// is not quiet, whose log already says it.
+// place with a spinner and the time taken so far, and cleared by Done; elsewhere
+// (CI, a pipe) each call prints a line, so a caller says only what is worth a
+// line in a log. It prints nothing in a run that is not quiet, whose log already
+// says it.
 func Status(format string, args ...any) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -205,8 +213,25 @@ func Status(format string, args ...any) {
 		return
 	}
 	q.clearStatus()
-	q.status = msg
+	q.status, q.detail = msg, ""
+	if q.stop == nil {
+		q.started = time.Now()
+		q.stop = make(chan struct{})
+		go tick(q.stop)
+	}
 	q.drawStatus()
+}
+
+// Update says how far the step Status named has got. It is for a terminal only,
+// where the line is redrawn at most ten times a second however often it is
+// called; elsewhere it prints nothing, as a log has no use for every count.
+func Update(format string, args ...any) {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil || !q.tty || q.status == "" {
+		return
+	}
+	q.detail = fmt.Sprintf(format, args...)
 }
 
 // Done clears the status line, before the result is printed.
@@ -216,9 +241,40 @@ func Done() {
 	if q == nil {
 		return
 	}
-	q.clearStatus()
-	q.status = ""
+	q.endStatus()
 }
+
+func (s *quietState) endStatus() {
+	s.clearStatus()
+	s.status, s.detail = "", ""
+	if s.stop != nil {
+		close(s.stop)
+		s.stop = nil
+	}
+}
+
+// tick redraws the status line until stop closes, so the spinner and the time
+// move through a step that reports nothing for a while.
+func tick(stop chan struct{}) {
+	t := time.NewTicker(100 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			mu.Lock()
+			if q != nil && q.stop == stop {
+				q.frame++
+				q.clearStatus()
+				q.drawStatus()
+			}
+			mu.Unlock()
+		}
+	}
+}
+
+var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 func (s *quietState) clearStatus() {
 	if s.tty && s.status != "" {
@@ -228,8 +284,42 @@ func (s *quietState) clearStatus() {
 
 func (s *quietState) drawStatus() {
 	if s.tty && s.status != "" {
-		_, _ = fmt.Fprint(s.out, s.status)
+		_, _ = fmt.Fprint(s.out, s.line())
 	}
+}
+
+// line is the status as drawn: never wider than the terminal, since a line that
+// wraps cannot be cleared in place.
+func (s *quietState) line() string {
+	text := string(spinner[s.frame%len(spinner)]) + " " + s.status
+	if s.detail != "" {
+		text = strings.TrimSuffix(text, " …") + " · " + s.detail
+	}
+	if took := time.Since(s.started); took >= 2*time.Second {
+		text += " (" + took.Round(time.Second).String() + ")"
+	}
+	width := s.width
+	if width == 0 {
+		width = terminalWidth(s.out)
+	}
+	if r := []rune(text); len(r) > width-1 {
+		text = string(r[:width-2]) + "…"
+	}
+	return text
+}
+
+// terminalWidth is the width of the terminal out writes to, from the terminal
+// itself, else $COLUMNS, else 80.
+func terminalWidth(out io.Writer) int {
+	if f, ok := out.(*os.File); ok {
+		if w := fileWidth(f); w > 0 {
+			return w
+		}
+	}
+	if w, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && w > 0 {
+		return w
+	}
+	return 80
 }
 
 // Fatalf ends the run with an error. In a quiet run it first prints the warnings
@@ -242,8 +332,7 @@ func Fatalf(format string, args ...any) {
 		mu.Unlock()
 		log.Fatalf(format, args...)
 	}
-	q.clearStatus()
-	q.status = ""
+	q.endStatus()
 	q.flushWarnings()
 	tail := q.tail()
 	if len(tail) > 0 {
