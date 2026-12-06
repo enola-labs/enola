@@ -4516,7 +4516,9 @@ import (
 // imports_complete, so the module-edges binder infers no module edge from it.
 // v841: Swift: an import or a call inside #if carries conditional and the
 // condition as written; declarations carry the condition too.
-const cacheVersion = "v841"
+// v842: Swift: a variable named like a declaration modifier (`open.x += 1`) and a
+// bodiless @_silgen_name declaration no longer cost the parse of what follows.
+const cacheVersion = "v842"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
