@@ -248,6 +248,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// Functions and methods handed over by name (funcvalues.go). Runs after every
 	// call is bound, so a value that is also called here adds nothing.
 	allFacts = resolveValueRefs(allFacts, index, &swiftHierarchies{facts: allFacts})
+	markConditionalCalls(allFacts)
 
 	// Classes an Info.plist, storyboard or nib names are entered by the runtime
 	// (resourceroots.go).

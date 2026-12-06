@@ -26,7 +26,9 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | a method that calls itself | `recursive_self=true` | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |
 | a method that only *calls* one that does I/O | `performs_io=true`, transitively | props |
-| `#if DEBUG` around a declaration | `conditional=true` | props |
+| `#if DEBUG` around a declaration | `conditional=true`, `condition=DEBUG` | props |
+| `#if WITH_FAULTS` around an `import` | the dependency with `conditional=true`, `condition=WITH_FAULTS` | `dependency` |
+| a call made only inside `#if WITH_FAULTS` | the call listed in `conditional_calls`, its condition in `conditional_call_conditions` | props |
 | a `TargetType`-style endpoint enum | one client route per case, at the composed path | `route` |
 | `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it | `dependency` |
 | a dependency `Package.swift` declares and no file of the target imports | the same, with `declared_only=true` | `dependency` |
@@ -288,7 +290,10 @@ evaluate.
 - **Xcode build settings.** `.xcconfig` files are not read; a module name built from
   variables falls back to the target's name.
 - **`#if` branches** are all parsed; enola does not evaluate build configurations, but the
-  affected declarations carry `conditional=true` so you can tell.
+  affected declarations, imports and calls carry `conditional=true` and the condition as
+  written (`!WITH_FAULTS && DEBUG` for an `#elseif`), so you can tell. A call counts as
+  conditional only when every call of that name in the function sits inside a block. A
+  constraint breach on such an edge names the condition.
 
 ---
 

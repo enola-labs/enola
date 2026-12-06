@@ -88,3 +88,42 @@ func TestExplain_ReachThroughAnInferredHopIsACandidate(t *testing.T) {
 		}
 	}
 }
+
+// A breach on an import read inside #if names the condition, so a reader can tell
+// a breach in every build from one in the builds the condition selects; a call
+// made only inside a block does the same.
+func TestExplain_BreachOnAConditionalEdgeNamesTheCondition(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		componentIntent("app", "Sources/App/**"),
+		componentIntent("faults", "Sources/Faults/**"),
+		ruleIntent("app-ships-without-faults", "app", "faults", "imports", "test builds only"),
+		ruleIntent("app-never-calls-faults", "app", "faults", "calls", "test builds only"),
+		facts.Fact{Kind: facts.KindModule, Name: "Sources/App", File: "Sources/App"},
+		facts.Fact{Kind: facts.KindModule, Name: "Sources/Faults", File: "Sources/Faults"},
+		facts.Fact{Kind: facts.KindSymbol, Name: "Sources/Faults.inject", File: "Sources/Faults/Faults.swift"},
+		facts.Fact{Kind: facts.KindDependency, Name: "Sources/App -> Sources/Faults", File: "Sources/App/App.swift", Line: 2,
+			Props:     map[string]any{facts.PropConditional: true, facts.PropCondition: "WITH_FAULTS"},
+			Relations: []facts.Relation{{Kind: facts.RelImports, Target: "Sources/Faults"}}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "Sources/App.run", File: "Sources/App/App.swift", Line: 5,
+			Props: map[string]any{
+				facts.PropConditionalCalls:          []string{"Sources/Faults.inject"},
+				facts.PropConditionalCallConditions: []string{"WITH_FAULTS"},
+			},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "Sources/Faults.inject"}}},
+	)
+	for _, id := range []string{"app-ships-without-faults", "app-never-calls-faults"} {
+		got := verdictsBy(t, store, id)
+		if len(got) != 1 {
+			t.Fatalf("%s verdicts = %v, want 1", id, got)
+		}
+		for _, in := range got {
+			if !strings.Contains(in.Description, "compiled only when WITH_FAULTS holds") || in.Confidence != 1.0 {
+				t.Errorf("%s = %v %q, want the condition named at 1.0", id, in.Confidence, in.Description)
+			}
+			if len(in.Evidence) == 0 || !strings.Contains(in.Evidence[0].Detail, "#if WITH_FAULTS") {
+				t.Errorf("%s evidence = %+v", id, in.Evidence)
+			}
+		}
+	}
+}

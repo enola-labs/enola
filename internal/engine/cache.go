@@ -4514,7 +4514,9 @@ import (
 // when one type outside the tests conforms; it no longer binds to that conformer.
 // v840: Swift: a SwiftPM, XcodeGen or convention target's module fact carries
 // imports_complete, so the module-edges binder infers no module edge from it.
-const cacheVersion = "v840"
+// v841: Swift: an import or a call inside #if carries conditional and the
+// condition as written; declarations carry the condition too.
+const cacheVersion = "v841"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

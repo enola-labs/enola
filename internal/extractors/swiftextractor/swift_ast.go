@@ -105,14 +105,19 @@ type astWalker struct {
 	// scripts that invoke their own top-level functions. Mirrors the Ruby extractor.
 	fileRefIdx int
 
-	// condDepth is the current #if/#elseif/#else conditional-compilation nesting
-	// depth. Tree-sitter walks BOTH branches of a #if/#else block (it does not
-	// evaluate the compile-time condition), so a type declared once per branch
-	// yields two same-name symbol facts. Symbols emitted while condDepth > 0 are
-	// tagged conditional=true so consumers can group/dedupe them (GAP-SW-10). The
-	// grammar emits directives as flat sibling `directive` nodes, not containers,
-	// so depth is tracked by the ordered walk loops (walkSourceFile, walkTypeBody).
-	condDepth int
+	// condStack holds one frame per open #if/#elseif/#else block. Tree-sitter walks
+	// BOTH branches of a #if/#else block (it does not evaluate the compile-time
+	// condition), so a type declared once per branch yields two same-name symbol
+	// facts. Symbols emitted inside a block are tagged conditional=true so
+	// consumers can group/dedupe them (GAP-SW-10), with the branch's condition, and
+	// so are imports and calls (conditional.go). The grammar emits directives as
+	// flat sibling `directive` nodes, not containers, so the stack is kept by the
+	// ordered walks (walkSourceFile, walkTypeBody, walkForCalls).
+	condStack []condFrame
+
+	// condTracked caches, per owner index, whether the owner's source holds a #if,
+	// the only case its unconditional calls are worth noting.
+	condTracked map[int]bool
 
 	// constrainedMembers counts, per member name, the file's constrained extensions
 	// declaring it (constrainedext.go).
@@ -483,6 +488,9 @@ func (w *astWalker) addOwnerEdge(kind, target string) {
 	if idx < 0 || target == "" {
 		return
 	}
+	if kind == facts.RelCalls || kind == facts.RelInstantiates {
+		w.noteCallCondition(idx, target)
+	}
 	for _, r := range w.out[idx].Relations {
 		if r.Kind == kind && r.Target == target {
 			return
@@ -521,15 +529,10 @@ func (w *astWalker) applyDirective(node *sitter.Node) bool {
 	if kindOf(node) != "directive" {
 		return false
 	}
-	if fields := strings.Fields(nodeText(node, w.src)); len(fields) > 0 {
-		switch fields[0] {
-		case "#if":
-			w.condDepth++
-		case "#endif":
-			if w.condDepth > 0 {
-				w.condDepth--
-			}
-		}
+	text := nodeText(node, w.src)
+	if fields := strings.Fields(text); len(fields) > 0 {
+		cond := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), fields[0]))
+		w.applyCondition(fields[0], cond)
 	}
 	return true
 }
@@ -540,9 +543,10 @@ func (w *astWalker) applyDirective(node *sitter.Node) bool {
 // (appended during the recursive body walk) are tagged together. Idempotent, so a
 // member already tagged by a nested walkTypeBody is harmlessly re-tagged.
 func (w *astWalker) stampConditional(from int) {
-	if w.condDepth <= 0 {
+	if len(w.condStack) == 0 {
 		return
 	}
+	condition := w.condition()
 	for i := from; i < len(w.out); i++ {
 		if w.out[i].Kind != facts.KindSymbol {
 			continue
@@ -550,7 +554,8 @@ func (w *astWalker) stampConditional(from int) {
 		if w.out[i].Props == nil {
 			w.out[i].Props = map[string]any{}
 		}
-		w.out[i].SetProp("conditional", true)
+		w.out[i].SetProp(facts.PropConditional, true)
+		w.out[i].SetProp(facts.PropCondition, condition)
 	}
 }
 
@@ -623,7 +628,7 @@ func (w *astWalker) walkFileScopeCalls(root *sitter.Node) {
 	w.pushOwner(owner)
 	for i := uint(0); i < uint(root.ChildCount()); i++ {
 		child := root.Child(i)
-		if fileScopeDecls[kindOf(child)] {
+		if w.applyDirective(child) || fileScopeDecls[kindOf(child)] {
 			continue
 		}
 		w.walkForCalls(child)
@@ -700,6 +705,10 @@ func (w *astWalker) handleImport(node *sitter.Node) {
 				{Kind: facts.RelImports, Target: name},
 			},
 		})
+		if len(w.condStack) > 0 {
+			w.out[len(w.out)-1].SetProp(facts.PropConditional, true)
+			w.out[len(w.out)-1].SetProp(facts.PropCondition, w.condition())
+		}
 	}
 }
 
@@ -1460,6 +1469,12 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		return
 	}
 	kind := kindOf(node)
+	if kind == "directive" {
+		// A #if inside a body is a flat sibling of the statements it guards, so
+		// the in-order walk opens and closes the block around them.
+		w.applyDirective(node)
+		return
+	}
 	if kind == "property_declaration" && w.localTypes != nil {
 		w.bindLocal(node)
 	}
