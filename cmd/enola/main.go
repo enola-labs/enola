@@ -45,6 +45,9 @@ func main() {
 	// --verbose comes off next, for the same reason: it means the same thing to the
 	// flag loop below and to every subcommand, none of which parses it.
 	args = takeVerbose(args)
+	// A failure is where being behind the release is most likely the cause, as
+	// pkg/command's writeFatal says, so every fatal error carries the notice.
+	clilog.SetFatalNote(func() string { return updatecheck.HumanLine(engine.ExtractorVersion()) })
 
 	// Subcommands are dispatched before the flag loop below, which is an exact-match
 	// switch over os.Args and cannot parse `--flag=value`. Each subcommand owns its own
@@ -291,7 +294,10 @@ func main() {
 	}
 
 	if explainMode {
+		// Not a subcommand, so Dispatch never refreshed the update cache for it.
+		command.SpawnUpdateRefresh()
 		runExplain(ctx, eng, cfg, summaryMode, jsonMode)
+		updatecheck.Fprint(os.Stderr, engine.ExtractorVersion())
 		// Explicit rather than deferred: this path exits, and a deferred Report
 		// would never run. Same at every os.Exit below.
 		memWatch.Report(os.Stderr, factCount(eng))
@@ -299,7 +305,9 @@ func main() {
 	}
 
 	if generateMode && refreshMode {
+		command.SpawnUpdateRefresh()
 		runRefresh(ctx, eng, cfg, repoArg)
+		updatecheck.Fprint(os.Stderr, engine.ExtractorVersion())
 		memWatch.Report(os.Stderr, factCount(eng))
 		os.Exit(0)
 	}
@@ -714,5 +722,6 @@ func graphUnchanged(eng *bootstrap.Engine, repoPaths []string, repoArg, cfgPath 
 	if cli.ShowDashboardHint(os.Stderr) {
 		printDashboardHint(os.Stderr, repoArg, cfgPath)
 	}
+	updatecheck.Fprint(os.Stderr, engine.ExtractorVersion())
 	return true
 }

@@ -107,6 +107,18 @@ func (r *Runner) updateNotice(w io.Writer) {
 	updatecheck.Fprint(w, engine.ExtractorVersion())
 }
 
+// exit ends a command that ran, with the update notice last on screen: a command
+// that answered is the moment someone at a shell can act on it. doctor reports the
+// update in its own output, and the server, the dashboard and the hooks never end
+// this way.
+func (r *Runner) exit(code int) {
+	r.updateNotice(os.Stderr)
+	osExit(code)
+}
+
+// osExit is os.Exit, indirected so a test can see a command end without ending.
+var osExit = os.Exit
+
 // Subcommands are the commands Dispatch handles. Exported so a binary's --help can be
 // checked against what it can actually run: the shared help documents all of these, and
 // a binary that advertises one it does not dispatch sends the caller into whatever its
@@ -161,7 +173,7 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		r.Check(ctx, args[1:]) // exits with the verdict's code
 	case "cluster":
 		r.Cluster(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "constraints":
 		// lint exits with its own verdict (0 valid, 1 problems, 2 could not run) and
 		// mine exits 0 itself, but init and explain RETURN on success — and a handler
@@ -171,16 +183,16 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		// failure for as long as the command had existed, so a caller scripting it
 		// had to read what it wrote and ignore the code it exited with.
 		r.Constraints(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "plan":
 		r.Plan(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "coverage":
 		r.Coverage(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "endpoint":
 		r.Endpoint(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "impact":
 		r.Impact(ctx, args[1:]) // exits with its own code
 	case "locate":
@@ -194,41 +206,41 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		os.Exit(0)
 	case "providers":
 		r.Providers(ctx, args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "dashboard":
 		r.Dashboard(ctx, args[1:])
 		os.Exit(0)
 	case "baseline":
 		r.Baseline(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "log":
 		r.Log(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "show":
 		r.Show(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "diff":
 		r.Diff(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "blame":
 		r.Blame(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "gc":
 		r.GC(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "history":
 		r.History(args[1:])
-		os.Exit(0)
+		r.exit(0)
 	case "hook":
 		r.Hook(ctx, args[1:]) // always exits 0; never disturbs a session
 	case "serve":
 		r.Serve(ctx, args[1:]) // exits with its own code
 	case "install":
 		r.Install(args[1:], false)
-		os.Exit(0)
+		r.exit(0)
 	case "uninstall":
 		r.Install(args[1:], true)
-		os.Exit(0)
+		r.exit(0)
 	default:
 		return false
 	}

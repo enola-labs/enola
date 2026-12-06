@@ -386,12 +386,30 @@ func Failing() {
 	_, _ = fmt.Fprintln(q.out)
 }
 
-// Fatalf ends the run with an error, after what Failing prints. In a run that is
-// not quiet it is log.Fatalf, byte for byte.
+// Fatalf ends the run with an error, after what Failing prints and before the
+// note SetFatalNote names, if it has one to give. Otherwise it is log.Fatalf.
 func Fatalf(format string, args ...any) {
 	Failing()
 	_ = log.Output(2, fmt.Sprintf(format, args...))
+	mu.Lock()
+	note := fatalNote
+	mu.Unlock()
+	if note != nil {
+		if line := note(); line != "" {
+			_, _ = fmt.Fprintf(os.Stderr, "\n%s\n", line)
+		}
+	}
 	os.Exit(1)
+}
+
+var fatalNote func() string
+
+// SetFatalNote names a line Fatalf prints after the error, when it returns one: the
+// binary's update notice, which on a failure may be its cause.
+func SetFatalNote(note func() string) {
+	mu.Lock()
+	defer mu.Unlock()
+	fatalNote = note
 }
 
 func isTerminal(f *os.File) bool {

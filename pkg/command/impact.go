@@ -17,7 +17,7 @@ import (
 
 // Impact is the impact_analysis tool without a session, as endpoint is endpoint_impact.
 func (r *Runner) Impact(ctx context.Context, args []string) {
-	os.Exit(r.runImpact(ctx, args, os.Stdout, os.Stderr))
+	r.exit(r.runImpact(ctx, args, os.Stdout, os.Stderr))
 }
 
 func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io.Writer) int {

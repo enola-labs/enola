@@ -16,7 +16,7 @@ import (
 
 // Flows ranks the ways into a program by what each reaches.
 func (r *Runner) Flows(ctx context.Context, args []string) {
-	os.Exit(r.runFlows(ctx, args, os.Stdout, os.Stderr))
+	r.exit(r.runFlows(ctx, args, os.Stdout, os.Stderr))
 }
 
 func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.Writer) int {

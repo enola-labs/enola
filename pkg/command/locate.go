@@ -29,7 +29,7 @@ import (
 // --facts answers from a stored snapshot alone: no working tree and no snapshot taken, so
 // a service that keeps the facts.jsonl it ingested resolves against exactly that graph.
 func (r *Runner) Locate(ctx context.Context, args []string) {
-	os.Exit(r.runLocate(ctx, args, os.Stdin, os.Stdout, os.Stderr))
+	r.exit(r.runLocate(ctx, args, os.Stdin, os.Stdout, os.Stderr))
 }
 
 func (r *Runner) runLocate(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {

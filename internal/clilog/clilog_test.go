@@ -162,6 +162,7 @@ func TestFatalfPrintsWarningsTailAndHint(t *testing.T) {
 		Status("Indexing")
 		log.Printf("[engine] running extractor: go")
 		Warnf("[go-extractor] skipped %s", "x.go")
+		SetFatalNote(func() string { return "enola v9.9.9 is available" })
 		Fatalf("extraction failed: %s", "boom")
 		return
 	}
@@ -181,6 +182,9 @@ func TestFatalfPrintsWarningsTailAndHint(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+	if strings.Index(got, "enola v9.9.9 is available") < strings.Index(got, "extraction failed") {
+		t.Errorf("the note should follow the error it annotates:\n%s", got)
 	}
 	if strings.Index(got, "extraction failed") < strings.Index(got, "Last 2 lines") {
 		t.Errorf("the error should come after the tail, last on screen:\n%s", got)
