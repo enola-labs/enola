@@ -3,6 +3,7 @@ exit: 0
 --- stdout
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
+Generating a cluster of 2 repositories …
 
 Snapshot complete:
   Repositories: 2

@@ -1,0 +1,271 @@
+// Package clilog decides what a command-line run of enola shows on stderr.
+//
+// The pipeline logs every step through the standard logger, tagged by the part
+// that logged it ("[engine] running extractor: go"). That is the right record
+// for someone debugging enola and noise for someone asking it a question, and on
+// a cluster it runs to thousands of lines before the answer. So a CLI run is
+// quiet unless --verbose asks otherwise:
+//
+//   - a tagged line goes to a ring buffer, not the screen, and the buffer's tail
+//     is printed if the run fails;
+//   - an untagged line is a message to the user and passes through;
+//   - a warning logged with Warnf is collected, deduplicated by its format, and
+//     printed once after the result.
+//
+// With --verbose, or when Quiet was never called (the MCP server, whose stderr is
+// its log), nothing here changes a byte of what the logger writes.
+//
+// It depends on nothing of enola's, so every layer can log a warning through it.
+package clilog
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// tailLines is how much of the pipeline log a failed run prints.
+const tailLines = 30
+
+var (
+	mu      sync.Mutex
+	verbose bool
+	q       *quietState // nil: today's behaviour, every line written as logged
+)
+
+// SetVerbose records that this run asked for the full pipeline log, which makes
+// Quiet do nothing. The binary sets it from --verbose before anything else parses
+// its arguments, so the flag means the same to every command.
+func SetVerbose(v bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	verbose = v
+}
+
+// Quiet makes this run quiet, unless it is verbose: the standard logger writes
+// through a filter onto out from here on. Calling it twice is harmless.
+func Quiet(out *os.File) {
+	install(out, isTerminal(out))
+}
+
+func install(out io.Writer, tty bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if verbose || q != nil {
+		return
+	}
+	q = &quietState{out: out, tty: tty, warnings: map[string]*warning{}}
+	log.SetOutput(writer{})
+}
+
+// Active reports whether this run is quiet.
+func Active() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return q != nil
+}
+
+type warning struct {
+	first string // the first message logged with this format
+	count int
+	order int
+}
+
+type quietState struct {
+	out      io.Writer
+	tty      bool
+	ring     []string
+	next     int
+	full     bool
+	warnings map[string]*warning
+	status   string // the line on screen, drawn without a newline on a terminal
+}
+
+// logStamp is the standard logger's date and time prefix, the only flags enola
+// sets on it. What follows it says whether the line is tagged.
+var logStamp = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} `)
+
+func tagged(line string) bool {
+	return strings.HasPrefix(logStamp.ReplaceAllString(line, ""), "[")
+}
+
+// writer is what the standard logger writes to in a quiet run. The logger calls
+// Write once per line, under its own lock.
+type writer struct{}
+
+func (writer) Write(p []byte) (int, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil {
+		return os.Stderr.Write(p)
+	}
+	line := string(p)
+	if tagged(line) {
+		q.remember(strings.TrimRight(line, "\n"))
+		return len(p), nil
+	}
+	q.clearStatus()
+	_, err := q.out.Write(p)
+	q.drawStatus()
+	return len(p), err
+}
+
+func (s *quietState) remember(line string) {
+	if s.ring == nil {
+		s.ring = make([]string, tailLines)
+	}
+	s.ring[s.next] = line
+	s.next = (s.next + 1) % tailLines
+	if s.next == 0 {
+		s.full = true
+	}
+}
+
+func (s *quietState) tail() []string {
+	if !s.full {
+		return append([]string(nil), s.ring[:s.next]...)
+	}
+	return append(append([]string(nil), s.ring[s.next:]...), s.ring[:s.next]...)
+}
+
+// Warnf logs a warning. In a quiet run it is collected instead, keyed by format so
+// the same warning from twenty repositories is one line with a count, and printed
+// by FlushWarnings. Otherwise it is log.Printf, byte for byte.
+func Warnf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	mu.Lock()
+	if q == nil {
+		mu.Unlock()
+		_ = log.Output(2, msg)
+		return
+	}
+	defer mu.Unlock()
+	q.remember(msg)
+	if w, ok := q.warnings[format]; ok {
+		w.count++
+		return
+	}
+	q.warnings[format] = &warning{first: msg, count: 1, order: len(q.warnings)}
+}
+
+// FlushWarnings prints the warnings a quiet run collected, each once, and forgets
+// them. It prints nothing in a run that is not quiet: there they were logged as
+// they happened.
+func FlushWarnings() {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil {
+		return
+	}
+	q.clearStatus()
+	q.flushWarnings()
+	q.drawStatus()
+}
+
+func (s *quietState) flushWarnings() {
+	if len(s.warnings) == 0 {
+		return
+	}
+	ws := make([]*warning, 0, len(s.warnings))
+	total := 0
+	for _, w := range s.warnings {
+		ws = append(ws, w)
+		total += w.count
+	}
+	sort.Slice(ws, func(i, j int) bool { return ws[i].order < ws[j].order })
+	_, _ = fmt.Fprintf(s.out, "\nWarnings (%d):\n", total)
+	for _, w := range ws {
+		line := "  " + w.first
+		if w.count > 1 {
+			line += fmt.Sprintf(" (and %d more like it)", w.count-1)
+		}
+		_, _ = fmt.Fprintln(s.out, line)
+	}
+	s.warnings = map[string]*warning{}
+}
+
+// Status says what the run is doing. On a terminal it is one line, redrawn in
+// place and cleared by Done; elsewhere (CI, a pipe) each call prints a line, so a
+// caller says only what is worth a line in a log. It prints nothing in a run that
+// is not quiet, whose log already says it.
+func Status(format string, args ...any) {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil {
+		return
+	}
+	msg := fmt.Sprintf(format, args...)
+	if !q.tty {
+		_, _ = fmt.Fprintln(q.out, msg)
+		return
+	}
+	q.clearStatus()
+	q.status = msg
+	q.drawStatus()
+}
+
+// Done clears the status line, before the result is printed.
+func Done() {
+	mu.Lock()
+	defer mu.Unlock()
+	if q == nil {
+		return
+	}
+	q.clearStatus()
+	q.status = ""
+}
+
+func (s *quietState) clearStatus() {
+	if s.tty && s.status != "" {
+		_, _ = fmt.Fprint(s.out, "\r\033[K")
+	}
+}
+
+func (s *quietState) drawStatus() {
+	if s.tty && s.status != "" {
+		_, _ = fmt.Fprint(s.out, s.status)
+	}
+}
+
+// Fatalf ends the run with an error. In a quiet run it first prints the warnings
+// collected and the tail of the pipeline log, so the context of a failure is on
+// screen without running it again, and says where the rest is. Otherwise it is
+// log.Fatalf, byte for byte.
+func Fatalf(format string, args ...any) {
+	mu.Lock()
+	if q == nil {
+		mu.Unlock()
+		log.Fatalf(format, args...)
+	}
+	q.clearStatus()
+	q.status = ""
+	q.flushWarnings()
+	tail := q.tail()
+	if len(tail) > 0 {
+		_, _ = fmt.Fprintf(q.out, "\nLast %d lines of the pipeline log:\n", len(tail))
+		for _, l := range tail {
+			_, _ = fmt.Fprintln(q.out, "  "+l)
+		}
+		_, _ = fmt.Fprintln(q.out)
+	}
+	out := q.out
+	mu.Unlock()
+	_ = log.Output(2, fmt.Sprintf(format, args...))
+	if len(tail) > 0 {
+		_, _ = fmt.Fprintln(out, "Run again with --verbose for the full log.")
+	}
+	os.Exit(1)
+}
+
+func isTerminal(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}

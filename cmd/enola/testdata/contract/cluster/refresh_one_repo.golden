@@ -3,6 +3,7 @@ exit: 0
 --- stdout
 --- stderr
 enola: using config <TMP>/services/cluster.yaml
+Re-reading api into the union of 2 repositories …
 
 Refresh complete:
   Repository:  <TMP>/services/api (re-read into a union of 2)

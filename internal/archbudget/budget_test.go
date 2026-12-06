@@ -66,7 +66,9 @@ var hubBudgets = map[string]int{
 	// one shared rule (a Go package is named by import path, not by its directory)
 	// instead of a copy of it.
 	"pkg/explain": 8,
-	"cmd/enola":   13,
+	// 14: internal/clilog, so a one-shot run shows its result instead of every step of
+	// the pipeline, and --verbose restores the full log.
+	"cmd/enola": 14,
 }
 
 // maxChainBudget is the number of packages on the longest import chain. Today:

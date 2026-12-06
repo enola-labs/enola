@@ -1,0 +1,147 @@
+package clilog
+
+import (
+	"bytes"
+	"log"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// reset puts the package back to a run that never called Quiet.
+func reset(t *testing.T) {
+	t.Helper()
+	mu.Lock()
+	q, verbose = nil, false
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		q, verbose = nil, false
+		mu.Unlock()
+		log.SetOutput(os.Stderr)
+	})
+}
+
+func TestVerboseLeavesTheLoggerAlone(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	SetVerbose(true)
+	install(&buf, false)
+	log.Printf("[engine] running extractor: go")
+	Warnf("[ts-extractor] cannot parse %s", "a.ts")
+	FlushWarnings()
+	got := buf.String()
+	if !strings.Contains(got, "[engine] running extractor: go") || !strings.Contains(got, "[ts-extractor] cannot parse a.ts") || strings.Contains(got, "Warnings") {
+		t.Fatalf("verbose output changed:\n%s", got)
+	}
+}
+
+func TestQuietBuffersTaggedAndPassesUntagged(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	log.Printf("[engine] running extractor: go")
+	log.Printf("warning: failed to write global receipt")
+	got := buf.String()
+	if strings.Contains(got, "[engine]") {
+		t.Fatalf("tagged line reached the screen:\n%s", got)
+	}
+	if !strings.Contains(got, "warning: failed to write global receipt") {
+		t.Fatalf("untagged line was swallowed:\n%s", got)
+	}
+}
+
+func TestWarningsAreDeduplicatedByFormat(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	for _, f := range []string{"a.rb", "b.rb", "c.rb"} {
+		Warnf("[ruby-extractor] cannot parse %s", f)
+	}
+	Warnf("[providers] rubydex missing")
+	if buf.Len() != 0 {
+		t.Fatalf("warnings printed before the flush:\n%s", buf.String())
+	}
+	FlushWarnings()
+	want := "\nWarnings (4):\n  [ruby-extractor] cannot parse a.rb (and 2 more like it)\n  [providers] rubydex missing\n"
+	if buf.String() != want {
+		t.Fatalf("got:\n%q\nwant:\n%q", buf.String(), want)
+	}
+	buf.Reset()
+	FlushWarnings()
+	if buf.Len() != 0 {
+		t.Fatalf("flushed twice:\n%s", buf.String())
+	}
+}
+
+func TestTailKeepsTheLastLines(t *testing.T) {
+	reset(t)
+	install(&bytes.Buffer{}, false)
+	for i := 0; i < tailLines+5; i++ {
+		log.Printf("[engine] step %d", i)
+	}
+	mu.Lock()
+	tail := q.tail()
+	mu.Unlock()
+	if len(tail) != tailLines || !strings.HasSuffix(tail[0], "step 5") || !strings.HasSuffix(tail[len(tail)-1], "step 34") {
+		t.Fatalf("tail = %v … %v (%d)", tail[0], tail[len(tail)-1], len(tail))
+	}
+}
+
+func TestStatusOnATerminalIsRedrawnAroundMessages(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, true)
+	Status("Indexing augur")
+	log.Printf("note to the user")
+	Done()
+	want := "Indexing augur" + "\r\033[K"
+	if !strings.HasPrefix(buf.String(), want) || !strings.Contains(buf.String(), "note to the user\nIndexing augur\r\033[K") {
+		t.Fatalf("got %q", buf.String())
+	}
+}
+
+func TestStatusOffATerminalPrintsLines(t *testing.T) {
+	reset(t)
+	var buf bytes.Buffer
+	install(&buf, false)
+	Status("Indexing %d repositories", 3)
+	Done()
+	if buf.String() != "Indexing 3 repositories\n" {
+		t.Fatalf("got %q", buf.String())
+	}
+}
+
+// TestFatalfPrintsWarningsTailAndHint runs Fatalf in a child process, since it exits.
+func TestFatalfPrintsWarningsTailAndHint(t *testing.T) {
+	if os.Getenv("CLILOG_FATAL_CHILD") == "1" {
+		install(os.Stderr, false)
+		log.Printf("[engine] running extractor: go")
+		Warnf("[go-extractor] skipped %s", "x.go")
+		Fatalf("extraction failed: %s", "boom")
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestFatalfPrintsWarningsTailAndHint$")
+	cmd.Env = append(os.Environ(), "CLILOG_FATAL_CHILD=1")
+	out, err := cmd.CombinedOutput()
+	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
+		t.Fatalf("exit = %v, want 1\n%s", err, out)
+	}
+	got := string(out)
+	for _, want := range []string{
+		"Warnings (1):\n  [go-extractor] skipped x.go\n",
+		"Last 2 lines of the pipeline log:\n",
+		"[engine] running extractor: go\n",
+		"extraction failed: boom\n",
+		"Run again with --verbose for the full log.\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "extraction failed") < strings.Index(got, "Last 2 lines") {
+		t.Errorf("the error should come after the tail, last on screen:\n%s", got)
+	}
+}

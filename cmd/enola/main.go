@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/updatecheck"
@@ -41,6 +42,9 @@ func main() {
 	// and both the subcommand dispatcher and the flag loop below are exact-match
 	// switches that would read the path as a repository or reject it as a typo.
 	args, memWatch := startMemWatch(os.Args[1:])
+	// --verbose comes off next, for the same reason: it means the same thing to the
+	// flag loop below and to every subcommand, none of which parses it.
+	args = takeVerbose(args)
 
 	// Subcommands are dispatched before the flag loop below, which is an exact-match
 	// switch over os.Args and cannot parse `--flag=value`. Each subcommand owns its own
@@ -55,7 +59,7 @@ func main() {
 	// so they reach the same page as that spelling, upgrade's included.
 	args, err := cmds.HelpArgs(args)
 	if err != nil {
-		log.Fatalf("%v", err)
+		clilog.Fatalf("%v", err)
 	}
 
 	if len(args) > 0 && args[0] == "upgrade" {
@@ -82,7 +86,7 @@ func main() {
 			os.Exit(2)
 		}
 		if err := upgrade.Run(ctx, version.Version); err != nil {
-			log.Fatalf("upgrade failed: %v", err)
+			clilog.Fatalf("upgrade failed: %v", err)
 		}
 		os.Exit(0)
 	}
@@ -105,7 +109,7 @@ func main() {
 	// out of args first.
 	args, outDir, err := takeOut(args)
 	if err != nil {
-		log.Fatalf("%v", err)
+		clilog.Fatalf("%v", err)
 	}
 
 	// --json qualifies --version rather than standing alone, so it has to be known
@@ -134,7 +138,7 @@ func main() {
 					ExtractorVersion: engine.ExtractorVersion(),
 				})
 				if err != nil {
-					log.Fatalf("failed to encode version: %v", err)
+					clilog.Fatalf("failed to encode version: %v", err)
 				}
 				fmt.Println(string(out))
 				os.Exit(0)
@@ -193,7 +197,7 @@ func main() {
 			case command.FileExists(arg):
 				cfgPath = arg
 			default:
-				log.Fatalf("%s", cmds.UnknownArgHelp(arg))
+				clilog.Fatalf("%s", cmds.UnknownArgHelp(arg))
 			}
 		}
 	}
@@ -201,7 +205,7 @@ func main() {
 	// --summary changes what --explain prints and means nothing on its own. Refused
 	// rather than ignored: ignored, `enola --summary .` would start an MCP server.
 	if summaryMode && !explainMode {
-		log.Fatalf("--summary goes with --explain: %s --explain --summary [path]", binary().Name)
+		clilog.Fatalf("--summary goes with --explain: %s --explain --summary [path]", binary().Name)
 	}
 
 	// --status reads only the recorded usage under ~/.enola/usage/, so it runs
@@ -215,11 +219,18 @@ func main() {
 		os.Exit(0)
 	}
 
+	// A one-shot run shows its result, not every step of the pipeline that produced
+	// it; --verbose shows those as before. The MCP server keeps logging: its stderr
+	// is its log.
+	if generateMode || explainMode {
+		clilog.Quiet(os.Stderr)
+	}
+
 	eng, cfg, err := bootstrap.NewEngine(bootstrap.Options{
 		ConfigPath: cfgPath,
 	})
 	if err != nil {
-		log.Fatalf("failed to create engine: %v", err)
+		clilog.Fatalf("failed to create engine: %v", err)
 	}
 
 	// A positional directory names one repository and overrides the config — in
@@ -233,7 +244,7 @@ func main() {
 	if repoArg != "" && !refreshMode {
 		abs, err := filepath.Abs(repoArg)
 		if err != nil {
-			log.Fatalf("failed to resolve repo path: %v", err)
+			clilog.Fatalf("failed to resolve repo path: %v", err)
 		}
 		cfg.Repo, cfg.Repos = abs, nil
 	}
@@ -251,14 +262,14 @@ func main() {
 		case generateMode && !workspace.IsRepo(foldDir):
 			clusterCfg, clusterPath, err := clusterConfig(os.Stderr, binary().Name, cfg, foldDir, folded, outDir)
 			if err != nil {
-				log.Fatalf("failed to read cluster config: %v", err)
+				clilog.Fatalf("failed to read cluster config: %v", err)
 			}
 			if clusterPath != "" {
 				cfgPath = clusterPath
 			}
 			repoArg, folded, cfg = "", nil, clusterCfg
 			if eng, err = bootstrap.NewEngineFromConfig(cfg); err != nil {
-				log.Fatalf("failed to create engine: %v", err)
+				clilog.Fatalf("failed to create engine: %v", err)
 			}
 		default:
 			fmt.Fprint(os.Stderr, workspace.FoldWarning(binary().Name, foldDir, folded))
@@ -272,10 +283,10 @@ func main() {
 	}
 	if outDir != "" {
 		if !generateMode {
-			log.Fatalf("--out goes with --generate: %s --generate <folder of repositories> --out DIR", binary().Name)
+			clilog.Fatalf("--out goes with --generate: %s --generate <folder of repositories> --out DIR", binary().Name)
 		}
 		if err := applyOut(cfg, outDir); err != nil {
-			log.Fatalf("--out: %v", err)
+			clilog.Fatalf("--out: %v", err)
 		}
 	}
 
@@ -296,7 +307,7 @@ func main() {
 	if generateMode {
 		repoPaths, err := cfg.RepoPaths()
 		if err != nil {
-			log.Fatalf("failed to resolve repo path: %v", err)
+			clilog.Fatalf("failed to resolve repo path: %v", err)
 		}
 
 		// `--generate` is not a subcommand, so it never passes through Dispatch and would
@@ -310,25 +321,27 @@ func main() {
 			os.Exit(0)
 		}
 
+		clilog.Status("%s", generatingStatus(repoPaths))
 		// One linked graph over every repository, linked, explained and published
 		// once, over the whole union. See engine.Engine.GenerateCluster.
 		snaps, err := eng.GenerateCluster(ctx, repoPaths, false)
 		if err != nil {
-			log.Fatalf("%v", err)
+			clilog.Fatalf("%v", err)
 		}
 		snapshot := snaps[len(snaps)-1]
 		// The linked graph is written once, where it belongs: one repository's into
 		// its own output dir, a cluster's into the cluster's own directory, leaving
 		// every member's own snapshot as it was.
 		if err := eng.WriteGraph(); err != nil {
-			log.Fatalf("failed to write artifacts: %v", err)
+			clilog.Fatalf("failed to write artifacts: %v", err)
 		}
 
 		// Refresh the graph-wide receipt at ~/.enola/receipt.json. Non-fatal: a
 		// failure here must not abort an otherwise-successful snapshot.
 		if err := eng.WriteGlobalReceipt(); err != nil {
-			log.Printf("warning: failed to write global receipt: %v", err)
+			clilog.Warnf("warning: failed to write global receipt: %v", err)
 		}
+		clilog.Done()
 
 		fmt.Fprintf(os.Stderr, "\nSnapshot complete:\n")
 		if len(repoPaths) > 1 {
@@ -358,6 +371,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "  Warning:     %d git repositories indexed as one; to link them: %s\n",
 				len(folded), workspace.Remedy(binary().Name, foldDir))
 		}
+		clilog.FlushWarnings()
 		if cli.ShowDashboardHint(os.Stderr) {
 			printDashboardHint(os.Stderr, repoArg, cfgPath)
 		}
@@ -368,7 +382,7 @@ func main() {
 
 	srv, err := bootstrap.NewServer(eng, cfg)
 	if err != nil {
-		log.Fatalf("failed to create server: %v", err)
+		clilog.Fatalf("failed to create server: %v", err)
 	}
 
 	// Restore the last graph while serving, not before: a large one loads for tens of
@@ -432,7 +446,7 @@ func main() {
 	if err := srv.Run(ctx); err != nil && !isNormalServerShutdown(err) {
 		// Deregister explicitly: log.Fatalf exits without running deferred calls.
 		tracker.Close()
-		log.Fatalf("server error: %v", err)
+		clilog.Fatalf("server error: %v", err)
 	}
 
 	// A server run peaks while snapshotting on behalf of a tool call, so its watch
@@ -469,12 +483,28 @@ func isNormalServerShutdown(err error) bool {
 func startMemWatch(argv []string) ([]string, *bootstrap.MemWatch) {
 	rest, profilePath, enabled, err := splitMemFlags(argv)
 	if err != nil {
-		log.Fatalf("%v", err)
+		clilog.Fatalf("%v", err)
 	}
 	if !enabled {
 		return rest, nil
 	}
 	return rest, bootstrap.StartMemWatch(profilePath)
+}
+
+// takeVerbose removes every --verbose from argv and tells clilog the run asked for
+// the full pipeline log. Taken off before any other parsing, it means the same to
+// the flag loop below and to every subcommand's FlagSet, none of which knows it.
+func takeVerbose(argv []string) []string {
+	var rest []string
+	for _, a := range argv {
+		switch a {
+		case "--verbose":
+			clilog.SetVerbose(true)
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest
 }
 
 // splitMemFlags is the parsing half of startMemWatch, kept pure so it can be
@@ -538,18 +568,25 @@ func helpSpec() cli.HelpSpec {
 func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, summary, asJSON bool) {
 	repoPaths, err := cfg.RepoPaths()
 	if err != nil {
-		log.Fatalf("failed to resolve repo path: %v", err)
+		clilog.Fatalf("failed to resolve repo path: %v", err)
 	}
 
 	// --explain is a read-only, no-artifacts mode: reuse a cache if one exists,
 	// but never write to .enola.
 	eng.SetPersistCache(false)
-	for _, repoPath := range repoPaths {
-		fmt.Fprintf(os.Stderr, "Analyzing %s …\n", repoPath)
+	if clilog.Active() {
+		clilog.Status("%s", analyzingStatus(repoPaths))
+	} else {
+		for _, repoPath := range repoPaths {
+			fmt.Fprintf(os.Stderr, "Analyzing %s …\n", repoPath)
+		}
 	}
 	if _, err := eng.GenerateCluster(ctx, repoPaths, false); err != nil {
-		log.Fatalf("%v", err)
+		clilog.Fatalf("%v", err)
 	}
+	clilog.Done()
+	// After the report, which is on stdout: the warnings are about how it was made.
+	defer clilog.FlushWarnings()
 
 	report := explain.Compute(eng)
 	if !summary {
@@ -563,7 +600,7 @@ func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 	}
 	out, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		log.Fatalf("failed to encode summary: %v", err)
+		clilog.Fatalf("failed to encode summary: %v", err)
 	}
 	fmt.Println(string(out))
 }
@@ -578,18 +615,18 @@ func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 // lives and where the repository's own readers look.
 func runRefresh(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, repoArg string) {
 	if repoArg == "" {
-		log.Fatalf("--refresh needs the repository to re-read: enola --generate --refresh <repo_path> [config]")
+		clilog.Fatalf("--refresh needs the repository to re-read: enola --generate --refresh <repo_path> [config]")
 	}
 	target, err := filepath.Abs(repoArg)
 	if err != nil {
-		log.Fatalf("failed to resolve repo path: %v", err)
+		clilog.Fatalf("failed to resolve repo path: %v", err)
 	}
 	repoPaths, err := cfg.RepoPaths()
 	if err != nil {
-		log.Fatalf("failed to resolve repo path: %v", err)
+		clilog.Fatalf("failed to resolve repo path: %v", err)
 	}
 	if len(repoPaths) < 2 {
-		log.Fatalf("--refresh re-reads one repository of a configured cluster; %s configures %d", cfg.SourcePath, len(repoPaths))
+		clilog.Fatalf("--refresh re-reads one repository of a configured cluster; %s configures %d", cfg.SourcePath, len(repoPaths))
 	}
 	member := false
 	for _, p := range repoPaths {
@@ -599,13 +636,13 @@ func runRefresh(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 		}
 	}
 	if !member {
-		log.Fatalf("%s is not a repository of the cluster configured by %s; add it to repos: and run a full --generate", target, cfg.SourcePath)
+		clilog.Fatalf("%s is not a repository of the cluster configured by %s; add it to repos: and run a full --generate", target, cfg.SourcePath)
 	}
 	// The union is extended, and renders every member it does not re-read again, so
 	// their whole doc comments are restored with it.
 	eng.SetRestoreDocTexts(true)
 	if restored := bootstrap.AutoLoadSnapshot(eng, cfg); restored == nil {
-		log.Fatalf("no union to refresh into: nothing restored for this workspace. Run a full --generate once; refresh replaces one repository inside an existing union")
+		clilog.Fatalf("no union to refresh into: nothing restored for this workspace. Run a full --generate once; refresh replaces one repository inside an existing union")
 	}
 	// Refuse rather than degrade. Append mode discards a union built by a
 	// different extractor version and starts a single-repo snapshot; for a
@@ -616,7 +653,7 @@ func runRefresh(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 		if snap != nil {
 			got = snap.Meta.ExtractorVersion
 		}
-		log.Fatalf("the restored union was built by extractor version %s and this enola is %s; a refresh cannot mix them. Run a full --generate once with this build", got, engine.ExtractorVersion())
+		clilog.Fatalf("the restored union was built by extractor version %s and this enola is %s; a refresh cannot mix them. Run a full --generate once with this build", got, engine.ExtractorVersion())
 	}
 	held := false
 	for _, p := range eng.RepoPaths() {
@@ -626,25 +663,28 @@ func runRefresh(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 		}
 	}
 	if !held {
-		log.Fatalf("the restored union does not hold %s; run a full --generate so every configured repository is in it", target)
+		clilog.Fatalf("the restored union does not hold %s; run a full --generate so every configured repository is in it", target)
 	}
+	clilog.Status("Re-reading %s into the union of %d repositories …", filepath.Base(target), len(repoPaths))
 	snapshot, err := eng.GenerateSnapshot(ctx, target, true)
 	if err != nil {
-		log.Fatalf("refresh failed for %s: %v", target, err)
+		clilog.Fatalf("refresh failed for %s: %v", target, err)
 	}
 	// The union is written to the cluster's own directory, as a full generate writes it.
 	if err := eng.WriteGraph(); err != nil {
-		log.Fatalf("failed to write artifacts: %v", err)
+		clilog.Fatalf("failed to write artifacts: %v", err)
 	}
 	if err := eng.WriteGlobalReceipt(); err != nil {
-		log.Printf("warning: failed to write global receipt: %v", err)
+		clilog.Warnf("warning: failed to write global receipt: %v", err)
 	}
+	clilog.Done()
 	fmt.Fprintf(os.Stderr, "\nRefresh complete:\n")
 	fmt.Fprintf(os.Stderr, "  Repository:  %s (re-read into a union of %d)\n", target, len(repoPaths))
 	fmt.Fprintf(os.Stderr, "  Facts:       %d\n", snapshot.Meta.FactCount)
 	fmt.Fprintf(os.Stderr, "  Insights:    %d\n", snapshot.Meta.InsightCount)
 	fmt.Fprintf(os.Stderr, "  Duration:    %s\n", snapshot.Meta.Duration)
 	fmt.Fprintf(os.Stderr, "  Output:      %s\n", cfg.GraphOutputDir(repoPaths))
+	clilog.FlushWarnings()
 	if cli.ShowDashboardHint(os.Stderr) {
 		printDashboardHint(os.Stderr, repoArg, cfg.SourcePath)
 	}
@@ -675,4 +715,21 @@ func graphUnchanged(eng *bootstrap.Engine, repoPaths []string, repoArg, cfgPath 
 		printDashboardHint(os.Stderr, repoArg, cfgPath)
 	}
 	return true
+}
+
+// generatingStatus and analyzingStatus say what a quiet run is working on: the
+// repository by name, or how many make up the cluster.
+func generatingStatus(repoPaths []string) string {
+	return "Generating " + runSubject(repoPaths) + " …"
+}
+
+func analyzingStatus(repoPaths []string) string {
+	return "Analyzing " + runSubject(repoPaths) + " …"
+}
+
+func runSubject(repoPaths []string) string {
+	if len(repoPaths) == 1 {
+		return filepath.Base(repoPaths[0])
+	}
+	return fmt.Sprintf("a cluster of %d repositories", len(repoPaths))
 }
