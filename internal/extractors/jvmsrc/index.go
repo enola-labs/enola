@@ -122,7 +122,7 @@ func moduleRoleScope(dir string) string {
 // trailing `;` and any comment are excluded by the `[\w.]+` capture.
 var packageRe = regexp.MustCompile(`^\s*package\s+([\w.]+)`)
 
-// jvmSourceExts are the file extensions BuildPackageIndex reads. All four JVM
+// jvmSourceExts are the file extensions BuildPackageDirs reads. All four JVM
 // languages enola supports share one package namespace, and a repository mixing
 // them is the norm rather than the exception — apache/spark holds 1,355 .java
 // beside 6,275 .scala — so an index that read only one of them would report a
@@ -158,25 +158,8 @@ func isTestSource(relFile string) bool {
 	}
 }
 
-// BuildPackageIndex maps a declared JVM package FQN (e.g. "com.example.app.api")
-// to the on-disk directory that declares it, scanning every .kt/.java/.scala file
-// in files. It is the reliable, multi-module replacement for assuming a
-// single global source root: an import of com.example.app.api.model.search.Foo
-// resolves to whichever module's directory actually contains that package, not
-// to whichever module happens to hold the most files.
-//
-// When two directories declare the same package, the main source set wins over
-// Gradle build-variant source sets (src/debug, src/release, src/staging, flavors):
-// an Android app's src/main and src/debug both declare the root application
-// package, and imports of it must resolve to the primary (main) module, not a
-// variant. Among equally-primary candidates the lexicographically smallest
-// directory wins so the result is deterministic across runs.
-func BuildPackageIndex(repoPath string, files []string) map[string]string {
-	return IndexOf(BuildPackageDirs(repoPath, files))
-}
-
 // BuildPackageDirs maps a declared JVM package FQN to every directory that
-// declares it, the one BuildPackageIndex resolves to first and test source sets
+// declares it, the one IndexOf resolves to first and test source sets
 // last. A package is split across directories in a multi-module build (a library
 // and its testing support both declaring com.example.internal), in a Kotlin
 // Multiplatform module (src/commonMain and src/jvmMain), and between a module's
@@ -207,7 +190,13 @@ func BuildPackageDirs(repoPath string, files []string) map[string][]string {
 }
 
 // IndexOf is the package index BuildPackageDirs implies: each package to the
-// directory it prefers. A package only test sources declare is left out; see
+// directory it prefers. It is the multi-module replacement for assuming a single
+// global source root: an import of com.example.app.api.model.search.Foo resolves to
+// whichever module's directory declares that package, not to whichever module holds
+// the most files. Where several directories declare a package, the main source set
+// wins over Gradle build-variant source sets (src/debug, src/release, flavors), and
+// among equally primary ones the lexicographically smallest directory, so the result
+// is deterministic. A package only test sources declare is left out; see
 // TestOnlyIndex.
 func IndexOf(dirs map[string][]string) map[string]string {
 	index := make(map[string]string, len(dirs))
