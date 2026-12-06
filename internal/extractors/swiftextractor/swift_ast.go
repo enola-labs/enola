@@ -1748,6 +1748,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			if w.metrics != nil && swiftIterators[name] {
 				iterClosure = trailingClosure(node)
 				iterOnce = optionalCombinator(node, name)
+				w.countFunctionLoop(node, name, iterClosure, iterOnce)
 			}
 		}
 		if iterClosure != nil {

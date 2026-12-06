@@ -4527,7 +4527,9 @@ import (
 // v845: Swift: a self-named call to a local binding or from an escaping closure is
 // no recursion; a for collection, an Optional's map, an array literal and a
 // negative literal stride add no loop depth.
-const cacheVersion = "v845"
+// v846: Swift: an iterator method given a function (String.init, a key path, an
+// operator, a where:/by: predicate) is a loop, as its closure form is.
+const cacheVersion = "v846"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
