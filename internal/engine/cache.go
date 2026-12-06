@@ -4518,7 +4518,10 @@ import (
 // condition as written; declarations carry the condition too.
 // v842: Swift: a variable named like a declaration modifier (`open.x += 1`) and a
 // bodiless @_silgen_name declaration no longer cost the parse of what follows.
-const cacheVersion = "v842"
+// v843: Swift: @_cdecl and @_silgen_name exports, operators and @resultBuilder build
+// methods are framework_registered; a call through a bodiless @_silgen_name binds
+// to the exporting function; Self.f in value position is a use of f.
+const cacheVersion = "v843"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

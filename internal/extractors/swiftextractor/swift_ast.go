@@ -779,6 +779,9 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	if containsAnnotation(attrs, "main") {
 		f.SetProp("framework_registered", true)
 	}
+	if containsAnnotation(attrs, "resultBuilder") {
+		f.SetProp(propResultBuilder, true) // compilerentry.go
+	}
 	for _, st := range supertypes {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImplements, Target: st})
 	}
@@ -1147,6 +1150,7 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 	if isObjCRuntimeEntry(modifiers, w.src) {
 		f.SetProp("framework_registered", true) // objcroots.go
 	}
+	markCompilerEntered(&f, name, modifiers, w.src) // compilerentry.go
 	if enclosing != "" && isDelegateCallback(node, name, w.src) {
 		f.SetProp(propDelegateCallback, true)
 	}

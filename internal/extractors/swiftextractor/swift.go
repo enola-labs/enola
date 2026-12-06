@@ -160,6 +160,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// file order, so modules, dirToFile and typeIndex match a serial run exactly.
 	// moduleForFile is pure and order-independent, so the identity a file resolves
 	// to is the same in the parallel walk and the serial fold below.
+	var silgen silgenAliases
 	perFileFacts := parallel.MapFiles(ctx, swiftFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
@@ -167,6 +168,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 			return nil
 		}
 		dir := moduleForFile(relFile)
+		silgen.note(relFile, dir, src)
 		clients := append(extractURLSessionFactsWithDir(src, relFile, dir), extractEndpointFacts(src, relFile, dir, defaultURLPrefix)...)
 		clients = append(clients, routeBaseFacts(string(src), relFile, dir, requestBases)...)
 		applyEndpointAnnotations(src, clients)
@@ -249,6 +251,9 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// call is bound, so a value that is also called here adds nothing.
 	allFacts = resolveValueRefs(allFacts, index, &swiftHierarchies{facts: allFacts})
 	markConditionalCalls(allFacts)
+	// What the compiler and the linker enter (compilerentry.go).
+	bindSilgenCalls(allFacts, &silgen)
+	markResultBuilderMethods(allFacts)
 
 	// Classes an Info.plist, storyboard or nib names are entered by the runtime
 	// (resourceroots.go).

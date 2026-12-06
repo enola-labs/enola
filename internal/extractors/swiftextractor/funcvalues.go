@@ -164,7 +164,9 @@ func (w *astWalker) noteOperand(c *sitter.Node, selector bool) {
 		}
 		typ := ""
 		switch {
-		case kindOf(target) == "self_expression":
+		case kindOf(target) == "self_expression", nodeText(target, w.src) == "Self":
+			// `Self.normalise` names the enclosing type's static method, as
+			// `self.normalise` names its instance method.
 			typ = lastDotComponent(w.enclosingType())
 		case staticReceiver(target, w.src) != "":
 			typ = staticReceiver(target, w.src)

@@ -22,6 +22,10 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `Box(value: 1)` | `instantiates` the type and `calls` the init its labels name | relations |
 | `compute()` declared in an imported target | `calls` that target's function | relation |
 | a C function called from Swift | `calls` the function in the imported C target | relation |
+| `@_cdecl("x")`, or `@_silgen_name("x")` with a body | `framework_registered`, `c_symbol=x` | props |
+| a call to a bodiless `@_silgen_name("x")` declaration | `calls` the function that exports `x` | relation |
+| an operator function, a `@resultBuilder` type's `build…` methods | `framework_registered` (the compiler enters them) | props |
+| `.map(Self.normalise)` | `calls` the method, listed in `value_refs` | relation |
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
 | a method that calls itself | `recursive_self=true` | props |
 | `URLSession.shared.data(for:)` | `io_direct=true` **and** a client route | props + `route` |
