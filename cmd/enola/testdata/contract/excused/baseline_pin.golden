@@ -13,3 +13,5 @@ Now make your changes, then run:
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola baseline: repo <TMP>/go_sample (built-in default config)
 enola baseline: the snapshot written <TIME> matches every working tree under this build and config; pinned without regenerating
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

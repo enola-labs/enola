@@ -7,3 +7,5 @@ could not see: 0 files and 1 directory excluded by ignore globs; 4 imports targe
 enola: using config <TMP>/services/cluster.yaml
 enola check: config <TMP>/services/cluster.yaml
 Checking a cluster of 2 repositories …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

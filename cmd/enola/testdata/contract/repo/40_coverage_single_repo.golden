@@ -12,3 +12,5 @@ in one graph. Index a cluster and re-run:
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola coverage: repo <TMP>/go_sample (built-in default config)
 Snapshotting go_sample …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

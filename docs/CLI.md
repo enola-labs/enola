@@ -624,6 +624,8 @@ Deliberately, the notice does **not** summarise what changed. Release titles are
 
 Your agent gets the same information once per session, appended to its first MCP tool result. That wording is different on purpose: it states the fact, assigns the decision to you, and names no command. An agent told to run `enola upgrade` would run it mid-task on a machine it was not asked to modify — and would achieve nothing visible, because replacing the binary leaves the already-running server on the old one.
 
+A build from source (version `dev`) cannot be compared with a release, so instead every command it runs from a shell ends with a line saying it is a local build that may not match the published enola, and that `enola upgrade` installs the latest release. That line is always printed, whatever `CI` or the opt-out below say: someone handed a local build cannot tell otherwise.
+
 The check never runs for a build from source (it is ahead of the last release, not behind it), never when `CI` is set, and not at all with:
 
 ```bash

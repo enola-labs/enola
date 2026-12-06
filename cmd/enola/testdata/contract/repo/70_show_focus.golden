@@ -31,3 +31,5 @@ None — the change introduced no new findings.
 - symbol example.com/gosample/pkg/c.Gamma (pkg/c/c.go:4)
 
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

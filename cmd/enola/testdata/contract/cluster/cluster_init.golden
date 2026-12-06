@@ -4,3 +4,5 @@ exit: 0
 wrote <TMP>/services/cluster.yaml with 2 repositories: api, consumer
 next: enola --generate <TMP>/services/cluster.yaml
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

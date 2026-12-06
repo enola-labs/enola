@@ -26,3 +26,5 @@ No revisions recorded.
 
 Total: 1 revision, <SIZE> stored, <SIZE> would be reclaimed
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

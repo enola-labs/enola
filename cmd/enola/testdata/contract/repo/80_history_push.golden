@@ -5,3 +5,5 @@ exit: 0
   pushed        0 revision(s), 0 payload file(s) new
   skipped       2 working revision(s) (uncommitted trees; --all pushes them)
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

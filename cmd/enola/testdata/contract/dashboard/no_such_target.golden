@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola dashboard: cannot use target "./no/such/path": stat ./no/such/path: no such file or directory
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

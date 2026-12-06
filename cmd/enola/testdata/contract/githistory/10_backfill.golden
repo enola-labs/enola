@@ -7,3 +7,5 @@ enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 Backfilling 2 commit(s) of go_sample …
 Backfilled 2 revision(s) in <DURATION>.
 Run `enola log` to read it.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

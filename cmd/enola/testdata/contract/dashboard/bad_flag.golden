@@ -15,3 +15,5 @@ The server binds to 127.0.0.1 and stays attached until Ctrl-C.
 Run `enola --status` in another terminal to recover its URL.
 If Safari blocks local HTTP in HTTPS-Only mode, allow this local address or use another browser.
 enola dashboard: dashboard: flag provided but not defined: -no-such-flag
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

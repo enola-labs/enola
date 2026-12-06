@@ -3,3 +3,5 @@ exit: 0
 --- stdout
 --- stderr
 No committed revisions recorded yet (1 revision hidden by the filters — try --all).
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

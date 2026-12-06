@@ -268,7 +268,8 @@ func updatesSection(bin Binary) Section {
   bit is the one that matters for your data: it means snapshots from your build
   are missing facts a current enola would extract.
 
-  It is silent for a dev build, and disabled entirely by:
+  A dev build is a local build, not a release: in place of the notice, every
+  command it runs says so, always. The check is disabled entirely by:
 
     export ENOLA_NO_UPDATE_CHECK=1
 

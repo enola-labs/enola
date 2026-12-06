@@ -3,3 +3,5 @@ exit: 2
 --- stdout
 --- stderr
 enola blame: needs something to look for, e.g. `enola blame internal/server`
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

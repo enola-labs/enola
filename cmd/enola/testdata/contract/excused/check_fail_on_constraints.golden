@@ -12,3 +12,5 @@ Exempted by declaration (1) — carve-outs the rules themselves declare, never f
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola check: repo <TMP>/go_sample (built-in default config)
 Checking go_sample …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

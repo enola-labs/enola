@@ -9,3 +9,5 @@ Would remove 1 revision(s) (<SIZE>):
 
 Nothing was deleted. Re-run with --apply to prune, which records the removal in the chain.
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

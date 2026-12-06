@@ -14,3 +14,5 @@ Removed:
   2 revision(s) from the log
   <SIZE> reclaimed
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

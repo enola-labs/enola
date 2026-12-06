@@ -6,3 +6,5 @@ enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola check: repo <TMP>/go_sample (built-in default config)
 Checking go_sample …
 enola check: snapshot generation failed for <TMP>/go_sample: <TMP>/go_sample/enola-intent.yaml: invalid intent declaration: components[0] (pkg-a): needs at least one match pattern, a service, or a where predicate; rules[0] (broken): forbid "nowhere" names no declared component; rules[0] (broken): via "" is not a rule edge kind (allowed: calls, depends_on, implements, imports); rules[0] (broken): needs a because — a rule with no stated rationale cannot surface one in its findings
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

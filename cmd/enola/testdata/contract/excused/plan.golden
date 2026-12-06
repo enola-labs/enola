@@ -22,3 +22,5 @@ A report, never a gate: these verdicts are for the caller to weigh before editin
 --- stderr
 enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
 enola plan: repo <TMP>/go_sample (built-in default config)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

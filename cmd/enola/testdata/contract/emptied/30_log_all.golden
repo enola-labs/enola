@@ -3,3 +3,5 @@ exit: 0
 --- stdout
 a975438  <TIME>  initial: 21 facts, 6 findings
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

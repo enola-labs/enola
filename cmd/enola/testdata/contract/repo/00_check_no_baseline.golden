@@ -13,3 +13,5 @@ The gate needs a "before" to compare against, pinned BEFORE you edit:
     enola check <TMP>/go_sample
 
 Or compare against the immediately-preceding snapshot with --baseline=previous.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

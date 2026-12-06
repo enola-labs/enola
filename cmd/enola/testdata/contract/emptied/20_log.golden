@@ -7,3 +7,5 @@ every revision this history recorded has been removed (gc --prune-working remove
 
 Run `enola --generate` and the next revision lands in
 <TMP>/.enola/graphs/go_sample-<KEY>/history
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

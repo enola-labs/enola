@@ -3,3 +3,5 @@ exit: 0
 --- stdout
 --- stderr
 2 commit(s) selected, 2 already recorded, 0 to snapshot.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

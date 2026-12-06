@@ -7,3 +7,5 @@ unknown command "chekc" — did you mean "check"?
     enola check --help
 
 Run `enola --help` for all commands.
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

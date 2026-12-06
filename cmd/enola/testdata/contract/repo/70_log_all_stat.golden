@@ -7,3 +7,5 @@ c424dc3  <TIME>  1 new finding · +4 facts · +4 edges
          module       +1
          symbol       +2
 --- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

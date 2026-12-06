@@ -42,6 +42,9 @@ type Runner struct {
 	// accepts, so they belong in the typo suggestions and the "expected one of" list —
 	// otherwise `enola upgrad` is told upgrade is not a command of any kind.
 	own []string
+	// helpOnly is set when this run only prints a command's help, which ends
+	// without the update notice.
+	helpOnly bool
 }
 
 // newEngine builds an engine for a shared command. Every command that needs one must go
@@ -112,7 +115,9 @@ func (r *Runner) updateNotice(w io.Writer) {
 // update in its own output, and the server, the dashboard and the hooks never end
 // this way.
 func (r *Runner) exit(code int) {
-	r.updateNotice(os.Stderr)
+	if !r.helpOnly { // a help page is about the command, not the build
+		r.updateNotice(os.Stderr)
+	}
 	osExit(code)
 }
 
@@ -158,6 +163,7 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 
 	if slices.Contains(Subcommands(), args[0]) && HelpRequested(args[1:]) {
 		args = helpPath(args)
+		r.helpOnly = true
 	}
 
 	// A command shows its answer, not every step of the snapshot it answers from;

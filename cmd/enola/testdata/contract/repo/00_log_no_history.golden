@@ -7,3 +7,5 @@ No architecture history for <TMP>/go_sample.
 Recording is on — nothing has been snapshotted yet.
 Run `enola --generate` and the first revision lands in
 <TMP>/.enola/graphs/go_sample-<KEY>/history
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.
