@@ -91,3 +91,46 @@ end
 		}
 	}
 }
+
+// The operand of a block argument other than a symbol (`&Runner.new(1)`,
+// `&Handlers::LOGGER`, `&method(:helper)`, `&Formatter`) is an expression like
+// any argument. It was not walked, so a construction, constant or method named
+// there recorded no use, while the same expression as a plain argument did.
+func TestMethodReferences_BlockArgumentOperandIsWalked(t *testing.T) {
+	rels := map[string][]string{}
+	for _, f := range extractFileAST([]byte(`
+class Host
+  def go
+    post(&Runner.new(1))
+  end
+
+  def const_arg
+    items.each(&Handlers::LOGGER)
+  end
+
+  def method_arg
+    items.map(&method(:helper))
+  end
+
+  def class_arg
+    items.map(&Formatter)
+  end
+end
+`), "app/models/host.rb", true, false) {
+		for _, r := range f.Relations {
+			rels[f.Name] = append(rels[f.Name], r.Kind+" "+r.Target)
+		}
+	}
+	for name, wants := range map[string][]string{
+		"Host#go":         {"calls Runner.new", "instantiates Runner"},
+		"Host#const_arg":  {"calls Handlers::LOGGER"},
+		"Host#method_arg": {"calls method", "names helper"},
+		"Host#class_arg":  {"calls Formatter"},
+	} {
+		for _, want := range wants {
+			if !has(rels[name], want) {
+				t.Errorf("%s: missing %q in %v", name, want, rels[name])
+			}
+		}
+	}
+}

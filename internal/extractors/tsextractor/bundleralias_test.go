@@ -453,3 +453,51 @@ func TestLaravelVitePluginAlias(t *testing.T) {
 		}
 	}
 }
+
+// A tsconfig declares its paths for the files under it at any depth, and the
+// nearest one above a file is the one that applies to it.
+func TestTSConfigPathsAtAnyDepth(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"apps/tsconfig.json":                  `{"compilerOptions": {"paths": {"@/*": ["./shared/*"]}}}`,
+		"apps/shared/lib/x.ts":                `export const x = 0`,
+		"apps/web/page.ts":                    `import { x } from '@/lib/x'`,
+		"apps/api/v2/tsconfig.json":           `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+		"apps/api/v2/src/lib/x.ts":            `export const x = 1`,
+		"apps/api/v2/src/m.ts":                `import { x } from '@/lib/x'`,
+		"a/b/c/d/e/tsconfig.json":             `{"compilerOptions": {"paths": {"#deep/*": ["./src/*"]}}}`,
+		"a/b/c/d/e/src/y.ts":                  `export const y = 1`,
+		"a/b/c/d/e/src/z.ts":                  `import { y } from '#deep/y'`,
+		"node_modules/p/q/r/tsconfig.json":    `{"compilerOptions": {"paths": {"#nm/*": ["./src/*"]}}}`,
+		"a/b/c/d/e/src/uses_skipped_alias.ts": `import { w } from '#nm/w'`,
+	}, false)
+	for _, c := range []struct {
+		file, want string
+	}{
+		{"apps/api/v2/src/m.ts", "apps/api/v2/src/lib/x"},
+		{"apps/web/page.ts", "apps/shared/lib/x"},
+		{"a/b/c/d/e/src/z.ts", "a/b/c/d/e/src/y"},
+		{"a/b/c/d/e/src/uses_skipped_alias.ts", "#nm/w"},
+	} {
+		if got := depTarget(depAt(t, ff, c.file, 1)); got != c.want {
+			t.Errorf("%s: import resolves to %q, want %q", c.file, got, c.want)
+		}
+	}
+}
+
+// A tsconfig paths target inside node_modules is that installed package, as it is
+// for a bundler alias: the import stays external, named by the package.
+func TestTSConfigPathIntoNodeModulesIsThePackage(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"packages/admin/plugin/tsconfig.json": `{"compilerOptions": {"paths": {"@babel/types": ["../../../node_modules/@babel/types"], "#vendor/*": ["../../../node_modules/vendor-lib/*"]}}}`,
+		"packages/admin/plugin/src/babel.ts":  "import * as t from '@babel/types'\nimport { v } from '#vendor/sub'",
+	}, false)
+	for line, want := range map[int]string{1: "@babel/types", 2: "vendor-lib/sub"} {
+		f := depAt(t, ff, "packages/admin/plugin/src/babel.ts", line)
+		if got := depTarget(f); got != want {
+			t.Errorf("line %d resolves to %q, want %q", line, got, want)
+		}
+		if src, _ := f.Props["source"].(string); src != "external" {
+			t.Errorf("line %d source = %q, want external", line, src)
+		}
+	}
+}

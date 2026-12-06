@@ -35,7 +35,7 @@ func TestBuildPackageIndex_MultiModuleSamePrefix(t *testing.T) {
 		"app/src/main/java/com/example/app/ui/Home.kt":                       "package com.example.app.ui\n",
 		"api/src/main/java/com/example/app/api/model/search/SearchResp.java": "package com.example.app.api.model.search;\n",
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 
 	if got, want := idx["com.example.app.ui"], "app/src/main/java/com/example/app/ui"; got != want {
 		t.Errorf("com.example.app.ui -> %q, want %q", got, want)
@@ -54,7 +54,7 @@ func TestBuildPackageIndex_MainWinsOverVariant(t *testing.T) {
 		"app/src/debug/java/com/example/app/DebugApp.kt": "package com.example.app\n",
 		"app/src/main/java/com/example/app/App.kt":       "package com.example.app\n",
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 	if got, want := idx["com.example.app"], "app/src/main/java/com/example/app"; got != want {
 		t.Errorf("com.example.app -> %q, want main source set %q (variant must not shadow main)", got, want)
 	}
@@ -69,7 +69,7 @@ func TestBuildPackageIndex_ExcludesTestSources(t *testing.T) {
 		"app/src/test/java/de/x/FooTest.kt":     "package de.x\n",
 		"app/src/androidTest/java/de/y/UiIT.kt": "package de.y\n",
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 
 	if got, want := idx["de.x"], "app/src/main/java/de/x"; got != want {
 		t.Errorf("de.x -> %q, want production dir %q", got, want)
@@ -165,7 +165,7 @@ func TestBuildPackageIndex_ScalaChainedPackages(t *testing.T) {
 		"core/src/main/scala/com/example/model/Order.scala": "package com.example\npackage model\n\nclass Order\n",
 		"core/src/main/scala/com/example/Root.scala":        "package com.example\n\nclass Root\n",
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 
 	if got, want := idx["com.example.model"], "core/src/main/scala/com/example/model"; got != want {
 		t.Errorf("chained package -> %q, want %q", got, want)
@@ -183,7 +183,7 @@ func TestBuildPackageIndex_ScalaPackageObject(t *testing.T) {
 	root, files := writeRepo(t, map[string]string{
 		"core/src/main/scala/com/example/util/package.scala": "package com.example\n\npackage object util {\n  val VERSION = \"1.0\"\n}\n",
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 
 	if dir, ok := idx["object"]; ok {
 		t.Errorf("`package object` was read as a package clause: indexed \"object\" -> %q", dir)
@@ -201,7 +201,7 @@ func TestBuildPackageIndex_HeaderCommentsDoNotBreakTheChain(t *testing.T) {
 	root, files := writeRepo(t, map[string]string{
 		"core/src/main/scala/com/example/model/Order.scala": src,
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 
 	if got, want := idx["com.example.model"], "core/src/main/scala/com/example/model"; got != want {
 		t.Errorf("comment between chained clauses broke the chain: %q, want %q", got, want)
@@ -216,7 +216,7 @@ func TestBuildPackageIndex_ChainStopsAtFirstDeclaration(t *testing.T) {
 	root, files := writeRepo(t, map[string]string{
 		"core/src/main/scala/com/example/Order.scala": src,
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 
 	if _, bad := idx["com.example.nested"]; bad {
 		t.Errorf("a package block after a declaration was folded into the header chain: %v", idx)

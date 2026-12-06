@@ -14,7 +14,7 @@ func TestPackageDirPrefersProductionOverTestSupport(t *testing.T) {
 		"lib/src/jvmMain/kotlin/com/acme/Platform.kt":             "package com.acme\n\nactual object Platform\n",
 		"lib/src/commonJvm/kotlin/com/acme/Client.kt":             "package com.acme\n\nclass Client\n",
 	})
-	idx := BuildPackageIndex(root, files)
+	idx := IndexOf(BuildPackageDirs(root, files))
 	if got, want := idx["com.acme"], "lib/src/commonJvm/kotlin/com/acme"; got != want {
 		t.Errorf("com.acme -> %q, want %q", got, want)
 	}

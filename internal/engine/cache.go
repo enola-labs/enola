@@ -4497,7 +4497,20 @@ import (
 // method, a callback) names the module values it hands on, against the file.
 // v833: Java, Kotlin: JMH @Benchmark/@Setup/@TearDown methods are the harness's to
 // call, and the class holding them a scanned plugin.
-const cacheVersion = "v833"
+// v834: TypeScript: tsconfig paths are read at any directory depth, not only the top
+// two levels, so a package config three directories down declares its aliases. A
+// webpack config's resolve.alias is read too (the default config and any a package
+// script passes with --config), resolved_via webpack-alias; a name the builds map
+// differently (an alias reassigned under a condition) resolves to none of them.
+// v835: Ruby: the operand of a block argument other than a symbol (&Foo.new,
+// &CONST, &method(:x)) is walked like a plain argument, so its uses are recorded.
+// v836: Java, Scala, Dart: a supertype's type arguments (extends Base<Dto>) are uses of those types.
+// v837: Scala: a class named in META-INF/services (or another resource file that
+// registers classes by name) is used, by the rule Java and Kotlin follow.
+// v838: TypeScript: a default webpack.config.* is read only beside a package.json,
+// so a config a script names is read once, with its package's dependencies; a
+// tsconfig paths target inside node_modules is that installed package, external.
+const cacheVersion = "v838"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

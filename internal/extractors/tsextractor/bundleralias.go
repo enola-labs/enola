@@ -21,6 +21,7 @@ const (
 	aliasViaVite     = "vite-alias"
 	aliasViaNuxt     = "nuxt-alias"
 	aliasViaMix      = "laravel-mix-alias"
+	aliasViaWebpack  = "webpack-alias"
 )
 
 // Why an import that matches an alias is not resolved, recorded as unresolved_reason.
@@ -78,7 +79,9 @@ var (
 // what resolves the import when the code runs, so these win over tsconfig paths.
 // Replacements are repository-relative, unlike tsconfig ones, which walkTSAliasRoots
 // qualifies with the root's directory.
-func bundlerAliasesAtDir(repoPath, dir string) map[string]tsAlias {
+//
+// names is dir's listing: only a config it names is opened.
+func bundlerAliasesAtDir(repoPath, dir string, names map[string]bool) map[string]tsAlias {
 	rel, err := filepath.Rel(repoPath, dir)
 	if err != nil {
 		return nil
@@ -89,24 +92,36 @@ func bundlerAliasesAtDir(repoPath, dir string) map[string]tsAlias {
 	}
 	out := map[string]tsAlias{}
 	for _, name := range mixConfigNames {
+		if !names[name] {
+			continue
+		}
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
-			readConfigAliases(out, src, dir, rel, aliasViaMix, false)
+			readConfigAliases(out, src, dir, rel, aliasViaMix, false, nil)
 			break
 		}
 	}
 	for _, name := range nuxtConfigNames {
+		if !names[name] {
+			continue
+		}
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
 			addNuxtBuiltinAliases(out, dir, rel, src)
-			readConfigAliases(out, src, dir, rel, aliasViaNuxt, true)
+			readConfigAliases(out, src, dir, rel, aliasViaNuxt, true, nil)
 			break
 		}
 	}
+	// webpack before Vite: a package carrying both (Vite often reusing webpack's
+	// aliases) is read with Vite's word where they differ.
+	addWebpackAliases(out, repoPath, dir, names)
 	for _, name := range viteConfigNames {
+		if !names[name] {
+			continue
+		}
 		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil { //factpath:host
 			if laravelViteRe.Match(src) {
 				addStringAlias(out, "@", tsAlias{replacement: joinRel(rel, "resources/js"), via: aliasViaVite})
 			}
-			readConfigAliases(out, src, dir, rel, aliasViaVite, false)
+			readConfigAliases(out, src, dir, rel, aliasViaVite, false, nil)
 			break
 		}
 	}
@@ -176,8 +191,9 @@ func addStringAlias(out map[string]tsAlias, find string, a tsAlias) {
 // readConfigAliases reads every `alias` a config declares where the bundler applies
 // it to application code: under `resolve` (Vite, or Nuxt's `vite:` block), and for
 // Nuxt at the top level of defineNuxtConfig. `nitro.alias` and `test.alias` apply to
-// other code and are left out.
-func readConfigAliases(out map[string]tsAlias, src []byte, dir, rel, via string, topLevel bool) {
+// other code and are left out. wp is the package a webpack config builds, nil for
+// every other bundler.
+func readConfigAliases(out map[string]tsAlias, src []byte, dir, rel, via string, topLevel bool, wp *webpackScope) {
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(sitter.NewLanguage(typescript.LanguageTypescript())); err != nil {
@@ -191,7 +207,7 @@ func readConfigAliases(out map[string]tsAlias, src []byte, dir, rel, via string,
 			t.Close()
 		}
 	}()
-	r := &configReader{kinds: tsKindsFor(false), src: src, dir: dir, rel: rel, via: via, trees: &trees}
+	r := &configReader{kinds: tsKindsFor(false), src: src, dir: dir, rel: rel, via: via, trees: &trees, wp: wp}
 	r.readConsts(tree.RootNode())
 	order := 0
 	var walk func(n *sitter.Node, parentKey string, depth int)
@@ -243,11 +259,14 @@ type configReader struct {
 	imports map[string][2]string
 	depth   int             // how many imported modules deep this reader is
 	trees   *[]*sitter.Tree // the imported modules' trees, closed once the config is read
+	root    *sitter.Node    // the module's root, for the statements that extend a const
+	wp      *webpackScope   // the package a webpack config builds
 }
 
 // readConsts indexes the config's module-scope `const x = ...` bindings, so a path
 // built once (const root = path.resolve(__dirname, 'src')) evaluates where it is used.
 func (r *configReader) readConsts(root *sitter.Node) {
+	r.root = root
 	r.consts = map[string]*sitter.Node{}
 	r.imports = map[string][2]string{}
 	for i := range root.NamedChildCount() {
@@ -267,6 +286,9 @@ func (r *configReader) readConsts(root *sitter.Node) {
 			name, val := d.ChildByFieldName("name"), d.ChildByFieldName("value")
 			if kindOf(r.kinds, d) == "variable_declarator" && name != nil && val != nil && kindOf(r.kinds, name) == "identifier" {
 				r.consts[nodeText(name, r.src)] = val
+			}
+			if kindOf(r.kinds, d) == "variable_declarator" && kindOf(r.kinds, name) == "object_pattern" {
+				r.readRequire(name, val)
 			}
 		}
 	}
@@ -350,7 +372,11 @@ func (r *configReader) readAliasValue(out map[string]tsAlias, val *sitter.Node, 
 		name := nodeText(val, r.src)
 		if v, ok := r.consts[name]; ok && v != val {
 			delete(r.consts, name) // a const defined through itself ends
-			r.readAliasValue(out, v, order)
+			if r.via == aliasViaWebpack {
+				r.readWebpackAliasBinding(out, name, v, order)
+			} else {
+				r.readAliasValue(out, v, order)
+			}
 			r.consts[name] = v
 			return
 		}
@@ -363,7 +389,14 @@ func (r *configReader) readAliasValue(out map[string]tsAlias, val *sitter.Node, 
 			if kindOf(r.kinds, pair) != "pair" {
 				continue
 			}
-			addStringAlias(out, r.keyOf(pair), r.target(pair.ChildByFieldName("value")))
+			key, a := r.keyOf(pair), r.target(pair.ChildByFieldName("value"))
+			// webpack's `name$` matches the specifier exactly and nothing below it.
+			if exact, ok := strings.CutSuffix(key, "$"); ok && r.via == aliasViaWebpack {
+				a.exact = true
+				out[exact] = a
+				continue
+			}
+			addStringAlias(out, key, a)
 		}
 	case "array":
 		for i := range val.NamedChildCount() {
@@ -429,6 +462,12 @@ func (r *configReader) target(n *sitter.Node) tsAlias {
 		return tsAlias{unresolved: aliasUnresolvedDynamic, via: r.via}
 	}
 	if v, ok := r.pathOf(n); ok {
+		// A file inside node_modules is the installed package's, not the repository's.
+		if i := strings.LastIndex("/"+v, "/node_modules/"); i >= 0 {
+			if pkg := v[i+len("node_modules/"):]; pkg != "" {
+				return tsAlias{replacement: pkg, via: r.via, external: true}
+			}
+		}
 		return tsAlias{replacement: v, via: r.via}
 	}
 	if s, ok := r.literal(n); ok {
@@ -476,6 +515,11 @@ func (r *configReader) pathOf(n *sitter.Node) (string, bool) {
 			p, ok := r.pathOf(v)
 			r.consts[text] = v
 			return p, ok
+		}
+		// A root another module of the config exports (`const { ROOT_PATH } =
+		// require('./constants')`), read against that module's directory.
+		if sub, v := r.imported(text); v != nil {
+			return sub.pathOf(v)
 		}
 	case "member_expression":
 		if text == "import.meta.dirname" {

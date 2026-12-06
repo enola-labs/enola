@@ -73,6 +73,8 @@ type walker struct {
 	// unnamedExtensions counts the file's unnamed extensions per extended type, so a
 	// second `extension on T` in one file gets its own name.
 	unnamedExtensions map[string]int
+	// stateBuilders maps a class of this file to what its createState spells.
+	stateBuilders map[string]map[string]bool
 }
 
 // extractFile parses one Dart file and returns its facts.
@@ -147,6 +149,7 @@ func extractFileWith(src []byte, relFile string, pkgs *packageIndex, inheritedIm
 	}
 	w.valueFunctions = w.fileCallableValues(root)
 	w.fileGetters = w.fileGetterNames(root)
+	w.stateBuilders = stateBuilders(root, w.src)
 	w.walkDeclarations(root)
 	w.emitFieldInitializerReferences()
 	w.moduleValueReferences(root)
@@ -488,6 +491,23 @@ func (w *walker) classDecl(n *sitter.Node, construct string) {
 			props["flutter_role"] = role
 			props["framework"] = "flutter"
 		}
+	}
+
+	// A supertype's type arguments (`extends Base<Dto>`) are uses of the repository's
+	// types, bound once the library's types are indexed. A widget state's
+	// `extends State<W>` names the widget that builds it, not one it uses: counted,
+	// it would keep an unused widget and its state alive through each other.
+	var mixinDecl *sitter.Node
+	if construct == "mixin" {
+		mixinDecl = n
+	}
+	typeParams, _ := props["type_parameters"].([]string)
+	skip := func(arg string) bool {
+		return arg == name || slices.Contains(typeParams, arg) || w.stateBuilders[arg][name]
+	}
+	ownerArgs := props["flutter_role"] != "widget_state"
+	for _, arg := range supertypeTypeArgumentNames(clauses, mixinDecl, skip, ownerArgs, w.src) {
+		rels = append(rels, facts.Relation{Kind: relDartSupertypeArg, Target: arg})
 	}
 
 	// The class's own metadata names what it registers (`@DriftDatabase(tables:

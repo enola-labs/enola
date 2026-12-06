@@ -141,7 +141,7 @@ func BuildDeclaredNames(repoPath string, files []string, dirs map[string][]strin
 }
 
 // ResolveImportNamed maps a JVM import FQN to the directory of the package that holds
-// it, using a package index from BuildPackageIndex. It walks from the longest
+// it, using a package index from IndexOf. It walks from the longest
 // dotted prefix down to the shortest, so that `de.foo.bar.Baz` resolves via the
 // package `de.foo.bar` and a nested-type import `de.foo.bar.Outer.Inner` still
 // resolves once a known package prefix is found. Any remaining segments (the

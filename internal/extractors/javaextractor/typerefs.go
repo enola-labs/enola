@@ -54,6 +54,23 @@ func (w *astWalker) relateTypeUses(n *sitter.Node, owner int) {
 	}
 }
 
+// relateTypeArguments records the type arguments a type node applies, at any
+// depth, as uses by owner, and not the generic types they are applied to.
+func (w *astWalker) relateTypeArguments(n *sitter.Node, owner int) {
+	if n == nil {
+		return
+	}
+	switch kindOf(n) {
+	case "type_arguments":
+		w.relateTypeUses(n, owner)
+		return
+	case "generic_type", "scoped_type_identifier", "annotated_type":
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			w.relateTypeArguments(n.NamedChild(i), owner)
+		}
+	}
+}
+
 // relateParamTypes records the declared types of a parameter list (a method's,
 // a constructor's or a record's components) as uses by owner.
 func (w *astWalker) relateParamTypes(params *sitter.Node, owner int) {

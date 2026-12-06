@@ -1448,11 +1448,15 @@ func (w *astWalker) addSupertypes(idx int, n *sitter.Node) {
 		return
 	}
 	seen := map[string]bool{}
+	w.ownerStack = append(w.ownerStack, idx)
+	defer func() { w.ownerStack = w.ownerStack[:len(w.ownerStack)-1] }()
 	for i := uint(0); i < ext.ChildCount(); i++ {
 		c := ext.Child(i)
 		if !c.IsNamed() || kindOf(c) == "arguments" {
 			continue
 		}
+		// `extends Base[Dto]`: the type arguments are uses by the declaration.
+		w.walkSupertypeArguments(c)
 		name := w.baseTypeName(c)
 		if name == "" || seen[name] {
 			continue
@@ -1460,6 +1464,20 @@ func (w *astWalker) addSupertypes(idx int, n *sitter.Node) {
 		seen[name] = true
 		w.out[idx].Relations = append(w.out[idx].Relations,
 			facts.Relation{Kind: facts.RelImplements, Target: w.resolveTypeName(name)})
+	}
+}
+
+// walkSupertypeArguments walks the type arguments a supertype applies, at any
+// depth, and not the type constructor, which is the implements edge.
+func (w *astWalker) walkSupertypeArguments(n *sitter.Node) {
+	for i := uint(0); i < n.NamedChildCount(); i++ {
+		switch c := n.NamedChild(i); kindOf(c) {
+		case "type_arguments":
+			w.walk(c)
+		case "arguments":
+		default:
+			w.walkSupertypeArguments(c)
+		}
 	}
 }
 

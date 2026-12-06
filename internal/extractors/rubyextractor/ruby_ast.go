@@ -1657,11 +1657,19 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 	case "block_argument":
 		// `each(&:destroy_with_publication!)` sends the symbol's method to every
 		// element. It is a call by any reading, and without this edge a method
-		// used only through symbol-to-proc looked unreferenced.
+		// used only through symbol-to-proc looked unreferenced. Any other operand
+		// (`&Runner.new(1)`, `&Handlers::LOGGER`, `&method(:helper)`) is an
+		// expression like a plain argument and is walked as one.
 		for i := uint(0); i < node.NamedChildCount(); i++ {
-			if c := node.NamedChild(i); c != nil && kindOf(c) == "simple_symbol" {
-				w.addCall(ownerIdx, seen, strings.TrimPrefix(rubyText(c, w.src), ":"))
+			c := node.NamedChild(i)
+			if c == nil {
+				continue
 			}
+			if kindOf(c) == "simple_symbol" {
+				w.addCall(ownerIdx, seen, strings.TrimPrefix(rubyText(c, w.src), ":"))
+				continue
+			}
+			w.walkForCalls(c, ownerIdx, seen, locals)
 		}
 		return
 	case "delimited_symbol":
