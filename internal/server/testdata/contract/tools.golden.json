@@ -85,8 +85,11 @@
           "type": "boolean"
         },
         "limit": {
-          "description": "Maximum revisions to return, newest kept. Default 20; 0 for all.",
-          "type": "integer"
+          "description": "Revisions to return, newest kept. Default 20; 0 for all.",
+          "type": [
+            "null",
+            "integer"
+          ]
         },
         "repo_path": {
           "description": "Repo or cluster (config or folder) to read. Default: loaded graph.",
