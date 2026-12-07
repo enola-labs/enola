@@ -134,7 +134,7 @@ func (s *Server) registerConstraintsForTool() {
 		bindings, declared := constraints.ContractFor(store, target)
 		if !declared {
 			return textResult("No constraint components are compiled into this snapshot — the contract was not asked. " +
-				"Components and rules ride enola_intent page declarations and compile at snapshot time; see docs/INTENT.md."), nil, nil
+				"Components and rules are declared in enola-intent.yaml or under enola/constraints/ (or a cluster config's intent: entry), never on a page, and compile at snapshot time; see docs/CONSTRAINTS.md."), nil, nil
 		}
 		resp := constraintsForResponse{Target: target, Components: bindings}
 		if snap := s.eng.Snapshot(); snap != nil {

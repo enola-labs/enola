@@ -437,6 +437,16 @@ func TestE2E_ConstraintsFor(t *testing.T) {
 	if !strings.Contains(out, "not asked") {
 		t.Errorf("a snapshot without declared components must answer 'not asked'; got:\n%s", out)
 	}
+	// The not-asked answer is the reader's pointer to where constraints are declared,
+	// so it must name the files they live in, and never a page, which rejects them.
+	for _, want := range []string{"enola-intent.yaml", "enola/constraints/", "never on a page"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the not-asked answer must name the carrier %q; got:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "page declarations") {
+		t.Errorf("the not-asked answer must not send constraints to a page, which fails validation; got:\n%s", out)
+	}
 
 	// Constraints are the repo's declared desired architecture, so they live in
 	// the always-validated declaration file — not on a page.
