@@ -627,11 +627,11 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 			// class, then of its namespaces. Outside them it stays the simple name.
 			switch r.Kind {
 			case relCapitalizedCallCandidate, facts.RelInstantiates:
-				r.Target = scopedTypeName(&allFacts[i], r.Target, types)
+				r.Target = scopedTypeName(&allFacts[i], r.Target, types, visibility)
 			case relReceiverCallCandidate:
 				if written, target, ok := strings.Cut(r.Target, writtenTypeMark); ok {
 					r.Target = target
-					if nested := scopedQualifiedType(&allFacts[i], written, types); nested != "" {
+					if nested := scopedQualifiedType(&allFacts[i], written, types, visibility); nested != "" {
 						r.Target = nested + strings.TrimPrefix(target, lastScopeComponent(written))
 						break
 					}
@@ -639,7 +639,7 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 				if typ, rest, ok := strings.Cut(r.Target, "::"); ok {
 					// A pointer receiver is marked `T->`: scope T, and keep the mark.
 					base, arrow := strings.CutSuffix(typ, "->")
-					typ = scopedTypeName(&allFacts[i], base, types)
+					typ = scopedTypeName(&allFacts[i], base, types, visibility)
 					if arrow {
 						typ += "->"
 					}
@@ -1671,7 +1671,7 @@ func (e *CppExtractor) OwnsFile(relFile string) bool {
 // scopedTypeName qualifies a simple type name written inside caller with the
 // nearest enclosing scope that declares a type of that name, or returns it as
 // written. The scopes are the caller's own, innermost first.
-func scopedTypeName(caller *facts.Fact, name string, types typeIndex) string {
+func scopedTypeName(caller *facts.Fact, name string, types typeIndex, visibility *includeVisibility) string {
 	if name == "" || strings.ContainsAny(name, ":.<") {
 		return name
 	}
@@ -1679,22 +1679,57 @@ func scopedTypeName(caller *facts.Fact, name string, types typeIndex) string {
 	if !ok {
 		return name
 	}
-	scopes := strings.Split(qualified, "::")
+	scopes := callerScopes(qualified)
+	source := sourceDir(caller)
 	for n := len(scopes) - 1; n > 0; n-- {
-		if candidate := strings.Join(scopes[:n], "::") + "::" + name; len(types.dirs[candidate]) > 0 {
+		if candidate := strings.Join(scopes[:n], "::") + "::" + name; len(types.dirs[candidate]) > 0 && ownScopeDeclares(types, visibility, source, strings.Join(scopes[:n], "::"), candidate) {
 			return candidate
 		}
 	}
 	return name
 }
 
+// ownScopeDeclares reports whether candidate, a type nested in scope, may be the
+// one a caller in source means: when the caller's own directory declares the class
+// scope, its nested type is that copy's, so another copy's does not count; when
+// another directory does, a copy there counts only if the caller's includes are
+// known to reach it. A namespace scope is not checked.
+func ownScopeDeclares(types typeIndex, visibility *includeVisibility, source, scope, candidate string) bool {
+	if slices.Contains(types.dirs[scope], source) {
+		return slices.Contains(types.dirs[candidate], source)
+	}
+	if len(types.dirs[scope]) == 0 || visibility == nil {
+		return true
+	}
+	for _, dir := range types.dirs[candidate] {
+		if visibility.reaches(source, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// callerScopes splits a caller's qualified name into its scopes, each without its
+// template arguments: a member defined out of line as SplayTree<K, V>::Walk is in
+// the scope of the class SplayTree, whose nested types it names by simple name.
+func callerScopes(qualified string) []string {
+	scopes := strings.Split(qualified, "::")
+	for i, s := range scopes[:len(scopes)-1] {
+		if strings.Count(s, "<") != strings.Count(s, ">") {
+			return scopes // a template argument with a scope of its own: as written
+		}
+		scopes[i] = templateBase(s)
+	}
+	return scopes
+}
+
 // scopedQualifiedType is the type a qualified name written inside caller means, searched
 // as C++ does from the caller's innermost scope outwards, or "" when none declares it.
-func scopedQualifiedType(caller *facts.Fact, written string, types typeIndex) string {
+func scopedQualifiedType(caller *facts.Fact, written string, types typeIndex, visibility *includeVisibility) string {
 	qualified, _ := strings.CutPrefix(caller.Name, sourceDir(caller)+".")
-	scopes := strings.Split(qualified, "::")
+	scopes := callerScopes(qualified)
 	for n := len(scopes) - 1; n >= 0; n-- {
-		if candidate := strings.Join(append(scopes[:n:n], written), "::"); len(types.dirs[candidate]) > 0 {
+		if candidate := strings.Join(append(scopes[:n:n], written), "::"); len(types.dirs[candidate]) > 0 && (n == 0 || ownScopeDeclares(types, visibility, sourceDir(caller), strings.Join(scopes[:n], "::"), candidate)) {
 			return candidate
 		}
 	}

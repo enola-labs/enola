@@ -692,3 +692,44 @@ func TestCppAmbiguousShortNameBindsToTheOneInTheCallersFile(t *testing.T) {
 		t.Errorf("quality calls the parse_int its own file declares, got %+v", q.Relations)
 	}
 }
+
+// A member of a class template defined out of line names the class's nested type
+// by its simple name: the nested one, not a namespace-level namesake elsewhere.
+func TestCppReceiverInAnOutOfLineTemplateMemberIsTheNestedType(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"platform/tree.h":     "namespace dart {\ntemplate <typename K, class V>\nclass Tree {\n public:\n  class Node {\n   public:\n    Node* left() { return left_; }\n    Node* left_;\n  };\n  void Walk();\n  Node* root_;\n};\n}\n",
+		"platform/tree-inl.h": "#include \"tree.h\"\nnamespace dart {\ntemplate <typename K, class V>\nvoid Tree<K, V>::Walk() {\n  Node* node = root_;\n  node->left();\n}\n}\n",
+		"platform/utils.cc":   "#include \"tree-inl.h\"\n",
+		"heap/node.h":         "namespace dart {\nclass Node {\n public:\n  Node* left() { return 0; }\n};\n}\n",
+		"heap/heap.cc":        "#include \"node.h\"\n#include \"../platform/tree-inl.h\"\n",
+	})
+	walk := mustFact(t, ff, "platform.dart::Tree<K, V>::Walk")
+	if !hasRelation(walk, facts.RelCalls, "platform.dart::Tree::Node::left") || hasRelation(walk, facts.RelCalls, "heap.dart::Node::left") {
+		t.Errorf("Walk calls its own nested Node's left, got %+v", walk.Relations)
+	}
+}
+
+// A class template another directory copies, which the grammar cannot read here,
+// does not lend the copy's nested type to an out-of-line member: the copy is only
+// maybe in sight.
+func TestCppOutOfLineTemplateMemberIgnoresAnotherCopysNestedType(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"inc/shash.h":     "template <typename T>\nclass EMPTY_BASES SHash : public T {\n public:\n  class EMPTY_BASES Iterator : public Index {};\n  Iterator Begin() const;\n};\n",
+		"inc/shash.inl":   "#include \"shash.h\"\n#include \"rhassert.h\"\ntemplate <typename T>\ntypename SHash<T>::Iterator SHash<T>::Begin() const {\n  return Iterator(this);\n}\n",
+		"inc/util.cpp":    "#include \"shash.inl\"\n",
+		"aot/shash.h":     "template <typename T>\nclass SHash {\n public:\n  class Iterator {\n   public:\n    Iterator(const SHash* h) {}\n  };\n  Iterator Begin() const;\n};\n",
+		"aot/runtime.cpp": "#include \"shash.h\"\n",
+		"aot/rhassert.h":  "int rh_assert(int);\n",
+		"gc/rhassert.h":   "int gc_assert(int);\n",
+	})
+	for _, f := range ff {
+		if f.File != "inc/shash.inl" {
+			continue
+		}
+		for _, r := range f.Relations {
+			if strings.HasPrefix(r.Target, "aot.") {
+				t.Errorf("%s reaches into the other copy: %+v", f.Name, r)
+			}
+		}
+	}
+}

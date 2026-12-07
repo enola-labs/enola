@@ -774,7 +774,7 @@ func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *in
 			// A nested class of the caller's own class or namespaces comes first, as for
 			// a written construction.
 			simple, local := strings.CutPrefix(typ.written, fileLocalMark)
-			if scoped := scopedTypeName(f, simple, types); scoped != simple && typ.source == source {
+			if scoped := scopedTypeName(f, simple, types, visibility); scoped != simple && typ.source == source {
 				typ.written = scoped
 				if local {
 					typ.written = fileLocalMark + scoped

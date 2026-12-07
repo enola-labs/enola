@@ -4558,7 +4558,10 @@ import (
 // v856: C/C++: a construction of a class the caller's own directory declares is
 // not vetoed by a same-named typedef in a directory its includes only may
 // reach.
-const cacheVersion = "v856"
+// v857: C/C++: a type a member of a class template defined out of line names by
+// its simple name is looked up in the class's scope without its template
+// arguments, so a nested type wins over a namespace-level namesake.
+const cacheVersion = "v857"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
