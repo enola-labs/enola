@@ -123,7 +123,7 @@
   },
   {
     "name": "constraints_for",
-    "description": "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components that contain it, every rule binding those components (in words, with its declared rationale and enforcement mode), and the current violations whose evidence names it. Guidance rules (steering, not law) come with their advice, mode, and prior-art exemplars marked present, absent or unmeasured in this snapshot. The file may not exist yet: it is matched against component patterns, so the answer covers code about to be written. Matching is exact and fail-closed, like the constraints explainer's. Returns JSON.",
+    "description": "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components that contain it, every rule binding those components (in words, with its because: and mode), and the violations whose evidence names it: the snapshot's law, with generated_at and any drift (plan_check reads the working tree's). Guidance rules (steering, not law) come with their advice, mode, and prior-art exemplars marked present, absent or unmeasured. The file may not exist yet: it is matched against component patterns. Matching is exact and fail-closed, like the constraints explainer's. Returns JSON.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

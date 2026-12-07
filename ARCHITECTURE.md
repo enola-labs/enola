@@ -564,7 +564,7 @@ The reverse query between knowledge and code, answered directly. Where `impact_a
 
 ### `constraints_for` — "what am I about to break by editing this?"
 
-The pre-edit contract, answered before the edit. For a target — a file path or an exact fact name — it returns JSON with the declared constraint components containing it, every rule binding those components (id, the rule in words, its `because:` rationale, its enforcement mode), and the current constraint violations whose evidence names the target. The file path may not exist yet: an unwritten file inside a component's patterns still gets that component's contract, which is the point of asking before writing.
+The pre-edit contract, answered before the edit. For a target — a file path or an exact fact name — it returns JSON with the declared constraint components containing it, every rule binding those components (id, the rule in words, its `because:` rationale, its enforcement mode), and the constraint violations the snapshot measured whose evidence names the target. The file path may not exist yet: an unwritten file inside a component's patterns still gets that component's contract, which is the point of asking before writing.
 
 | Parameter | Description |
 |-----------|-------------|
@@ -572,6 +572,7 @@ The pre-edit contract, answered before the edit. For a target — a file path or
 | `max_tokens` | Optional hard cap. |
 
 - **Same matching as enforcement.** Containment resolves with the constraints explainer's own component matching — exact paths and declared subtrees, fail-closed — so the contract reported is exactly the one the `constraints` explainer will verdict.
+- **The snapshot's law, disclosed.** For the same reason the rules come from the snapshot's compiled declarations, not the working tree's (`plan_check` reads the working tree). The answer carries a `snapshot` object with `generated_at`, and once the tree has drifted, a `staleness` summary (each drifted member, in a multi-repo snapshot) and a note that a declaration edited since counts after `generate_snapshot`.
 - **Both sides of a rule bind.** A component named as a rule's target (`to`, `only`, `protect`) carries that rule in its contract too: the reader touching the protected side learns who owns it.
 - **Honest empty states.** A snapshot with no declared components answers *not asked*; a declared snapshot where nothing contains the target answers with an empty component list. The two never look the same.
 
