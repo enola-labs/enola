@@ -4544,7 +4544,10 @@ import (
 // v851: C/C++: in a header read as C++ by its content, a line that is only a
 // macro opening or closing a namespace (RAPIDJSON_NAMESPACE_BEGIN) is blanked,
 // so the namespace after it and its declarations are read.
-const cacheVersion = "v851"
+// v852: C/C++: a type declared only in an #else/#elif branch yields to a same-
+// named type in another directory the caller also sees (a stub beside the
+// library its header otherwise includes).
+const cacheVersion = "v852"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

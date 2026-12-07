@@ -286,7 +286,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 					if fact.PropBool("nested_type") {
 						simple = strings.TrimPrefix(fact.Name, dir+".")
 					}
-					types.add(simple, dir, fact.Name)
+					types.addFact(simple, dir, fact)
 				}
 			case facts.SymbolFunc, facts.SymbolMethod:
 				if simple := lastScopeComponent(fact.Name); simple != "" {
@@ -356,6 +356,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
 	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile)
+	dropAlternativeMarks(allFacts)
 
 	return append(allFacts, testRefs...)
 }
@@ -974,10 +975,27 @@ type typeIndex struct {
 	// type inside a namespace or another type (dir.ns::Type) is reached by its
 	// simple name. Empty when the directory declares that simple name twice.
 	names map[string]string
+	// primary holds "<dir>.<name>" for every name dir declares outside an #else
+	// branch (propPreprocAlternative), under each spelling add indexes.
+	primary map[string]bool
 }
 
 func newTypeIndex() typeIndex {
-	return typeIndex{dirs: map[string][]string{}, names: map[string]string{}}
+	return typeIndex{dirs: map[string][]string{}, names: map[string]string{}, primary: map[string]bool{}}
+}
+
+// addFact indexes a type fact under name, as add does, noting whether it is a
+// preprocessor alternative.
+func (t typeIndex) addFact(name, dir string, f facts.Fact) {
+	t.add(name, dir, f.Name)
+	if f.PropBool(propPreprocAlternative) {
+		return
+	}
+	t.primary[dir+"."+name] = true
+	t.primary[dir+"."+f.Name] = true
+	if qualified, ok := strings.CutPrefix(f.Name, dir+"."); ok {
+		t.primary[dir+"."+qualified] = true
+	}
 }
 
 func (t typeIndex) add(name, dir, factName string) {
@@ -1044,6 +1062,7 @@ func (t typeIndex) resolve(name, sourceDir string, visibility *includeVisibility
 	if len(candidates) == 0 {
 		return ""
 	}
+	candidates = t.preferPrimary(name, candidates)
 	if len(candidates) == 1 && (len(all) == 1 || byMember) {
 		return candidates[0]
 	}

@@ -121,6 +121,7 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		}
 	}
 	qualifyInternals(w.out, w.internal, relFile, w.dir, true)
+	markAlternatives(w.out, w.alternatives)
 	return w.out
 }
 
@@ -258,6 +259,8 @@ type astWalker struct {
 	// are legitimately inside the body.
 	swallowed       []*sitter.Node
 	localClassDepth int
+	// alternatives holds the line spans of the #else and #elif branches walked.
+	alternatives [][2]int
 	// errorGuardDepth is non-zero while walking a preprocessor guard reached
 	// through an ERROR node, where only definitions are trusted.
 	errorGuardDepth int
@@ -731,6 +734,9 @@ func (w *astWalker) walkDecl(node *sitter.Node) {
 		// Descend through #if/#ifdef guards: declarations inside them are direct
 		// children (after the condition/name field). gmsh wraps large amounts of
 		// code in #if defined(HAVE_*); headers wrap everything in #ifndef guards.
+		if k := kindOf(w.kinds, node); k != "preproc_if" && k != "preproc_ifdef" {
+			w.alternatives = append(w.alternatives, [2]int{int(node.StartPosition().Row) + 1, int(node.EndPosition().Row) + 1})
+		}
 		w.walkGuardChildren(node)
 	case "ERROR":
 		w.walkErrorRegion(node)

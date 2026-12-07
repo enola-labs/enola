@@ -151,7 +151,7 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 			if f.PropBool("nested_type") {
 				simple = strings.TrimPrefix(f.Name, factpath.Dir(f.File)+".")
 			}
-			types.add(simple, factpath.Dir(f.File), f.Name)
+			types.addFact(simple, factpath.Dir(f.File), f)
 		case facts.SymbolFunc, facts.SymbolMethod:
 			funcNames[simple] = true
 		}
@@ -194,7 +194,7 @@ var resolutionProps = []string{
 	"signature", "parameter_count",
 	"type_parameters", "template_bases",
 	"pointee_type", "cpp_static_fields",
-	"nested_type",
+	"nested_type", propPreprocAlternative,
 	"symbol_kind", "has_body", "receiver", "language", propReturnType, "superclass",
 	"abstract", "final", "override", "exported", "static", facts.PropFieldTypes,
 	"include", "include_style", propFactoryNew, propFactoryForwards, propFieldTemplates,
