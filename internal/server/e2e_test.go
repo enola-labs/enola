@@ -437,6 +437,16 @@ func TestE2E_ConstraintsFor(t *testing.T) {
 	if !strings.Contains(out, "not asked") {
 		t.Errorf("a snapshot without declared components must answer 'not asked'; got:\n%s", out)
 	}
+	// The not-asked answer is the reader's pointer to where constraints are declared,
+	// so it must name the files they live in, and never a page, which rejects them.
+	for _, want := range []string{"enola-intent.yaml", "enola/constraints/", "never on a page"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the not-asked answer must name the carrier %q; got:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "page declarations") {
+		t.Errorf("the not-asked answer must not send constraints to a page, which fails validation; got:\n%s", out)
+	}
 
 	// Constraints are the repo's declared desired architecture, so they live in
 	// the always-validated declaration file — not on a page.
@@ -476,6 +486,51 @@ func TestE2E_ConstraintsFor(t *testing.T) {
 	out = text(s.call(t, "constraints_for", map[string]any{"target": "elsewhere/free.go"}))
 	if strings.Contains(out, "a-avoids-b") {
 		t.Errorf("an unbound target must bind to nothing; got:\n%s", out)
+	}
+}
+
+// TestE2E_ConstraintsForDisclosesSnapshotLaw pins where constraints_for's law comes
+// from. It answers from the snapshot's compiled declarations, the law the constraints
+// explainer verdicts, so a rule added since the snapshot is absent. That stays; what
+// the answer must do is say so: the snapshot's timestamp always, and the drift with a
+// note pointing at the remedy once the working tree has moved.
+func TestE2E_ConstraintsForDisclosesSnapshotLaw(t *testing.T) {
+	s := startInMemory(t)
+	decl := "components:\n" +
+		"  - {name: pkg-a, match: [pkg/a/**]}\n" +
+		"  - {name: pkg-b, match: [pkg/b/**]}\n" +
+		"rules:\n" +
+		"  - {id: a-avoids-b, forbid: pkg-a, to: pkg-b, via: imports,\n" +
+		"     because: a must stay deliverable without b}\n"
+	path := filepath.Join(s.repo, "enola-intent.yaml")
+	if err := os.WriteFile(path, []byte(decl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res := s.call(t, "generate_snapshot", map[string]any{"repo_path": s.repo, "fresh": true}); res.IsError {
+		t.Fatalf("generate_snapshot returned error: %s", text(res))
+	}
+
+	out := text(s.call(t, "constraints_for", map[string]any{"target": "pkg/a/a.go"}))
+	if !strings.Contains(out, `"generated_at"`) {
+		t.Errorf("the contract must carry the snapshot's timestamp, so a reader can tell which law it is; got:\n%s", out)
+	}
+	if strings.Contains(out, `"staleness"`) {
+		t.Errorf("a snapshot that matches the working tree must report no staleness; got:\n%s", out)
+	}
+
+	later := decl + "  - {id: a-never-calls-b, forbid: pkg-a, to: pkg-b, via: calls,\n" +
+		"     because: added after the snapshot}\n"
+	if err := os.WriteFile(path, []byte(later), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out = text(s.call(t, "constraints_for", map[string]any{"target": "pkg/a/a.go"}))
+	if strings.Contains(out, "a-never-calls-b") {
+		t.Errorf("the contract is the snapshot's law, the one the explainer verdicts; a rule added since must not appear; got:\n%s", out)
+	}
+	for _, want := range []string{`"generated_at"`, `"staleness"`, "enola-intent.yaml", "generate_snapshot", "plan_check"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("a contract read from a snapshot the tree has moved past must disclose it (%q); got:\n%s", want, out)
+		}
 	}
 }
 

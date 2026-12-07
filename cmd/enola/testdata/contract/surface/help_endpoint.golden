@@ -24,7 +24,7 @@ Flags:
   -json
     	emit the result as JSON
   -max-routes int
-    	how many matched endpoints to follow (default 25)
+    	how many matched endpoints to follow, at most 200 (default 25)
 
 Examples:
   # What changing an endpoint reaches

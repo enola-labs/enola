@@ -32,6 +32,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/enola-labs/enola/internal/explainers/common"
 	"github.com/enola-labs/enola/internal/explainers/deadmethods"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -810,6 +811,14 @@ func isExcluded(sym symInput, opts options) bool {
 	if sym.Kind == facts.SymbolDocument || sym.Kind == facts.SymbolSection {
 		return true
 	}
+	// A deployment manifest (a Kubernetes object, a Helm chart, resource or CRD) is
+	// applied by the deployment tooling and reached only through declares and
+	// depends_on edges, which are not usage: it is configuration, not dead code. A
+	// Helm value or named template stays a candidate, because every read or include
+	// of one is an edge (see confidenceFor).
+	if isDeploymentManifest(sym) {
+		return true
+	}
 	// A Swift conformance extension is a record that its base type implements a
 	// protocol, named `Base+Proto`. No source spells that name, so nothing can
 	// reference it; whether the code is used is its base type's question.
@@ -1112,6 +1121,15 @@ func confidenceFor(sym symInput) string {
 	default:
 		return confLow // method, type, const, var
 	}
+}
+
+// isDeploymentManifest reports a symbol of a deployment language that no reference
+// reaches by construction: everything but a Helm value or named template.
+func isDeploymentManifest(sym symInput) bool {
+	if !common.IsDeploymentLanguage(sym.Language) {
+		return false
+	}
+	return sym.Language != "helm" || (sym.Kind != facts.SymbolVariable && sym.Kind != facts.SymbolFunc)
 }
 
 // isTSLang reports whether a symbol's language is TypeScript/JavaScript. The TS

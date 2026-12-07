@@ -1881,6 +1881,34 @@ func TestHelmValueOrphanIsHighConfidence(t *testing.T) {
 	}
 }
 
+// A Kubernetes manifest object, and a Helm chart, resource or CRD, is applied by the
+// deployment tooling and reached only through declares and depends_on edges, so it
+// is never an orphan. A Helm value or named template is: every read and include of
+// one is an edge, so one nothing reaches is dead.
+func TestDeploymentManifestIsNoOrphan(t *testing.T) {
+	syms, refs := collectFromJSONL(t, `
+{"kind":"symbol","name":"k8s.Deployment.api","file":"k8s/api.yaml","props":{"symbol_kind":"type","language":"kubernetes"}}
+{"kind":"symbol","name":"k8s.Kustomization","file":"k8s/kustomization.yaml","props":{"symbol_kind":"type","language":"kubernetes"},"relations":[{"kind":"depends_on","target":"k8s.Deployment.api"}]}
+{"kind":"symbol","name":"charts/web.Chart.web","file":"charts/web/Chart.yaml","props":{"symbol_kind":"type","language":"helm","helm_kind":"chart"}}
+{"kind":"symbol","name":"charts/web.CronJob.cronjob","file":"charts/web/templates/cronjob.yaml","props":{"symbol_kind":"type","language":"helm","helm_kind":"resource"}}
+{"kind":"symbol","name":"charts/web.values.legacy","file":"charts/web/values.yaml","props":{"symbol_kind":"variable","language":"helm","helm_kind":"value"}}
+{"kind":"symbol","name":"charts/web.template.web.unused","file":"charts/web/templates/_helpers.tpl","props":{"symbol_kind":"function","language":"helm","helm_kind":"named_template"}}
+`)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all", Kind: facts.SymbolVariable}))
+	if _, ok := got["charts/web.values.legacy"]; !ok {
+		t.Error("a helm value nothing reads must stay an orphan")
+	}
+	got = orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	for _, name := range []string{"k8s.Deployment.api", "k8s.Kustomization", "charts/web.Chart.web", "charts/web.CronJob.cronjob"} {
+		if o, ok := got[name]; ok {
+			t.Errorf("%s is a deployment manifest, not dead code, got %+v", name, o)
+		}
+	}
+	if _, ok := got["charts/web.template.web.unused"]; !ok {
+		t.Error("a helm named template nothing includes must stay an orphan")
+	}
+}
+
 // Code generated from a schema or contract calls the hand-written code behind it,
 // and is often its only caller. The generated file is no candidate itself, but what
 // it calls is used.

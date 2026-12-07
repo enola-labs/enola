@@ -22,7 +22,7 @@ func (r *Runner) Endpoint(ctx context.Context, args []string) {
 	fs.SetOutput(os.Stderr)
 	var (
 		asJSON    = fs.Bool("json", false, "emit the result as JSON")
-		maxRoutes = fs.Int("max-routes", 25, "how many matched endpoints to follow")
+		maxRoutes = fs.Int("max-routes", 25, "how many matched endpoints to follow, at most 200")
 		factsPath = fs.String("facts", "", factsFlagHelp)
 	)
 	fs.Usage = func() {

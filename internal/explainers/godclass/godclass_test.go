@@ -565,6 +565,32 @@ func TestExplain_DeploymentResourceIsNotAGodClass(t *testing.T) {
 	}
 }
 
+// A Helm named template every resource of the chart includes (fullname, labels)
+// is a shared partial, not a class to split: Helm is skipped like Kubernetes.
+func TestExplain_HelmNamedTemplateIsNotAGodClass(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(facts.Fact{Kind: facts.KindSymbol, Name: "charts/web.template.web.fullname", File: "charts/web/templates/_helpers.tpl",
+		Props: map[string]any{"language": "helm", "symbol_kind": "function", "helm_kind": "named_template"}})
+	for i := 0; i < 12; i++ {
+		s.Add(facts.Fact{Kind: facts.KindSymbol, Name: fmt.Sprintf("charts/web.Deployment.d%d", i), File: fmt.Sprintf("charts/web/templates/d%d.yaml", i),
+			Props:     map[string]any{"language": "helm", "helm_kind": "resource"},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "charts/web.template.web.fullname"}}})
+	}
+	s.Add(facts.Fact{Kind: facts.KindSymbol, Name: "leaf.A", File: "leaf/x.go"},
+		facts.Fact{Kind: facts.KindSymbol, Name: "leaf.B", File: "leaf/x.go"},
+		facts.Fact{Kind: facts.KindSymbol, Name: "leaf.C", File: "leaf/x.go"})
+	s.BuildGraph()
+	insights, err := New().Explain(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range insights {
+		if strings.Contains(in.Title, "fullname") {
+			t.Fatalf("a helm named template was reported: %s", in.Title)
+		}
+	}
+}
+
 // A dbt model many models select from is a shared table, not a class to split;
 // the same holds for an Avro envelope (see common.IsDataDefinition).
 func TestExplain_DbtModelIsNotAGodClass(t *testing.T) {

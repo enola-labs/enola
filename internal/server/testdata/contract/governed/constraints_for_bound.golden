@@ -1,5 +1,8 @@
 {
   "target": "pkg/a/a.go",
+  "snapshot": {
+    "generated_at": "<TIME>"
+  },
   "components": [
     {
       "component": "pkg-a",

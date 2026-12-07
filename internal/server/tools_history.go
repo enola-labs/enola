@@ -25,8 +25,10 @@ import (
 // re-derives the answer by reading git and guessing — expensively, and without the graph.
 type historyArgs struct {
 	RepoPath string `json:"repo_path,omitempty" jsonschema:"Repo or cluster (config or folder) to read. Default: loaded graph."`
-	Limit    int    `json:"limit,omitempty" jsonschema:"Maximum revisions to return, newest kept. Default 20; 0 for all."`
-	All      bool   `json:"all,omitempty" jsonschema:"Include working revisions (snapshots of uncommitted trees). Default false."`
+	// Limit is a pointer because 0 is a value the schema documents ("all") and omission
+	// is another (the default page): an int cannot tell the two apart.
+	Limit *int `json:"limit,omitempty" jsonschema:"Revisions to return, newest kept. Default 20; 0 for all."`
+	All   bool `json:"all,omitempty" jsonschema:"Include working revisions (snapshots of uncommitted trees). Default false."`
 }
 
 type blameArgs struct {
@@ -42,6 +44,10 @@ type blameArgs struct {
 // The cap is not a parameter: the remedy for a pattern that matches too much is a
 // narrower pattern, and every parameter is paid for in every session's tool list.
 const maxBlameLines = 100
+
+// defaultHistoryLimit is how many revisions architecture_history lists when limit is
+// omitted. An explicit 0 lists them all, as `enola log -n 0` does.
+const defaultHistoryLimit = 20
 
 // registerHistoryTools adds the timeline tools. They are registered even when no history has
 // been recorded: the tool then explains that, which is a better answer than a missing
@@ -60,17 +66,22 @@ func (s *Server) registerHistoryTools() {
 		if !args.All {
 			entries = committedOnly(entries)
 		}
-		limit := args.Limit
-		if limit == 0 {
-			limit = 20
+		limit := defaultHistoryLimit
+		if args.Limit != nil {
+			limit = *args.Limit
 		}
+		total := len(entries)
 		if limit > 0 && len(entries) > limit {
 			entries = entries[len(entries)-limit:]
 		}
 		if len(entries) == 0 {
 			return textResult(note + "No committed revisions recorded yet. Pass all=true to include snapshots of uncommitted trees."), nil, nil
 		}
-		return textResult(note + renderHistoryEntries(entries)), nil, nil
+		out := renderHistoryEntries(entries)
+		if len(entries) < total {
+			out += fmt.Sprintf("\nShowing the newest %d of %d revisions; pass limit=0 for all.\n", len(entries), total)
+		}
+		return textResult(note + out), nil, nil
 	})
 
 	mcp.AddTool(s.mcp, &mcp.Tool{

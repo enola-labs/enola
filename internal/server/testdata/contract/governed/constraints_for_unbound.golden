@@ -1,4 +1,7 @@
 {
   "target": "elsewhere/free.go",
+  "snapshot": {
+    "generated_at": "<TIME>"
+  },
   "components": null
 }

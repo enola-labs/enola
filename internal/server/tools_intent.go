@@ -75,11 +75,22 @@ func (s *Server) registerGoverningIntentTool() {
 			return textResult(fmt.Sprintf("Nothing measured matches %q — not a compiled page, an exact fact name, or a measured file path. "+
 				"File paths join in the label-prefixed and repo-relative forms; pass repo= to scope one.", args.Target)), nil, nil
 		}
-		if len(sites) > 5 {
-			sites = sites[:5]
-		}
-
 		var sb strings.Builder
+		if len(sites) > maxGoverningSites {
+			// Said first, so a token cap on the sections below cannot cut it off.
+			var rest []string
+			for i, st := range sites[maxGoverningSites:] {
+				if i == maxGoverningRestNamed {
+					rest = append(rest, fmt.Sprintf("and %d more", len(sites)-maxGoverningSites-i))
+					break
+				}
+				rest = append(rest, fmt.Sprintf("%s (%s)", st.file, st.repo))
+			}
+			fmt.Fprintf(&sb, "%d files match %q; the first %d are shown. Not shown: %s. "+
+				"Ask for one of those files as the target, or pass repo= to scope.\n\n",
+				len(sites), args.Target, maxGoverningSites, strings.Join(rest, ", "))
+			sites = sites[:maxGoverningSites]
+		}
 		for i, st := range sites {
 			if i > 0 {
 				sb.WriteString("\n---\n\n")
@@ -96,13 +107,22 @@ func (s *Server) registerGoverningIntentTool() {
 	})
 }
 
+// maxGoverningSites is how many files governing_intent answers for at once, when a
+// target name is declared in several. maxGoverningRestNamed is how many of the rest the
+// answer names before it only counts them.
+const (
+	maxGoverningSites     = 5
+	maxGoverningRestNamed = 20
+)
+
 // registerConstraintsForTool registers the constraints_for tool.
 func (s *Server) registerConstraintsForTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "constraints_for",
-		Description: "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components that contain it, every rule binding those components (in words, with its declared rationale and enforcement mode), and the current violations whose evidence names it. " +
-			"Guidance rules (steering, not law) come with their advice, mode, and prior-art exemplars marked present, absent or unmeasured in this snapshot. " +
-			"The file may not exist yet: it is matched against component patterns, so the answer covers code about to be written. Matching is exact and fail-closed, like the constraints explainer's. Returns JSON.",
+		Description: "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components that contain it, every rule binding those components (in words, with its because: and mode), and the violations whose evidence names it: " +
+			"the snapshot's law, with generated_at and any drift (plan_check reads the working tree's). " +
+			"Guidance rules (steering, not law) come with their advice, mode, and prior-art exemplars marked present, absent or unmeasured. " +
+			"The file may not exist yet: it is matched against component patterns. Matching is exact and fail-closed, like the constraints explainer's. Returns JSON.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args constraintsForArgs) (*mcp.CallToolResult, any, error) {
 		store := s.eng.Store()
 		if store.Count() == 0 {
@@ -115,9 +135,9 @@ func (s *Server) registerConstraintsForTool() {
 		bindings, declared := constraints.ContractFor(store, target)
 		if !declared {
 			return textResult("No constraint components are compiled into this snapshot — the contract was not asked. " +
-				"Components and rules ride enola_intent page declarations and compile at snapshot time; see docs/INTENT.md."), nil, nil
+				"Components and rules are declared in enola-intent.yaml or under enola/constraints/ (or a cluster config's intent: entry), never on a page, and compile at snapshot time; see docs/CONSTRAINTS.md."), nil, nil
 		}
-		resp := constraintsForResponse{Target: target, Components: bindings}
+		resp := constraintsForResponse{Target: target, Snapshot: s.constraintsProvenance(), Components: bindings}
 		if snap := s.eng.Snapshot(); snap != nil {
 			resp.Violations = constraints.ViolationsReferencing(snap.Insights, target)
 		}
@@ -161,13 +181,7 @@ func (s *Server) registerPlanCheckTool() {
 		if err != nil {
 			return errorResult(err.Error()), nil, nil
 		}
-		info := plan.SnapshotInfo{}
-		if snap := s.eng.Snapshot(); snap != nil {
-			info.GeneratedAt = snap.Meta.GeneratedAt
-		}
-		if d, driftErr := s.driftOf(repoPath); driftErr == nil && (d.Unknown || d.Any()) {
-			info.Staleness = d.Summary(5)
-		}
+		info := plan.SnapshotInfo{GeneratedAt: s.snapshotGeneratedAt(), Staleness: s.stalenessOf(repoPath)}
 		deps := plan.Deps{
 			RepoPath:      repoPath,
 			RepoLabel:     label,
@@ -182,6 +196,60 @@ func (s *Server) registerPlanCheckTool() {
 		}
 		return jsonResultCapped(report, args.MaxTokens)
 	})
+}
+
+// snapshotGeneratedAt is when the loaded snapshot was generated, or "" with none.
+func (s *Server) snapshotGeneratedAt() string {
+	if snap := s.eng.Snapshot(); snap != nil {
+		return snap.Meta.GeneratedAt
+	}
+	return ""
+}
+
+// stalenessOf summarizes how a repository's working tree has moved since its
+// snapshot, or "" when it has not or the check failed.
+func (s *Server) stalenessOf(repoPath string) string {
+	if d, err := s.driftOf(repoPath); err == nil && (d.Unknown || d.Any()) {
+		return d.Summary(5)
+	}
+	return ""
+}
+
+// constraintsSnapshotNote is what a drifted constraints_for answer says about its law.
+const constraintsSnapshotNote = "The rules and violations are this snapshot's compiled law, the one the constraints explainer verdicts, " +
+	"not the working tree's: a declaration edited since generated_at is not in this answer until generate_snapshot. " +
+	"plan_check reads the rules from the working tree."
+
+// constraintsProvenance says which state of the law a constraints_for answer comes
+// from. The answer reads the snapshot's compiled declarations on purpose, so that the
+// contract is exactly the one the explainer verdicts; the working tree may have moved
+// on since, and only the payload can tell the reader so. In a multi-repo snapshot each
+// drifted member is named, because the target carries no repository of its own.
+func (s *Server) constraintsProvenance() plan.SnapshotInfo {
+	info := plan.SnapshotInfo{GeneratedAt: s.snapshotGeneratedAt()}
+	repos := s.eng.RepoPaths()
+	if len(repos) <= 1 {
+		if repoPath := s.currentRepoPath(); repoPath != "" {
+			info.Staleness = s.stalenessOf(repoPath)
+		}
+	} else {
+		labels := make([]string, 0, len(repos))
+		for l := range repos {
+			labels = append(labels, l)
+		}
+		sort.Strings(labels)
+		var parts []string
+		for _, l := range labels {
+			if st := s.stalenessOf(repos[l]); st != "" {
+				parts = append(parts, l+": "+st)
+			}
+		}
+		info.Staleness = strings.Join(parts, "; ")
+	}
+	if info.Staleness != "" {
+		info.Note = constraintsSnapshotNote
+	}
+	return info
 }
 
 // planScope is the one repository a plan_check call is about, and its targets
@@ -304,9 +372,12 @@ type planCheckArgs struct {
 
 // constraintsForResponse is the constraints_for tool's JSON shape: the
 // components containing the target, each with the rules binding it, plus the
-// current constraint violations whose evidence names the target.
+// constraint violations the snapshot measured whose evidence names the target.
+// Snapshot says which state of the law that is, as plan_check's does; it comes
+// before the components so a capped answer still carries it.
 type constraintsForResponse struct {
 	Target     string                         `json:"target"`
+	Snapshot   plan.SnapshotInfo              `json:"snapshot"`
 	Components []constraints.ComponentBinding `json:"components"`
 	Violations []facts.Insight                `json:"violations,omitempty"`
 }

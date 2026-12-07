@@ -23,6 +23,11 @@ const modelSearchDepth = 3
 // that long is not an answer to a question about one endpoint.
 const maxAssociated = 25
 
+// MaxRoutesLimit is the most matched endpoints one answer follows, whatever maxRoutes
+// asks for. The MCP schema documents max_routes as 1-200; a larger value is clamped, as
+// the server's other bounded arguments are, and the answer reports MatchedTotal.
+const MaxRoutesLimit = 200
+
 // Impact answers the question the route work was pitched on: what does
 // changing this HTTP endpoint reach?
 //
@@ -38,8 +43,11 @@ const maxAssociated = 25
 // the difference between "this endpoint touches nothing" and "I stopped here".
 type Impact struct {
 	Query string `json:"query"`
-	// Routes are the endpoints the query matched.
+	// Routes are the endpoints the query matched, up to the cap.
 	Routes []Route `json:"routes"`
+	// MatchedTotal is how many endpoints matched when the cap left some out, so a
+	// capped answer says what it did not follow. Zero when every match was followed.
+	MatchedTotal int `json:"matched_total,omitempty"`
 	// Controllers are the classes serving them, where the class resolves.
 	Controllers []string `json:"controllers,omitempty"`
 	// Models are the model classes those controllers reach.
@@ -178,6 +186,7 @@ func AnalyzeWith(s *facts.Store, query string, maxRoutes int, findCallers Caller
 			maxRoutes = 100
 		}
 	}
+	maxRoutes = min(maxRoutes, MaxRoutesLimit)
 	// A trailing * asks for every route containing the rest. Without it, a query that
 	// names a route exactly follows that route alone.
 	prefix := strings.HasSuffix(needle, "*")
@@ -242,6 +251,7 @@ func AnalyzeWith(s *facts.Store, query string, maxRoutes int, findCallers Caller
 	}
 	truncated := false
 	if len(matched) > maxRoutes {
+		out.MatchedTotal = len(matched)
 		matched, truncated = matched[:maxRoutes], true
 	}
 	servers := make([]facts.Fact, 0, len(matched))
@@ -596,9 +606,10 @@ func screenFor(file string, screens map[string]string) string {
 
 func summarize(out Impact, truncated bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d route(s)", len(out.Routes))
 	if truncated {
-		b.WriteString(" (capped)")
+		fmt.Fprintf(&b, "%d of %d route(s) (capped)", len(out.Routes), out.MatchedTotal)
+	} else {
+		fmt.Fprintf(&b, "%d route(s)", len(out.Routes))
 	}
 	if out.OtherMatches > 0 {
 		fmt.Fprintf(&b, " named exactly; %d other route(s) contain the query, end it with * to follow them too,", out.OtherMatches)
