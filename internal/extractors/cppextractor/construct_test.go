@@ -414,3 +414,18 @@ func TestCppConstructionOfAnOwnClassIgnoresATypedefOnlyMaybeInSight(t *testing.T
 		t.Errorf("Define constructs its own Document, got %+v", def.Relations)
 	}
 }
+
+// A library's typedef inside its namespace macro is that namespace's name: a file
+// that includes the library still constructs its own class of the simple name.
+func TestCppConstructionOfAnOwnClassIgnoresATypedefInANamespaceMacro(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"ilasm/pdb.h":         "#include \"../ext/json/document.h\"\nclass Document { public: Document(); };\n",
+		"ilasm/pdb.cpp":       "#include \"pdb.h\"\nDocument::Document() {}\nvoid Define() { Document* d = new Document(); }\n",
+		"ext/json/json.h":     "#define JSON_NAMESPACE json\n#define JSON_NAMESPACE_BEGIN namespace JSON_NAMESPACE {\n#define JSON_NAMESPACE_END }\n",
+		"ext/json/document.h": "#include \"json.h\"\nJSON_NAMESPACE_BEGIN\ntemplate <typename E> class GenericDocument {};\ntypedef GenericDocument<char> Document;\nJSON_NAMESPACE_END\n",
+		"ext/json/reader.h":   "int read();\n",
+	})
+	if def := mustFact(t, ff, "ilasm.Define"); !hasRelation(def, facts.RelInstantiates, "ilasm.Document") {
+		t.Errorf("Define constructs its own Document, got %+v", def.Relations)
+	}
+}

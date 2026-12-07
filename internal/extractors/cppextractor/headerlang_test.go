@@ -149,6 +149,27 @@ func TestBlankClassMacros(t *testing.T) {
 
 func TestNamespaceMacroInHeaderReadByContent(t *testing.T) {
 	ff := extractProject(t, map[string]string{
+		"json/config.h": "#define JSON_NAMESPACE json\n#define JSON_NAMESPACE_BEGIN namespace JSON_NAMESPACE {\n#define JSON_NAMESPACE_END }\n",
+		"json/internal/pow.h": `#include "../config.h"
+JSON_NAMESPACE_BEGIN
+namespace internal {
+inline int PowByIndex(int i) { return i; }
+inline int Pow(int e) { return PowByIndex(e); }
+} // namespace internal
+JSON_NAMESPACE_END
+`,
+		"src/main.c": "int main(void) { return 0; }\n",
+	})
+	pow := mustFact(t, ff, "json/internal.json::internal::Pow")
+	if !hasRelation(pow, facts.RelCalls, "json/internal.json::internal::PowByIndex") {
+		t.Errorf("Pow calls PowByIndex, got %+v", pow.Relations)
+	}
+}
+
+// An opening whose expansion is longer than the macro's name cannot replace it in
+// place: the lines are blanked and the declarations read without the namespace.
+func TestNamespaceMacroLongerThanItsNameIsBlanked(t *testing.T) {
+	ff := extractProject(t, map[string]string{
 		"json/config.h": "#define JSON_NAMESPACE json\n#define JSON_BEGIN namespace JSON_NAMESPACE {\n#define JSON_END }\n",
 		"json/internal/pow.h": `#include "../config.h"
 JSON_BEGIN
@@ -173,5 +194,9 @@ func TestNamespaceMacro(t *testing.T) {
 		if got := namespaceMacro(macros, name); got != want {
 			t.Errorf("namespaceMacro(%s) = %v, want %v", name, got, want)
 		}
+	}
+	collectMacros([]byte("#define NS my::json\n#define B namespace NS { namespace detail {\n"), macros)
+	if got, _ := namespaceExpansion(macros, "B"); got != "namespace my::json { namespace detail {" {
+		t.Errorf("namespaceExpansion(B) = %q", got)
 	}
 }

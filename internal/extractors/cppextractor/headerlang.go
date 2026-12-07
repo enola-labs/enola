@@ -239,33 +239,47 @@ func skipBlank(line []byte, i int) int {
 	return i
 }
 
-// blankNamespaceMacros blanks each line that is only a macro opening or closing a
-// namespace (`RAPIDJSON_NAMESPACE_BEGIN` for `namespace rapidjson {`, its `}`).
+// blankNamespaceMacros rewrites each line that is only a macro opening or closing
+// a namespace (`RAPIDJSON_NAMESPACE_BEGIN` for `namespace rapidjson {`, its `}`).
 // The grammar reads the bare name as the start of a declaration and loses the
 // namespace after it and everything inside. The macro must be object-like and
 // macros must define it as nothing but namespace openings, or nothing but closing
-// braces; spaces replace it, so every line and column stays where it was, and the
-// declarations inside are read without that namespace, as the C reading named
-// them. Applied where blankClassMacros is.
+// braces. Its expansion replaces it, padded with spaces, so every line stays where
+// it was and the declarations inside are named in their namespace. When one
+// opening's expansion is longer than its name, every such line in the file is
+// blanked instead, which keeps the braces balanced and reads the declarations
+// without the namespace. Applied where blankClassMacros is.
 func blankNamespaceMacros(src []byte, macros macroTable) []byte {
-	var out []byte
+	type site struct {
+		start, end int
+		text       string
+	}
+	var sites []site
+	fits := true
 	for off := 0; off < len(src); {
 		line, next := physicalLine(src, off)
 		start := skipBlank(line, 0)
 		word, end := identAt(line, start)
 		rest := bytes.TrimSpace(line[end:])
-		if word != "" && (len(rest) == 0 || bytes.HasPrefix(rest, []byte("//"))) && namespaceMacro(macros, word) {
-			if out == nil {
-				out = bytes.Clone(src)
-			}
-			for i := off + start; i < off+end; i++ {
-				out[i] = ' '
+		if word != "" && (len(rest) == 0 || bytes.HasPrefix(rest, []byte("//"))) {
+			if text, ok := namespaceExpansion(macros, word); ok {
+				sites = append(sites, site{off + start, off + end, text})
+				fits = fits && len(text) <= end-start
 			}
 		}
 		off = next
 	}
-	if out == nil {
+	if len(sites) == 0 {
 		return src
+	}
+	out := bytes.Clone(src)
+	for _, st := range sites {
+		for i := st.start; i < st.end; i++ {
+			out[i] = ' '
+		}
+		if fits {
+			copy(out[st.start:], st.text)
+		}
 	}
 	return out
 }
@@ -273,32 +287,54 @@ func blankNamespaceMacros(src []byte, macros macroTable) []byte {
 // namespaceMacro reports whether macros define name, object-like, as one or more
 // namespace openings (`namespace a { namespace b {`) or one or more closing braces.
 func namespaceMacro(macros macroTable, name string) bool {
+	_, ok := namespaceExpansion(macros, name)
+	return ok
+}
+
+// namespaceExpansion is the text a namespace macro stands for, with each namespace
+// name that is itself an object-like macro of a qualified name replaced by it
+// (`namespace RAPIDJSON_NAMESPACE {` is `namespace rapidjson {`).
+func namespaceExpansion(macros macroTable, name string) (string, bool) {
 	def, ok := macros[name]
 	if !ok || def.params != nil || def.variadic {
-		return false
+		return "", false
 	}
 	body := strings.TrimSpace(def.body)
 	if body == "" {
-		return false
+		return "", false
 	}
 	if strings.Trim(body, "} \t") == "" {
-		return true
+		return body, true
 	}
+	var text []string
 	for body != "" {
 		rest, ok := strings.CutPrefix(body, "namespace")
 		if !ok || rest == "" || rest[0] != ' ' && rest[0] != '\t' {
-			return false
+			return "", false
 		}
 		ns, after, ok := strings.Cut(rest, "{")
 		if !ok {
+			return "", false
+		}
+		ns = strings.TrimSpace(ns)
+		if inner, ok := macros[ns]; ok && inner.params == nil && !inner.variadic && qualifiedName(strings.TrimSpace(inner.body)) {
+			ns = strings.TrimSpace(inner.body)
+		}
+		if !qualifiedName(ns) {
+			return "", false
+		}
+		text = append(text, "namespace "+ns+" {")
+		body = strings.TrimSpace(after)
+	}
+	return strings.Join(text, " "), true
+}
+
+// qualifiedName reports whether s is identifiers joined by `::`.
+func qualifiedName(s string) bool {
+	for _, part := range strings.Split(s, "::") {
+		if word, end := identAt([]byte(part), 0); word == "" || end != len(part) {
 			return false
 		}
-		for _, part := range strings.Split(strings.TrimSpace(ns), "::") {
-			if word, end := identAt([]byte(part), 0); word == "" || end != len(part) {
-				return false
-			}
-		}
-		body = strings.TrimSpace(after)
 	}
 	return true
 }

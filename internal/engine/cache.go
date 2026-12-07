@@ -4564,7 +4564,11 @@ import (
 // v858: C/C++: a pointer receiver's type scoped to a class of the caller's
 // namespace that the caller cannot see keeps its written name, so a call
 // through it binds to the class the caller includes.
-const cacheVersion = "v858"
+// v859: C/C++: a namespace-opening macro line in a header read as C++ by
+// content is replaced by its expansion when it fits, so its declarations keep
+// their namespace; a typedef in another namespace no longer hides a class of
+// the caller's own directory.
+const cacheVersion = "v859"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

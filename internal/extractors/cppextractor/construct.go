@@ -842,10 +842,10 @@ func resolveWrittenType(written, source string, types, aliases typeIndex, visibi
 	if dir == "" || local && dir != source && !types.alternativeIn(lookup, source) {
 		return ""
 	}
-	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir && (dir != source || visibility.reaches(source, alias)) {
+	class := types.canonical(dir, lookup)
+	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir && (dir != source || visibility.reaches(source, alias) && !otherScope(aliases.canonical(alias, simple), class)) {
 		return ""
 	}
-	class := types.canonical(dir, lookup)
 	if !strings.Contains(written, "::") {
 		return class
 	}
@@ -853,6 +853,20 @@ func resolveWrittenType(written, source string, types, aliases typeIndex, visibi
 		return class
 	}
 	return ""
+}
+
+// otherScope reports whether the typedef alias is declared in a namespace or class
+// the class is not: a library's typedef inside its own namespace does not hide a
+// class of the caller's directory that the caller names by its simple name.
+func otherScope(alias, class string) bool {
+	_, a, _ := cutFactDir(alias)
+	_, c, _ := cutFactDir(class)
+	scope, _, ok := cutLast(a, "::")
+	if !ok {
+		return false
+	}
+	own, _, _ := cutLast(c, "::")
+	return scope != own
 }
 
 // calledTarget returns the one resolved call target whose simple name is callee.
