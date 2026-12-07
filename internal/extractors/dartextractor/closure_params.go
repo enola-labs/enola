@@ -431,3 +431,16 @@ func (w *walker) constructionCallee(n *sitter.Node, created string) string {
 	}
 	return created
 }
+
+// untypedClosureRoot reports a local's initializer read through a closure
+// parameter its callee does not type. Such a local stays unknown, as a local read
+// through any untyped parameter does; only the chain written inline is typed by a
+// provider read alone.
+func (r *dartMemberResolver) untypedClosureRoot(expr string, from *facts.Fact, locals map[string]dartLocalValue) bool {
+	root := dartExpressionParts(strings.TrimPrefix(expr, "await "))[0]
+	binding, ok := locals[root]
+	if !ok || !strings.HasPrefix(binding.Expression, "@param{") || !strings.HasSuffix(binding.Expression, "}") {
+		return false
+	}
+	return r.closureParamType(binding.Expression[len("@param{"):len(binding.Expression)-1], from).Name == ""
+}

@@ -299,10 +299,10 @@ func (r *dartMemberResolver) expressionType(expr string, from *facts.Fact, local
 		if !ok {
 			return typ
 		}
-		typ = r.expressionType(binding.Expression, from, locals, seen)
-		if typ.Name == "" && strings.HasPrefix(binding.Expression, "@param{") {
+		if r.untypedClosureRoot(binding.Expression, from, locals) {
 			return typ
 		}
+		typ = r.expressionType(binding.Expression, from, locals, seen)
 	} else if strings.HasPrefix(root, "@type{") && strings.HasSuffix(root, "}") {
 		written := root[6 : len(root)-1]
 		if r.typeHasParameter(written, from) {
@@ -313,11 +313,7 @@ func (r *dartMemberResolver) expressionType(expr string, from *facts.Fact, local
 		}
 		typ = dartValueType{Name: written, File: from.File}
 	} else if strings.HasPrefix(root, "@param{") && strings.HasSuffix(root, "}") {
-		// A closure parameter the callee does not type stays unknown, as an
-		// untyped parameter always was: not even a provider read goes through it.
-		if typ = r.closureParamType(root[len("@param{"):len(root)-1], from); typ.Name == "" {
-			return typ
-		}
+		typ = r.closureParamType(root[len("@param{"):len(root)-1], from)
 	} else if strings.HasPrefix(root, "@unknown") || strings.HasPrefix(root, "(") {
 		if len(rest) == 0 {
 			return typ

@@ -132,9 +132,9 @@ void caller() { register((s) => s.go()); }
 	}
 }
 
-// A closure parameter nothing types stays as unknown as an untyped parameter always
-// was: a provider read through it is not typed by the provider alone, directly or
-// through a local.
+// A closure parameter nothing types reads as an untyped parameter always did: a
+// provider read chained on it inline is typed by the provider, as before, but a
+// local bound from that read stays unknown.
 func TestDartUntypedClosureParameterWithoutCalleeStaysUnknown(t *testing.T) {
 	all := dartReviewFacts(t, map[string]string{
 		"lib/state.dart": `class Manager { void sync() {} }
@@ -144,9 +144,10 @@ func TestDartUntypedClosureParameterWithoutCalleeStaysUnknown(t *testing.T) {
  Widget direct() => Consumer(builder: (context, ref, child) { ref.watch(managerProvider).sync(); });
  Widget viaLocal() => Consumer(builder: (context, ref, child) { final m = ref.watch(managerProvider); m.sync(); });
  `})
-	for _, name := range []string{"lib.direct", "lib.viaLocal"} {
-		if f := findFact(all, facts.KindSymbol, name); hasReviewCall(f, "lib.Manager.sync") {
-			t.Errorf("%s typed an unknown closure parameter: %+v", name, f.Relations)
-		}
+	if f := findFact(all, facts.KindSymbol, "lib.direct"); !hasReviewCall(f, "lib.Manager.sync") {
+		t.Errorf("lib.direct lost the inline provider read: %+v", f.Relations)
+	}
+	if f := findFact(all, facts.KindSymbol, "lib.viaLocal"); hasReviewCall(f, "lib.Manager.sync") {
+		t.Errorf("lib.viaLocal typed a local through an unknown closure parameter: %+v", f.Relations)
 	}
 }
