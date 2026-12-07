@@ -171,3 +171,17 @@ func TestCppHeaderIncludedInsideANamespaceIsInIt(t *testing.T) {
 		}
 	}
 }
+
+// A namespace named by an object-like macro of a name is that namespace, so a
+// caller that writes the expansion binds to its members.
+func TestCppNamespaceNamedByAMacroIsItsExpansion(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"http/lib.hpp": "#define HTTPLIB_NS app_http\nnamespace HTTPLIB_NS {\nclass Result {\n public:\n  int error() const { return 0; }\n};\n}\n",
+		"main/use.cpp": "#include \"../http/lib.hpp\"\nint check(const app_http::Result &res) {\n  return res.error();\n}\n",
+	})
+	mustFact(t, ff, "http.app_http::Result::error")
+	f := mustFact(t, ff, "main.check")
+	if !hasRelation(f, facts.RelCalls, "http.app_http::Result::error") {
+		t.Errorf("check calls %+v", f.Relations)
+	}
+}

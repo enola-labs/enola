@@ -907,7 +907,13 @@ func (w *astWalker) handleNamespace(node *sitter.Node) {
 	var pushed int
 	if nameNode != nil {
 		// namespace_identifier (simple) or nested_namespace_specifier (C++17 A::B).
-		for _, comp := range strings.Split(nodeText(nameNode, w.src), "::") {
+		// A name the project defines as an object-like macro of a qualified name
+		// (`namespace CPPHTTPLIB_NAMESPACE {`) is the namespace it expands to.
+		written := nodeText(nameNode, w.src)
+		if def, ok := w.macros[written]; ok && def.params == nil && !def.variadic && qualifiedName(strings.TrimSpace(def.body)) {
+			written = strings.TrimSpace(def.body)
+		}
+		for _, comp := range strings.Split(written, "::") {
 			comp = strings.TrimSpace(comp)
 			if comp == "" {
 				continue

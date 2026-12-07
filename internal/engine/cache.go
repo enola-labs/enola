@@ -4579,7 +4579,10 @@ import (
 // 0), kept only when that leaves less than half as much of the file unparsed and
 // no block unclosed, so a function body's locals no longer become symbols. The
 // calls of the branches left out are still credited to the function.
-const cacheVersion = "v862"
+// v863: C/C++: a namespace named by an object-like macro of a qualified name is
+// the namespace it expands to, so callers that write the expansion bind to its
+// members.
+const cacheVersion = "v863"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
