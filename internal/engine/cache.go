@@ -4561,7 +4561,10 @@ import (
 // v857: C/C++: a type a member of a class template defined out of line names by
 // its simple name is looked up in the class's scope without its template
 // arguments, so a nested type wins over a namespace-level namesake.
-const cacheVersion = "v857"
+// v858: C/C++: a pointer receiver's type scoped to a class of the caller's
+// namespace that the caller cannot see keeps its written name, so a call
+// through it binds to the class the caller includes.
+const cacheVersion = "v858"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

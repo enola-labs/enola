@@ -638,9 +638,14 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 				}
 				if typ, rest, ok := strings.Cut(r.Target, "::"); ok {
 					// A pointer receiver is marked `T->`: scope T, and keep the mark.
+					// A namesake of the pointer's type in the caller's namespace that the
+					// caller cannot see is another target's class: keep the name as written.
 					base, arrow := strings.CutSuffix(typ, "->")
 					typ = scopedTypeName(&allFacts[i], base, types, visibility)
 					if arrow {
+						if typ != base && types.resolve(typ, source, visibility, nil) == "" {
+							typ = base
+						}
 						typ += "->"
 					}
 					r.Target = typ + "::" + rest

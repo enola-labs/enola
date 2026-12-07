@@ -733,3 +733,18 @@ func TestCppOutOfLineTemplateMemberIgnoresAnotherCopysNestedType(t *testing.T) {
 		}
 	}
 }
+
+// A pointer receiver's type named like a class of the caller's namespace that the
+// caller cannot see is not that class: the one it includes keeps the call.
+func TestCppPointerReceiverIgnoresANamespaceNamesakeOutOfSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"fml/task_runner.h":      "namespace fml {\nclass TaskRunner {\n public:\n  void PostTask(int task);\n};\n}\n",
+		"fml/task_runner.cc":     "#include \"task_runner.h\"\nnamespace fml {\nvoid TaskRunner::PostTask(int task) {}\n}\n",
+		"windows/task_runner.h":  "namespace flutter {\nclass TaskRunner {\n public:\n  void Post(int task);\n};\n}\n",
+		"windows/task_runner.cc": "#include \"task_runner.h\"\nnamespace flutter {\nvoid TaskRunner::Post(int task) {}\n}\n",
+		"ui/response.cc":         "#include \"../fml/task_runner.h\"\nnamespace flutter {\nvoid Complete(TaskRunner* runner) {\n  runner->PostTask(1);\n}\n}\n",
+	})
+	if c := mustFact(t, ff, "ui.flutter::Complete"); !hasRelation(c, facts.RelCalls, "fml.fml::TaskRunner::PostTask") {
+		t.Errorf("Complete calls the TaskRunner it includes, got %+v", c.Relations)
+	}
+}
