@@ -3,6 +3,8 @@ package cppextractor
 import (
 	"bytes"
 	"strings"
+
+	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
 
 // The grammar parses an #if group as a node of its own, so a group whose text is
@@ -19,9 +21,11 @@ type condLine struct {
 	cont       bool   // a continuation line of the directive before it
 	opens      int
 	closes     int
-	first      byte // first significant byte of the code, 0 when none
-	last       byte // last significant byte of the code, 0 when none
-	externC    bool // the line opens an extern "C" block
+	dip        int    // the lowest the line's own running count goes, <= 0
+	first      byte   // first significant byte of the code, 0 when none
+	last       byte   // last significant byte of the code, 0 when none
+	externC    bool   // the line opens an extern "C" block
+	head       string // the code's leading identifier
 }
 
 // condGroup is an #if/#ifdef/#ifndef group: the line of each branch's directive,
@@ -65,7 +69,11 @@ func scanCondLines(src []byte) []condLine {
 			l.directive = word
 			l.cond = strings.TrimSpace(rest)
 		default:
+			startsInComment := inComment
 			inComment = countBraces(line, inComment, &l)
+			if !startsInComment && l.first != 0 {
+				l.head, _ = identAt(trimmed, 0)
+			}
 		}
 		prevDirectiveCont = (l.directive != "" || l.cont) && bytes.HasSuffix(bytes.TrimRight(line, " \t\r"), []byte("\\"))
 		lines = append(lines, l)
@@ -118,6 +126,7 @@ func countBraces(line []byte, inComment bool, l *condLine) bool {
 			}
 		case c == '}':
 			l.closes++
+			l.dip = min(l.dip, l.opens-l.closes)
 		}
 		if l.first == 0 {
 			l.first = c
@@ -273,4 +282,229 @@ func declarationBody(lines []condLine, g *condGroup) bool {
 		}
 	}
 	return seen && depth == 0 && blocks == 1
+}
+
+// keepFirstBranchOfUnbalancedGroups rewrites each conditional group inside a brace
+// block whose branches do not each balance their braces:
+//
+//	#ifdef MPI
+//	  for (int p = 0; p < size; ++p) {
+//	    for (int i = lo; i < hi; ++i) {
+//	#else
+//	  for (int i = 0; i < n; ++i) {
+//	#endif
+//
+// The grammar parses a group as a unit, so a group that opens or closes a block
+// breaks the parse of the function around it, and the statements after the break
+// are read as declarations of their own: a local becomes a symbol. The first branch
+// of every such group is kept (of `#if 0`, the next one), as the configuration that
+// defines each condition compiles it, and the directives and the other branches are
+// blanked; every line stays where it was. A group outside any brace block, an
+// `extern "C" {` guard and a declaration a configuration picks, is left as it is.
+func keepFirstBranchOfUnbalancedGroups(src []byte) []byte {
+	out, _ := rewriteUnbalancedGroups(src)
+	return out
+}
+
+// rewriteUnbalancedGroups is keepFirstBranchOfUnbalancedGroups, also returning
+// the byte ranges of the branches it blanked that some configuration compiles
+// (not the body of an #if 0): their calls are still the function's.
+func rewriteUnbalancedGroups(src []byte) ([]byte, [][2]uint) {
+	if !bytes.Contains(src, []byte("#if")) {
+		return src, nil
+	}
+	r := condRewrite{src: src, lines: scanCondLines(src)}
+	groups := parseCondGroups(r.lines)
+	r.walk(0, len(r.lines), groups, 0)
+	if r.out == nil {
+		return src, nil
+	}
+	return r.out, r.dropped
+}
+
+type condRewrite struct {
+	src     []byte
+	lines   []condLine
+	out     []byte
+	dropped [][2]uint
+}
+
+// chosen is the branch the rewrite keeps: the first, or after `#if 0` the next
+// one; -1 when `#if 0` has none.
+func (r *condRewrite) chosen(g *condGroup) int {
+	if r.lines[g.dirs[0]].directive == "if" && r.lines[g.dirs[0]].cond == "0" {
+		if len(g.dirs) > 1 {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+
+// branchDelta is the net braces branch b of g opens, each nested group counted by
+// its chosen branch, and the lowest it goes on the way: below zero, the branch
+// closes a block it did not open.
+func (r *condRewrite) branchDelta(g *condGroup, b int) (net, low int) {
+	from, to := g.branch(b)
+	nested := g.nested[b]
+	for i := from; i < to; i++ {
+		if len(nested) > 0 && i == nested[0].dirs[0] {
+			d, l := r.delta(nested[0])
+			low = min(low, net+l)
+			net += d
+			i = nested[0].endif
+			nested = nested[1:]
+			continue
+		}
+		low = min(low, net+r.lines[i].dip)
+		net += r.lines[i].opens - r.lines[i].closes
+	}
+	return net, low
+}
+
+func (r *condRewrite) delta(g *condGroup) (int, int) {
+	c := r.chosen(g)
+	if c < 0 {
+		return 0, 0
+	}
+	return r.branchDelta(g, c)
+}
+
+// unbalanced reports whether a branch of g opens or closes a block of the code
+// around it, or ends in the head of a statement whose body follows the group.
+func (r *condRewrite) unbalanced(g *condGroup) bool {
+	for b := range g.dirs {
+		if net, low := r.branchDelta(g, b); net != 0 || low < 0 || r.endsInHead(g, b) {
+			return true
+		}
+	}
+	return false
+}
+
+// endsInHead reports whether the last code line of branch b of g is a for, while,
+// if, else or switch head with its body still to come.
+func (r *condRewrite) endsInHead(g *condGroup, b int) bool {
+	from, to := g.branch(b)
+	for i := to - 1; i >= from; i-- {
+		l := r.lines[i]
+		if l.directive != "" || l.cont {
+			return false // a nested group ends the branch
+		}
+		if l.first == 0 {
+			continue
+		}
+		switch l.head {
+		case "for", "while", "if", "else", "switch":
+			return l.last != ';' && l.last != '{' && l.last != '}'
+		}
+		return false
+	}
+	return false
+}
+
+// walk follows lines[from:to], whose top-level groups are groups, from brace depth
+// depth, and returns the depth after them.
+func (r *condRewrite) walk(from, to int, groups []*condGroup, depth int) int {
+	for i := from; i < to; i++ {
+		if len(groups) > 0 && i == groups[0].dirs[0] {
+			g := groups[0]
+			groups = groups[1:]
+			depth = r.group(g, depth)
+			i = g.endif
+			continue
+		}
+		l := r.lines[i]
+		if l.directive != "" || l.cont {
+			continue
+		}
+		if !l.externC {
+			depth += l.opens
+		}
+		depth -= l.closes
+		if depth < 0 {
+			depth = 0
+		}
+	}
+	return depth
+}
+
+func (r *condRewrite) group(g *condGroup, depth int) int {
+	c := r.chosen(g)
+	if depth > 0 && r.unbalanced(g) {
+		if r.out == nil {
+			r.out = bytes.Clone(r.src)
+		}
+		for b := range g.dirs {
+			r.blankDirective(g.dirs[b])
+			if b != c {
+				from, to := g.branch(b)
+				blankLines(r.out, r.lines, from, to)
+				dead := b == 0 && r.lines[g.dirs[0]].directive == "if" && r.lines[g.dirs[0]].cond == "0"
+				if from < to && !dead {
+					r.dropped = append(r.dropped, [2]uint{uint(r.lines[from].start), uint(r.lines[to-1].end)})
+				}
+			}
+		}
+		r.blankDirective(g.endif)
+		if c < 0 {
+			return depth
+		}
+		from, to := g.branch(c)
+		return r.walk(from, to, g.nested[c], depth)
+	}
+	after := depth
+	for b := range g.dirs {
+		from, to := g.branch(b)
+		d := r.walk(from, to, g.nested[b], depth)
+		if b == c {
+			after = d
+		}
+	}
+	return after
+}
+
+// blankDirective blanks the directive on line i and its continuation lines.
+func (r *condRewrite) blankDirective(i int) {
+	end := i + 1
+	for end < len(r.lines) && r.lines[end].cont {
+		end++
+	}
+	blankLines(r.out, r.lines, i, end)
+}
+
+// errorBytes is how much of the source under n the grammar could not parse: the
+// bytes of its ERROR nodes, and one for each node it had to assume missing.
+func errorBytes(n *sitter.Node) uint {
+	if !n.HasError() {
+		return 0
+	}
+	if n.IsError() {
+		return n.EndByte() - n.StartByte()
+	}
+	if n.IsMissing() {
+		return 1
+	}
+	total := uint(0)
+	for i := uint(0); i < n.ChildCount(); i++ {
+		total += errorBytes(n.Child(i))
+	}
+	return total
+}
+
+// assumesClosingBrace reports whether the grammar had to assume a } under n: a
+// block it closed where the source does not, so what follows is read in the
+// wrong scope, a function's locals as file-scope declarations.
+func assumesClosingBrace(n *sitter.Node) bool {
+	if !n.HasError() {
+		return false
+	}
+	if n.IsMissing() {
+		return n.Kind() == "}"
+	}
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if assumesClosingBrace(n.Child(i)) {
+			return true
+		}
+	}
+	return false
 }

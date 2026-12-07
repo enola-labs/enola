@@ -4574,7 +4574,12 @@ import (
 // v861: C/C++: a file #included only inside one named namespace block is read
 // as part of that namespace, as the compiler reads it, so the includer's out-
 // of-line member definitions name its classes.
-const cacheVersion = "v861"
+// v862: C/C++: a preprocessor group inside a block whose branches open or close
+// braces differently is read with one branch (the first, or the #else of an #if
+// 0), kept only when that leaves less than half as much of the file unparsed and
+// no block unclosed, so a function body's locals no longer become symbols. The
+// calls of the branches left out are still credited to the function.
+const cacheVersion = "v862"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

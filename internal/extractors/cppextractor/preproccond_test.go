@@ -71,3 +71,110 @@ func TestDeclarationBodyConditionalIsNarrow(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// A function whose branches open and close its loops differently keeps its locals
+// local and its calls its own: the first branch of each such group is read.
+func TestCppUnbalancedConditionalInAFunctionBodyKeepsLocalsLocal(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"gmm/schwarz.h": `#ifndef SCHWARZ_H
+#define SCHWARZ_H
+namespace gmm {
+  template <typename M> void init(const M &A, int nb_sub) {
+#ifdef USES_MPI
+    int size, sizepr = 0;
+    for (int nproc = 0; nproc < size; ++nproc) {
+      for (int i = 0; i < nb_sub; ++i) {
+#else
+    for (int i = 0; i < nb_sub; ++i) {
+#endif
+      prepare(A, i);
+#ifdef USES_MPI
+      }
+#else
+    }
+#endif
+#ifdef USES_MPI
+      int sizeA = rows(A);
+      exchange(sizeA, sizepr);
+    }
+#endif
+    finish(A);
+  }
+  template <typename M> void prepare(const M &A, int i) {}
+  template <typename M> int rows(const M &A) { return 0; }
+  inline void exchange(int a, int b) {}
+  template <typename M> void finish(const M &A) {}
+}
+#endif
+`,
+		"gmm/use.cpp": "#include \"schwarz.h\"\n",
+	})
+	for _, f := range ff {
+		if f.Kind != facts.KindSymbol {
+			continue
+		}
+		switch f.Name {
+		case "gmm.sizeA", "gmm.sizepr", "gmm.gmm::sizeA", "gmm.gmm::sizepr", "gmm.size", "gmm.gmm::size":
+			t.Errorf("a local became a symbol: %s", f.Name)
+		}
+	}
+	init := mustFact(t, ff, "gmm.gmm::init")
+	for _, callee := range []string{"gmm.gmm::prepare", "gmm.gmm::exchange", "gmm.gmm::finish"} {
+		if !hasRelation(init, facts.RelCalls, callee) {
+			t.Errorf("init calls %s, got %+v", callee, init.Relations)
+		}
+	}
+}
+
+func TestUnbalancedConditionalOutsideABlockIsLeft(t *testing.T) {
+	for name, src := range map[string]string{
+		"extern C guard": "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint f(void);\n#ifdef __cplusplus\n}\n#endif\n",
+		"function head":  "#ifdef WIN\nstatic int f(int a) {\n#else\nint f(int a) {\n#endif\n  return a;\n}\n",
+		"balanced":       "int f(void) {\n#ifdef X\n  if (a) { b(); }\n#else\n  c();\n#endif\n}\n",
+	} {
+		if got := keepFirstBranchOfUnbalancedGroups([]byte(src)); string(got) != src {
+			t.Errorf("%s: rewritten to %q", name, got)
+		}
+	}
+	src := "int f(void) {\n#ifdef X\n  if (a) {\n#else\n  if (b) {\n#endif\n    c();\n  }\n}\n"
+	want := "int f(void) {\n        \n  if (a) {\n     \n          \n      \n    c();\n  }\n}\n"
+	if got := keepFirstBranchOfUnbalancedGroups([]byte(src)); string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The branch the rewrite leaves out is still code a configuration compiles: its
+// calls stay the function's, at their own lines.
+func TestUnbalancedConditionalKeepsTheOtherBranchCalls(t *testing.T) {
+	src := `int f(int n) {
+  for (int i = 0; i < n; i++) {
+#ifdef _MSC_VER
+    if (a_call(i)) {
+#else
+    if (b_call(i)) {
+#endif
+      done();
+    }
+  }
+  return 0;
+}
+int a_call(int i) { return i; }
+int b_call(int i) { return i; }
+void done(void) {}
+`
+	if _, dropped := rewriteUnbalancedGroups([]byte(src)); len(dropped) != 1 {
+		t.Fatalf("dropped %v", dropped)
+	}
+	ff := extractProject(t, map[string]string{"bench/bench.c": src})
+	f := mustFact(t, ff, "bench.f")
+	for _, callee := range []string{"bench.a_call", "bench.b_call", "bench.done"} {
+		if !hasRelation(f, facts.RelCalls, callee) {
+			t.Errorf("f calls %s, got %+v", callee, f.Relations)
+		}
+	}
+	for _, g := range ff {
+		if g.Kind == facts.KindSymbol && g.Name == "bench.enola_branch" {
+			t.Errorf("the reading of a branch became a symbol")
+		}
+	}
+}

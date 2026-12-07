@@ -49,6 +49,7 @@ var versionCoverage = map[int][]string{
 	859: {"TestNamespaceMacroInHeaderReadByContent", "TestNamespaceMacroLongerThanItsNameIsBlanked", "TestCppConstructionOfAnOwnClassIgnoresATypedefInANamespaceMacro"},
 	860: {"TestCppMemberWithAConditionalStubBodyStaysAMember", "TestDeclarationBodyConditionalIsNarrow"},
 	861: {"TestCppHeaderIncludedInsideANamespaceIsInIt"},
+	862: {"TestCppUnbalancedConditionalInAFunctionBodyKeepsLocalsLocal", "TestUnbalancedConditionalOutsideABlockIsLeft", "TestUnbalancedConditionalKeepsTheOtherBranchCalls"},
 	848: {"TestSwiftCallOnAPropertyDeclaredOutsideTheExtensionTakesItsType", "TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
 	843: {"TestSwiftCompilerEnteredDeclarationsAreRegistered", "TestSwiftSilgenCallBindsToTheCdeclFunction"},
