@@ -72,6 +72,9 @@ type astWalker struct {
 
 	// memberTypes holds the stated types of the enclosing type's stored properties.
 	memberTypes map[string]string
+	// extendedType is the simple name of the type the body being walked extends, ""
+	// in a type's own declaration (extensionmembers.go).
+	extendedType string
 	// generics holds the bounds of the generic parameters in scope, outermost
 	// first (generics.go).
 	generics []map[string]string
@@ -900,7 +903,11 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	}
 	w.superclasses = append(w.superclasses, super)
 	w.pushContainer(swiftContainer{exported: f.PropBool("exported")})
+	w.noteDeclaredMemberTypes(ownerIdx, node, body)
+	savedExt := w.extendedType
+	w.extendedType = ""
 	w.walkTypeBody(body, iosComponent)
+	w.extendedType = savedExt
 	w.popContainer()
 	w.superclasses = w.superclasses[:len(w.superclasses)-1]
 	w.popType()
@@ -1051,7 +1058,10 @@ func (w *astWalker) handleExtension(node *sitter.Node) {
 	before := len(w.out)
 	w.pushType(path, collectMethodNames(body, w.src))
 	w.pushContainer(swiftContainer{exported: true, memberDefault: accessLevel(findChildByKind(node, "modifiers"), w.src)})
+	savedExt := w.extendedType
+	w.extendedType = lastDotComponent(path)
 	w.walkTypeBody(body, "")
+	w.extendedType = savedExt
 	w.popContainer()
 	w.popType()
 	w.noteWhereClauseUses(node, w.dir+"."+path+".", before)
@@ -1728,6 +1738,9 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 					// A receiver of stated type: its bare edge waits for the type
 					// (resolveTypedCalls), which may be one the repository lacks.
 					w.noteStatedReceiverCall(typ, name)
+				case typ == "" && w.noteExtendedMemberCall(callee, name):
+					// A property the extended type declares elsewhere: typed in
+					// resolveTypedCalls.
 				default:
 					if !w.typedReceiversOnly {
 						w.addTentativeMethodCall(name)
