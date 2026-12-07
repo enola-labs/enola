@@ -38,6 +38,7 @@ var versionCoverage = map[int][]string{
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
 	849: {"TestCppSplitDeclarationJoinsItsDefinition", "TestCppSplitDeclarationWithTwoDefinitionsStaysApart", "TestCppSplitDeclarationNeedsTheHeaderInSight"},
 	850: {"TestReadsAsCpp", "TestHeaderOnlyCppLibraryIsReadAsCpp", "TestHeaderBesideObjectiveCStaysC", "TestClassBehindMacroInHeaderReadByContent", "TestBlankClassMacros"},
+	851: {"TestNamespaceMacroInHeaderReadByContent", "TestNamespaceMacro"},
 	848: {"TestSwiftCallOnAPropertyDeclaredOutsideTheExtensionTakesItsType", "TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
 	843: {"TestSwiftCompilerEnteredDeclarationsAreRegistered", "TestSwiftSilgenCallBindsToTheCdeclFunction"},

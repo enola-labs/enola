@@ -4541,7 +4541,10 @@ import (
 // v850: C/C++: a .h its directory leaves as C is read as C++ when its content is
 // (a template, a namespace, a class body or an access specifier); in such a header
 // a class named behind an export macro (`class DLL_API Name {`) is read as a class.
-const cacheVersion = "v850"
+// v851: C/C++: in a header read as C++ by its content, a line that is only a
+// macro opening or closing a namespace (RAPIDJSON_NAMESPACE_BEGIN) is blanked,
+// so the namespace after it and its declarations are read.
+const cacheVersion = "v851"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

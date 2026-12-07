@@ -241,7 +241,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 			return nil
 		}
 		if byContent[relFile] {
-			src = blankClassMacros(src, macros)
+			src = blankNamespaceMacros(blankClassMacros(src, macros), macros)
 		}
 		return units.parse(src, relFile, langByFile[relFile], macros)
 	})

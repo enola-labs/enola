@@ -105,7 +105,7 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 			return nil
 		}
 		if tp.byContent[relFile] {
-			src = blankClassMacros(src, tp.macros)
+			src = blankNamespaceMacros(blankClassMacros(src, tp.macros), tp.macros)
 		}
 		return extractFileAST(src, relFile, tp.lang[relFile], tp.macros)
 	})

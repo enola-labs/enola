@@ -146,3 +146,32 @@ func TestBlankClassMacros(t *testing.T) {
 		}
 	}
 }
+
+func TestNamespaceMacroInHeaderReadByContent(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"json/config.h": "#define JSON_NAMESPACE json\n#define JSON_BEGIN namespace JSON_NAMESPACE {\n#define JSON_END }\n",
+		"json/internal/pow.h": `#include "../config.h"
+JSON_BEGIN
+namespace internal {
+inline int PowByIndex(int i) { return i; }
+inline int Pow(int e) { return PowByIndex(e); }
+} // namespace internal
+JSON_END
+`,
+		"src/main.c": "int main(void) { return 0; }\n",
+	})
+	pow := mustFact(t, ff, "json/internal.internal::Pow")
+	if !hasRelation(pow, facts.RelCalls, "json/internal.internal::PowByIndex") {
+		t.Errorf("Pow calls PowByIndex, got %+v", pow.Relations)
+	}
+}
+
+func TestNamespaceMacro(t *testing.T) {
+	macros := macroTable{}
+	collectMacros([]byte("#define A namespace a { namespace b::c {\n#define Z } }\n#define F(x) namespace x {\n#define E extern \"C\" {\n#define N\n"), macros)
+	for name, want := range map[string]bool{"A": true, "Z": true, "F": false, "E": false, "N": false, "missing": false} {
+		if got := namespaceMacro(macros, name); got != want {
+			t.Errorf("namespaceMacro(%s) = %v, want %v", name, got, want)
+		}
+	}
+}

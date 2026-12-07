@@ -238,3 +238,67 @@ func skipBlank(line []byte, i int) int {
 	}
 	return i
 }
+
+// blankNamespaceMacros blanks each line that is only a macro opening or closing a
+// namespace (`RAPIDJSON_NAMESPACE_BEGIN` for `namespace rapidjson {`, its `}`).
+// The grammar reads the bare name as the start of a declaration and loses the
+// namespace after it and everything inside. The macro must be object-like and
+// macros must define it as nothing but namespace openings, or nothing but closing
+// braces; spaces replace it, so every line and column stays where it was, and the
+// declarations inside are read without that namespace, as the C reading named
+// them. Applied where blankClassMacros is.
+func blankNamespaceMacros(src []byte, macros macroTable) []byte {
+	var out []byte
+	for off := 0; off < len(src); {
+		line, next := physicalLine(src, off)
+		start := skipBlank(line, 0)
+		word, end := identAt(line, start)
+		rest := bytes.TrimSpace(line[end:])
+		if word != "" && (len(rest) == 0 || bytes.HasPrefix(rest, []byte("//"))) && namespaceMacro(macros, word) {
+			if out == nil {
+				out = bytes.Clone(src)
+			}
+			for i := off + start; i < off+end; i++ {
+				out[i] = ' '
+			}
+		}
+		off = next
+	}
+	if out == nil {
+		return src
+	}
+	return out
+}
+
+// namespaceMacro reports whether macros define name, object-like, as one or more
+// namespace openings (`namespace a { namespace b {`) or one or more closing braces.
+func namespaceMacro(macros macroTable, name string) bool {
+	def, ok := macros[name]
+	if !ok || def.params != nil || def.variadic {
+		return false
+	}
+	body := strings.TrimSpace(def.body)
+	if body == "" {
+		return false
+	}
+	if strings.Trim(body, "} \t") == "" {
+		return true
+	}
+	for body != "" {
+		rest, ok := strings.CutPrefix(body, "namespace")
+		if !ok || rest == "" || rest[0] != ' ' && rest[0] != '\t' {
+			return false
+		}
+		ns, after, ok := strings.Cut(rest, "{")
+		if !ok {
+			return false
+		}
+		for _, part := range strings.Split(strings.TrimSpace(ns), "::") {
+			if word, end := identAt([]byte(part), 0); word == "" || end != len(part) {
+				return false
+			}
+		}
+		body = strings.TrimSpace(after)
+	}
+	return true
+}
