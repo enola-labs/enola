@@ -39,7 +39,7 @@ const maxLocateInputs = 500
 func (s *Server) registerLocateTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "locate",
-		Description: "file:line, diff or names to symbols: fact id, body_hash, cited_hash. Stamps: current|rewritten|moved|gone|ambiguous; cited intact/changed.",
+		Description: "file:line, diff or names to symbols: id, body_hash, cited_hash. Stamps: current|rewritten|moved|present|gone|ambiguous; cited intact/changed.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args locateArgs) (*mcp.CallToolResult, any, error) {
 		if len(args.Locations) == 0 && args.Diff == "" && len(args.Stamps) == 0 && len(args.Names) == 0 {
 			return errorResult("locate needs locations, a diff, stamps or names"), nil, nil

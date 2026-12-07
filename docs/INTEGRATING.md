@@ -275,8 +275,9 @@ enola locate --json --stamps records.jsonl      # one {"id", "body_hash", "inner
 ```
 
 Each stamp comes back `current` (same symbol, same code), `rewritten`, `moved` (a new id
-with the same name and code, after a file or package move), `gone` (with symbols of the
-same name and other code, or a copy in another repository, as candidates), or `ambiguous`. `ambiguous` means enola cannot tie
+with the same name and code, after a file or package move), `present` (same symbol, but a version is missing on one
+side, so a change cannot be told), `gone` (with symbols of the same name and other code,
+or a copy in another repository, as candidates), or `ambiguous`. `ambiguous` means enola cannot tie
 the stamp to one symbol, so it lists the `candidates` and names none: keep the record and
 show the candidates to whoever reads it. Do not choose one for them. A rewritten stamp with a cited version also gets `cited:
 intact` when those lines are still in the function, wherever they now sit, or `changed`.

@@ -43,7 +43,7 @@ func (r *Runner) runLocate(ctx context.Context, args []string, stdin io.Reader, 
 	var (
 		diffPath   = fs.String("diff", "", "a unified diff file, or - for stdin: report the symbols its changed lines fall in")
 		side       = fs.String("side", locate.SideNew, "which side of the diff the graph is of: new (the tree with the change) or old (its parent)")
-		stampsPath = fs.String("stamps", "", "a JSONL file of stamps ({id, body_hash, name}), or - for stdin: report each as current, rewritten, moved, gone or ambiguous")
+		stampsPath = fs.String("stamps", "", "a JSONL file of stamps ({id, body_hash, name}), or - for stdin: report each as current, rewritten, moved, present, gone or ambiguous")
 		at         = fs.String("at", "", "answer against this recorded revision instead of the working tree (a snapshot id, git commit, HEAD~N, @<seq> or ref)")
 		factsPath  = fs.String("facts", "", factsFlagHelp)
 		namesList  = fs.String("names", "", "identifiers as code names them, comma-separated (nodeFor,Graph.nodeFor): report the declarations each names, with what a stamp keeps")
