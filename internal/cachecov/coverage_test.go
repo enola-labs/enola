@@ -42,6 +42,7 @@ var versionCoverage = map[int][]string{
 	852: {"TestCppTypeOfAnElseBranchYieldsToTheIncludedOne", "TestCppConstructionBesideAnElseStandInIsTheIncludedType"},
 	853: {"TestCppAmbiguousShortNameBindsToTheOneInSight"},
 	854: {"TestCppPointerReceiverOfANestedTypeIsTheNestedType"},
+	855: {"TestCppAmbiguousShortNameBindsToTheOneInTheCallersFile"},
 	848: {"TestSwiftCallOnAPropertyDeclaredOutsideTheExtensionTakesItsType", "TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
 	843: {"TestSwiftCompilerEnteredDeclarationsAreRegistered", "TestSwiftSilgenCallBindsToTheCdeclFunction"},

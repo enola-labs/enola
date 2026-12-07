@@ -4553,7 +4553,9 @@ import (
 // v854: C/C++: a pointer receiver written by a simple name inside a member is
 // scoped to the nearest enclosing class declaring a nested type of that name,
 // as a value receiver already was.
-const cacheVersion = "v854"
+// v855: C/C++: a bare call whose short name several functions declare binds to
+// the one its own file declares.
+const cacheVersion = "v855"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

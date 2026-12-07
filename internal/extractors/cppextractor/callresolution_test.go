@@ -679,3 +679,16 @@ func TestCppPointerReceiverOfANestedTypeIsTheNestedType(t *testing.T) {
 		t.Errorf("Dump calls its own nested Stack's Top, got %+v", dump.Relations)
 	}
 }
+
+// A single-header library calls its own function by a short name another library
+// in sight also declares: the one in the caller's file is the one it means.
+func TestCppAmbiguousShortNameBindsToTheOneInTheCallersFile(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"third_party/http/http.hpp": "#include \"../float/float.h\"\nnamespace detail { inline int parse_int(const char *s) { return 0; } }\nint quality(const char *s) { return parse_int(s); }\n",
+		"third_party/float/float.h": "namespace ff { inline int parse_int(const char *s) { return 1; } }\n",
+		"src/main.cc":               "int main() { return 0; }\n",
+	})
+	if q := mustFact(t, ff, "third_party/http.quality"); !hasRelation(q, facts.RelCalls, "third_party/http.detail::parse_int") {
+		t.Errorf("quality calls the parse_int its own file declares, got %+v", q.Relations)
+	}
+}
