@@ -71,9 +71,11 @@ func jsonHasEnolaHook(path string) bool {
 
 // InstalledTargets returns the targets that have something enola wrote in o's scope, in
 // TargetNames order. Each is asked through its own uninstall, as a dry run, so this
-// agrees with what `enola uninstall` would remove. The shared .agents/skills directory
-// is left out: it belongs to no one target, and counting it would make every target
-// that reads it look installed.
+// agrees with what `enola uninstall` would remove. A file the uninstall would update
+// counts as much as one it would remove: enola's block in the user's own AGENTS.md is
+// left as an update, and an uninstall reports one only when it found enola's content.
+// The shared .agents/skills directory is left out: it belongs to no one target, and
+// counting it would make every target that reads it look installed.
 func InstalledTargets(o Options) ([]string, error) {
 	o.DryRun = true
 	var out []string
@@ -83,7 +85,7 @@ func InstalledTargets(o Options) ([]string, error) {
 			return nil, err
 		}
 		for _, r := range rs {
-			if r.Action == ActionRemoved {
+			if r.Action == ActionRemoved || r.Action == ActionUpdated {
 				out = append(out, name)
 				break
 			}
