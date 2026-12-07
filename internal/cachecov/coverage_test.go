@@ -36,6 +36,7 @@ var versionCoverage = map[int][]string{
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
+	849: {"TestCppSplitDeclarationJoinsItsDefinition", "TestCppSplitDeclarationWithTwoDefinitionsStaysApart", "TestCppSplitDeclarationNeedsTheHeaderInSight"},
 	848: {"TestSwiftCallOnAPropertyDeclaredOutsideTheExtensionTakesItsType", "TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
 	843: {"TestSwiftCompilerEnteredDeclarationsAreRegistered", "TestSwiftSilgenCallBindsToTheCdeclFunction"},

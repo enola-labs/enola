@@ -162,13 +162,18 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	}
 
 	resolveFuncPtrRefs(joint, funcNames)
-	joint = dedupeSymbols(joint, func(name string) bool {
+	isMacro := func(name string) bool {
 		_, defined := tp.macros[name]
 		return defined && len(types.dirs[name]) == 0
-	})
+	}
+	prototyped := bodilessCallables(joint)
+	joint = dedupeSymbols(joint, isMacro)
 	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), buildHeaderDirIndex(tp.joint))
-	canonicalizeTargets(joint, types, indexFunctionNames(joint), visibility)
+	joint, joined := joinSplitDeclarations(joint, prototyped, types, visibility, isMacro, func(file string) bool { return !tp.isTest[factpath.Slash(file)] })
+	visibility.declaredIn = joined.declaredIn
+	canonicalizeTargets(joint, types, indexFunctionNames(joint).withAliases(joined), visibility)
 	resolveConstructions(joint, types, visibility)
+	joined.finish(joint, nil)
 
 	store := facts.NewStore()
 	store.Add(joint...)

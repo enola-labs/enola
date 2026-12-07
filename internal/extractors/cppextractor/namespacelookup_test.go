@@ -73,8 +73,8 @@ func TestCppUnqualifiedCallBindsToTheIncludedDeclaration(t *testing.T) {
 		"tools/shell/shell.cpp":   `int Compute(int x) { return x; }`,
 	})
 	exec := mustFact(t, ff, "src/exec.db::Exec")
-	if !hasRelation(exec, facts.RelCalls, "src/include/db.db::Compute") {
-		t.Errorf("Exec should call the db::Compute its file includes, got %+v", exec.Relations)
+	if !hasRelation(exec, facts.RelCalls, "src/util.db::Compute") {
+		t.Errorf("Exec should call the definition of the db::Compute its file includes, got %+v", exec.Relations)
 	}
 	for _, r := range exec.Relations {
 		if strings.HasPrefix(r.Target, "tools/") {
@@ -109,7 +109,7 @@ int Flush(int x) { return x; }
 int Derived::Work(int x) { return Flush(x); }
 }`,
 	})
-	work := mustFact(t, ff, "src/core.db::Derived::Work")
+	work := mustFact(t, ff, "src/include.db::Derived::Work")
 	for _, r := range work.Relations {
 		if r.Kind == facts.RelCalls && (r.Target == "src/core.db::Flush" || r.Target == "src/include.db::Flush") {
 			t.Errorf("Flush inside Derived names the inherited Base::Flush, not db::Flush, got %+v", r)

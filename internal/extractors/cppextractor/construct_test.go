@@ -305,14 +305,14 @@ void Planner::Shadow() {
 // argument a call writes.
 func TestCppMemberFactoryTemplatesInstantiate(t *testing.T) {
 	ff := memberFactoryProject(t)
-	build := mustFact(t, ff, "src.db::Planner::Build")
+	build := mustFact(t, ff, "include.db::Planner::Build")
 	if !hasRelation(build, facts.RelInstantiates, "include.db::ByPlanner") {
 		t.Errorf("Build should instantiate ByPlanner through Planner::Make, Plan::Make and Arena::Make, got %+v", build.Relations)
 	}
 	if hasRelation(build, facts.RelInstantiates, "include.db::ByGet") {
 		t.Errorf("a member template that only casts is no factory, got %+v", build.Relations)
 	}
-	typed := mustFact(t, ff, "src.db::Planner::Typed")
+	typed := mustFact(t, ff, "include.db::Planner::Typed")
 	for _, want := range []string{"include.db::ByTyped", "include.db::ByArena", "include.db::ByArenaAlias"} {
 		if !hasRelation(typed, facts.RelInstantiates, want) {
 			t.Errorf("Typed should instantiate %s, got %+v", want, typed.Relations)
@@ -335,13 +335,13 @@ func TestCppMemberFactoryTemplatesInstantiate(t *testing.T) {
 // hides it.
 func TestCppEmplaceInstantiatesElementType(t *testing.T) {
 	ff := memberFactoryProject(t)
-	build := mustFact(t, ff, "src.db::Planner::Build")
+	build := mustFact(t, ff, "include.db::Planner::Build")
 	for _, want := range []string{"include.db::ByEmplaceLocal", "include.db::ByEmplaceField"} {
 		if !hasRelation(build, facts.RelInstantiates, want) {
 			t.Errorf("Build should instantiate %s, got %+v", want, build.Relations)
 		}
 	}
-	if shadow := mustFact(t, ff, "src.db::Planner::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByEmplaceField") {
+	if shadow := mustFact(t, ff, "include.db::Planner::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByEmplaceField") {
 		t.Errorf("a local hides the member of its name, got %+v", shadow.Relations)
 	}
 }

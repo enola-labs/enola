@@ -125,7 +125,7 @@ func (l *enclosingLookup) resolve(caller *facts.Fact, source, name string) strin
 		all := l.callable[key]
 		var candidates []string
 		for _, dir := range all {
-			if l.vis.mayReach(source, dir) {
+			if l.vis.seesDeclaration(source, dir+"."+key, true) {
 				candidates = append(candidates, dir)
 			}
 		}
@@ -135,7 +135,7 @@ func (l *enclosingLookup) resolve(caller *facts.Fact, source, name string) strin
 		if l.nestedInSight(scopes[:n], key, name, source) {
 			return "" // a using-directive may bring that one in instead
 		}
-		if dir := pickInSight(candidates, len(all), source, l.vis); dir != "" {
+		if dir := pickInSight(candidates, len(all), source, key, l.vis); dir != "" {
 			if canonical, ok := l.internal[dir+"."+key]; ok {
 				return canonical // "" when the directory's headers declare several
 			}
@@ -160,7 +160,7 @@ func (l *enclosingLookup) nestedInSight(scope []string, key, name, source string
 			continue // a class member, which no using-directive brings in
 		}
 		for _, dir := range l.callable[other] {
-			if l.vis.mayReach(source, dir) {
+			if l.vis.seesDeclaration(source, dir+"."+other, true) {
 				return true
 			}
 		}
@@ -172,7 +172,7 @@ func (l *enclosingLookup) nestedInSight(scope []string, key, name, source string
 // name, by the rule typeIndex.resolve applies: a name declared once resolves to
 // its copy; otherwise the source's own directory, then the single directory its
 // includes are known to reach.
-func pickInSight(candidates []string, declaredIn int, source string, vis *includeVisibility) string {
+func pickInSight(candidates []string, declaredIn int, source, key string, vis *includeVisibility) string {
 	if len(candidates) == 1 && declaredIn == 1 {
 		return candidates[0]
 	}
@@ -183,7 +183,7 @@ func pickInSight(candidates []string, declaredIn int, source string, vis *includ
 	}
 	visible := ""
 	for _, dir := range candidates {
-		if !vis.reaches(source, dir) {
+		if !vis.seesDeclaration(source, dir+"."+key, false) {
 			continue
 		}
 		if visible != "" {

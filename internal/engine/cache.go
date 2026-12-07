@@ -4535,7 +4535,10 @@ import (
 // v848: Swift: a call in an extension on a property the type declares elsewhere
 // takes the property's type, a generic parameter's from the extension's where
 // clause; a `where T == X` clause bounds T to X.
-const cacheVersion = "v848"
+// v849: C/C++: a bodiless declaration joins its one definition in another
+// directory whose includes reach it (include/ beside src/): calls bind to the
+// definition, and the declaration is no separate symbol.
+const cacheVersion = "v849"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

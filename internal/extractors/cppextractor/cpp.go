@@ -322,6 +322,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 		_, defined := macros[name]
 		return defined && len(types.dirs[name]) == 0
 	}
+	prototyped := bodilessCallables(allFacts)
 	allFacts = dedupeSymbols(allFacts, isMacro)
 
 	// Canonicalise edge targets. A bare call is initially scoped to its caller's
@@ -330,9 +331,12 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// recovers free functions declared through headers without guessing among
 	// overloads or common helper names.
 	visibility := buildIncludeVisibility(allFacts, headerIndex, headerDirs)
+	allFacts, joined := joinSplitDeclarations(allFacts, prototyped, types, visibility, isMacro, nil)
+	visibility.declaredIn = joined.declaredIn
 	carryOverride(allFacts, visibility)
-	resolution := canonicalizeTargets(allFacts, types, indexFunctionNames(allFacts), visibility)
+	resolution := canonicalizeTargets(allFacts, types, indexFunctionNames(allFacts).withAliases(joined), visibility)
 	resolveConstructions(allFacts, types, visibility)
+	joined.finish(allFacts, testRefs)
 	log.Printf("[cpp-extractor] call resolution: total=%d exact=%d type_scoped=%d unique_short=%d qualified_suffix=%d enclosing_scope=%d receiver_resolved=%d receiver_rejected=%d rejected_no_include_path=%d unresolved=%d",
 		resolution.total, resolution.exact, resolution.typeScoped, resolution.uniqueShort, resolution.qualifiedSuffix, resolution.enclosingScope, resolution.receiverResolved, resolution.receiverRejected, resolution.noIncludePath, resolution.unresolved)
 
@@ -560,6 +564,9 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 				}
 			}
 		}
+	}
+	for alias, to := range functions.aliases {
+		known[alias], callable[alias], methods[alias] = true, callable[to], methods[to]
 	}
 	qualifyBases(allFacts, types, visibility)
 	returns := newReturnIndex(allFacts, known, functions, types, visibility)
@@ -1140,6 +1147,9 @@ type includeVisibility struct {
 	// possibly in sight.
 	maybe      map[string]map[string]bool
 	maybeCache map[string]map[string]bool
+	// declaredIn holds, for a definition joined with a declaration in another
+	// directory, the directories that declared it: a caller sees it through them.
+	declaredIn map[string][]string
 }
 
 // buildIncludeVisibility records the module graph established by quoted includes.
@@ -1184,11 +1194,31 @@ func addEdge(edges map[string]map[string]bool, from, to string) {
 }
 
 func (v *includeVisibility) allows(source, targetName string) bool {
+	return v.seesDeclaration(source, targetName, false)
+}
+
+// seesDeclaration reports whether source reaches the directory of the declaration
+// named targetName, or one that declared it before it was joined with its
+// definition (splitdecl.go). With may, an include the index cannot place counts
+// (mayReach).
+func (v *includeVisibility) seesDeclaration(source, targetName string, may bool) bool {
 	dir, _, ok := cutFactDir(targetName)
 	if !ok {
 		return false
 	}
-	return v.reaches(source, dir)
+	reach := v.reaches
+	if may {
+		reach = v.mayReach
+	}
+	if reach(source, dir) {
+		return true
+	}
+	for _, declared := range v.declaredIn[targetName] {
+		if reach(source, declared) {
+			return true
+		}
+	}
+	return false
 }
 
 // reaches reports whether target is source itself or a module its quoted includes
@@ -1248,6 +1278,8 @@ type functionNames struct {
 	// call (internallinkage.go); includedSources is what that depends on.
 	internals       internalIndex
 	includedSources map[string]bool
+	// aliases names the definition each joined declaration became (splitdecl.go).
+	aliases map[string]string
 }
 
 // indexFunctionNames maps both short names and namespace/class-qualified suffixes

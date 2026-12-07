@@ -18,15 +18,15 @@ void DuckCatalog::DropSchema() {}
 void DuckCatalog::Own() {}
 }`,
 	})
-	alter := mustFact(t, ff, "src/catalog.db::DuckCatalog::AlterSchema")
+	alter := mustFact(t, ff, "src/include/catalog.db::DuckCatalog::AlterSchema")
 	if !alter.PropBool("override") {
 		t.Errorf("AlterSchema is declared override, got %+v", alter.Props)
 	}
-	drop := mustFact(t, ff, "src/catalog.db::DuckCatalog::DropSchema")
+	drop := mustFact(t, ff, "src/include/catalog.db::DuckCatalog::DropSchema")
 	if !drop.PropBool("override") || !drop.PropBool("final") {
 		t.Errorf("DropSchema is declared final, got %+v", drop.Props)
 	}
-	own := mustFact(t, ff, "src/catalog.db::DuckCatalog::Own")
+	own := mustFact(t, ff, "src/include/catalog.db::DuckCatalog::Own")
 	if own.PropBool("override") {
 		t.Errorf("Own is no override, got %+v", own.Props)
 	}
