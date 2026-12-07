@@ -37,6 +37,6 @@ Flags:
   -side string
     	which side of the diff the graph is of: new (the tree with the change) or old (its parent) (default "new")
   -stamps string
-    	a JSONL file of stamps ({id, body_hash, name}), or - for stdin: report each as current, rewritten, moved, gone or ambiguous
+    	a JSONL file of stamps ({id, body_hash, name}), or - for stdin: report each as current, rewritten, moved, present, gone or ambiguous
 
 This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.
