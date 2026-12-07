@@ -4547,7 +4547,10 @@ import (
 // v852: C/C++: a type declared only in an #else/#elif branch yields to a same-
 // named type in another directory the caller also sees (a stub beside the
 // library its header otherwise includes).
-const cacheVersion = "v852"
+// v853: C/C++: a bare call whose short name several functions declare binds to
+// the one the caller's includes reach when no include of its may lead to any
+// other.
+const cacheVersion = "v853"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -624,3 +624,42 @@ void Two::make() { p = std::make_unique<impl>(); }
 		}
 	}
 }
+
+// A short name two libraries declare binds to the one the caller's includes reach
+// when the other is out of its sight altogether.
+func TestCppAmbiguousShortNameBindsToTheOneInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"third_party/http/http.hpp":  "namespace detail { inline int parse_int(const char *s) { return 0; } }\n",
+		"third_party/float/float.h":  "namespace ff { inline int parse_int(const char *s) { return 1; } }\n",
+		"third_party/http/server.cc": "#include \"http.hpp\"\nint quality(const char *s) { return parse_int(s); }\n",
+		"src/both.cc":                "#include \"../third_party/http/http.hpp\"\n#include \"../third_party/float/float.h\"\nint both(const char *s) { return parse_int(s); }\n",
+	})
+	if q := mustFact(t, ff, "third_party/http.quality"); !hasRelation(q, facts.RelCalls, "third_party/http.detail::parse_int") {
+		t.Errorf("quality sees only the http parse_int, got %+v", q.Relations)
+	}
+	for _, r := range mustFact(t, ff, "src.both").Relations {
+		if r.Kind == facts.RelCalls && strings.HasSuffix(r.Target, "::parse_int") {
+			t.Errorf("both sees two parse_int: no binding, got %+v", r)
+		}
+	}
+}
+// A header's static is declared only in the files that include that header: a
+// file whose directory reaches the header's directory, but not that header, calls
+// another function of the name (a system header's), so the call stays open.
+func TestCppAmbiguousShortNameDoesNotBindAHeaderStaticOfADirectoryInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"lib/hx/api.h":    "int hx_run(void);\n",
+		"lib/hx/hx_omp.h": "static inline int thread_num(void) { return 0; }\n",
+		"lib/hx/hx.c":     "#include \"hx_omp.h\"\nint hx_run(void) { return thread_num(); }\n",
+		"gk/omp.c":        "int thread_num(void) { return 0; }\n",
+		"app/msg.cpp":     "#include \"../lib/hx/api.h\"\n#include <omp.h>\nint current(void) { return thread_num(); }\n",
+	})
+	if run := mustFact(t, ff, "lib/hx.hx_run"); !hasRelation(run, facts.RelCalls, "lib/hx.thread_num@hx_omp_h") {
+		t.Errorf("hx_run includes the header: its static, got %+v", run.Relations)
+	}
+	for _, r := range mustFact(t, ff, "app.current").Relations {
+		if r.Kind == facts.RelCalls && strings.Contains(r.Target, "thread_num") && r.Target != "app.thread_num" {
+			t.Errorf("current never includes hx_omp.h: no binding, got %+v", r)
+		}
+	}
+}

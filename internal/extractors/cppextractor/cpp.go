@@ -862,6 +862,14 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 								} else {
 									stats.noIncludePath++
 								}
+							} else if canonical == "" {
+								if only := functions.onlyInSight(candidate, source, visibility, func(c string) bool {
+									return bareNameMayBind(c, &allFacts[i], bareValue, source, callable, methods, types)
+								}); only != "" {
+									r.Target = only
+									stats.uniqueShort++
+									resolved = true
+								}
 							}
 						}
 					}
@@ -1328,13 +1336,39 @@ type functionNames struct {
 	includedSources map[string]bool
 	// aliases names the definition each joined declaration became (splitdecl.go).
 	aliases map[string]string
+	// shorts lists every function of a short name, in fact order, each once.
+	shorts map[string][]string
+}
+
+// onlyInSight is the one function of a short name several declare that a call in
+// source can see, when every other one is out of its sight: no include of source's
+// may lead to it. A C or C++ call names a function its translation unit declares,
+// so a namesake in a library the caller never includes is not a candidate. "" when
+// none or several are in sight, or one may be.
+func (fn functionNames) onlyInSight(short, source string, visibility *includeVisibility, mayBind func(string) bool) string {
+	only := ""
+	for _, c := range fn.shorts[short] {
+		if !visibility.seesDeclaration(source, c, true) {
+			continue
+		}
+		// A header's static is declared only in the files that include that header,
+		// which a directory in sight does not show: internals.resolve decides those.
+		if _, internal := splitInternal(c); internal {
+			return ""
+		}
+		if only != "" || !mayBind(c) || !visibility.allows(source, c) {
+			return ""
+		}
+		only = c
+	}
+	return only
 }
 
 // indexFunctionNames maps both short names and namespace/class-qualified suffixes
 // to canonical fact names. A value is usable only when the repository declares
 // that spelling once; an empty value marks ambiguity.
 func indexFunctionNames(allFacts []facts.Fact) functionNames {
-	out := functionNames{short: map[string]string{}, qualified: map[string]string{}, scoped: map[string]string{}}
+	out := functionNames{short: map[string]string{}, qualified: map[string]string{}, scoped: map[string]string{}, shorts: map[string][]string{}}
 	out.includedSources = includedSourceNames(allFacts)
 	out.internals = newInternalIndex(allFacts, out.includedSources)
 	// A source file's static function is never found by name from another file,
@@ -1369,6 +1403,9 @@ func indexFunctionNames(allFacts []facts.Fact) functionNames {
 			continue
 		}
 		indexUniqueName(out.short, short, f.Name)
+		if !slices.Contains(out.shorts[short], f.Name) {
+			out.shorts[short] = append(out.shorts[short], f.Name)
+		}
 		if dir, qualified, ok := cutFactDir(name); ok && qualified != "" {
 			if strings.Contains(qualified, "::") {
 				// A call site can omit enclosing namespaces that are active through
