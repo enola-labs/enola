@@ -826,10 +826,11 @@ func fieldTemplates(f *facts.Fact) map[string]string {
 // resolveWrittenType finds the declaration a written type names: its simple name
 // through the type index and the caller's include visibility, kept only when the
 // declaration's qualified name ends with what the source wrote. A typedef or alias
-// of that name the caller sees in another directory may be what it means, and a
-// name its own file declares binds only in its own directory: both are dropped,
-// unless its own directory's declaration is an #else stand-in (preprocalt.go) for
-// the one resolution found.
+// of that name the caller sees in another directory may be what it means (when the
+// type is the caller's own directory's, only one its includes are known to reach),
+// and a name its own file declares binds only in its own directory: both are
+// dropped, unless its own directory's declaration is an #else stand-in
+// (preprocalt.go) for the one resolution found.
 func resolveWrittenType(written, source string, types, aliases typeIndex, visibility *includeVisibility) string {
 	written, local := strings.CutPrefix(written, fileLocalMark)
 	simple := lastScopeComponent(written)
@@ -841,7 +842,7 @@ func resolveWrittenType(written, source string, types, aliases typeIndex, visibi
 	if dir == "" || local && dir != source && !types.alternativeIn(lookup, source) {
 		return ""
 	}
-	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir {
+	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir && (dir != source || visibility.reaches(source, alias)) {
 		return ""
 	}
 	class := types.canonical(dir, lookup)

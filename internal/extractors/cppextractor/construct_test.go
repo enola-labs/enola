@@ -398,3 +398,19 @@ struct H {
 		}
 	}
 }
+
+// A class of the caller's own directory is what `new Name()` constructs, though a
+// library its includes may reach (through an include the index cannot place)
+// declares a typedef of that name.
+func TestCppConstructionOfAnOwnClassIgnoresATypedefOnlyMaybeInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"ilasm/pdb.h":               "#include <document.h>\nclass Document { public: Document(); };\n",
+		"ilasm/pdb.cpp":             "#include \"pdb.h\"\nDocument::Document() {}\nvoid Define() { Document* d = new Document(); }\n",
+		"ext/json/document.h":       "template <typename E> class GenericDocument {};\ntypedef GenericDocument<char> Document;\n",
+		"ext/json/other/document.h": "int other();\n",
+		"ext/json/a.cpp":            "int a() { return 0; }\n",
+	})
+	if def := mustFact(t, ff, "ilasm.Define"); !hasRelation(def, facts.RelInstantiates, "ilasm.Document") {
+		t.Errorf("Define constructs its own Document, got %+v", def.Relations)
+	}
+}

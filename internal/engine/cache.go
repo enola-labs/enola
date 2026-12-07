@@ -4555,7 +4555,10 @@ import (
 // as a value receiver already was.
 // v855: C/C++: a bare call whose short name several functions declare binds to
 // the one its own file declares.
-const cacheVersion = "v855"
+// v856: C/C++: a construction of a class the caller's own directory declares is
+// not vetoed by a same-named typedef in a directory its includes only may
+// reach.
+const cacheVersion = "v856"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
