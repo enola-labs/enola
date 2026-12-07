@@ -1078,11 +1078,11 @@ func confidenceFor(sym symInput) string {
 	if sym.CompileTime || len(sym.ReachedDynamically) > 0 || sym.BehindMacro {
 		return confLow
 	}
-	// Operator overloads (Swift `func +`, `func <-`; Ruby `def +`) are invoked via
-	// operator syntax, which is largely NOT tracked as a call edge (only custom
-	// operators are, in Swift), so an unreferenced one is a lead to verify — never
-	// the high-confidence tier a plain function would get.
-	if isOperatorName(name) {
+	// Operator overloads (Swift `func +`, `func <-`; Ruby `def +`; C++ `operator==`)
+	// are invoked via operator syntax, which is largely NOT tracked as a call edge
+	// (only custom operators are, in Swift), so an unreferenced one is a lead to
+	// verify — never the high-confidence tier a plain function would get.
+	if isOperatorName(name) || isCppOperatorName(sym.Language, name) {
 		return confLow
 	}
 	// TS/JS usage is only partially edge-tracked: components render via JSX, pages are
@@ -1152,6 +1152,32 @@ func isOperatorName(name string) bool {
 	}
 	r := []rune(seg)[0]
 	return !unicode.IsLetter(r) && r != '_'
+}
+
+// isCppOperatorName reports a C/C++ operator function: a name component `operator`
+// followed by the operator (`ns::operator==`, `Cls::operator()`, `operator new`,
+// `operator bool`, `Cls::operator std::string`, `operator""_km`). A file-local
+// function carries an `@<file>` suffix, which is not part of the name; the rest
+// never holds a '.', which is what keeps a directory named operator… out.
+func isCppOperatorName(lang, name string) bool {
+	if lang != "cpp" && lang != "c" {
+		return false
+	}
+	if i := strings.LastIndexByte(name, '@'); i >= 0 {
+		name = name[:i]
+	}
+	for i := strings.LastIndex(name, "operator"); i > 0; i = strings.LastIndex(name[:i], "operator") {
+		rest := name[i+len("operator"):]
+		if rest == "" || strings.ContainsRune(rest, '.') {
+			continue
+		}
+		if prev := name[i-1]; prev != '.' && prev != ':' && prev != '#' {
+			continue
+		}
+		r := []rune(rest)[0]
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
+	}
+	return false
 }
 
 // passesFilters applies the kind/package/repo/visibility filters.

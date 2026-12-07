@@ -1019,6 +1019,40 @@ func TestConfidenceTier(t *testing.T) {
 	}
 }
 
+// A C/C++ operator overload is called through operator syntax, never by name, so
+// it is a LOW lead like any other operator; a plain C/C++ function stays HIGH, and
+// so does a function in a directory or with a name that only starts with operator.
+func TestConfidenceTier_CppOperator(t *testing.T) {
+	low := []string{
+		"Geo.operator==", "Solver.operator |", "Mesh.operator()",
+		"contrib/gmm.gmm::operator +", "src/common.duckdb::operator<<",
+		"src/include/duckdb/common.duckdb::operator/", "tools/cpp.duckdb::cxx::operator!=",
+		"src/x.ns::operator new", "src/x.ns::operator delete[]", "src/x.Cls::operator bool",
+		"src/x.Cls::operator std::string", `src/x.operator""_km`, "src/x.ns::operator<@a_cpp",
+	}
+	for _, name := range low {
+		for _, lang := range []string{"cpp", "c"} {
+			if got := confidenceFor(symInput{Name: name, Kind: facts.SymbolFunc, Language: lang}); got != confLow {
+				t.Errorf("confidenceFor(%s func %q) = %q, want %q", lang, name, got, confLow)
+			}
+		}
+	}
+	high := []string{
+		"src/function/scalar/operator.duckdb::AddFun", "operator/x.Run", "src/x.foo.operator/y.Run",
+		"src/x.ns::operators", "src/x.ns::operator_count", "src/x.operator2", "src/x.ns::Xoperator()",
+		"src/common/operator.duckdb::CastTimeBase@cast_operators_cpp",
+	}
+	for _, name := range high {
+		if got := confidenceFor(symInput{Name: name, Kind: facts.SymbolFunc, Language: "cpp"}); got != confHigh {
+			t.Errorf("confidenceFor(cpp func %q) = %q, want %q", name, got, confHigh)
+		}
+	}
+	// The C++ spelling is language-gated: another language's name is untouched.
+	if got := confidenceFor(symInput{Name: "pkg.Cls::operator bool", Kind: facts.SymbolFunc, Language: "go"}); got != confHigh {
+		t.Errorf("go func with C++ operator spelling = %q, want %q", got, confHigh)
+	}
+}
+
 func TestConfidenceTier_CompileTimeFunction(t *testing.T) {
 	sym := symInput{Name: "pkg.trigger_warning", Kind: facts.SymbolFunc, Language: "rust", CompileTime: true}
 	if got := confidenceFor(sym); got != confLow {
