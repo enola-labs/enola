@@ -4529,7 +4529,10 @@ import (
 // negative literal stride add no loop depth.
 // v846: Swift: an iterator method given a function (String.init, a key path, an
 // operator, a where:/by: predicate) is a loop, as its closure form is.
-const cacheVersion = "v846"
+// v847: Dart: an untyped closure parameter is typed from the function type the
+// parameter it is passed to declares (inline, a typedef, or an initializing
+// formal's field), when the callee is one declaration and the arity matches.
+const cacheVersion = "v847"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

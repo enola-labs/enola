@@ -57,6 +57,10 @@ type bodyWalk struct {
 	// at the loop's depth, so the ordinary walk does not walk them a second time.
 	loopWalked map[uintptr]bool
 
+	// closureCallees maps an argument list holding a closure to the call it
+	// belongs to (recordClosureCallee).
+	closureCallees map[uintptr]string
+
 	seenRel map[string]bool
 }
 
@@ -292,7 +296,9 @@ func (w *walker) scanCallChain(kids []*sitter.Node, b *bodyWalk, selfShort strin
 		// chains, so they are matched directly.
 		kind := kindOf(c)
 		if kind == "const_object_expression" || kind == "new_expression" {
-			b.addRelation(facts.RelInstantiates, w.createdType(c))
+			created := w.createdType(c)
+			b.addRelation(facts.RelInstantiates, created)
+			b.recordClosureCallee(childOfKind(c, "arguments"), w.constructionCallee(c, created))
 			continue
 		}
 		if kind != "selector" {
@@ -324,8 +330,14 @@ func (w *walker) scanCallChain(kids []*sitter.Node, b *bodyWalk, selfShort strin
 
 		sourceReceiver, directReceiver := w.callReceiver(kids, i)
 		target := w.scopedCallTarget(sourceReceiver, directReceiver, name, b)
-		if w.constructorInvocation(kids, i, name, receiver, baseIsType, b.shadows) {
+		constructs := w.constructorInvocation(kids, i, name, receiver, baseIsType, b.shadows)
+		if constructs {
 			target = name
+		}
+		// Before the walk descends into the arguments, where a closure's
+		// parameters are bound.
+		b.recordClosureCallee(childOfKind(childOfKind(c, "argument_part"), "arguments"), target)
+		if constructs {
 			b.constructedTypes[name] = true
 			b.addRelation(facts.RelInstantiates, name)
 		} else {

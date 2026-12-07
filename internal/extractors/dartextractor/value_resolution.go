@@ -309,6 +309,8 @@ func (r *dartMemberResolver) expressionType(expr string, from *facts.Fact, local
 			}
 		}
 		typ = dartValueType{Name: written, File: from.File}
+	} else if strings.HasPrefix(root, "@param{") && strings.HasSuffix(root, "}") {
+		typ = r.closureParamType(root[len("@param{"):len(root)-1], from)
 	} else if strings.HasPrefix(root, "@unknown") || strings.HasPrefix(root, "(") {
 		if len(rest) == 0 {
 			return typ
