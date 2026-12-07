@@ -3,6 +3,8 @@ package cppextractor
 import (
 	"bytes"
 	"math/bits"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/extractors/cfamily"
@@ -42,9 +44,33 @@ type includeVisibility struct {
 	// declaredIn holds, for a definition joined with a declaration in another
 	// directory, the directories that declared it: a caller sees it through them.
 	declaredIn map[string][]string
+	// certainDirs holds, for a group, the directories every candidate reaches:
+	// the copies of <linux/byteorder/little_endian.h> and big_endian.h that two
+	// architectures' <asm/byteorder.h> include are two files of one directory,
+	// which declares the same functions in each.
+	certainDirs map[int32][]string
 	// read reads a file, for the declarations a header makes.
 	read     readFile
 	declared map[int32]map[string]bool
+
+	// includers maps a file to the files that include it (placed includes, and
+	// each candidate of an include the build configures).
+	includers [][]int32
+	ctxCache  map[string]map[string]bool
+	// file is the file whose facts are being resolved (at).
+	file string
+	// units caches unitDirs.
+	units map[string][]string
+	// byDir lists each directory's files.
+	byDir map[string][]int32
+	// externs caches externHere's names per file.
+	externs map[string]map[string]bool
+	// lone lists, per directory, the headers its files include by a bare name the
+	// index does not place (no build file puts them on the include path) and the
+	// tree holds once: a test's <glib.h> is the project's own eglib/glib.h. The
+	// module graph and type lookup keep it unplaced; a function call follows it
+	// (allows).
+	lone map[string][]int32
 
 	cache      map[string]map[string]bool
 	maybeCache map[string]map[string]bool
@@ -57,22 +83,23 @@ type includeVisibility struct {
 // The index's candidates are the possible targets of an include it does not place.
 func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex, read readFile) *includeVisibility {
 	v := &includeVisibility{ids: map[string]int32{}, files: map[string][]int32{}, defined: map[string]bool{},
-		certain: map[int32][]int32{}, read: read, declared: map[int32]map[string]bool{},
-		cache: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}, headers: map[string][]uint64{}}
+		certain: map[int32][]int32{}, certainDirs: map[int32][]string{}, read: read, declared: map[int32]map[string]bool{},
+		ctxCache: map[string]map[string]bool{}, lone: map[string][]int32{}, units: map[string][]string{}, cache: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}, headers: map[string][]uint64{}}
 	groupOf := map[string]int32{}
 	inHeader := map[string]bool{}
 	listed := map[int32]bool{}
 	seen := map[[2]int32]bool{}
-	add := func(edges *[][]int32, from int32, to string) {
+	add := func(edges *[][]int32, from int32, to string) bool {
 		t := v.id(to)
 		if from == t || seen[[2]int32{from, t}] {
-			return
+			return false
 		}
 		seen[[2]int32{from, t}] = true
 		for int(from) >= len(*edges) {
 			*edges = append(*edges, nil)
 		}
 		(*edges)[from] = append((*edges)[from], t)
+		return true
 	}
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -94,18 +121,36 @@ func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex,
 			continue
 		}
 		from := v.id(f.File)
+		includedBy := func(target string) {
+			t := v.id(target)
+			for int(t) >= len(v.includers) {
+				v.includers = append(v.includers, nil)
+			}
+			v.includers[t] = append(v.includers[t], from)
+		}
 		if !listed[from] {
 			listed[from] = true
 			v.files[source] = append(v.files[source], from)
 		}
 		inc := f.PropString("include")
 		if target := headerIndex.resolve(f.File, inc, f.PropString("include_style")); target != "" {
-			add(&v.edges, from, target)
+			if add(&v.edges, from, target) {
+				includedBy(target)
+			}
 			continue
 		}
 		candidates, unsure := headerIndex.candidates(f.File, inc)
+		if len(candidates) == 1 && !unsure && !strings.ContainsRune(inc, '/') {
+			if id := v.id(candidates[0]); !containsID(v.lone[source], id) {
+				v.lone[source] = append(v.lone[source], id)
+			}
+		}
 		for _, file := range candidates {
-			add(&v.maybe, from, file)
+			// One of several candidates the build configures is included: each
+			// counts the includer as one, for what it relies on (context).
+			if add(&v.maybe, from, file) && unsure && len(candidates) > 1 {
+				includedBy(file)
+			}
 		}
 		if unsure && len(candidates) > 1 {
 			key := strings.Join(candidates, "\x00")
@@ -165,7 +210,59 @@ func (v *includeVisibility) allows(source, targetName string) bool {
 	if v.seesDeclaration(source, targetName, false) {
 		return true
 	}
-	return v.defined[targetName] && v.declaredInCommon(source, dir, lastScopeComponent(targetName))
+	for _, id := range v.lone[source] {
+		if factpath.Dir(v.paths[id]) == dir {
+			return true // what the one header of that name defines or declares
+		}
+	}
+	if !v.defined[targetName] {
+		return false
+	}
+	name := lastScopeComponent(targetName)
+	return v.declaredInCommon(source, dir, name) || v.includedBy(dir) || v.externHere(name)
+}
+
+// externHere reports whether the file at names declares name extern itself
+// (`extern bool PalGenerateCoreDump(...);` in the function that calls it): it
+// declares the definition another file has.
+func (v *includeVisibility) externHere(name string) bool {
+	if v.file == "" || v.read == nil {
+		return false
+	}
+	names, ok := v.externs[v.file]
+	if !ok {
+		names = map[string]bool{}
+		if src, err := v.read(v.file); err == nil && bytes.Contains(src, []byte("extern")) {
+			text := lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil)
+			for _, m := range externDecl.FindAllSubmatch(text, -1) {
+				names[string(m[1])] = true
+			}
+		}
+		if v.externs == nil {
+			v.externs = map[string]map[string]bool{}
+		}
+		v.externs[v.file] = names
+	}
+	return names[name]
+}
+
+// externDecl is an extern function declaration: `extern bool name(`.
+var externDecl = regexp.MustCompile(`\bextern\s+(?:"C"\s+)?[\w\s*]+?[\s*](\w+)\s*\(`)
+
+// includedBy reports whether the files of dir include the file at names: a
+// header whose inline code names a function the including program defines
+// (btree-type.h's `visitorl`, declared under a macro-made name) is read by the
+// file defining it.
+func (v *includeVisibility) includedBy(dir string) bool {
+	if v.file == "" || !cfamily.IsHeader(v.file) {
+		return false
+	}
+	id, ok := v.ids[v.file]
+	if !ok {
+		return false
+	}
+	_, y := v.placed(dir)
+	return int(id/64) < len(y) && y[id/64]&(1<<(uint(id)%64)) != 0
 }
 
 // seesDeclaration reports whether source reaches the directory of the declaration
@@ -199,7 +296,63 @@ func (v *includeVisibility) reaches(source, target string) bool {
 		return true
 	}
 	reachable, _ := v.placed(source)
-	return reachable[target]
+	return reachable[target] || v.context(source)[target]
+}
+
+// at sets the file whose facts are resolved next, for context; "" for none.
+func (v *includeVisibility) at(file string) {
+	if v != nil {
+		v.file = file
+	}
+}
+
+// context is, for the file at names when it lies in source, what every file
+// including it reaches beyond what source reaches itself. A header that is not
+// self-contained (an architecture's lib/crypto/arm64/aes.h, a vendored header
+// that uses the project's types) relies on what the file including it included
+// before it. What every includer reaches through its includes is in sight
+// whichever one includes it; what only some reach is not. It is the header's
+// own: another header of its directory, included elsewhere, lends it nothing.
+// Includers count by directory, as reaches does, and the includer's own
+// directory does not count: its definitions are not what a header declares
+// against (a header's prototype and the source file defining it would both be
+// in sight).
+func (v *includeVisibility) context(source string) map[string]bool {
+	if v.file == "" || factpath.Dir(v.file) != source {
+		return nil
+	}
+	id, ok := v.ids[v.file]
+	if !ok || int(id) >= len(v.includers) || len(v.includers[id]) == 0 {
+		return nil
+	}
+	if c, ok := v.ctxCache[v.file]; ok {
+		return c
+	}
+	own, _ := v.placed(source)
+	var common map[string]bool
+	for _, from := range v.includers[id] {
+		dir := factpath.Dir(v.paths[from])
+		reach, _ := v.placed(dir)
+		if common == nil {
+			common = map[string]bool{}
+			for d := range reach {
+				if !own[d] && d != source {
+					common[d] = true
+				}
+			}
+		} else {
+			for d := range common {
+				if !reach[d] {
+					delete(common, d)
+				}
+			}
+		}
+		if len(common) == 0 {
+			break
+		}
+	}
+	v.ctxCache[v.file] = common
+	return common
 }
 
 // placed is what source's files reach over the placed includes: the directories,
@@ -208,7 +361,7 @@ func (v *includeVisibility) placed(source string) (map[string]bool, []uint64) {
 	reachable, ok := v.cache[source]
 	if !ok {
 		var set []uint64
-		reachable, set = v.closure(v.files[source], false)
+		reachable, set = v.closure(v.files[source], false, source)
 		v.cache[source] = reachable
 		v.headers[source] = set
 	}
@@ -223,14 +376,16 @@ func (v *includeVisibility) mayReach(source, target string) bool {
 	}
 	reachable, ok := v.maybeCache[source]
 	if !ok {
-		reachable, _ = v.closure(v.files[source], true)
+		reachable, _ = v.closure(v.files[source], true, source)
 		v.maybeCache[source] = reachable
 	}
-	return reachable[target]
+	return reachable[target] || v.context(source)[target]
 }
 
 // declaredInCommon reports whether a header the files of source and of dir both
-// include declares name.
+// include declares name. A header in source itself counts when dir includes it:
+// source's own files read it (srcu.h declares what its inline functions call
+// and kernel/rcu defines).
 func (v *includeVisibility) declaredInCommon(source, dir, name string) bool {
 	if v.read == nil {
 		return false
@@ -238,12 +393,28 @@ func (v *includeVisibility) declaredInCommon(source, dir, name string) bool {
 	_, x := v.placed(source)
 	_, y := v.placed(dir)
 	for w := range min(len(x), len(y)) {
-		for word := x[w] & y[w]; word != 0; {
-			b := bits.TrailingZeros64(word)
-			word &^= 1 << uint(b)
-			if v.declares(int32(w*64+b), name) {
+		for word := x[w] & y[w]; word != 0; word &= word - 1 {
+			if v.declares(int32(w*64+bits.TrailingZeros64(word)), name) {
 				return true
 			}
+		}
+	}
+	if v.byDir == nil {
+		v.byDir = map[string][]int32{}
+		for id, p := range v.paths {
+			v.byDir[factpath.Dir(p)] = append(v.byDir[factpath.Dir(p)], int32(id))
+		}
+	}
+	for _, id := range v.byDir[source] {
+		if int(id/64) < len(y) && y[id/64]&(1<<(uint(id)%64)) != 0 && v.declares(id, name) {
+			return true
+		}
+	}
+	// A header source's files include by a bare name only one file has counts
+	// when dir's files include it.
+	for _, id := range v.lone[source] {
+		if int(id/64) < len(y) && y[id/64]&(1<<(uint(id)%64)) != 0 && v.declares(id, name) {
+			return true
 		}
 	}
 	return false
@@ -270,9 +441,11 @@ func (v *includeVisibility) declares(id int32, name string) bool {
 // identifier before an opening parenthesis that follows a type (an identifier, a
 // `*` or `&`), outside comments and preprocessor lines. A call follows an operator, a
 // statement or a keyword (`return f(x)`), and a macro's name and body sit on its
-// #define line, so neither counts.
+// #define line, so neither counts. Functions declared through a typedef of a
+// function type (`fs_param_type fs_param_is_bool, fs_param_is_u32;`) count too
+// (typedefDeclaredNames).
 func declaredNames(src []byte) []string {
-	var out []string
+	out := append(typedefDeclaredNames(src), macroDeclaredNames(src)...)
 	lineStart := true
 	for i := 0; i < len(src); {
 		c := src[i]
@@ -318,6 +491,54 @@ func declaredNames(src []byte) []string {
 		}
 		if j < len(src) && src[j] == '(' && !keywords[string(src[start:i])] && followsType(src, start) {
 			out = append(out, string(src[start:i]))
+		}
+	}
+	return out
+}
+
+var (
+	blockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	lineComment  = regexp.MustCompile(`//[^\n]*`)
+	// funcTypedef is a typedef of a function type: `typedef int name(`, not
+	// `typedef int (*name)(`, which is a pointer.
+	funcTypedef = regexp.MustCompile(`\btypedef\s+[\w\s*]+?[\s*](\w+)\s*\(`)
+)
+
+// typedefDeclaredNames are the functions src declares through a typedef of a
+// function type it makes: `typedef int fs_param_type(...);` and then
+// `fs_param_type fs_param_is_bool, fs_param_is_u32;` declares two functions.
+func typedefDeclaredNames(src []byte) []string {
+	if !bytes.Contains(src, []byte("typedef")) {
+		return nil
+	}
+	text := lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil)
+	var out []string
+	for _, m := range funcTypedef.FindAllSubmatch(text, -1) {
+		decl := regexp.MustCompile(`(?m)(?:^|[;{}])\s*(?:extern\s+)?` + regexp.QuoteMeta(string(m[1])) + `\s+([\w\s,]+);`)
+		for _, d := range decl.FindAllSubmatch(text, -1) {
+			for _, name := range strings.Split(string(d[1]), ",") {
+				if name = strings.TrimSpace(name); name != "" && !strings.ContainsAny(name, " \t\n") && !keywords[name] {
+					out = append(out, name)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// macroDeclaration is a line that declares a function through a macro the
+// header's includer defines to make the declaration:
+// `MONO_API_FUNCTION(MonoObject*, mono_runtime_invoke, (MonoMethod *m, ...))`
+// under `#define MONO_API_FUNCTION(ret,name,args) MONO_API ret name args;`. The
+// name is the argument followed by a parenthesized parameter list.
+var macroDeclaration = regexp.MustCompile(`(?m)^[ \t]*[A-Z][A-Z0-9_]*[ \t]*\((?:[^(),;{}]*,)+[ \t]*([A-Za-z_]\w*)[ \t]*,[ \t]*\(`)
+
+// macroDeclaredNames are the functions src declares through macroDeclaration.
+func macroDeclaredNames(src []byte) []string {
+	var out []string
+	for _, m := range macroDeclaration.FindAllSubmatch(src, -1) {
+		if name := string(m[1]); !keywords[name] {
+			out = append(out, name)
 		}
 	}
 	return out
@@ -372,16 +593,27 @@ func (v *includeVisibility) certainOf(g int32) []int32 {
 	}
 	v.certain[g] = nil // a group reached again while it is computed adds nothing
 	var common []uint64
+	var commonDirs map[string]bool
 	for i, c := range v.groups[g] {
-		_, set := v.closure([]int32{c}, false)
+		dirs, set := v.closure([]int32{c}, false, "")
 		if i == 0 {
-			common = set
+			common, commonDirs = set, dirs
 			continue
 		}
 		for w := range common {
 			common[w] &= set[w]
 		}
+		for d := range commonDirs {
+			if !dirs[d] {
+				delete(commonDirs, d)
+			}
+		}
 	}
+	dirs := make([]string, 0, len(commonDirs))
+	for d := range commonDirs {
+		dirs = append(dirs, d)
+	}
+	v.certainDirs[g] = dirs
 	var out []int32
 	for w, word := range common {
 		for word != 0 {
@@ -394,10 +626,120 @@ func (v *includeVisibility) certainOf(g int32) []int32 {
 	return out
 }
 
+// dirsOf is the directories every candidate of group g reaches, computed with
+// certainOf.
+func (v *includeVisibility) dirsOf(g int32) []string {
+	v.certainOf(g)
+	return v.certainDirs[g]
+}
+
+// ownCandidate is the candidate of group g that lies in the tree a translation
+// unit in tu is built for, -1 when none does or the unit's includes disagree. A
+// file under arch/arm whose generic header includes <asm/spinlock.h> is built
+// for arm and reads arch/arm/include/asm/spinlock.h; so is a driver that
+// includes <asm/rsi.h>, which only arch/arm64 has. The tree is the most
+// directories, two at least, that tu or a header its files include directly
+// shares with one candidate alone.
+func (v *includeVisibility) ownCandidate(g int32, tu string) int32 {
+	if tu == "" {
+		return -1
+	}
+	found := int32(-1)
+	for _, dir := range v.unitDirs(tu) {
+		c := v.nearestCandidate(g, dir)
+		if c < 0 {
+			continue
+		}
+		if found >= 0 && found != c {
+			return -1
+		}
+		found = c
+	}
+	if found < 0 {
+		return v.namedCandidate(g, tu)
+	}
+	return found
+}
+
+// namedCandidate is the one candidate of group g whose directory has a component
+// that tu's path names and no other candidate's has: debug/ee/arm64's
+// "cgencpu.h" is vm/arm64's, of the copies under vm/amd64, vm/arm64 and the
+// rest. -1 when no candidate or several are named.
+func (v *includeVisibility) namedCandidate(g int32, tu string) int32 {
+	in := map[string]int{} // component -> how many candidates have it
+	for _, c := range v.groups[g] {
+		seen := map[string]bool{}
+		for _, part := range splitDir(factpath.Dir(v.paths[c])) {
+			if !seen[part] {
+				seen[part] = true
+				in[part]++
+			}
+		}
+	}
+	found := int32(-1)
+	for _, c := range v.groups[g] {
+		for _, part := range splitDir(factpath.Dir(v.paths[c])) {
+			if in[part] != 1 || !slices.Contains(splitDir(tu), part) {
+				continue
+			}
+			if found >= 0 && found != c {
+				return -1
+			}
+			found = c
+		}
+	}
+	return found
+}
+
+// unitDirs is tu and the directories of the files its files include directly.
+func (v *includeVisibility) unitDirs(tu string) []string {
+	if dirs, ok := v.units[tu]; ok {
+		return dirs
+	}
+	dirs := []string{tu}
+	for _, f := range v.files[tu] {
+		if int(f) >= len(v.edges) {
+			continue
+		}
+		for _, t := range v.edges[f] {
+			if d := factpath.Dir(v.paths[t]); !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	v.units[tu] = dirs
+	return dirs
+}
+
+// nearestCandidate is the one candidate of group g that shares the most
+// directories, two at least, with dir; -1 when none or several do.
+func (v *includeVisibility) nearestCandidate(g int32, dir string) int32 {
+	parts := splitDir(dir)
+	best, found, tied := 1, int32(-1), false
+	for _, c := range v.groups[g] {
+		cand := splitDir(factpath.Dir(v.paths[c]))
+		n := 0
+		for n < len(parts) && n < len(cand) && parts[n] == cand[n] {
+			n++
+		}
+		switch {
+		case n > best:
+			best, found, tied = n, c, false
+		case n == best && found >= 0:
+			tied = true
+		}
+	}
+	if tied {
+		return -1
+	}
+	return found
+}
+
 // closure is the set of directories of the files roots reach by including, and
 // the files themselves, over the placed includes and, with maybe, the unplaced
-// ones too.
-func (v *includeVisibility) closure(roots []int32, maybe bool) (map[string]bool, []uint64) {
+// ones too. tu is the directory of the roots, for the candidate of a configured
+// include its tree builds (ownCandidate).
+func (v *includeVisibility) closure(roots []int32, maybe bool, tu string) (map[string]bool, []uint64) {
 	set := make([]uint64, (len(v.paths)+63)/64)
 	has := func(id int32) bool { return set[id/64]&(1<<(uint(id)%64)) != 0 }
 	mark := func(id int32) { set[id/64] |= 1 << (uint(id) % 64) }
@@ -406,6 +748,7 @@ func (v *includeVisibility) closure(roots []int32, maybe bool) (map[string]bool,
 		mark(r)
 	}
 	reached := make([]uint64, len(set))
+	var groupDirs []string
 	visit := func(next int32) {
 		if has(next) {
 			return
@@ -432,13 +775,21 @@ func (v *includeVisibility) closure(roots []int32, maybe bool) (map[string]bool,
 		}
 		if int(cur) < len(v.unsure) {
 			for _, g := range v.unsure[cur] {
+				if own := v.ownCandidate(g, tu); own >= 0 {
+					visit(own)
+					continue
+				}
 				for _, next := range v.certainOf(g) {
 					visit(next)
 				}
+				groupDirs = append(groupDirs, v.dirsOf(g)...)
 			}
 		}
 	}
 	dirs := map[string]bool{}
+	for _, d := range groupDirs {
+		dirs[d] = true
+	}
 	for w, word := range reached {
 		for word != 0 {
 			b := bits.TrailingZeros64(word)

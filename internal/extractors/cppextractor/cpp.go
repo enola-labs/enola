@@ -208,7 +208,9 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	funcNames := make(map[string]bool)              // short names of all functions/methods
 	moduleRefs := make(map[string][]facts.Relation) // dir -> file-scope macro-call refs
 
+	declared := readDeclaredIncludes(repoPath, withTests(cppFiles, testFiles))
 	headerIndex := buildHeaderPathIndex(cppFiles)
+	headerIndex.declared = declared
 
 	// Pre-pass: build a project-wide #define table (parallel scan), so a file-scope
 	// macro invocation (CONFIGFS_ATTR, DEVICE_ATTR_RO, …) can be expanded using the
@@ -232,6 +234,9 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 		}
 	}
 	tests := newTestPass(ctx, repoPath, testFiles, hdrLang, cppFiles, perFileMacros)
+	if tests != nil {
+		tests.declared = declared
+	}
 
 	// extractFileAST is pure; parse in parallel. The type index below is then
 	// rebuilt by iterating the per-file results in file order, so it (and the order
@@ -355,6 +360,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// the repository has the same short name, bind it to that declaration. This
 	// recovers free functions declared through headers without guessing among
 	// overloads or common helper names.
+	headerIndex.learnEvidence(allFacts)
 	visibility := buildIncludeVisibility(allFacts, headerIndex, units.read)
 	allFacts, joined := joinSplitDeclarations(allFacts, prototyped, types, visibility, isMacro, nil)
 	visibility.declaredIn = joined.declaredIn
@@ -374,7 +380,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
-	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile)
+	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile, declared)
 	dropAlternativeMarks(allFacts)
 
 	return append(allFacts, testRefs...)
@@ -593,6 +599,7 @@ type callResolutionStats struct {
 }
 
 func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions functionNames, visibility *includeVisibility) callResolutionStats {
+	defer visibility.at("")
 	var stats callResolutionStats
 	known := make(map[string]bool)
 	callable := make(map[string]bool)
@@ -629,6 +636,7 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 		rels := allFacts[i].Relations
 		kept := rels[:0]
 		source := sourceDir(&allFacts[i])
+		visibility.at(allFacts[i].File)
 		for _, r := range rels {
 			if r.Kind == relLexicalFieldCall {
 				field, method, ok := strings.Cut(r.Target, ".")

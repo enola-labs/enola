@@ -616,6 +616,7 @@ func collectFileTypeNames(w *astWalker, nv sitter.Node) {
 // the calls (a factory is found through its call edge), and drops the rest along
 // with the factory props.
 func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *includeVisibility) {
+	defer visibility.at("")
 	kinds := map[string]string{}
 	aliases := newTypeIndex()
 	members := map[string]memberTypes{}
@@ -744,6 +745,7 @@ func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *in
 		var built []builtType
 		kept := rels[:0]
 		source := sourceDir(f)
+		visibility.at(f.File)
 		for _, r := range rels {
 			switch r.Kind {
 			case relConstructCandidate:
@@ -843,7 +845,10 @@ func resolveWrittenType(written, source string, types, aliases typeIndex, visibi
 		return ""
 	}
 	class := types.canonical(dir, lookup)
-	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir && (dir != source || visibility.reaches(source, alias) && !otherScope(aliases.canonical(alias, simple), class)) {
+	// An alias shadows a type its simple name found, not one a qualified name
+	// found (an alias `iterator` elsewhere is not
+	// Catch::clara::TextFlow::Column::iterator).
+	if alias := aliases.resolve(simple, source, visibility, nil); lookup == simple && alias != "" && alias != dir && (dir != source || visibility.reaches(source, alias) && !otherScope(aliases.canonical(alias, simple), class)) {
 		return ""
 	}
 	if !strings.Contains(written, "::") {

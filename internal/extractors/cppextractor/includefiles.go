@@ -11,8 +11,10 @@ import (
 // Keep the directory import used by architecture analysis and record the header it
 // lands on in PropImportFile, with a file_ref standing for that header. The including
 // file's file_ref relays the import to it for traversal and impact.
-func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string) []facts.Fact {
+func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string, declared declaredIncludes) []facts.Fact {
 	index := newPathIndex(files, nil)
+	index.declared = declared
+	index.learnEvidence(all)
 	needed := map[string]bool{}
 	relays := map[string]map[string]bool{} // including file -> header files it lands on
 	for i := range all {

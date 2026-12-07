@@ -4590,7 +4590,22 @@ import (
 // module graph; what every candidate of an include the build
 // configures (<asm/byteorder.h>) includes is in sight; a function defined in a
 // source file is in sight through a shared header that declares it.
-const cacheVersion = "v864"
+// v865: C/C++: an include is also found through the include directories the build
+// declares (CMake include_directories, then target_include_directories and the
+// INTERFACE/PUBLIC directories of a target it links, with set() directory
+// variables and a .cmake-configured one as one per configuration, directories
+// under if() as alternatives; Kbuild ccflags/subdir-ccflags/CFLAGS_<obj> -I, an
+// architecture's directory as one per architecture) and through the roots the
+// includer's other includes were found under; an included source file is
+// followed; a configured include's candidate is the one the translation unit's
+// directory or path names; what every candidate reaches counts by directory; a
+// header sees what all its includers reach and calls what they define; a
+// header's own directory's declarations, functions declared through a typedef
+// of a function type or a declaration macro, the one file a bare include
+// names, and the caller's own extern declaration put a definition in sight,
+// in namespace lookup too; an alias does not shadow a type a qualified name
+// found.
+const cacheVersion = "v865"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

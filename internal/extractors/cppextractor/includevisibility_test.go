@@ -1,6 +1,7 @@
 package cppextractor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -214,5 +215,232 @@ func TestQuotedBareIncludeNamesTheCopyUnderTheNearestRoot(t *testing.T) {
 	}
 	if hasRelation(r, facts.RelCalls, "bench.benchCapture@catch_hpp") {
 		t.Errorf("bench/catch.hpp is another tree's, got %+v", r.Relations)
+	}
+}
+
+// A function declared through a typedef of a function type is declared: a caller
+// that includes the header sees the definition in another directory.
+func TestFunctionDeclaredThroughFunctionTypedefIsInSight(t *testing.T) {
+	header := `typedef int fs_param_type(struct p_log *, int);
+fs_param_type fs_param_is_bool, fs_param_is_u32,
+	fs_param_is_enum;
+`
+	files := map[string]string{
+		"include/linux/fs_parser.h": header,
+		"fs/fs_parser.c": "#include <linux/fs_parser.h>\n" + `int fs_param_is_bool(struct p_log *log, int p) { return 0; }
+int fs_param_is_enum(struct p_log *log, int p) { return 0; }`,
+		"fs/ext4/super.c": "#include <linux/fs_parser.h>\n" + `void attach(int (*f)(struct p_log *, int)) {}
+void parse(void) { attach(fs_param_is_bool); attach(fs_param_is_enum); }`,
+	}
+	ff := extractProject(t, files)
+	p := mustFact(t, ff, "fs/ext4.parse")
+	for _, want := range []string{"fs.fs_param_is_bool", "fs.fs_param_is_enum"} {
+		if !hasRelation(p, facts.RelCalls, want) {
+			t.Errorf("parse should reference %s, got %+v", want, p.Relations)
+		}
+	}
+	if got := typedefDeclaredNames([]byte(header + "typedef int (*not_a_function)(int);\nnot_a_function ptr;\n")); !slices.Equal(got, []string{"fs_param_is_bool", "fs_param_is_u32", "fs_param_is_enum"}) {
+		t.Errorf("typedefDeclaredNames = %q", got)
+	}
+}
+
+// A source file another file includes is read with it: a boot wrapper that
+// includes the shared decompressor calls what it defines.
+func TestIncludedSourceFileIsInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"include/linux/decompress/inflate.h": `int gunzip(unsigned char *buf, long len);`,
+		"lib/decompress_inflate.c": "#include <linux/decompress/inflate.h>\n" +
+			`int __decompress(unsigned char *buf, long len) { return 0; }`,
+		"lib/decompress_unxz.c": `int __decompress(unsigned char *buf, long len) { return 1; }`,
+		"arch/x86/boot/compressed/misc.c": "#include \"../../../../lib/decompress_inflate.c\"\n" +
+			`void decompress_kernel(void) { __decompress(0, 0); }`,
+		"arch/x86/boot/compressed/other.c": `void elsewhere(void) { __decompress(0, 0); }`,
+	})
+	d := mustFact(t, ff, "arch/x86/boot/compressed.decompress_kernel")
+	found := false
+	for _, r := range d.Relations {
+		if r.Kind == facts.RelCalls && strings.HasPrefix(r.Target, "lib.__decompress") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("misc.c includes lib/decompress_inflate.c, got %+v", d.Relations)
+	}
+}
+
+// An include the build configures (<asm/byteorder.h>, one per architecture)
+// reaches what every candidate reaches, by directory too: little_endian.h and
+// big_endian.h are two files of one directory that define the same functions.
+func TestConfiguredIncludeReachesTheDirectoryEveryCandidateReaches(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"arch/x86/include/asm/byteorder.h":             "#include <linux/byteorder/little_endian.h>\n",
+		"arch/m68k/include/asm/byteorder.h":            "#include <linux/byteorder/big_endian.h>\n",
+		"include/linux/byteorder/little_endian.h":      "#include <uapi/linux/byteorder/little_endian.h>\n",
+		"include/linux/byteorder/big_endian.h":         "#include <uapi/linux/byteorder/big_endian.h>\n",
+		"include/uapi/linux/byteorder/little_endian.h": `static inline unsigned __le16_to_cpup(const unsigned short *p) { return *p; }`,
+		"include/uapi/linux/byteorder/big_endian.h":    `static inline unsigned __le16_to_cpup(const unsigned short *p) { return *p >> 8; }`,
+		"drivers/coda/coda.c": "#include <asm/byteorder.h>\n" +
+			`unsigned copy_firmware(unsigned short *p) { return __le16_to_cpup(p); }`,
+	})
+	c := mustFact(t, ff, "drivers/coda.copy_firmware")
+	found := false
+	for _, r := range c.Relations {
+		if r.Kind == facts.RelCalls && strings.HasPrefix(r.Target, "include/uapi/linux/byteorder.__le16_to_cpup") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("every <asm/byteorder.h> reaches include/uapi/linux/byteorder, got %+v", c.Relations)
+	}
+}
+
+// A header that is not self-contained sees what every file including it
+// reaches: a vendored header that uses the project's types, included only
+// after the project's headers.
+func TestHeaderSeesWhatEveryIncluderReaches(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"src/include/duckdb/common/types/vector.hpp": `class Vector { public: Vector(); };`,
+		"src/include/duckdb.hpp":                     "#include \"duckdb/common/types/vector.hpp\"\n",
+		"third_party/yyjson/include/yyjson_memory.hpp": `struct Holder { };
+inline void use_vector() { Vector v = Vector(); }`,
+		"third_party/lonely/lonely.hpp": `inline void lonely_vector() { Vector v = Vector(); }`,
+		"extension/json/json_a.cpp":     "#include \"../../src/include/duckdb.hpp\"\n#include \"yyjson_memory.hpp\"\n#include \"lonely.hpp\"\n",
+		"extension/json/json_b.cpp":     "#include \"../../src/include/duckdb.hpp\"\n#include \"yyjson_memory.hpp\"\n",
+		"extension/other/other.cpp":     "#include \"lonely.hpp\"\n",
+	})
+	if u := mustFact(t, ff, "third_party/yyjson/include.use_vector"); !hasRelation(u, facts.RelInstantiates, "src/include/duckdb/common/types.Vector") {
+		t.Errorf("every includer of yyjson_memory.hpp reaches vector.hpp, got %+v", u.Relations)
+	}
+	if l := mustFact(t, ff, "third_party/lonely.lonely_vector"); hasRelation(l, facts.RelInstantiates, "src/include/duckdb/common/types.Vector") {
+		t.Errorf("other.cpp includes lonely.hpp with no Vector in sight, got %+v", l.Relations)
+	}
+}
+
+// A header that declares a function another directory defines calls it: the
+// declaration is in the caller's own directory, which the definition's
+// directory includes.
+func TestHeaderCallsWhatItDeclaresAndAnotherDirectoryDefines(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"include/linux/srcu.h": `void __srcu_read_unlock(int idx) __releases_shared(ssp);
+static inline void srcu_read_unlock(int idx) { __srcu_read_unlock(idx); }`,
+		"kernel/rcu/srcutree.c": "#include <linux/srcu.h>\n" + `void __srcu_read_unlock(int idx) { }`,
+	})
+	if f := mustFact(t, ff, "include/linux.srcu_read_unlock@srcu_h"); !hasRelation(f, facts.RelCalls, "kernel/rcu.__srcu_read_unlock") {
+		t.Errorf("srcu.h declares __srcu_read_unlock and srcutree.c includes it, got %+v", f.Relations)
+	}
+}
+
+// A translation unit in an architecture's tree reads that architecture's copy of
+// a configured include a generic header makes; one outside every architecture
+// reads none of them.
+func TestConfiguredIncludeFollowsTheTranslationUnitsArchitecture(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"include/linux/smp.h":             `#include <asm/spinlock.h>`,
+		"arch/arm/include/asm/spinlock.h": `static inline void dsb_sev(void) { }`,
+		"arch/x86/include/asm/spinlock.h": `static inline void x86_pause(void) { }`,
+		"arch/arm/mach-aspeed/platsmp.c":  "#include <linux/smp.h>\n" + `void boot_secondary(void) { dsb_sev(); }`,
+		"drivers/misc/generic.c":          "#include <linux/smp.h>\n" + `void kick(void) { dsb_sev(); }`,
+	})
+	if f := mustFact(t, ff, "arch/arm/mach-aspeed.boot_secondary"); !hasRelation(f, facts.RelCalls, "arch/arm/include/asm.dsb_sev@spinlock_h") {
+		t.Errorf("an arm file reads arm's <asm/spinlock.h>, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "drivers/misc.kick"); hasRelation(f, facts.RelCalls, "arch/arm/include/asm.dsb_sev@spinlock_h") {
+		t.Errorf("a generic driver is built for any architecture, got %+v", f.Relations)
+	}
+}
+
+// A header naming a function the file including it defines calls it, even when
+// no header declares it under its own name.
+func TestHeaderCallsWhatItsIncluderDefines(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"include/linux/btree.h":      "#define VISITOR_FN visitorl\n#include <linux/btree-type.h>\n",
+		"include/linux/btree-type.h": "void VISITOR_FN(void *elem);\n" + `static inline void btree_visit(void *e) { run(visitorl, e); }`,
+		"lib/btree.c":                "#include <linux/btree.h>\n" + `void visitorl(void *elem) { }`,
+		"drivers/other/visit.c":      `void walk(void *e) { visitorl(e); }`,
+	})
+	if f := mustFact(t, ff, "include/linux.btree_visit@btree-type_h"); !hasRelation(f, facts.RelCalls, "lib.visitorl") {
+		t.Errorf("lib/btree.c includes btree-type.h and defines visitorl, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "drivers/other.walk"); hasRelation(f, facts.RelCalls, "lib.visitorl") {
+		t.Errorf("visit.c includes nothing that declares visitorl, got %+v", f.Relations)
+	}
+}
+
+func TestNamespacedCallSeesTheDefinitionItsHeaderDeclares(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"runtime/include/api.h":   "bool Dart_IsError(int h);\n",
+		"runtime/vm/api_impl.cc":  "#include \"include/api.h\"\nnamespace dart {\nbool Dart_IsError(int h) { return h; }\n}\n",
+		"runtime/bin/ffi_test.cc": "#include \"include/api.h\"\nnamespace dart {\nvoid check(int h) { Dart_IsError(h); }\n}\n",
+		"other/vm/api_impl.cc":    "namespace dart {\nbool Dart_IsError(int h) { return !h; }\n}\n",
+	})
+	f := mustFact(t, ff, "runtime/bin.dart::check")
+	if !hasRelation(f, facts.RelCalls, "runtime/vm.dart::Dart_IsError") {
+		t.Errorf("ffi_test.cc includes the header that declares Dart_IsError, which runtime/vm defines in namespace dart, got %+v", f.Relations)
+	}
+	if hasRelation(f, facts.RelCalls, "other/vm.dart::Dart_IsError") {
+		t.Errorf("nothing ffi_test.cc includes reaches other/vm, got %+v", f.Relations)
+	}
+}
+
+// A header that declares its functions through a macro its includer defines
+// (`MONO_API_FUNCTION(MonoObject*, mono_runtime_invoke, (...))`) declares them.
+func TestFunctionDeclaredThroughDeclarationMacroIsInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"native/public/mono/object.h": "#define MONO_API_FUNCTION(ret,name,args) ret name args;\n" +
+			"#include <mono/details/object-functions.h>\n",
+		"native/public/mono/details/object-functions.h": "MONO_API_FUNCTION(MonoObject*, mono_runtime_invoke, (MonoMethod *m, void *obj))\n",
+		"mono/metadata/object.c":                        "#include <mono/object.h>\n" + `MonoObject *mono_runtime_invoke(MonoMethod *m, void *obj) { return 0; }`,
+		"tasks/android/monodroid.c":                     "#include <mono/object.h>\n" + `void run(MonoMethod *m) { mono_runtime_invoke(m, 0); }`,
+		"tasks/other/plain.c":                           `void run2(MonoMethod *m) { mono_runtime_invoke(m, 0); }`,
+	})
+	if f := mustFact(t, ff, "tasks/android.run"); !hasRelation(f, facts.RelCalls, "mono/metadata.mono_runtime_invoke") {
+		t.Errorf("monodroid.c includes the header that declares mono_runtime_invoke, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "tasks/other.run2"); hasRelation(f, facts.RelCalls, "mono/metadata.mono_runtime_invoke") {
+		t.Errorf("plain.c includes nothing, got %+v", f.Relations)
+	}
+}
+
+// Of a configured include's per-architecture candidates, the translation unit's
+// own path names the architecture it is built for.
+func TestConfiguredIncludeFollowsTheArchitectureTheUnitPathNames(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"CMakeLists.txt":     "set(VM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vm)\nadd_subdirectory(debug/ee)\n",
+		"vm/arm64/cgencpu.h": `inline void SetLR(int *c, int v) { *c = v; }`,
+		"vm/amd64/cgencpu.h": `inline void SetIP(int *c, int v) { *c = v; }`,
+		"vm/common.h":        "#include <cgencpu.h>\n",
+		"vm/CMakeLists.txt":  "include_directories(${ARCH_SOURCES_DIR})\n",
+		"eng/native/configurecompiler.cmake": "if(CLR_CMAKE_TARGET_ARCH_AMD64)\n  set(ARCH_SOURCES_DIR amd64)\n" +
+			"elseif(CLR_CMAKE_TARGET_ARCH_ARM64)\n  set(ARCH_SOURCES_DIR arm64)\nendif()\n",
+		"gc/env/common.h": `int gc_only;`,
+		"debug/ee/CMakeLists.txt": "include_directories(BEFORE ${VM_DIR})\n" +
+			"include_directories(BEFORE ${VM_DIR}/${ARCH_SOURCES_DIR})\n",
+		"debug/ee/stdafx.h":         "#include <common.h>\n",
+		"debug/ee/arm64/walker.cpp": "#include \"stdafx.h\"\n" + `void Skip(int *c) { SetLR(c, 4); }`,
+		"debug/ee/amd64/walker.cpp": "#include \"stdafx.h\"\n" + `void Step(int *c) { SetLR(c, 4); }`,
+	})
+	if f := mustFact(t, ff, "debug/ee/arm64.Skip"); !hasRelation(f, facts.RelCalls, "vm/arm64.SetLR") {
+		t.Errorf("the arm64 walker is built with vm/arm64's cgencpu.h, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "debug/ee/amd64.Step"); hasRelation(f, facts.RelCalls, "vm/arm64.SetLR") {
+		t.Errorf("the amd64 walker is built with vm/amd64's cgencpu.h, got %+v", f.Relations)
+	}
+}
+
+// A file that declares a function extern itself calls the definition another
+// file has, though it includes nothing that declares it.
+func TestOwnExternDeclarationPutsTheDefinitionInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"Runtime/unix/PalCreateDump.cpp": `bool PalGenerateCoreDump(const char *name) { return name != 0; }`,
+		"Runtime/eventpipe/ds-rt-aot.h": "static inline bool ds_rt_generate_core_dump(const char *n) {\n" +
+			"    extern bool PalGenerateCoreDump(const char* dumpName);\n    return PalGenerateCoreDump(n);\n}\n",
+		"Runtime/eventpipe/ds.cpp": "#include \"ds-rt-aot.h\"\n",
+		"tools/other.cpp":          `bool Run(const char *n) { return PalGenerateCoreDump(n); }`,
+	})
+	if f := mustFact(t, ff, "Runtime/eventpipe.ds_rt_generate_core_dump@ds-rt-aot_h"); !hasRelation(f, facts.RelCalls, "Runtime/unix.PalGenerateCoreDump") {
+		t.Errorf("ds-rt-aot.h declares PalGenerateCoreDump extern, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "tools.Run"); hasRelation(f, facts.RelCalls, "Runtime/unix.PalGenerateCoreDump") {
+		t.Errorf("other.cpp declares nothing, got %+v", f.Relations)
 	}
 }

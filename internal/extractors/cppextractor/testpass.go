@@ -42,6 +42,8 @@ type testPass struct {
 	byContent map[string]bool
 	macros    macroTable // every file's #defines merged in path order, tests included
 	joint     []string   // production and test C/C++ files, sorted
+	// declared holds the include directories the build declares.
+	declared declaredIncludes
 }
 
 func newTestPass(ctx context.Context, repoPath string, testFiles []string, hdrLang map[string]string, prodFiles []string, prodMacros []macroTable) *testPass {
@@ -173,7 +175,10 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	}
 	prototyped := bodilessCallables(joint)
 	joint = dedupeSymbols(joint, isMacro)
-	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), func(relFile string) ([]byte, error) {
+	index := buildHeaderPathIndex(tp.joint)
+	index.declared = tp.declared
+	index.learnEvidence(joint)
+	visibility := buildIncludeVisibility(joint, index, func(relFile string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(repoPath, relFile))
 	})
 	joint, joined := joinSplitDeclarations(joint, prototyped, types, visibility, isMacro, func(file string) bool { return !tp.isTest[factpath.Slash(file)] })
