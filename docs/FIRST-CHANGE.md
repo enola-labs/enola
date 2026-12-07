@@ -39,8 +39,8 @@ Outermost first. Each layer may depend on the ones below it and on its own peers
 depending upwards is the violation.
 
 Declaring the order turns an inferred pattern into a rule enola can enforce at the
-default confidence floor. An inferred order is reported at no more than `0.80`; a
-declared one is reported at `1.00`, the default floor for `enola check`.
+default confidence floor. A violation of an inferred order is reported at `0.80`; a
+violation of a declared one at `1.00`, the default floor for `enola check`.
 
 ---
 

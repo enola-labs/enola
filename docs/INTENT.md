@@ -96,11 +96,12 @@ reported, never gating, because the run that first declares an order is
 exactly when a mistyped path shows up.
 
 Declaring a layer order buys more than documentation. The `layers`
-explainer reports a declared order at confidence `1.00` — declared,
-not recognised — where a pattern it inferred for itself caps at
-`0.80`. Since `enola check` gates at a `1.00` floor, only a declared
-order is enforceable with `--fail-on=layers` alone; an inferred one
-also needs `--min-confidence=0.8`.
+explainer grades a violation of a declared order at confidence `1.00`,
+and a violation of a pattern it inferred for itself at `0.80`. The
+finding that names the pattern is informational and never gates.
+Since `enola check` gates at a `1.00` floor, only a declared order is
+enforceable with `--fail-on=layers` alone; an inferred one also needs
+`--min-confidence=0.8`.
 
 `--fail-on` is the whole opt-in: enola fails nothing until it is
 passed, so a declared layer order is a rule you wrote down and then

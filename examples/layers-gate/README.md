@@ -27,9 +27,9 @@ layers:
   - {name: storage,  paths: ["storage/**"]}
 ```
 
-**Stating it is what makes the verdict exact.** A layer order enola recognises for
-itself caps at confidence `0.80`, because a recognised pattern is a guess about your
-intent. A declared one is verdicted at `1.00` — and `1.00` is the floor `enola check`
+**Stating it is what makes the verdict exact.** A violation of a layer order enola
+recognises for itself is graded at confidence `0.80`, because a recognised pattern is a
+guess about your intent. A violation of a declared one is verdicted at `1.00` — and `1.00` is the floor `enola check`
 gates at, so only a declared order is one you can put in front of a build.
 
 ## The change

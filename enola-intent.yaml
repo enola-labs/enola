@@ -7,8 +7,9 @@
 #
 # The order is OUTERMOST FIRST. Each layer may depend on the ones below it and on its
 # own peers; depending upwards is the violation. Declaring it is also what makes the
-# verdict exact — a layer order enola recognises for itself caps at confidence 0.80,
-# while a declared one is verdicted at 1.00, which is the floor `enola check` gates at.
+# verdict exact — a violation of a layer order enola recognises for itself is graded
+# at confidence 0.80, a violation of a declared one at 1.00, the floor `enola check`
+# gates at.
 #
 # Why the split is where it is:
 #
