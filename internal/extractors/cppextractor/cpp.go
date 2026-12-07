@@ -637,7 +637,13 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 					}
 				}
 				if typ, rest, ok := strings.Cut(r.Target, "::"); ok {
-					r.Target = scopedTypeName(&allFacts[i], typ, types) + "::" + rest
+					// A pointer receiver is marked `T->`: scope T, and keep the mark.
+					base, arrow := strings.CutSuffix(typ, "->")
+					typ = scopedTypeName(&allFacts[i], base, types)
+					if arrow {
+						typ += "->"
+					}
+					r.Target = typ + "::" + rest
 				}
 			}
 			// A capitalized callee is a type when the caller can see one by that

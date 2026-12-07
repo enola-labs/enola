@@ -643,6 +643,7 @@ func TestCppAmbiguousShortNameBindsToTheOneInSight(t *testing.T) {
 		}
 	}
 }
+
 // A header's static is declared only in the files that include that header: a
 // file whose directory reaches the header's directory, but not that header, calls
 // another function of the name (a system header's), so the call stays open.
@@ -661,5 +662,20 @@ func TestCppAmbiguousShortNameDoesNotBindAHeaderStaticOfADirectoryInSight(t *tes
 		if r.Kind == facts.RelCalls && strings.Contains(r.Target, "thread_num") && r.Target != "app.thread_num" {
 			t.Errorf("current never includes hx_omp.h: no binding, got %+v", r)
 		}
+	}
+}
+
+// A pointer receiver of a class's nested type, written by its simple name in a
+// member, is that nested type, not a namesake elsewhere that has the member.
+func TestCppPointerReceiverOfANestedTypeIsTheNestedType(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"jit/ren.h":                 "#include <stack.h>\nclass Ren {\n  struct Node;\n  class Stack {\n   public:\n    Node* Top() { return 0; }\n  };\n  void Dump(Stack* stack);\n};\n",
+		"jit/ren.cpp":               "#include \"ren.h\"\nvoid Ren::Dump(Stack* stack) { stack->Top(); }\n",
+		"inc/stack.h":               "class Stack { public: void Push(int); };\n",
+		"ext/json/internal/stack.h": "namespace internal {\nclass Stack { public: int* Top() { return 0; } };\n}\n",
+		"ext/json/a.cpp":            "int a() { return 0; }\n",
+	})
+	if dump := mustFact(t, ff, "jit.Ren::Dump"); !hasRelation(dump, facts.RelCalls, "jit.Ren::Stack::Top") {
+		t.Errorf("Dump calls its own nested Stack's Top, got %+v", dump.Relations)
 	}
 }
