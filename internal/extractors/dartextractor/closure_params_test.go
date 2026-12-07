@@ -133,8 +133,8 @@ void caller() { register((s) => s.go()); }
 }
 
 // A closure parameter nothing types reads as an untyped parameter always did: a
-// provider read chained on it inline is typed by the provider, as before, but a
-// local bound from that read stays unknown.
+// provider read chained on it, or on a local bound from it, is typed by the
+// provider, as before, but a local bound from that read stays unknown.
 func TestDartUntypedClosureParameterWithoutCalleeStaysUnknown(t *testing.T) {
 	all := dartReviewFacts(t, map[string]string{
 		"lib/state.dart": `class Manager { void sync() {} }
@@ -143,7 +143,11 @@ func TestDartUntypedClosureParameterWithoutCalleeStaysUnknown(t *testing.T) {
 		"lib/use.dart": `import 'state.dart';
  Widget direct() => Consumer(builder: (context, ref, child) { ref.watch(managerProvider).sync(); });
  Widget viaLocal() => Consumer(builder: (context, ref, child) { final m = ref.watch(managerProvider); m.sync(); });
+ Widget localRef() => Consumer(builder: (context, ref, child) { final r = context.ref; r.watch(managerProvider).sync(); });
  `})
+	if f := findFact(all, facts.KindSymbol, "lib.localRef"); !hasReviewCall(f, "lib.Manager.sync") {
+		t.Errorf("lib.localRef lost the provider read on a local: %+v", f.Relations)
+	}
 	if f := findFact(all, facts.KindSymbol, "lib.direct"); !hasReviewCall(f, "lib.Manager.sync") {
 		t.Errorf("lib.direct lost the inline provider read: %+v", f.Relations)
 	}

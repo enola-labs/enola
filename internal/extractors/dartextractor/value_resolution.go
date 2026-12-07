@@ -299,10 +299,11 @@ func (r *dartMemberResolver) expressionType(expr string, from *facts.Fact, local
 		if !ok {
 			return typ
 		}
-		if r.untypedClosureRoot(binding.Expression, from, locals) {
-			return typ
+		// Unknown, as the local's own value; a provider read chained on the
+		// local still goes through, as it did on any unknown local.
+		if !r.untypedClosureRoot(binding.Expression, from, locals) {
+			typ = r.expressionType(binding.Expression, from, locals, seen)
 		}
-		typ = r.expressionType(binding.Expression, from, locals, seen)
 	} else if strings.HasPrefix(root, "@type{") && strings.HasSuffix(root, "}") {
 		written := root[6 : len(root)-1]
 		if r.typeHasParameter(written, from) {
