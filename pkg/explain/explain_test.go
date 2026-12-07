@@ -426,6 +426,12 @@ func TestHelpers(t *testing.T) {
 	if firstParenInt("no parens here") != 0 {
 		t.Error("firstParenInt should be 0 with no parens")
 	}
+	if got := firstParenInt("Deep dependency chain: src/app/(group)/step2 (depth 8)"); got != 8 {
+		t.Errorf("firstParenInt read a route group's digits: got %d, want 8", got)
+	}
+	if got := firstParenInt("High cyclomatic complexity: app/(v2)/page.render (81)"); got != 81 {
+		t.Errorf("firstParenInt read a route group's digits: got %d, want 81", got)
+	}
 	if firstParenInt("Cyclic dependency detected (12 modules)") != 12 {
 		t.Error("firstParenInt failed for 12")
 	}
@@ -459,6 +465,9 @@ func TestCodeHealthHelpers(t *testing.T) {
 	// metricInts must ignore digits that appear before the marker (i.e. in the name).
 	if got := metricInts("Call-graph hotspot: pkg/x.Sha256Hash (fan-in 30, fan-out 12)", "("); len(got) != 2 || got[0] != 30 || got[1] != 12 {
 		t.Errorf("metricInts (hotspot, digit name): got %v, want [30 12]", got)
+	}
+	if got := metricInts("Call-graph hotspot: app/(group)/step2.run (fan-in 30, fan-out 12)", "("); len(got) != 2 || got[0] != 30 || got[1] != 12 {
+		t.Errorf("metricInts (hotspot, route group): got %v, want [30 12]", got)
 	}
 	if got := metricInts("Large public surface: pkg/oauth2 exports 40 of 44 symbols (91%)", " exports"); len(got) != 3 || got[0] != 40 || got[1] != 44 || got[2] != 91 {
 		t.Errorf("metricInts (surface, digit name): got %v, want [40 44 91]", got)
@@ -523,6 +532,61 @@ func TestCompute_CodeHealth_DigitsInNames(t *testing.T) {
 	}
 	if d := byLabel["complexity outliers"].Top[0]; d.Name != "pkg/x.ParseX509" || d.Detail != "complexity 108" {
 		t.Errorf("complexity with digit name: got name=%q detail=%q", d.Name, d.Detail)
+	}
+}
+
+// A route group puts a "(" inside a name, before the metric, and digits can
+// follow it ("app/(group)/step2", "(v2)"). The metric is the title's last
+// parenthetical; reading the first one took the name's digits instead.
+func TestCompute_CodeHealth_RouteGroupsInNames(t *testing.T) {
+	eng := newTestEngine(t)
+	eng.Store().Add(fixtureFacts()...)
+	eng.Store().BuildGraph()
+	eng.SetSnapshot(&facts.Snapshot{
+		Meta: facts.SnapshotMeta{RepoPath: "/repo/groups"},
+		Insights: []facts.Insight{
+			{Source: "hotspots", Title: "Call-graph hotspot: src/app/(group)/step2.run (fan-in 30, fan-out 12)", Confidence: 0.9},
+			{Source: "exported-surface", Title: "Large public surface: src/app/(v2)/step3 exports 40 of 44 symbols (91%)", Confidence: 0.9},
+			{Source: "god-class", Title: "High fan-in symbol: src/app/(group)/step2.load (18 dependents)", Confidence: 0.9},
+			{Source: "dependency-depth", Title: "Deep dependency chain: app/(use-page-wrapper)/apps/(homepage)/step2 (depth 15)", Confidence: 0.9},
+			{Source: "complexity-outliers", Title: "High cyclomatic complexity: src/app/(group)/step2.wizard (83)", Confidence: 0.9},
+		},
+	})
+	r := Compute(eng)
+
+	byLabel := map[string]FindingGroup{}
+	for _, g := range r.CodeHealth {
+		byLabel[g.Label] = g
+	}
+	for label, want := range map[string][2]string{
+		"call-graph hotspots":       {"src/app/(group)/step2.run", "fan-in 30 / out 12"},
+		"large public surfaces":     {"src/app/(v2)/step3", "40/44 (91%)"},
+		"god classes (high fan-in)": {"src/app/(group)/step2.load", "18 dependents"},
+		"deep dependency chains":    {"app/(use-page-wrapper)/apps/(homepage)/step2", "depth 15"},
+		"complexity outliers":       {"src/app/(group)/step2.wizard", "complexity 83"},
+	} {
+		g := byLabel[label]
+		if len(g.Top) == 0 {
+			t.Errorf("%s: no finding", label)
+			continue
+		}
+		if d := g.Top[0]; d.Name != want[0] || d.Detail != want[1] {
+			t.Errorf("%s: got name=%q detail=%q, want %q / %q", label, d.Name, d.Detail, want[0], want[1])
+		}
+	}
+
+	var said []string
+	for _, it := range summarize(r, nil).WorthALook {
+		said = append(said, it.Text)
+	}
+	for _, want := range []string{"Used from 18 places.", "Has 83 separate paths"} {
+		found := false
+		for _, text := range said {
+			found = found || strings.Contains(text, want)
+		}
+		if !found {
+			t.Errorf("worth a look should say %q, got %q", want, said)
+		}
 	}
 }
 

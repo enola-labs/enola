@@ -722,32 +722,28 @@ func sortedCounts(m map[string]int) []LabelCount {
 	return out
 }
 
-// firstParenInt extracts the first integer appearing inside parentheses, e.g.
-// "Cross-repo dependencies (7 edges)" -> 7. Returns 0 if none is found.
+// firstParenInt extracts the first integer inside a title's last parentheses,
+// e.g. "Cross-repo dependencies (7 edges)" -> 7. Returns 0 if none is found.
+// Explainers put the metric last; a name before it can hold a parenthesis of its
+// own (a route group such as "app/(group)/step2") with digits after it.
 func firstParenInt(s string) int {
-	open := strings.IndexByte(s, '(')
+	open := strings.LastIndexByte(s, '(')
 	if open < 0 {
 		return 0
 	}
 	rest := s[open+1:]
-	digits := strings.Builder{}
-	for _, ch := range rest {
-		if ch >= '0' && ch <= '9' {
-			digits.WriteRune(ch)
-		} else if digits.Len() > 0 {
-			break
-		}
+	if end := strings.IndexByte(rest, ')'); end >= 0 {
+		rest = rest[:end]
 	}
-	if digits.Len() == 0 {
-		return 0
+	if ints := allInts(rest); len(ints) > 0 {
+		return ints[0]
 	}
-	n, _ := strconv.Atoi(digits.String())
-	return n
+	return 0
 }
 
 // nameBetween returns the symbol/module name in an insight title: the text after
 // prefix up to the first occurrence of stop (e.g. " (" or " exports"), trimmed.
-// Symbol and module names contain no "(", so the cut is unambiguous.
+// A name can contain "(" (a route group, "app/(group)/page") but not " (".
 func nameBetween(title, prefix, stop string) string {
 	s := strings.TrimPrefix(title, prefix)
 	if i := strings.Index(s, stop); i >= 0 {
@@ -757,13 +753,12 @@ func nameBetween(title, prefix, stop string) string {
 }
 
 // metricInts parses the integer metrics out of an insight title, starting the
-// scan at the first occurrence of marker. Names precede the metric section (a
-// symbol/module name has no "(" and appears before " exports"), so cutting at
-// the marker keeps digits inside a name — "Sha256Hash", "oauth2", "utf8" — from
-// being misread as metrics. Falls back to scanning the whole title if the marker
-// is absent.
+// scan at the last occurrence of marker. Names precede the metric section, so
+// cutting at the marker keeps digits inside a name — "Sha256Hash", "oauth2",
+// "utf8", or a route group "app/(group)/step2" — from being misread as metrics.
+// Falls back to scanning the whole title if the marker is absent.
 func metricInts(title, marker string) []int {
-	if i := strings.Index(title, marker); i >= 0 {
+	if i := strings.LastIndex(title, marker); i >= 0 {
 		return allInts(title[i:])
 	}
 	return allInts(title)
