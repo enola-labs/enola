@@ -44,12 +44,31 @@ func TestModuleGraphPageExplainsScopeAndProvidesModuleTable(t *testing.T) {
 		"Showing 2 of 2 connected modules", "1 visible module dependencies",
 		"Most-connected modules in this view", "Consumer modules", "Dependency modules",
 		`onclick="focusModule('`, "Search every module", "Layered by dependency direction",
-		"selectDependency(this)", "module-level evidence", "window.location.assign('/?module='",
+		"selectDependency(this)",
 		"Architecture inspector", "Nothing selected", "Fit view", "toggleGraphFit(this)",
-		"Map shows module imports", "symbol-level finding", "enola-selected-finding",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("module graph page missing %q", want)
+		}
+	}
+	for _, query := range []string{"", "core", "unknown-module"} {
+		rec := httptest.NewRecorder()
+		s.handleIndex(rec, httptest.NewRequest(http.MethodGet, "/?module="+query, nil))
+		showsMiss := strings.Contains(rec.Body.String(), "No connected module matches")
+		if showsMiss != (query == "unknown-module") {
+			t.Errorf("query %q: shows no-match message = %v", query, showsMiss)
+		}
+	}
+	js, err := dashboardAssets.ReadFile("assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"module-level evidence", "window.location.assign('/?module='",
+		"Map shows module imports", "symbol-level finding", "enola-selected-finding",
+	} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("dashboard.js missing %q", want)
 		}
 	}
 }

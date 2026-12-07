@@ -4,253 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} — dashboard</title>
-  <style>
-    :root {
-      --bg: #041031; --fg: #f5f3fb; --muted: #a9b1ce;
-      --border: rgba(139, 165, 255, .16); --card: #0b1432;
-      --accent: #6f8fff; --violet: #8b4fe0; --lilac: #b87bea;
-      --ok: #68c49a; --off: #e27a63; --warn: #e4b968; --th: #111b3b;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; padding: 1.5rem 1.25rem 3rem; background: var(--bg); color: var(--fg);
-      font: 14px/1.55 "Instrument Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-    .wrap { max-width: 1180px; margin: 0 auto; }
-    header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .75rem; margin-bottom: .25rem; }
-    h1, h2, h3 { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    h1 { font-size: 1.4rem; margin: 0; }
-    h2 { font-size: 1.05rem; letter-spacing: -.015em; margin: 1.75rem 0 .65rem; }
-    .refresh { color: var(--muted); font-size: .85rem; margin-bottom: 1.25rem; }
-    .badge { font-size: .8rem; font-weight: 600; padding: .1rem .5rem; border-radius: 999px; }
-    .badge.on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-    .badge.off { background: color-mix(in srgb, var(--off) 18%, transparent); color: var(--off); }
-    .badge.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
-    .card { background: linear-gradient(180deg, #0b1432, #08112b); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; }
-    .card .k { color: #8fa0c5; font: 500 .64rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .08em; }
-    .card .v { font-size: 1.25rem; font-weight: 650; margin-top: .25rem; word-break: break-word; }
-    .table-scroll { overflow-x: auto; }
-    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-    th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    th { background: var(--th); font: 500 .68rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .06em; color: #8fa0c5; }
-    td.num, th.num { text-align: right; }
-    tr.total td { font-weight: 700; border-top: 2px solid var(--border); }
-    tr.self-row td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-    a { color: var(--accent); }
-    .secondary-action { border: 1px solid var(--border); border-radius: 7px; padding: .4rem .65rem; background: var(--card); color: var(--fg); font-weight: 600; }
-    .note { color: var(--muted); font-style: italic; }
-    .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .2rem; }
-    .chip { background: var(--th); border: 1px solid var(--border); border-radius: 6px; padding: .05rem .45rem; font-size: .8rem; }
-    footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); color: #7784a4; font-size: .72rem; }
-    .project-link { display: inline-flex; align-items: center; gap: .35rem; color: #8996b8; text-decoration: none; }
-    .project-link:hover { color: var(--fg); }
-    .project-link svg { width: 13px; height: 13px; fill: currentColor; }
-    code { background: var(--th); padding: .05rem .3rem; border-radius: 4px; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
-    .top-actions { display: flex; align-items: center; gap: .55rem; }
-    .brand { display: flex; align-items: center; font-size: 1.15rem; font-weight: 750; letter-spacing: -.04em; }
-    .brand h1 { font: inherit; margin: 0; }
-    .brand-dot { color: var(--violet); }
-    .tabs { display: flex; gap: .25rem; overflow-x: auto; padding: .25rem; margin-bottom: 1.25rem; border: 1px solid var(--border); border-radius: 10px; background: #07112d; scrollbar-width: thin; }
-    .tab { flex: 0 0 auto; border: 0; border-radius: 7px; padding: .5rem .8rem; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: .8rem; font-weight: 600; }
-    .tab:hover { color: var(--fg); background: var(--card); }
-    .tab.active { color: #fff; background: linear-gradient(135deg, rgba(62,111,224,.55), rgba(139,79,224,.55)); box-shadow: inset 0 0 0 1px rgba(139,165,255,.18); }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; }
-    .panel-intro { margin-bottom: 1rem; }
-    .panel-intro h2 { margin: 0 0 .25rem; font-size: 1.25rem; }
-    .panel-intro p { margin: 0; color: var(--muted); }
-    .data-section { margin-top: 1.75rem; }
-    .data-section:first-child { margin-top: 0; }
-    .data-section h2 { margin-bottom: .7rem; }
-    .path-card .v { font-size: .9rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .snapshot-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-    .snapshot-head h2 { margin: 0 0 .2rem; font-size: 1.35rem; }
-    .snapshot-head p { margin: 0; color: var(--muted); }
-    .snapshot-alert { margin: .8rem 0 0; padding: .7rem .85rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--warn) 8%, transparent); color: #e5c98e; font-size: .8rem; }
-    .technical-receipt { margin-top: 1.8rem; border-top: 1px solid var(--border); }
-    .technical-receipt > summary { cursor: pointer; padding: 1rem 0; color: var(--muted); font-weight: 600; }
-    .technical-receipt[open] > summary { color: var(--fg); }
-    .technical-grid { display: grid; grid-template-columns: minmax(150px, .35fr) minmax(0, 1fr); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-    .technical-grid dt, .technical-grid dd { margin: 0; padding: .55rem .7rem; border-bottom: 1px solid var(--border); }
-    .technical-grid dt { color: #8fa0c5; background: var(--th); font: 500 .66rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .05em; }
-    .technical-grid dd { min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; }
-    .hero { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; padding: 1.35rem 1.5rem; background: radial-gradient(circle at 88% 8%, rgba(139,79,224,.13), transparent 32%), linear-gradient(135deg, #0b173b, #08112b); margin-bottom: 1.25rem; }
-    .hero h1 { font-size: clamp(1.55rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -.035em; margin-bottom: .4rem; }
-    .hero p { color: var(--muted); max-width: 650px; margin: 0; font-size: .9rem; }
-    .hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: 1rem; }
-    .primary-action { display: inline-flex; align-items: center; border: 0; border-radius: 8px; padding: .55rem .85rem; background: linear-gradient(135deg, #3e6fe0, var(--violet)); color: #fff; cursor: pointer; font: inherit; font-weight: 650; box-shadow: 0 12px 35px rgba(119,75,211,.25); }
-    .section-kicker { color: #9bb4f5; font: 500 .64rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .11em; margin-bottom: .45rem; }
-    .quality-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #08112b; }
-    .quality-item { min-width: 0; padding: .9rem 1rem; border-right: 1px solid var(--border); }
-    .quality-item:last-child { border-right: 0; }
-    .quality-item .k { display: block; color: #8fa0c5; font: 500 .62rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .07em; }
-    .quality-item .v { display: block; margin-top: .25rem; font-size: 1rem; font-weight: 650; }
-    .quality-item .why { display: block; margin-top: .3rem; color: #7f8bac; font-size: .68rem; line-height: 1.35; }
-    .accounting-note { margin: .75rem 0 0; color: var(--muted); font-size: .78rem; }
-    .accounting-note.ok::before { content: "✓"; margin-right: .4rem; color: var(--ok); }
-    .explorer-head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin: 1.8rem 0 .7rem; }
-    .explorer-head h2 { margin: 0; }
-    .graph-search { width: min(260px, 45vw); border: 1px solid var(--border); border-radius: 8px; background: #08112b; color: var(--fg); padding: .5rem .65rem; font: inherit; outline: none; }
-    .graph-search:focus { border-color: #6f8fff; box-shadow: 0 0 0 2px rgba(111,143,255,.14); }
-    .graph-search-form { display: flex; gap: .4rem; }
-    .secondary-action { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .7rem; background: var(--card); color: var(--fg); cursor: pointer; font: inherit; font-weight: 600; }
-    .explorer { display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 500px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: #07112d; }
-    .inspector-pane { min-width: 0; border-left: 1px solid var(--border); background: #08112b; }
-    .inspector-head { padding: .85rem 1rem; border-bottom: 1px solid var(--border); }
-    .inspector-head-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-    .inspector-head h3 { margin: 0; font-size: .88rem; }
-    .inspector-head p { margin: .2rem 0 0; color: #7180aa; font-size: .68rem; }
-    .inspector-empty { padding: .9rem 1rem; color: var(--muted); font-size: .75rem; }
-    .findings-pane { border-top: 1px solid var(--border); padding: .85rem 1rem; }
-    .findings-pane h3 { margin: .2rem .35rem .7rem; font-size: .82rem; }
-    .findings-groups { max-height: 390px; overflow: auto; }
-    .finding-group { border-top: 1px solid var(--border); }
-    .finding-group:first-of-type { border-top: 0; }
-    .finding-group > summary { display: flex; justify-content: space-between; gap: .5rem; cursor: pointer; padding: .65rem .35rem; color: #cbd3eb; font-size: .76rem; font-weight: 600; list-style: none; }
-    .finding-group > summary::-webkit-details-marker { display: none; }
-    .finding-count { color: #8294c8; font: .66rem ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .finding-button { width: 100%; border: 0; border-radius: 7px; background: transparent; color: #9faaca; padding: .5rem .55rem; text-align: left; cursor: pointer; font: inherit; font-size: .72rem; line-height: 1.4; }
-    .finding-button:hover, .finding-button.active { color: #fff; background: rgba(111,143,255,.1); }
-    .finding-meta { display: block; color: #7180aa; margin-top: .2rem; font: .6rem ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .graph-pane { position: relative; display: flex; flex-direction: column; min-width: 0; }
-    .graph-canvas { flex: 1; min-height: 420px; overflow: auto; padding: .5rem; background-image: radial-gradient(rgba(139,165,255,.13) .7px, transparent .7px); background-size: 18px 18px; }
-    .module-graph { display: block; width: auto; min-width: 100%; height: auto; }
-    .graph-canvas.fit .module-graph { width: 100%; min-width: 100%; }
-    .module-edge { fill: none; stroke: #536a9f; stroke-width: 1.2; opacity: .34; transition: opacity .18s, stroke .18s; pointer-events: none; }
-    .module-edge-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
-    .module-edge-hit:hover + .module-edge { opacity: 1; stroke: #9b75e8; stroke-width: 2; }
-    .module-node { cursor: pointer; transition: opacity .18s; }
-    .module-node rect { fill: #0d193b; stroke: #33456f; rx: 7; transition: fill .18s, stroke .18s; }
-    .module-node text { fill: #cbd3eb; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none; }
-    .module-node:hover rect, .module-node.active rect { fill: #172657; stroke: #7d92e4; }
-    .module-node[data-role="selected"] rect { fill: #23336b; stroke: #9b75e8; stroke-width: 2; }
-    .module-node[data-role="cluster"] rect { fill: #241c46; stroke: #8b6fe0; stroke-dasharray: 4 3; }
-    .module-node.dim, .module-edge.dim { opacity: .12; }
-    .module-edge.active { opacity: .9; stroke: #9b75e8; stroke-width: 1.8; }
-    .module-detail { display: none; padding: .9rem 1rem; background: #0a1432; }
-    .module-detail.open { display: block; }
-    .module-detail-members { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
-    .module-detail b { display: block; font-size: .82rem; }
-    .module-detail span { color: #8f9bbb; font-size: .7rem; }
-    .module-stats { display: flex; flex-wrap: wrap; gap: .35rem .8rem; margin-top: .65rem; font: .65rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #9bb4f5; }
-    .graph-columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 72px; padding: .55rem 28px 0; color: #8294c8; font: .62rem ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .08em; }
-    .graph-columns span:nth-child(2) { text-align: center; }
-    .graph-columns span:last-child { text-align: right; }
-    .graph-note { padding: .55rem .8rem; border-top: 1px solid var(--border); color: #7180aa; font-size: .65rem; }
-    .graph-summary { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0; }
-    .module-table button { max-width: 36rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-    .quality-disclosure { margin-top: 1.5rem; border-top: 1px solid var(--border); }
-    .quality-disclosure > summary { cursor: pointer; padding: .9rem 0; color: #aeb8d4; font-size: .78rem; }
-    .quality-disclosure[open] > summary { color: #fff; }
-    @media (max-width: 860px) { body { padding: 1rem; } .topbar { align-items: flex-start; } .explorer { grid-template-columns: 1fr; } .inspector-pane { border-left: 0; border-top: 1px solid var(--border); } .graph-canvas { min-height: 300px; } .findings-groups { max-height: 220px; } .quality-row { grid-template-columns: repeat(2, 1fr); } }
-    .count-link {
-      background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
-      color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-    .modal {
-      display: none; position: fixed; inset: 0; z-index: 50;
-      align-items: center; justify-content: center; padding: 1.25rem;
-      background: color-mix(in srgb, #000 55%, transparent);
-    }
-    .modal.open { display: flex; }
-    .modal-panel {
-      background: var(--bg); color: var(--fg); border: 1px solid var(--border);
-      border-radius: 12px; width: 100%; max-width: 560px; max-height: 80vh;
-      overflow: auto; padding: 1.1rem 1.25rem; box-shadow: 0 10px 40px rgba(0,0,0,.35);
-    }
-    .modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
-    .modal-head h3 { margin: 0; font-size: 1.05rem; }
-    .modal-close {
-      background: none; border: 0; cursor: pointer; color: var(--muted);
-      font-size: 1.4rem; line-height: 1; padding: 0;
-    }
-    .modal-close:hover { color: var(--fg); }
-    .modal-panel.wide { max-width: 720px; }
-    .modal-head-actions { display: flex; align-items: center; gap: .55rem; }
-    .view-toggle {
-      background: none; border: 1px solid var(--border); border-radius: 6px;
-      cursor: pointer; color: var(--muted); padding: .2rem .3rem; line-height: 0;
-      display: inline-flex; align-items: center;
-    }
-    .view-toggle:hover { color: var(--fg); border-color: var(--muted); }
-    .view-toggle .vt-icon { fill: currentColor; stroke: currentColor; }
-    .edges-view[hidden] { display: none; }
-    .edge-graph { display: block; width: 100%; height: auto; max-height: 62vh; }
-    .edge-graph .edge-line { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .5; }
-    .edge-graph #edge-arrow path { fill: var(--muted); }
-    .edge-graph .node circle { fill: var(--accent); }
-    .edge-graph .node text { fill: var(--fg); font-size: 12px; dominant-baseline: middle; }
-    .insight-summary { color: var(--muted); font-size: .85rem; margin: -.25rem 0 .6rem; }
-    .insight-filter { display: flex; align-items: center; gap: .5rem; margin: 0 0 .9rem; font-size: .85rem; }
-    .insight-filter label { color: var(--muted); }
-    .insight-filter select {
-      font: inherit; color: var(--fg); background: var(--card);
-      border: 1px solid var(--border); border-radius: 6px; padding: .2rem .4rem;
-    }
-    .insight-group { border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; overflow: hidden; }
-    .insight-group > summary {
-      list-style: none; cursor: pointer; display: flex; align-items: center; gap: .6rem;
-      padding: .5rem .7rem; background: var(--card);
-    }
-    .insight-group > summary::-webkit-details-marker { display: none; }
-    .insight-group > summary::before {
-      content: "▸"; color: var(--muted); font-size: .8rem; transition: transform .12s ease;
-    }
-    .insight-group[open] > summary::before { transform: rotate(90deg); }
-    .ig-label { flex: 0 0 auto; font-weight: 600; min-width: 8.5rem; }
-    .bar-track { flex: 1 1 auto; height: 8px; background: var(--th); border-radius: 999px; overflow: hidden; }
-    .bar-fill { height: 100%; min-width: 3px; background: var(--accent); border-radius: 999px; }
-    .ig-count { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3ch; text-align: right; }
-    .insight-group .table-scroll { padding: .1rem .3rem .4rem; }
-    td.title { white-space: normal; }
-    .structural-chip { margin-left: .4rem; font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 .35rem; }
-    .finding-action { color: var(--muted); font-size: .78rem; margin-top: .15rem; }
-    /* Package metrics: the main-sequence panel, part of the page rather than an overlay. */
-
-    /* Package-metrics main-sequence scatter (server-computed inline SVG, like .edge-graph). */
-    .metric-scatter { display: block; width: 100%; height: auto; max-height: 58vh; margin: .25rem 0 .4rem; }
-    .metric-scatter .grid-line { stroke: var(--border); stroke-width: 1; }
-    .metric-scatter .plot-frame { fill: none; stroke: var(--border); stroke-width: 1; }
-    .metric-scatter .main-seq { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: .8; }
-    .metric-scatter .tick { fill: var(--muted); font-size: 11px; }
-    .metric-scatter .axis-title { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-    .metric-scatter .mp { stroke: var(--bg); stroke-width: 1.2; }
-    .metric-scatter .mp-main-sequence { fill: var(--ok); }
-    .metric-scatter .mp-pain { fill: var(--warn); }
-    .metric-scatter .mp-useless { fill: var(--off); }
-    .metric-scatter .mp-neutral { fill: var(--muted); opacity: .7; }
-    .metric-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .2rem 0 .6rem; font-size: .85rem; }
-    .metric-legend .lg { display: flex; align-items: baseline; gap: .4rem; }
-    .metric-legend .sw { width: .7rem; height: .7rem; border-radius: 999px; flex: 0 0 auto; align-self: center; }
-    .metric-legend .sw-main-sequence { background: var(--ok); }
-    .metric-legend .sw-pain { background: var(--warn); }
-    .metric-legend .sw-useless { background: var(--off); }
-    .metric-legend .lg .cnt { color: var(--muted); font-variant-numeric: tabular-nums; }
-    .zone-badge { font-size: .78rem; font-weight: 600; padding: .05rem .45rem; border-radius: 999px; white-space: nowrap; }
-    .zone-badge.z-main-sequence { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-    .zone-badge.z-pain { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
-    .zone-badge.z-useless { background: color-mix(in srgb, var(--off) 18%, transparent); color: var(--off); }
-    .zone-badge.z-neutral { color: var(--muted); }
-    .metric-repo-picker { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .85rem; }
-    .metric-repo-picker select {
-      font: inherit; color: var(--fg); background: var(--card);
-      border: 1px solid var(--border); border-radius: 6px; padding: .2rem .4rem; max-width: 16rem;
-    }
-    {{/* extra-styles: extension slot — see pkg/dashboard.Options.Overlay */}}
-  </style>
+  <link rel="stylesheet" href="/assets/dashboard.css">
 </head>
 <body>
-<div class="wrap">
-  <div class="topbar">
-    <div class="brand"><h1>{{.Title}}<span class="brand-dot">.</span>{{if .HasReceipt}} <span class="note">· {{.Snapshot.RepoName}}{{if .Snapshot.Age}} · updated {{.Snapshot.Age}}{{end}}</span>{{end}}</h1></div>
-    <div class="top-actions">
-      <button class="secondary-action" type="button" onclick="location.reload()" title="Reload the latest snapshot from disk">Refresh</button>
-    </div>
+<header class="masthead">
+  <div class="topbar wrap">
+    <h1 class="brand"><img src="/assets/logo-enola.svg" width="120" height="25" alt="{{.Title}}"> Dashboard</h1>
+    <button class="secondary-action" type="button" onclick="location.reload()" title="Reload the latest snapshot from disk">Refresh</button>
   </div>
-
+</header>
+<div class="wrap">
+  {{if .HasReceipt}}<p class="repo-context"><strong>{{.Snapshot.RepoName}}</strong>{{if .Snapshot.Age}} · updated {{.Snapshot.Age}}{{end}}</p>{{end}}
   {{if .RefreshError}}<div class="snapshot-alert" role="alert">{{.RefreshError}}</div>{{end}}
 
   <nav class="tabs" role="tablist" aria-label="Dashboard sections">
@@ -266,29 +30,31 @@
   <section class="tab-panel active" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
   {{if .VersionNotice}}<div class="snapshot-alert"><b>Snapshot update recommended.</b> {{.VersionNotice}} <code>{{.GenerateCommand}}</code></div>{{end}}
   <section class="hero">
-    <div class="section-kicker">Repository intelligence</div>
-    <h1>{{if .HasGraph}}Your architecture is mapped.{{else}}Ready to map this repository.{{end}}</h1>
-    {{if .HasGraph}}<p>Review findings, changes, and the architecture captured for this repository.</p>{{else}}<p>No snapshot exists for this repository yet. Generate one, then use Refresh to load it here.</p>{{if .GenerateCommand}}<p><code>{{.GenerateCommand}}</code></p>{{end}}{{end}}
-    <div class="hero-meta">
-      {{if .HasReceipt}}{{with .Receipt}}<span class="chip">{{.FactCount}} facts</span><span class="chip">{{.InsightCount}} findings</span>{{end}}{{end}}
-      {{if .Insights}}<button type="button" class="primary-action" onclick="openModal('insights-modal')">Review findings</button>{{end}}
+    <div class="hero-copy">
+      <h2>{{if .HasGraph}}Your architecture is mapped.{{else}}Ready to map this repository.{{end}}</h2>
+      {{if .HasGraph}}<p>Review findings, changes, and the architecture captured for this repository.</p>{{else}}<p>No snapshot exists for this repository yet. Generate one, then use Refresh to load it here.</p>{{if .GenerateCommand}}<p><code>{{.GenerateCommand}}</code></p>{{end}}{{end}}
+      <div class="hero-meta">
+        {{if .HasReceipt}}{{with .Receipt}}<div class="hero-counts"><span class="chip">{{.FactCount}} facts</span><span class="chip">{{.InsightCount}} findings</span></div>{{end}}{{end}}
+        {{if .Insights}}<button type="button" class="primary-action" onclick="openModal('insights-modal')">Review findings</button>{{end}}
+      </div>
     </div>
+    <img class="hero-art" width="667" height="715" src="/assets/mascot-laptop-standing.png" alt="">
   </section>
 
   {{if .Insights}}<div class="data-section">
-    <div class="section-kicker">Current snapshot</div><h2>Findings</h2>
-    <p class="insight-summary">{{.InsightStructural}} <span title="Confidence 100% — a proven, code-verified finding">structural</span> · {{.InsightCandidate}} <span title="Confidence below 100% — a heuristic suggestion worth reviewing">candidate{{if ne .InsightCandidate 1}}s{{end}}</span></p>
+    <h2>Findings</h2>
+    <p class="insight-summary">{{.InsightStructural}} <span title="Confidence 100% — a proven, code-verified finding">structural</span> · {{.InsightCandidate}} <span title="Confidence below 100% — a heuristic suggestion worth reviewing">candidate{{if ne .InsightCandidate 1}}s{{end}}</span>{{if .InsightInformational}} · {{.InsightInformational}} context{{end}}</p>
     {{range $i, $g := .Insights}}<details class="insight-group"{{if or (eq $i 0) $g.HasStructural}} open{{end}}>
       <summary><span class="ig-label">{{$g.Label}}</span><span class="ig-count">{{$g.Count}}</span></summary>
       <div class="table-scroll"><table><thead><tr><th>Finding</th><th class="num">Confidence</th><th>Evidence</th></tr></thead>
-      <tbody>{{range $g.Shown}}<tr><td class="title">{{.Title}}{{if .Action}}<div class="finding-action">→ {{.Action}}</div>{{end}}</td><td class="num">{{.Confidence}}%</td><td>{{.Evidence}}</td></tr>{{end}}</tbody></table>
+      <tbody>{{range $g.Shown}}<tr><td class="title">{{.Title}}{{if .Action}}<div class="finding-action">→ {{.Action}}</div>{{end}}</td><td class="num">{{.Confidence}}%{{if .Informational}} <span class="structural-chip">context</span>{{end}}</td><td>{{.Evidence}}</td></tr>{{end}}</tbody></table>
       {{if $g.Hidden}}<button type="button" class="count-link" onclick="openModal('insights-modal')">+{{$g.Hidden}} more — review all</button>{{end}}
       </div>
     </details>{{end}}
-  </div>{{else if .HasReceipt}}<div class="data-section"><div class="section-kicker">Current snapshot</div><h2>No findings</h2><p class="note">No structural issues or review candidates found.</p></div>{{end}}
+  </div>{{else if .HasReceipt}}<div class="data-section"><h2>No findings</h2><p class="note">No structural issues or review candidates found.</p></div>{{end}}
 
   <div class="data-section">
-    <div class="section-kicker">Development feedback</div><h2>What changed?</h2>
+    <h2>What changed?</h2>
     {{if .Changes.Available}}
       {{if .Changes.Incomparable}}
       <div class="snapshot-alert"><b>Comparison unavailable.</b> The current and previous snapshots used different extraction inputs, so their raw deltas would describe rebuild noise rather than a trustworthy code change.</div>
@@ -323,18 +89,20 @@
   </section>
 
   <section class="tab-panel" id="panel-architecture" role="tabpanel" aria-labelledby="tab-architecture" hidden>
-  <div class="panel-intro"><div class="section-kicker">Explore</div><h2>Architecture</h2><p>Search dependencies, inspect connected modules, and review structural findings.</p></div>
+  <div class="panel-intro"><h2>Architecture</h2><p>Search dependencies, inspect connected modules, and review structural findings.</p></div>
   {{if .ModuleGraph}}
+  {{$graph := .ModuleGraph}}
+  {{$noMatch := and $graph.FocusName (not $graph.Focused)}}
   <div class="explorer-head">
     <div><h2>Architecture map</h2></div>
     <form class="graph-search-form" action="/#architecture" method="get">
-      <input id="module-search" class="graph-search" name="module" type="search" list="all-modules" value="{{.ModuleGraph.FocusName}}" placeholder="Search every module…" aria-label="Search every module">
+      <input id="module-search" class="graph-search" name="module" type="search" list="all-modules" value="{{$graph.FocusName}}"{{if $noMatch}} aria-describedby="module-search-result"{{end}} placeholder="Search every module…" aria-label="Search every module">
       <datalist id="all-modules">{{range .ModuleGraph.AllModules}}<option value="{{.}}">{{end}}</datalist>
       <button class="secondary-action" type="submit">Explore</button>
       <button class="secondary-action" type="button" id="graph-fit" aria-pressed="false" onclick="toggleGraphFit(this)">Fit view</button>
     </form>
   </div>
-  {{$graph := .ModuleGraph}}
+  {{if $noMatch}}<p class="snapshot-alert" id="module-search-result" role="status">No connected module matches <strong>{{$graph.FocusName}}</strong>. Showing the architecture overview. <a href="/#architecture">Clear search</a></p>{{end}}
   <div class="graph-summary">
     <span class="chip">Module graph</span>
     {{if $graph.Focused}}<span class="chip">Neighborhood of {{$graph.FocusName}}</span>{{else}}<span class="chip">Showing {{len $graph.Nodes}} of {{$graph.Total}} connected modules</span>{{end}}
@@ -348,7 +116,7 @@
       {{if $graph.Focused}}<div class="graph-columns"><span>Consumers</span><span>Selected module</span><span>Dependencies</span></div>{{end}}
       <div class="graph-canvas">
         <svg class="module-graph" width="{{$graph.Width}}" height="{{$graph.Height}}" viewBox="0 0 {{$graph.Width}} {{$graph.Height}}" role="img" aria-label="Module dependency graph">
-          <defs><marker id="module-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#536a9f"/></marker></defs>
+          <defs><marker id="module-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker></defs>
           {{range $graph.Edges}}{{if .Curve}}<path class="module-edge-hit" data-source="{{.Source}}" data-target="{{.Target}}" data-source-name="{{.SourceName}}" data-target-name="{{.TargetName}}" data-source-file="{{.SourceFile}}" data-target-file="{{.TargetFile}}" data-kind="{{.Kind}}" d="M{{.X1}},{{.Y1}} Q{{.CX}},{{.CY}} {{.X2}},{{.Y2}}" onclick="selectDependency(this)"/><path class="module-edge" data-source="{{.Source}}" data-target="{{.Target}}" d="M{{.X1}},{{.Y1}} Q{{.CX}},{{.CY}} {{.X2}},{{.Y2}}" marker-end="url(#module-arrow)"/>{{else}}<line class="module-edge-hit" data-source="{{.Source}}" data-target="{{.Target}}" data-source-name="{{.SourceName}}" data-target-name="{{.TargetName}}" data-source-file="{{.SourceFile}}" data-target-file="{{.TargetFile}}" data-kind="{{.Kind}}" x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}" onclick="selectDependency(this)"/><line class="module-edge" data-source="{{.Source}}" data-target="{{.Target}}" x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}" marker-end="url(#module-arrow)"/>{{end}}{{end}}
           {{range $graph.Nodes}}<g class="module-node" data-id="{{.ID}}" data-role="{{.Role}}" data-name="{{.Name}}" data-file="{{.File}}" data-in="{{.FanIn}}" data-out="{{.FanOut}}" data-members="{{.MembersAttr}}" onclick="selectModule(this)"><title>{{.Tooltip}}</title><rect x="{{.X}}" y="{{.Y}}" width="154" height="36"/><text x="{{.X}}" y="{{.Y}}" dx="9" dy="22">{{.Display}}</text></g>{{end}}
         </svg>
@@ -390,7 +158,7 @@
   </section>
 
   <section class="tab-panel" id="panel-snapshots" role="tabpanel" aria-labelledby="tab-snapshots" hidden>
-  <div class="panel-intro"><div class="section-kicker">Snapshot state</div><h2>Snapshots</h2><p>When this architecture was captured, what it represents, and whether anything needs attention.</p></div>
+  <div class="panel-intro"><h2>Snapshots</h2><p>When this architecture was captured, what it represents, and whether anything needs attention.</p></div>
   {{if .HasReceipt}}{{with .Receipt}}
   <div class="snapshot-head">
     <div><h2>{{$.Snapshot.RepoName}}</h2><p>{{if $.Snapshot.Age}}Generated {{$.Snapshot.Age}}{{else}}Generated {{.GeneratedAt}}{{end}} · snapshot <code>{{$.Snapshot.ShortID}}</code></p></div>
@@ -445,7 +213,7 @@
   </section>
 
   <section class="tab-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
-  <div class="panel-intro"><div class="section-kicker">All-time value</div><h2>Lifetime usage</h2><p>Usage accumulated across repositories and completed Enola sessions. These totals do not affect the snapshot shown elsewhere.</p></div>
+  <div class="panel-intro"><h2>Lifetime usage</h2><p>Usage accumulated across repositories and completed Enola sessions. These totals do not affect the snapshot shown elsewhere.</p></div>
   <div class="data-section"><div class="snapshot-head"><div><h2>Tool activity</h2><p>{{.ReposTracked}} repositories tracked{{if .TrackingSince}} since {{.TrackingSince}}{{end}}.</p></div></div>
   {{if .Tools}}<div class="table-scroll"><table>
     <thead><tr><th>Tool</th><th class="num">Total calls</th></tr></thead>
@@ -460,7 +228,7 @@
   </section>
 
   <section class="tab-panel" id="panel-diagnostics" role="tabpanel" aria-labelledby="tab-diagnostics" hidden>
-  <div class="panel-intro"><div class="section-kicker">Troubleshooting</div><h2>Diagnostics</h2><p>Processes, paths, ports, and the exact data source for this page.</p></div>
+  <div class="panel-intro"><h2>Diagnostics</h2><p>Processes, paths, ports, and the exact data source for this page.</p></div>
   <div class="snapshot-head"><div><h2>Active sessions</h2><p>{{len .Instances}} process(es) running. Highlighted row serves this page.</p></div></div>
   {{if .Instances}}<div class="table-scroll"><table>
     <thead><tr><th>Session</th><th>Repositories</th><th>Uptime</th><th class="num">Calls</th><th>Dashboard</th></tr></thead>
@@ -484,7 +252,7 @@
   </section>
 
   <section class="tab-panel" id="panel-quality" role="tabpanel" aria-labelledby="tab-quality" hidden>
-  <div class="panel-intro"><div class="section-kicker">Completeness</div><h2>Analysis quality</h2><p>Extraction coverage, skipped inputs, parsing failures, and unresolved connections.</p></div>
+  <div class="panel-intro"><h2>Analysis quality</h2><p>Extraction coverage, skipped inputs, parsing failures, and unresolved connections.</p></div>
   {{if .HasReceipt}}{{with .Receipt}}
   <div class="snapshot-head">
     <div><h2>{{$.Quality.Status}}</h2><p>{{$.Quality.Summary}}</p></div>
@@ -556,11 +324,11 @@
 </div>
 
 {{if .Services}}
-<div class="modal" id="services-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Services">
+<dialog class="modal" id="services-modal" aria-label="Services" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel">
     <div class="modal-head">
       <h3>Services <span class="note">({{len .Services}})</span></h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="table-scroll"><table>
       <thead><tr><th>Service</th><th class="num">Depends on</th></tr></thead>
@@ -569,12 +337,12 @@
       </tbody>
     </table></div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .CrossRepoEdges}}
-<div class="modal" id="edges-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="Cross-repo edges">
+<dialog class="modal" id="edges-modal" aria-label="Cross-repo edges" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>Cross-repo edges <span class="note">({{len .CrossRepoEdges}})</span></h3>
       <div class="modal-head-actions">
@@ -584,7 +352,7 @@
           <svg class="vt-icon vt-to-diagram" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" hidden><circle cx="3.2" cy="3.2" r="2.1"/><circle cx="12.8" cy="4.6" r="2.1"/><circle cx="7.5" cy="12.6" r="2.1"/><path d="M4.6 4.2 11 4.2 M4.4 4.9 6.6 11 M11.4 6 8.4 11.2" stroke-width="1.3" fill="none"/></svg>
         </button>
         {{end}}
-        <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+        <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
       </div>
     </div>
     {{if .EdgeDiagram}}
@@ -609,15 +377,15 @@
       </table></div>
     </div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .Insights}}
-<div class="modal" id="insights-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="Insights">
+<dialog class="modal" id="insights-modal" aria-label="Insights" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>Insights</h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="insight-summary">{{.InsightStructural}} <span title="Confidence 100% — a proven, code-verified finding">structural</span> &middot; {{.InsightCandidate}} <span title="Confidence below 100% — a heuristic suggestion worth reviewing">candidate{{if ne .InsightCandidate 1}}s{{end}}</span>{{if .InsightInformational}} &middot; {{.InsightInformational}} context{{end}} &mdash; grouped by explainer, click a row to expand</div>
     <div class="insight-filter">
@@ -648,15 +416,15 @@
     </details>
     {{end}}
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .Changes.NewFindingDetails}}
-<div class="modal" id="new-findings-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="New findings since previous snapshot">
+<dialog class="modal" id="new-findings-modal" aria-label="New findings since previous snapshot" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>New findings <span class="note">({{len .Changes.NewFindingDetails}})</span></h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="insight-summary">Structurally introduced since the previous recorded snapshot.</div>
     <div class="table-scroll"><table>
@@ -664,15 +432,15 @@
       <tbody>{{range .Changes.NewFindingDetails}}<tr><td>{{.Label}}</td><td class="title">{{.Title}}</td><td class="num">{{.Confidence}}%</td><td>{{.Evidence}}</td></tr>{{end}}</tbody>
     </table></div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .Coverage}}
-<div class="modal" id="coverage-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="Cross-repo coverage">
+<dialog class="modal" id="coverage-modal" aria-label="Cross-repo coverage" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>Cross-repo coverage <span class="note">({{len .Coverage}} services)</span></h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="table-scroll"><table>
       <thead><tr><th>Service</th><th class="num">Outbound edges</th><th class="num">Detected</th><th class="num">Resolved</th><th class="num">Unresolved</th><th class="num">Outside snapshot</th><th class="num">External</th><th>Status</th></tr></thead>
@@ -681,15 +449,15 @@
       </tbody>
     </table></div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .UnresolvedRoutes}}
-<div class="modal" id="coverage-unresolved-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="Unresolved edges">
+<dialog class="modal" id="coverage-unresolved-modal" aria-label="Unresolved edges" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>Unresolved edges <span class="note">({{len .UnresolvedRoutes}})</span></h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="insight-summary">Client call sites for which no loaded server route matched.</div>
     <div class="table-scroll"><table>
@@ -699,28 +467,28 @@
       </tbody>
     </table></div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .SkippedSample}}
-<div class="modal" id="skipped-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Skipped">
+<dialog class="modal" id="skipped-modal" aria-label="Skipped" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel">
     <div class="modal-head">
       <h3>Skipped <span class="note">(sample, up to 20)</span></h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="insight-summary">Files and directories the walker ignored; each names the glob that matched it.</div>
     <div class="chips">{{range .SkippedSample}}<span class="chip">{{.}}</span>{{end}}</div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .ParseErrors}}
-<div class="modal" id="parse-errors-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="Parse errors">
+<dialog class="modal" id="parse-errors-modal" aria-label="Parse errors" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>Parse errors <span class="note">(sample, up to 20)</span></h3>
-      <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+      <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
     </div>
     <div class="table-scroll"><table>
       <thead><tr><th>Extractor</th><th>File</th><th>Message</th></tr></thead>
@@ -729,12 +497,12 @@
       </tbody>
     </table></div>
   </div>
-</div>
+</dialog>
 {{end}}
 
 {{if .PackageMetrics}}{{with .PackageMetrics}}
-<div class="modal" id="package-metrics-modal" onclick="if(event.target===this)closeModal(this)">
-  <div class="modal-panel wide" role="dialog" aria-modal="true" aria-label="Package metrics">
+<dialog class="modal" id="package-metrics-modal" aria-label="Package metrics" onclick="if(event.target===this)this.close()">
+  <div class="modal-panel wide">
     <div class="modal-head">
       <h3>Package metrics <span class="note">(main sequence)</span></h3>
       <div class="modal-head-actions">
@@ -745,7 +513,7 @@
           </select>
         </label>
         {{end}}
-        <button type="button" class="modal-close" aria-label="Close" onclick="closeModal(this)">&times;</button>
+        <button type="button" class="modal-close" aria-label="Close" autofocus onclick="this.closest('dialog').close()">&times;</button>
       </div>
     </div>
     <div class="insight-summary">Uncle Bob's package metrics{{if .Multi}} per repository{{end}} &mdash; each package's distance from the main sequence (A + I = 1). Lower distance is healthier.{{if .Multi}} Pick a repo above.{{end}}</div>
@@ -787,332 +555,11 @@
       </tbody>
     </table></div>
   </div>
-</div>
+</dialog>
 {{if .Multi}}<script>window.METRIC_AGG = {{.AggMapJS}};</script>{{end}}
 {{end}}{{end}}
 {{/* extra-modals: extension slot — see pkg/dashboard.Options.Overlay */}}
 
-<script>
-  function selectTab(name, updateHash) {
-    var panel = document.getElementById('panel-' + name);
-    var tab = document.getElementById('tab-' + name);
-    if (!panel || !tab) return;
-    document.querySelectorAll('.tab-panel').forEach(function(p) {
-      var active = p === panel;
-      p.classList.toggle('active', active);
-      p.hidden = !active;
-    });
-    document.querySelectorAll('.tab').forEach(function(t) {
-      var active = t === tab;
-      t.classList.toggle('active', active);
-      t.setAttribute('aria-selected', active ? 'true' : 'false');
-      t.setAttribute('tabindex', active ? '0' : '-1');
-    });
-    if (updateHash !== false && history.replaceState) history.replaceState(null, '', '#' + name);
-  }
-  function initialTab() {
-    var name = location.hash.replace(/^#/, '');
-    if (!document.getElementById('tab-' + name)) name = 'overview';
-    selectTab(name, false);
-  }
-
-  function openModal(id) {
-    var m = document.getElementById(id);
-    if (!m) return;
-    m.classList.add('open');
-    if (id === 'insights-modal') {
-      var sel = document.getElementById('insight-band');
-      if (sel) { sel.value = 'all'; filterInsights('all'); } // reopen starts unfiltered
-    }
-  }
-
-  function insightBandMatch(selected, rowBand) {
-    return selected === 'all' || selected === rowBand;
-  }
-  // filterInsights shows only rows in the chosen confidence band, then rescales each
-  // explainer group's count and bar to the visible rows and hides emptied groups.
-  function filterInsights(band) {
-    var modal = document.getElementById('insights-modal');
-    if (!modal) return;
-    var groups = modal.querySelectorAll('.insight-group');
-    var visibleCounts = [];
-    var maxVisible = 1;
-    groups.forEach(function (g) {
-      var n = 0;
-      g.querySelectorAll('tbody tr').forEach(function (r) {
-        var show = insightBandMatch(band, r.getAttribute('data-band'));
-        r.style.display = show ? '' : 'none';
-        if (show) n++;
-      });
-      visibleCounts.push(n);
-      if (n > maxVisible) maxVisible = n;
-    });
-    var total = 0;
-    groups.forEach(function (g, i) {
-      var n = visibleCounts[i];
-      g.style.display = n ? '' : 'none';
-      var count = g.querySelector('.ig-count');
-      if (count) count.textContent = n;
-      var bar = g.querySelector('.bar-fill');
-      if (bar) bar.style.width = Math.round(n / maxVisible * 100) + '%';
-      total += n;
-    });
-    var shown = document.getElementById('insight-shown');
-    if (shown) shown.textContent = total;
-  }
-  // toggleEdgesView flips the Cross-repo edges modal between the node-link diagram
-  // and the consumer→provider table, updating the header toggle's icon and state.
-  function toggleEdgesView() {
-    var diagram = document.getElementById('edges-diagram');
-    var table = document.getElementById('edges-table');
-    var btn = document.getElementById('edges-view-toggle');
-    if (!diagram || !table) return;
-    var showTable = !diagram.hidden; // diagram currently visible → switch to table
-    diagram.hidden = showTable;
-    table.hidden = !showTable;
-    if (btn) {
-      btn.setAttribute('aria-pressed', showTable ? 'false' : 'true');
-      btn.setAttribute('aria-label', showTable ? 'Switch to diagram view' : 'Switch to table view');
-      var toTable = btn.querySelector('.vt-to-table');
-      var toDiagram = btn.querySelector('.vt-to-diagram');
-      if (toTable) toTable.hidden = showTable;
-      if (toDiagram) toDiagram.hidden = !showTable;
-    }
-  }
-  function graphNodes() { return Array.prototype.slice.call(document.querySelectorAll('.module-node')); }
-  function graphEdges() { return Array.prototype.slice.call(document.querySelectorAll('.module-edge')); }
-  function clearGraphFocus() {
-    graphNodes().forEach(function(n) { n.classList.remove('active', 'dim'); });
-    graphEdges().forEach(function(e) { e.classList.remove('active', 'dim'); });
-  }
-  function resetInspectorContent() {
-    ['module-detail-name', 'module-detail-file', 'module-detail-in', 'module-detail-out'].forEach(function(id) {
-      var field = document.getElementById(id);
-      if (field) field.textContent = '';
-    });
-    var members = document.getElementById('module-detail-members');
-    if (members) {
-      members.innerHTML = '';
-      members.hidden = true;
-    }
-  }
-  function openInspector() {
-    resetInspectorContent();
-    var empty = document.getElementById('inspector-empty');
-    var detail = document.getElementById('module-detail');
-    var clearBtn = document.getElementById('inspector-clear');
-    if (empty) empty.hidden = true;
-    if (detail) detail.classList.add('open');
-    if (clearBtn) clearBtn.hidden = false;
-    return detail;
-  }
-  function clearInspector() {
-    clearGraphFocus();
-    resetInspectorContent();
-    document.querySelectorAll('.finding-button').forEach(function(b) { b.classList.remove('active'); });
-    var detail = document.getElementById('module-detail');
-    var empty = document.getElementById('inspector-empty');
-    var clearBtn = document.getElementById('inspector-clear');
-    if (detail) detail.classList.remove('open');
-    if (empty) empty.hidden = false;
-    if (clearBtn) clearBtn.hidden = true;
-  }
-  function toggleGraphFit(button) {
-    var canvas = document.querySelector('.graph-canvas');
-    if (!canvas) return;
-    var fit = canvas.classList.toggle('fit');
-    button.setAttribute('aria-pressed', fit ? 'true' : 'false');
-    button.textContent = fit ? 'Readable size' : 'Fit view';
-  }
-  function selectModule(node) {
-    clearGraphFocus();
-    var id = node.getAttribute('data-id');
-    var related = {};
-    related[id] = true;
-    graphEdges().forEach(function(e) {
-      var connected = e.getAttribute('data-source') === id || e.getAttribute('data-target') === id;
-      e.classList.toggle('active', connected);
-      e.classList.toggle('dim', !connected);
-      if (connected) { related[e.getAttribute('data-source')] = true; related[e.getAttribute('data-target')] = true; }
-    });
-    graphNodes().forEach(function(n) {
-      n.classList.toggle('active', n === node);
-      n.classList.toggle('dim', !related[n.getAttribute('data-id')]);
-    });
-    var detail = openInspector();
-    if (detail) {
-      document.getElementById('module-detail-name').textContent = node.getAttribute('data-name');
-      document.getElementById('module-detail-file').textContent = node.getAttribute('data-file') || '';
-      document.getElementById('module-detail-in').textContent = node.getAttribute('data-in') + ' consumer modules';
-      document.getElementById('module-detail-out').textContent = node.getAttribute('data-out') + ' dependency modules';
-    }
-    var membersBox = document.getElementById('module-detail-members');
-    if (membersBox) {
-      var membersAttr = node.getAttribute('data-members');
-      membersBox.innerHTML = '';
-      membersBox.hidden = !membersAttr;
-      if (membersAttr) {
-        var hint = document.createElement('p');
-        hint.className = 'note';
-        hint.style.width = '100%';
-        hint.style.margin = '0 0 .1rem';
-        hint.textContent = 'These modules import each other in a cycle. Click one to explore just that module:';
-        membersBox.appendChild(hint);
-        membersAttr.split('|').forEach(function(name) {
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'count-link';
-          btn.textContent = name;
-          btn.onclick = function() { window.location.assign('/?module=' + encodeURIComponent(name) + '#architecture'); };
-          membersBox.appendChild(btn);
-        });
-      }
-    }
-  }
-  function selectDependency(hit) {
-    clearGraphFocus();
-    var source = hit.getAttribute('data-source');
-    var target = hit.getAttribute('data-target');
-    graphNodes().forEach(function(n) {
-      var connected = n.getAttribute('data-id') === source || n.getAttribute('data-id') === target;
-      n.classList.toggle('active', connected);
-      n.classList.toggle('dim', !connected);
-    });
-    graphEdges().forEach(function(e) {
-      var selected = e.getAttribute('data-source') === source && e.getAttribute('data-target') === target;
-      e.classList.toggle('active', selected);
-      e.classList.toggle('dim', !selected);
-    });
-    var detail = openInspector();
-    if (!detail) return;
-    document.getElementById('module-detail-name').textContent = hit.getAttribute('data-source-name') + ' → ' + hit.getAttribute('data-target-name');
-    var sourceFile = hit.getAttribute('data-source-file') || 'source file unavailable';
-    var targetFile = hit.getAttribute('data-target-file') || 'target file unavailable';
-    document.getElementById('module-detail-file').textContent = sourceFile + ' → ' + targetFile;
-    document.getElementById('module-detail-in').textContent = hit.getAttribute('data-kind');
-    document.getElementById('module-detail-out').textContent = 'module-level evidence';
-  }
-  function focusModule(id) {
-    var node = document.querySelector('.module-node[data-id="' + id + '"]');
-    if (!node) return;
-    selectModule(node);
-    var canvas = node.closest('.graph-canvas');
-    if (canvas) canvas.scrollIntoView({behavior: 'smooth', block: 'center'});
-  }
-  function filterModules(query) {
-    clearGraphFocus();
-    query = (query || '').trim().toLowerCase();
-    graphNodes().forEach(function(n) {
-      var match = !query || (n.getAttribute('data-name') || '').toLowerCase().indexOf(query) !== -1 || (n.getAttribute('data-file') || '').toLowerCase().indexOf(query) !== -1;
-      n.classList.toggle('dim', !match);
-    });
-    if (query) graphEdges().forEach(function(e) { e.classList.add('dim'); });
-  }
-  function selectFinding(button) {
-    document.querySelectorAll('.finding-button').forEach(function(b) { b.classList.toggle('active', b === button); });
-    clearGraphFocus();
-    var evidence = (button.getAttribute('data-evidence') || '').toLowerCase();
-	showFindingInspector(button);
-    if (!evidence) return;
-    var matches = {};
-    graphNodes().forEach(function(n) {
-      var name = (n.getAttribute('data-name') || '').toLowerCase();
-      var file = (n.getAttribute('data-file') || '').toLowerCase();
-      var match = (name && evidence.indexOf(name) !== -1) || (file && evidence.indexOf(file) !== -1) || (file && file.indexOf(evidence) !== -1);
-      n.classList.toggle('active', match);
-      n.classList.toggle('dim', !match);
-      if (match) matches[n.getAttribute('data-id')] = true;
-    });
-	var matchedVisible = Object.keys(matches).length > 0;
-	if (!matchedVisible) {
-	  var bestModule = '';
-	  document.querySelectorAll('#all-modules option').forEach(function(option) {
-	    var moduleName = (option.value || '').toLowerCase();
-	    var belongsToModule = evidence === moduleName || evidence.indexOf(moduleName + '/') === 0;
-	    if (belongsToModule && moduleName.length > bestModule.length) bestModule = option.value;
-	  });
-	  if (bestModule) {
-	    try {
-	      sessionStorage.setItem('enola-selected-finding', JSON.stringify({
-	        title: button.getAttribute('data-title') || '',
-	        confidence: button.getAttribute('data-confidence') || '',
-	        evidence: button.getAttribute('data-evidence') || ''
-	      }));
-	    } catch (_) {}
-	    window.location.assign('/?module=' + encodeURIComponent(bestModule) + '#architecture');
-	    return;
-	  }
-	}
-    graphEdges().forEach(function(e) {
-      var active = matches[e.getAttribute('data-source')] || matches[e.getAttribute('data-target')];
-      e.classList.toggle('active', !!active);
-      e.classList.toggle('dim', !active);
-    });
-  }
-  function showFindingInspector(button) {
-    showFindingDetails({
-      title: button.getAttribute('data-title') || button.textContent.trim(),
-      confidence: button.getAttribute('data-confidence') || '',
-      evidence: button.getAttribute('data-evidence') || ''
-    });
-  }
-  function showFindingDetails(finding) {
-    var detail = openInspector();
-    if (!detail) return;
-    var symbolLevel = (finding.title || '').toLowerCase().indexOf('symbol') !== -1;
-    document.getElementById('module-detail-name').textContent = finding.title || 'Selected finding';
-    document.getElementById('module-detail-file').textContent = finding.evidence || 'No file evidence';
-    document.getElementById('module-detail-in').textContent = (finding.confidence ? finding.confidence + '% · ' : '') + (symbolLevel ? 'symbol-level finding' : 'finding');
-    document.getElementById('module-detail-out').textContent = 'Map shows module imports';
-  }
-  function restoreFindingInspector() {
-    try {
-      var raw = sessionStorage.getItem('enola-selected-finding');
-      if (!raw) return;
-      sessionStorage.removeItem('enola-selected-finding');
-      showFindingDetails(JSON.parse(raw));
-    } catch (_) {}
-  }
-// selectMetricRepo filters the Package Metrics modal to one repository: it shows
-  // only that repo's table rows and scatter points and swaps the aggregate cards +
-  // legend counts from the server-embedded per-repo map (window.METRIC_AGG).
-  function selectMetricRepo(repo) {
-    var modal = document.getElementById('package-metrics-modal');
-    if (!modal) return;
-    modal.querySelectorAll('tbody tr[data-repo]').forEach(function (r) {
-      r.style.display = r.getAttribute('data-repo') === repo ? '' : 'none';
-    });
-    modal.querySelectorAll('.metric-scatter circle[data-repo]').forEach(function (c) {
-      c.style.display = c.getAttribute('data-repo') === repo ? '' : 'none';
-    });
-    var a = (window.METRIC_AGG || {})[repo];
-    if (!a) return;
-    modal.querySelectorAll('[data-agg]').forEach(function (el) {
-      var key = el.getAttribute('data-agg');
-      if (a[key] !== undefined) el.textContent = a[key];
-    });
-  }
-  {{/* extra-scripts: extension slot — see pkg/dashboard.Options.Overlay */}}
-  function closeModal(el) {
-    var m = el && el.closest ? el.closest('.modal') : el;
-    if (m && m.classList) m.classList.remove('open');
-  }
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') {
-      var open = document.querySelector('.modal.open');
-      if (open) closeModal(open);
-    }
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement.classList.contains('tab')) {
-      var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
-      var current = tabs.indexOf(document.activeElement);
-      var next = (current + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-      tabs[next].focus();
-      selectTab(tabs[next].getAttribute('data-tab'));
-    }
-  });
-  window.addEventListener('hashchange', initialTab);
-  initialTab();
-  restoreFindingInspector();
-</script>
+<script src="/assets/dashboard.js"></script>
 </body>
 </html>

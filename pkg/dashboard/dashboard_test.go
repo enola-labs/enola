@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -193,7 +194,7 @@ func newTestServer(port int, eng Engine, opts ...Options) *Server {
 	if err != nil {
 		panic(err)
 	}
-	return &Server{port: port, eng: eng, opts: o, tmpl: tmpl}
+	return &Server{port: port, eng: eng, opts: o, tmpl: tmpl, done: make(chan struct{})}
 }
 
 // isolateHome points HOME at an empty temp dir so status.ServerSnapshot (which
@@ -600,6 +601,19 @@ func TestInsightDetailsExcludesInformationalFromBothCounts(t *testing.T) {
 	}
 }
 
+func TestDashboardDisplaysDomainScopeNoteAsContext(t *testing.T) {
+	const examined = "examined: 0 associations, 0 controller handlers, 0 model tables"
+	ins := []facts.Insight{{Source: "domain", Title: "Domain findings do not apply to this repository",
+		Confidence: 1, Evidence: []facts.Evidence{{Detail: examined}}}}
+	groups, structural, candidate := insightDetails(ins, insightLabels)
+	if structural != 0 || candidate != 0 || len(groups) != 1 || len(groups[0].Items) != 1 {
+		t.Fatalf("scope note: got split %d/%d and groups %+v", structural, candidate, groups)
+	}
+	if item := groups[0].Items[0]; item.Band != "informational" || item.Evidence != examined {
+		t.Errorf("scope note lost context or examined populations: %+v", item)
+	}
+}
+
 func TestInsightBandUsesFindingSemanticsBeforeRoundedDisplay(t *testing.T) {
 	ins := []facts.Insight{
 		{Source: "hotspots", Title: "Near certain candidate", Confidence: 0.999},
@@ -911,7 +925,7 @@ func TestTitleIsTheProductName(t *testing.T) {
 	rec := httptest.NewRecorder()
 	newTestServer(1, fakeArtifacts{err: errors.New("none")}).handleIndex(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	body := rec.Body.String()
-	for _, want := range []string{"<title>enola — dashboard</title>", `<h1>enola<span class="brand-dot">.</span></h1>`} {
+	for _, want := range []string{"<title>enola — dashboard</title>", `<img src="/assets/logo-enola.svg" width="120" height="25" alt="enola"> Dashboard`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q", want)
 		}
@@ -944,5 +958,69 @@ func TestCoverageDetails_AgreesWithTheSharedRule(t *testing.T) {
 	}
 	if widget.Status != facts.ServiceCoverageGap || widget.Outside != 3 || widget.Unresolved != 0 {
 		t.Errorf("widget-client row = %+v, want coverage_gap, Outside 3, Unresolved 0", widget)
+	}
+}
+
+func TestAssetsServedWithCacheHeaders(t *testing.T) {
+	h := assetHandler()
+	mux := http.NewServeMux()
+	mux.Handle("/assets/", h)
+	for path, ctype := range map[string]string{
+		"/assets/dashboard.css":                         "text/css",
+		"/assets/dashboard.js":                          "javascript",
+		"/assets/logo-enola.svg":                        "image/svg+xml",
+		"/assets/mascot-laptop-standing.png":            "image/png",
+		"/assets/background-grid-overlay.png":           "image/png",
+		"/assets/manrope-latin-400-normal.woff2":        "",
+		"/assets/space-grotesk-latin-700-normal.woff2":  "",
+		"/assets/jetbrains-mono-latin-400-normal.woff2": "",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+			t.Errorf("%s: status %d, %d bytes", path, rec.Code, rec.Body.Len())
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), ctype) {
+			t.Errorf("%s: content type %q, want %q", path, rec.Header().Get("Content-Type"), ctype)
+		}
+		if !strings.Contains(rec.Header().Get("Cache-Control"), "max-age") {
+			t.Errorf("%s: missing Cache-Control", path)
+		}
+	}
+}
+
+func TestPageLoadsExternalScript(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTestServer(1, fakeArtifacts{err: errors.New("none")}).handleIndex(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(rec.Body.String(), `<script src="/assets/dashboard.js"></script>`) {
+		t.Error("page does not load /assets/dashboard.js")
+	}
+}
+
+func TestCloseStopsStablePortLoop(t *testing.T) {
+	s := newTestServer(1, fakeArtifacts{err: errors.New("none")})
+	s.mux = http.NewServeMux()
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // hold the port so the loop sits in its retry wait
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	finished := make(chan struct{})
+	go func() { s.claimStablePort(ln.Addr().(*net.TCPAddr).Port); close(finished) }()
+	time.Sleep(50 * time.Millisecond)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("claimStablePort did not stop after Close")
+	}
+}
+
+func TestHTTPServerHasTimeouts(t *testing.T) {
+	srv := newTestServer(1, fakeArtifacts{err: errors.New("none")}).newHTTPServer()
+	if srv.ReadHeaderTimeout == 0 || srv.ReadTimeout == 0 || srv.IdleTimeout == 0 {
+		t.Errorf("missing timeouts: %+v", srv)
 	}
 }

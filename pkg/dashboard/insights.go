@@ -95,7 +95,7 @@ func admittedLabels(known []string, names map[string]string) map[string]string {
 }
 
 // firstEvidence returns the most locating evidence string for an insight: the first
-// evidence's File, else Symbol, else Fact. Empty when there is no evidence.
+// evidence's File, Symbol or Fact. Fall back to a description for location-free evidence.
 func firstEvidence(ev []facts.Evidence) string {
 	for _, e := range ev {
 		switch {
@@ -105,6 +105,11 @@ func firstEvidence(ev []facts.Evidence) string {
 			return e.Symbol
 		case e.Fact != "":
 			return e.Fact
+		}
+	}
+	for _, e := range ev {
+		if e.Detail != "" {
+			return e.Detail
 		}
 	}
 	return ""
@@ -127,6 +132,10 @@ func insightDetails(ins []facts.Insight, labels map[string]string) (groups []ins
 	for _, in := range ins {
 		if _, known := labels[in.Source]; !known {
 			continue // produced by explainers this build does not have
+		}
+		// Display the domain scope note as context in the dashboard.
+		if in.Source == "domain" && in.Title == "Domain findings do not apply to this repository" {
+			in.Informational = true
 		}
 		conf := int(math.Round(in.Confidence * 100))
 		isStructural := in.Confidence >= 1.0 && !in.Informational
