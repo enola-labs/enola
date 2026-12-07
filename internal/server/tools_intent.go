@@ -75,11 +75,22 @@ func (s *Server) registerGoverningIntentTool() {
 			return textResult(fmt.Sprintf("Nothing measured matches %q — not a compiled page, an exact fact name, or a measured file path. "+
 				"File paths join in the label-prefixed and repo-relative forms; pass repo= to scope one.", args.Target)), nil, nil
 		}
-		if len(sites) > 5 {
-			sites = sites[:5]
-		}
-
 		var sb strings.Builder
+		if len(sites) > maxGoverningSites {
+			// Said first, so a token cap on the sections below cannot cut it off.
+			var rest []string
+			for i, st := range sites[maxGoverningSites:] {
+				if i == maxGoverningRestNamed {
+					rest = append(rest, fmt.Sprintf("and %d more", len(sites)-maxGoverningSites-i))
+					break
+				}
+				rest = append(rest, fmt.Sprintf("%s (%s)", st.file, st.repo))
+			}
+			fmt.Fprintf(&sb, "%d files match %q; the first %d are shown. Not shown: %s. "+
+				"Ask for one of those files as the target, or pass repo= to scope.\n\n",
+				len(sites), args.Target, maxGoverningSites, strings.Join(rest, ", "))
+			sites = sites[:maxGoverningSites]
+		}
 		for i, st := range sites {
 			if i > 0 {
 				sb.WriteString("\n---\n\n")
@@ -95,6 +106,14 @@ func (s *Server) registerGoverningIntentTool() {
 		return textResult(capTokens(sb.String(), args.MaxTokens, false)), nil, nil
 	})
 }
+
+// maxGoverningSites is how many files governing_intent answers for at once, when a
+// target name is declared in several. maxGoverningRestNamed is how many of the rest the
+// answer names before it only counts them.
+const (
+	maxGoverningSites     = 5
+	maxGoverningRestNamed = 20
+)
 
 // registerConstraintsForTool registers the constraints_for tool.
 func (s *Server) registerConstraintsForTool() {
