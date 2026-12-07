@@ -137,3 +137,76 @@ func TestDrift_ReportsOnlyWhatAPlainReinstallChanges(t *testing.T) {
 	narrow.Targets = nil
 	check(narrow)
 }
+
+// A target whose only enola content is a block inside the user's own file is installed
+// as surely as one with a file of its own, so drift covers that block and the shared
+// skills it brings, and a target that wrote nothing still stays out.
+func TestDrift_SeesABlockInAUserFile(t *testing.T) {
+	o := opts(t, false)
+	agentsMd := filepath.Join(o.RepoDir, "AGENTS.md")
+	if err := os.WriteFile(agentsMd, []byte("# My project\n\nNotes for my agents.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o.Targets = []string{"claude", "agents"}
+	if _, err := Install(o); err != nil {
+		t.Fatal(err)
+	}
+	o.Targets = nil
+	if got, err := InstalledTargets(o); err != nil || strings.Join(got, ",") != "claude,agents" {
+		t.Fatalf("installed targets: %v (err %v), want claude,agents", got, err)
+	}
+	drift := func() string {
+		t.Helper()
+		rs, installed, err := Drift(o)
+		if err != nil || !installed {
+			t.Fatalf("installed=%v err=%v", installed, err)
+		}
+		var got []string
+		for _, r := range rs {
+			got = append(got, string(r.Action)+" "+filepath.ToSlash(strings.TrimPrefix(r.Path, o.RepoDir+string(filepath.Separator))))
+		}
+		return strings.Join(got, "\n")
+	}
+	if got := drift(); got != "" {
+		t.Fatalf("a fresh install drifts:\n%s", got)
+	}
+
+	skill := filepath.Join(o.RepoDir, ".agents", "skills", "enola-memory", "SKILL.md")
+	if err := os.WriteFile(skill, []byte(read(t, skill)+"\nedited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := drift(); got != "updated .agents/skills/enola-memory/SKILL.md" {
+		t.Errorf("an edited shared skill: drift\n%s", got)
+	}
+
+	o.Targets = []string{"claude", "agents"}
+	if _, err := Install(o); err != nil {
+		t.Fatal(err)
+	}
+	o.Targets = nil
+	block := read(t, agentsMd)
+	if err := os.WriteFile(agentsMd, []byte(strings.Replace(block, "<!-- enola:begin -->\n", "<!-- enola:begin -->\nedited\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, agentsMd) == block {
+		t.Fatal("the edit did not land")
+	}
+	if got := drift(); got != "updated AGENTS.md" {
+		t.Errorf("an edited block in AGENTS.md: drift\n%s", got)
+	}
+
+	// A claude-only install next to the same user file: agents wrote nothing, so it is
+	// not installed and drift does not report it as behind.
+	c := opts(t, false)
+	if err := os.WriteFile(filepath.Join(c.RepoDir, "AGENTS.md"), []byte("# Mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.Targets = []string{"claude"}
+	if _, err := Install(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Targets = nil
+	if got, err := InstalledTargets(c); err != nil || strings.Join(got, ",") != "claude" {
+		t.Errorf("claude-only install: installed targets %v (err %v), want claude", got, err)
+	}
+}
