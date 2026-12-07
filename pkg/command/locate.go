@@ -59,7 +59,8 @@ func (r *Runner) runLocate(ctx context.Context, args []string, stdin io.Reader, 
 				"its fact id (the id in facts.jsonl) and its body_hash, the version of its code.\n"+
 				"A language whose extractor measures no spans gets the nearest declaration\n"+
 				"above, and says so. --names resolves identifiers instead of lines: each to\n"+
-				"the declarations whose qualified name ends in it, ready to keep as stamps.\n\n"+
+				"the declarations whose qualified name is it or ends in it after a . or /,\n"+
+				"ready to keep as stamps.\n\n"+
 				"By default it answers against the working tree, taking a snapshot when the one\n"+
 				"on disk is stale. --at answers against a recorded revision, and --facts against\n"+
 				"a stored snapshot, with no working tree needed.\n\n"+
