@@ -33,8 +33,10 @@ import (
 // test functions that assert the behavior that version introduced. v1 is the
 // implicit baseline (no changelog line), so coverage starts at v2.
 var versionCoverage = map[int][]string{
+	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
+	848: {"TestSwiftCallOnAPropertyDeclaredOutsideTheExtensionTakesItsType", "TestSwiftCallOnAGenericParameterBindsThroughItsConstraint"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
 	843: {"TestSwiftCompilerEnteredDeclarationsAreRegistered", "TestSwiftSilgenCallBindsToTheCdeclFunction"},
 	842: {"TestSwiftModifierNamedVariableInASwitchCaseParses", "TestSwiftBodilessSilgenDeclarationKeepsTopLevelCalls"},

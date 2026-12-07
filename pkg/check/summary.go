@@ -675,12 +675,18 @@ func loopSize(in facts.Insight) int {
 	return firstNumber(in.Title)
 }
 
-// firstNumber is the first integer in a title's parentheses, where explainers
-// put their metric and where a digit in a name ("Base64") cannot be mistaken
-// for it, or else the first after its colon, or 0.
+// firstNumber is the first integer in a title's last parentheses, where
+// explainers put their metric, or else the first after its colon, or 0. The last,
+// not the first: a name before the metric can hold a parenthesis of its own (a
+// route group such as "app/(group)/step2") and digits after it, and a digit in a
+// name ("Base64", "oauth2") must not be mistaken for the metric either.
 func firstNumber(s string) int {
-	if i := strings.IndexByte(s, '('); i >= 0 {
-		if n, ok := numberIn(s[i:]); ok {
+	if i := strings.LastIndexByte(s, '('); i >= 0 {
+		group := s[i:]
+		if j := strings.IndexByte(group, ')'); j >= 0 {
+			group = group[:j]
+		}
+		if n, ok := numberIn(group); ok {
 			return n
 		}
 	}

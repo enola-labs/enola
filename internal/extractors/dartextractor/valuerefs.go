@@ -566,6 +566,9 @@ func (w *walker) enterDartScope(n *sitter.Node, b *bodyWalk) func() {
 			dartBoundNames(params, w.src, local, bindings)
 		}
 	}
+	if kindOf(n) == "function_expression" {
+		w.closureParamTypes(n, b, bindings)
+	}
 	// Only bindings introduced by this scope need saving. The outer maps stay
 	// in place, including blank type entries that deliberately hide field types.
 	saved := make([]dartScopeRestore, 0, len(local))

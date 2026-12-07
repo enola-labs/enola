@@ -72,6 +72,9 @@ type astWalker struct {
 
 	// memberTypes holds the stated types of the enclosing type's stored properties.
 	memberTypes map[string]string
+	// extendedType is the simple name of the type the body being walked extends, ""
+	// in a type's own declaration (extensionmembers.go).
+	extendedType string
 	// generics holds the bounds of the generic parameters in scope, outermost
 	// first (generics.go).
 	generics []map[string]string
@@ -900,7 +903,11 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	}
 	w.superclasses = append(w.superclasses, super)
 	w.pushContainer(swiftContainer{exported: f.PropBool("exported")})
+	w.noteDeclaredMemberTypes(ownerIdx, node, body)
+	savedExt := w.extendedType
+	w.extendedType = ""
 	w.walkTypeBody(body, iosComponent)
+	w.extendedType = savedExt
 	w.popContainer()
 	w.superclasses = w.superclasses[:len(w.superclasses)-1]
 	w.popType()
@@ -1051,7 +1058,10 @@ func (w *astWalker) handleExtension(node *sitter.Node) {
 	before := len(w.out)
 	w.pushType(path, collectMethodNames(body, w.src))
 	w.pushContainer(swiftContainer{exported: true, memberDefault: accessLevel(findChildByKind(node, "modifiers"), w.src)})
+	savedExt := w.extendedType
+	w.extendedType = lastDotComponent(path)
 	w.walkTypeBody(body, "")
+	w.extendedType = savedExt
 	w.popContainer()
 	w.popType()
 	w.noteWhereClauseUses(node, w.dir+"."+path+".", before)
@@ -1663,85 +1673,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			if w.metrics != nil && !w.metrics.ioDirect && isIOPrimitiveCall(name, root, isNav, node, w.src) {
 				w.metrics.ioDirect = true
 			}
-			switch {
-			case isNav && w.noteInitDelegation(callee, node):
-				// self.init(…), super.init(…), Type.init(…)
-			case name == "":
-				// unresolved
-			case !isNav:
-				if isCapitalized(name) {
-					if !isSystemType(name) {
-						w.addOwnerEdge(facts.RelInstantiates, name)
-						// The init the construction runs, bound once the type is
-						// (resolveInitCalls).
-						w.addOwnerEdge(facts.RelCalls, name+"."+initName(callArgumentLabels(node, w.src)))
-					} else {
-						// `State()`, `Error(code:)`: a project type of a framework
-						// type's name is bound only where the file sees it (typeuses.go).
-						w.addOwnerEdge(facts.RelNames, name)
-					}
-				} else if target := w.resolveCall(name); target != "" {
-					w.addOwnerEdge(facts.RelCalls, target)
-					w.recordCallMetrics(target, node)
-				}
-			case directSelf && w.enclosingType() != "":
-				// self.foo() / self?.foo(): a member of the enclosing type. When
-				// declared in the current body, emit the resolved dir.Type.method
-				// edge. Otherwise (a member declared in another extension of the
-				// same type, or an inherited/framework method) emit a tentative
-				// bare edge for the serial post-pass to resolve or drop — this is
-				// what recovers the coordinator "[weak self] switch { self?.x() }"
-				// routing calls that the old currentMethods gate silently dropped.
-				if w.currentMethods()[name] {
-					t := w.dir + "." + w.enclosingType() + "." + name
-					w.addOwnerEdge(facts.RelCalls, t)
-					w.recordCallMetrics(t, node)
-				} else {
-					w.addTentativeMethodCall(name)
-					w.noteTypedCall(lastDotComponent(w.enclosingType()), name)
-				}
-			case isNav && isCapitalized(root) && !isSystemType(root):
-				// e.g. AppComposition.shared.makeRepo() — depend on the root type,
-				// and also credit the invoked method by short name (post-pass).
-				w.addOwnerEdge(facts.RelCalls, root)
-				w.recordCallMetrics(root, node)
-				w.noteRootedCall(callee, root, name)
-				w.noteKotlinFacadeCall(callee, root, name)
-				// Type.member(), Outer.Type.member(): a static call on a type binds to
-				// its method.
-				if typ := staticReceiver(callee.ChildByFieldName("target"), w.src); typ != "" {
-					w.noteTypedCall(typ, name)
-				}
-			case isNav:
-				// Member call on a lowercase / property-chain receiver
-				// (coordinator?.show(), delegate?.tap(), self.prop.foo()). Emit a
-				// tentative bare short-name edge, resolved or dropped in the
-				// post-pass. Preserve the existing in-loop perf metric. A chain rooted
-				// at a framework type (URL.documentsDirectory.appending()) is a
-				// rooted call.
-				typ := w.receiverType(callee)
-				switch {
-				case isCapitalized(root):
-					w.noteRootedCall(callee, root, name)
-					w.noteTypedCall(typ, name)
-				case typ != "" && !genericParamInScope(callee, typ, w.src):
-					// A receiver of stated type: its bare edge waits for the type
-					// (resolveTypedCalls), which may be one the repository lacks.
-					w.noteStatedReceiverCall(typ, name)
-				default:
-					if !w.typedReceiversOnly {
-						w.addTentativeMethodCall(name)
-					}
-					w.noteTypedCall(typ, name)
-				}
-				if w.loopDepth > 0 && !swiftCheapMethods[name] {
-					tgt := name
-					if root != "" {
-						tgt = root + "." + name
-					}
-					w.recordInLoopCall(tgt)
-				}
-			}
+			w.noteCall(callee, node, name, root, isNav, directSelf)
 			// An iterator method with a trailing closure (items.map { … }) is a
 			// loop: its closure body runs per element, but the receiver/arguments
 			// run once.
@@ -1796,6 +1728,94 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 
 	for i := uint(0); i < uint(node.ChildCount()); i++ {
 		w.walkForCalls(node.Child(i))
+	}
+}
+
+// noteCall records what one call expression calls, by the shape of its callee: an
+// init delegation, a free function or construction, a member of the enclosing type,
+// a static call on a type, or a member call on a receiver, typed where the walk can.
+func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav, directSelf bool) {
+	switch {
+	case isNav && w.noteInitDelegation(callee, node):
+		// self.init(…), super.init(…), Type.init(…)
+	case name == "":
+		// unresolved
+	case !isNav:
+		if isCapitalized(name) {
+			if !isSystemType(name) {
+				w.addOwnerEdge(facts.RelInstantiates, name)
+				// The init the construction runs, bound once the type is
+				// (resolveInitCalls).
+				w.addOwnerEdge(facts.RelCalls, name+"."+initName(callArgumentLabels(node, w.src)))
+			} else {
+				// `State()`, `Error(code:)`: a project type of a framework
+				// type's name is bound only where the file sees it (typeuses.go).
+				w.addOwnerEdge(facts.RelNames, name)
+			}
+		} else if target := w.resolveCall(name); target != "" {
+			w.addOwnerEdge(facts.RelCalls, target)
+			w.recordCallMetrics(target, node)
+		}
+	case directSelf && w.enclosingType() != "":
+		// self.foo() / self?.foo(): a member of the enclosing type. When
+		// declared in the current body, emit the resolved dir.Type.method
+		// edge. Otherwise (a member declared in another extension of the
+		// same type, or an inherited/framework method) emit a tentative
+		// bare edge for the serial post-pass to resolve or drop — this is
+		// what recovers the coordinator "[weak self] switch { self?.x() }"
+		// routing calls that the old currentMethods gate silently dropped.
+		if w.currentMethods()[name] {
+			t := w.dir + "." + w.enclosingType() + "." + name
+			w.addOwnerEdge(facts.RelCalls, t)
+			w.recordCallMetrics(t, node)
+		} else {
+			w.addTentativeMethodCall(name)
+			w.noteTypedCall(lastDotComponent(w.enclosingType()), name)
+		}
+	case isNav && isCapitalized(root) && !isSystemType(root):
+		// e.g. AppComposition.shared.makeRepo() — depend on the root type,
+		// and also credit the invoked method by short name (post-pass).
+		w.addOwnerEdge(facts.RelCalls, root)
+		w.recordCallMetrics(root, node)
+		w.noteRootedCall(callee, root, name)
+		w.noteKotlinFacadeCall(callee, root, name)
+		// Type.member(), Outer.Type.member(): a static call on a type binds to
+		// its method.
+		if typ := staticReceiver(callee.ChildByFieldName("target"), w.src); typ != "" {
+			w.noteTypedCall(typ, name)
+		}
+	case isNav:
+		// Member call on a lowercase / property-chain receiver
+		// (coordinator?.show(), delegate?.tap(), self.prop.foo()). Emit a
+		// tentative bare short-name edge, resolved or dropped in the
+		// post-pass. Preserve the existing in-loop perf metric. A chain rooted
+		// at a framework type (URL.documentsDirectory.appending()) is a
+		// rooted call.
+		typ := w.receiverType(callee)
+		switch {
+		case isCapitalized(root):
+			w.noteRootedCall(callee, root, name)
+			w.noteTypedCall(typ, name)
+		case typ != "" && !genericParamInScope(callee, typ, w.src):
+			// A receiver of stated type: its bare edge waits for the type
+			// (resolveTypedCalls), which may be one the repository lacks.
+			w.noteStatedReceiverCall(typ, name)
+		case typ == "" && w.noteExtendedMemberCall(callee, name):
+			// A property the extended type declares elsewhere: typed in
+			// resolveTypedCalls.
+		default:
+			if !w.typedReceiversOnly {
+				w.addTentativeMethodCall(name)
+			}
+			w.noteTypedCall(typ, name)
+		}
+		if w.loopDepth > 0 && !swiftCheapMethods[name] {
+			tgt := name
+			if root != "" {
+				tgt = root + "." + name
+			}
+			w.recordInLoopCall(tgt)
+		}
 	}
 }
 

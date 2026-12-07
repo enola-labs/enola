@@ -8,8 +8,8 @@ import sitter "github.com/enola-labs/enola/internal/treesitter"
 // a call on it binds as a call on a value typed by the constraint: to the one
 // conforming type's method, or to the protocol's requirement. The bound is read from
 // the parameter list (`<T: Store>`, the first protocol of `<T: A & B>`) and from a
-// where clause (`where T: Store`); the innermost declaration's parameters shadow the
-// outer ones.
+// where clause (`where T: Store`, or `where T == Solo`, whose values are Solos); the
+// innermost declaration's parameters shadow the outer ones.
 
 // genericBounds reads the constraint of each generic parameter decl declares.
 func genericBounds(decl *sitter.Node, src []byte) map[string]string {
@@ -46,11 +46,12 @@ func genericBounds(decl *sitter.Node, src []byte) map[string]string {
 				if kindOf(tc) != "type_constraint" {
 					continue
 				}
-				ic := findChildByKind(tc, "inheritance_constraint")
-				if ic == nil {
-					continue
+				if ic := findChildByKind(tc, "inheritance_constraint"); ic != nil {
+					set(nodeText(ic.ChildByFieldName("constrained_type"), src), constraintName(ic.ChildByFieldName("name"), src))
+				} else if ec := findChildByKind(tc, "equality_constraint"); ec != nil {
+					// `where T == Solo`: a value of T is a Solo.
+					set(nodeText(ec.ChildByFieldName("constrained_type"), src), constraintName(ec.ChildByFieldName("name"), src))
 				}
-				set(nodeText(ic.ChildByFieldName("constrained_type"), src), constraintName(ic.ChildByFieldName("name"), src))
 			}
 		}
 	}

@@ -37,6 +37,11 @@ type swiftTypedCall struct {
 	// stored property), as opposed to self or a type; bare marks such a call whose
 	// bare edge the walker left to resolveTypedCalls.
 	stated, bare bool
+	// owner and prop name a property of owner, the type an extension extends, that
+	// the walk could not type; bounds are the generic bounds in scope there. typ is
+	// filled from the property's declaration (extensionmembers.go).
+	owner, prop string
+	bounds      map[string]string
 }
 
 // statedType reduces a written type to the simple name of the type a value of it
@@ -343,6 +348,7 @@ func (w *astWalker) noteStatedReceiverCall(typ, method string) {
 // as for a call on the type itself (staticCandidates).
 func resolveTypedCalls(allFacts []facts.Fact, hier *swiftHierarchies, index *swiftIndexes, declared map[string]bool) {
 	assoc := associatedTypeSet(allFacts)
+	members := collectMemberTypes(allFacts)
 	for i := range allFacts {
 		f := &allFacts[i]
 		notes, ok := f.PropAny(propTypedCalls).([]swiftTypedCall)
@@ -353,6 +359,16 @@ func resolveTypedCalls(allFacts []facts.Fact, hier *swiftHierarchies, index *swi
 		h := hier.forFile(f.File)
 		ix := index.forFile(f.File)
 		for _, n := range notes {
+			if n.prop != "" {
+				if n.typ = members.typeOf(n); n.typ == "" {
+					// Not typed by its declaration: the bare edge, as the walker
+					// wrote it before.
+					if n.bare && !f.HasRelation(facts.RelCalls, n.method) {
+						f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: n.method})
+					}
+					continue
+				}
+			}
 			target := h.resolve(n.typ, n.method, f.Name)
 			if n.bare && (target == "" || target == f.Name) {
 				// The bare edge, for resolveMethodCalls to bind by name, unless the

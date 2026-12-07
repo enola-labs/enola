@@ -61,6 +61,9 @@ type walker struct {
 	// setterNames holds the current class's own setters; a plain write of one
 	// runs it.
 	setterNames map[string]bool
+	// fieldShapes are the class's fields declaring a function type, read by
+	// initializing formals (memberFunctionShapes).
+	fieldShapes map[string]dartFunctionShape
 	// fileGetters holds this file's top-level getters. A read of one runs it,
 	// so it is a call even where a function name would be no value position.
 	fileGetters       map[string]bool
@@ -622,13 +625,15 @@ func (w *walker) memberDecls(body *sitter.Node, typeName string) []memberInfo {
 		return nil
 	}
 	previous, previousFields, previousOwner := w.memberFunctions, w.fieldTypes, w.callOwner
-	previousGetters, previousSetters := w.getterNames, w.setterNames
+	previousGetters, previousSetters, previousShapes := w.getterNames, w.setterNames, w.fieldShapes
 	w.getterNames, w.setterNames = map[string]bool{}, map[string]bool{}
 	w.memberFunctions = w.memberCallableValues(body, typeName)
 	w.fieldTypes = w.memberReceiverTypes(body)
+	w.fieldShapes = w.memberFunctionShapes(body)
 	w.callOwner = w.qualify(typeName)
 	defer func() {
 		w.memberFunctions, w.fieldTypes, w.callOwner = previous, previousFields, previousOwner
+		w.fieldShapes = previousShapes
 		w.getterNames, w.setterNames = previousGetters, previousSetters
 	}()
 	var out []memberInfo
@@ -762,6 +767,7 @@ func (w *walker) declarationMember(n *sitter.Node, typeName string, annos []stri
 					props["return_type"] = typ
 				}
 			}
+			w.recordParamShapes(props, c)
 			rels := w.injectRelations(c)
 			if init := childOfKind(n, "initializers"); init != nil {
 				bw := w.walkBody(init, full, c)
@@ -818,6 +824,9 @@ func (w *walker) declarationMember(n *sitter.Node, typeName string, annos []stri
 			}
 			if len(annos) > 0 {
 				props["annotations"] = annos
+			}
+			if kindOf(c) == "function_signature" {
+				w.recordParamShapes(props, c)
 			}
 			// An abstract method's defaults are still evaluated, by every override
 			// that inherits them.
@@ -960,6 +969,7 @@ func (w *walker) methodDecl(sig, body *sitter.Node, typeName string, annos []str
 		}
 	}
 
+	w.recordParamShapes(props, inner)
 	rels := w.injectRelations(inner)
 	var init *sitter.Node
 	if props["constructor"] == true {
@@ -1011,6 +1021,7 @@ func (w *walker) functionDecl(sig, body *sitter.Node, dir, _ string, annos []str
 	} else if expr := w.returnExpression(sig, body); expr != "" {
 		props["return_expression"] = expr
 	}
+	w.recordParamShapes(props, sig)
 
 	var rels []facts.Relation
 	if body != nil {
@@ -1115,12 +1126,16 @@ func (w *walker) typeAliasDecl(n *sitter.Node) {
 		return
 	}
 	w.typeNames = append(w.typeNames, name)
+	props := map[string]any{
+		"language": "dart", "symbol_kind": facts.SymbolType,
+		"dart_construct": "typedef", "exported": !strings.HasPrefix(name, "_"),
+	}
+	if params, ok := typedefFunctionParams(n, name, w.src); ok {
+		props[propDartFunctionParams] = params
+	}
 	w.out = append(w.out, facts.Fact{
 		Kind: facts.KindSymbol, Name: w.qualify(name), File: w.relFile, Line: lineOf(n), EndLine: tsutil.EndLine(n),
-		Props: map[string]any{
-			"language": "dart", "symbol_kind": facts.SymbolType,
-			"dart_construct": "typedef", "exported": !strings.HasPrefix(name, "_"),
-		},
+		Props: props,
 	})
 	w.setDoc(n)
 }

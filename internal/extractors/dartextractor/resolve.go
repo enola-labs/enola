@@ -398,6 +398,11 @@ func resolveCallTargets(all []facts.Fact) []facts.Fact {
 			}
 		}
 	}
+	// Read by any fact's closures above, so dropped only once every fact is done.
+	for i := 0; i < count; i++ {
+		delete(all[i].Props, propDartParams)
+		delete(all[i].Props, propDartFunctionParams)
+	}
 	return all[:count]
 }
 

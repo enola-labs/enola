@@ -129,6 +129,12 @@ func TestPlainFinding(t *testing.T) {
 		{facts.Insight{Source: "performance", Title: "Performance risk (call-in-loop, O(n)): cmd/enola.main"}, "cmd/enola.main", "Repeats work inside a loop."},
 		{facts.Insight{Source: "hotspots", Title: "Call-graph hotspot: pkg/x.Sha256Hash (fan-in 30, fan-out 12)"}, "pkg/x.Sha256Hash", "ripples both ways"},
 		{facts.Insight{Source: "exported-surface", Title: "Large public surface: pkg/oauth2 exports 40 of 44 symbols (91%)"}, "pkg/oauth2", "Exposes most of its code"},
+		// A route group puts a "(" and digits in a name, before the metric.
+		{facts.Insight{Source: "god-class", Title: "High fan-in symbol: src/app/(group)/step2.load (18 dependents)"}, "src/app/(group)/step2.load", "Now used from 18 places."},
+		{facts.Insight{Source: "complexity-outliers", Title: "High cyclomatic complexity: src/app/(group)/step2.wizard (83)"}, "src/app/(group)/step2.wizard", "Has 83 separate paths"},
+		{facts.Insight{Source: "dependency-depth", Title: "Deep dependency chain: app/(use-page-wrapper)/apps/(homepage)/step2 (depth 15)"}, "app/(use-page-wrapper)/apps/(homepage)/step2", "a chain of 15 modules"},
+		{facts.Insight{Source: "cycles", Title: "Cyclic dependency detected (3 modules, no file cycle)"}, "", "Creates a loop: 3 modules"},
+		{facts.Insight{Source: "cycles", Title: "Highly coupled module cluster (11 modules)"}, "", "Creates a loop: 11 modules"},
 		// An explainer the summary has no sentence for keeps its title.
 		{facts.Insight{Source: "packwerk", Title: "Privacy violation: a uses b"}, "", "Privacy violation: a uses b"},
 	}
