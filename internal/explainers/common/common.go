@@ -607,13 +607,24 @@ func IsDataDefinition(f facts.Fact) bool {
 	return dataDefinitionLanguages[f.PropString("language")]
 }
 
+// deploymentLanguages describe a deployment rather than code: Kubernetes
+// manifests, and Helm charts with their resources, named templates and values.
+var deploymentLanguages = map[string]bool{"kubernetes": true, "helm": true}
+
+// IsDeploymentLanguage reports whether a symbol of this language is part of a
+// deployment's configuration (see IsDeploymentResource).
+func IsDeploymentLanguage(lang string) bool {
+	return deploymentLanguages[lang]
+}
+
 // IsDeploymentResource reports a symbol that is a deployment manifest resource:
-// an Argo CD Application, a ClusterRole, a Kustomization. Its dependents are the
-// bindings and environments that reference it, and a role every namespace binds
-// is how the cluster is meant to be configured, not code concentrating change
+// an Argo CD Application, a ClusterRole, a Kustomization, a Helm chart and what it
+// renders. Its dependents are the bindings and environments that reference it, and
+// a role every namespace binds, or a Helm label partial every resource includes, is
+// how the deployment is meant to be configured, not code concentrating change
 // risk. Call-graph metrics (fan-in outliers, hotspots) skip it as a candidate.
 func IsDeploymentResource(f facts.Fact) bool {
-	return f.PropString("language") == "kubernetes"
+	return IsDeploymentLanguage(f.PropString("language"))
 }
 
 // IsRubyFrameworkBaseSymbol reports whether a symbol is a Rails/framework base
