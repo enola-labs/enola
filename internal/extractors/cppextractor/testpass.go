@@ -55,15 +55,14 @@ func newTestPass(ctx context.Context, repoPath string, testFiles []string, hdrLa
 		return nil
 	}
 	sort.Strings(tp.files)
-	testMacros := parallel.MapFiles(ctx, tp.files, func(relFile string) macroTable {
-		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
-		if err != nil {
-			return nil
+	testMacros, isCpp := collectFileMacros(ctx, tp.files, func(relFile string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoPath, relFile))
+	}, func(relFile string) bool { return tp.lang[relFile] == langC && undecidedHeader(relFile, hdrLang) })
+	for i, f := range tp.files {
+		if isCpp[i] {
+			tp.lang[f] = langCpp
 		}
-		t := macroTable{}
-		collectMacros(src, t)
-		return t
-	})
+	}
 
 	// Last write wins in path order, as one extraction over both sets merged them.
 	type fileMacros struct {

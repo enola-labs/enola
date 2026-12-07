@@ -6,6 +6,12 @@ source (`.cpp`/`.cc`/`.cxx`/`.hpp`/…), or a build file (`CMakeLists.txt`, `Mak
 by the same extractor. Language is recorded **per fact**, so a mixed
 tree reports `c` and `cpp` separately rather than collapsing to one.
 
+A `.h` is C++ when its directory or one above it holds a C++ source. Otherwise it is C++
+only by its own content, as in a header-only library: it holds a template, a namespace,
+a class body or an access specifier, outside comments and directives. A header that asks
+which language reads it (`#ifdef __cplusplus`) stays C, as does one beside Objective-C
+sources, whose C++ is implemented where enola does not read it.
+
 Fixture: [`cpp_sample`](../../internal/engine/testdata/repos/cpp_sample/)
 
 ## At a glance

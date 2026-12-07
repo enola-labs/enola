@@ -4538,7 +4538,9 @@ import (
 // v849: C/C++: a bodiless declaration joins its one definition in another
 // directory whose includes reach it (include/ beside src/): calls bind to the
 // definition, and the declaration is no separate symbol.
-const cacheVersion = "v849"
+// v850: C/C++: a .h its directory leaves as C is read as C++ when its content is
+// (a template, a namespace, a class body or an access specifier).
+const cacheVersion = "v850"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
