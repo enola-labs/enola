@@ -143,8 +143,9 @@ Work through these steps, then bring the user one proposal, not a stream of ques
 
 ## Declaration shapes
 
-The layer order is the single most useful declaration: a declared order is graded at
-confidence 1.00, an inferred one caps at 0.80, so only a declared one can gate.
+The layer order is the single most useful declaration: a violation of a declared order
+is graded at confidence 1.00, a violation of an order enola inferred at 0.80, so only a
+declared one can gate at the default floor.
 Outermost first; each layer may depend on itself and on layers below:
 
 ```yaml
