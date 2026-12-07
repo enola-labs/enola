@@ -12,7 +12,8 @@ it or any path ending in it. Each resolves to the innermost symbol holding it:
 its fact id (the id in facts.jsonl) and its body_hash, the version of its code.
 A language whose extractor measures no spans gets the nearest declaration
 above, and says so. --names resolves identifiers instead of lines: each to
-the declarations whose qualified name ends in it, ready to keep as stamps.
+the declarations whose qualified name is it or ends in it after a . or /,
+ready to keep as stamps.
 
 By default it answers against the working tree, taking a snapshot when the one
 on disk is stale. --at answers against a recorded revision, and --facts against
