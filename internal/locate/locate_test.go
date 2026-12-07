@@ -315,6 +315,20 @@ func TestCitedLines(t *testing.T) {
 	if one.CitedLines != 3 {
 		t.Errorf("a single cited line covers itself and one line either side, got %d lines", one.CitedLines)
 	}
+	// The count is of non-blank lines: a blank neighbour is dropped, and a symbol on one
+	// line is its own window, so its cited version is its body version.
+	spaced := "function f() {\n  setup();\n\n  fail();\n}\n"
+	sp := NewIndex([]facts.Fact{sym("src.f", "src/a.ts", 1, 5, facts.BodyHash([]byte(spaced), 1, 5))})
+	sp.SetSource(func(string, string) ([]byte, bool) { return []byte(spaced), true })
+	if loc := sp.Locations([]string{"src/a.ts:4"})[0]; loc.CitedLines != 2 {
+		t.Errorf("a cited line with a blank neighbour covers 2 non-blank lines, got %d", loc.CitedLines)
+	}
+	oneLine := "const k = 1;\n"
+	ol := NewIndex([]facts.Fact{sym("src.k", "src/a.ts", 1, 1, facts.BodyHash([]byte(oneLine), 1, 1))})
+	ol.SetSource(func(string, string) ([]byte, bool) { return []byte(oneLine), true })
+	if loc := ol.Locations([]string{"src/a.ts:1"})[0]; loc.CitedLines != 1 || loc.CitedHash != loc.Symbols[0].BodyHash {
+		t.Errorf("a one-line symbol is cited alone, with its body version: %+v", loc)
+	}
 	guarded := "function f() {\n  setup();\n  if (x >= index) {\n    if (ok) {\n    fail();\n    }\n  }\n}\n"
 	g := NewIndex([]facts.Fact{sym("src.f", "src/a.ts", 1, 8, facts.BodyHash([]byte(guarded), 1, 8))})
 	g.SetSource(func(string, string) ([]byte, bool) { return []byte(guarded), true })

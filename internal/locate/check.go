@@ -41,8 +41,8 @@ const (
 	// StatusPresent is the same symbol where either side has no body version, so it
 	// cannot be told whether it changed.
 	StatusPresent = "present"
-	// StatusMoved is a symbol under a new id, in another file or package, with the same
-	// declared name and the same body. When the stamp names its repository, only in that
+	// StatusMoved is a symbol under a new id with the same declared name and the same
+	// body, in the same file or another: an id can change while the code stays put. When the stamp names its repository, only in that
 	// repository; without one, the same name and body anywhere in the graph.
 	StatusMoved = "moved"
 	// StatusGone is a symbol no longer in the graph. Candidates lists symbols with the

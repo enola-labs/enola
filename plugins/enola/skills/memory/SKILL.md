@@ -27,7 +27,8 @@ Keep these fields from the symbol, plus the cited fields when one line was named
 present, and `cited_hash` with `cited_lines`.
 
 A single cited line is hashed with the line before and after it, taken only from inside
-the symbol, so `cited_lines` is 2 on a declaration or closing line and 3 elsewhere.
+the symbol, and blank lines are not counted. So `cited_lines` is at most 3: 2 on a
+declaration or closing line or beside a blank line, and 1 for a symbol on one line.
 
 Cite the narrowest place the memory is about: one line for a bug or a gotcha, the
 declaration line for a memory about the whole function. A line outside every symbol
@@ -65,11 +66,11 @@ name code by symbol, not by line, so nothing else ever stamps them.
    CLI flags, property names and other repositories.
 3. Resolve the names with `locate(names=[...])`, every name of every memory in one call
    (`enola locate --names a,b,c --json` on the command line). A name matches a symbol
-   whose qualified name ends in it, case included: `nodeFor` finds `Graph.nodeFor` and
-   not `nodeForID`, and `Graph.nodeFor` narrows to that method. Each name comes back
-   `one`, `several` or `none`, and every symbol in it already carries the stamp fields,
-   with its declaration line cited. Do not send test functions, constants or
-   package-level variables: the graph holds no symbol for them.
+   whose qualified name is the name or ends in it after a `.` or `/`, case included:
+   `nodeFor` finds `Graph.nodeFor` and not `nodeForID`, `For` finds neither, and
+   `Graph.nodeFor` narrows to that method. Each name comes back `one`, `several` or
+   `none`, and every symbol in it already carries the stamp fields, with its declaration
+   line cited. The full rules are in enola's `docs/schema/locate.md`.
 4. Decide per memory, not per name: two memories can mean different symbols by the same
    name. For `several`, keep the symbol the memory's text points to (its package,
    language or file); if the text does not settle it, stamp none of them and list the
@@ -79,8 +80,8 @@ name code by symbol, not by line, so nothing else ever stamps them.
    entry with `at` and `file`. Adding stamps changes no memory's content, so it needs no
    confirmation.
 5. Report counts: memories stamped, names resolved, and names not found, listed under
-   their memory. Keep two lists: names that were never symbols (tests, constants,
-   package variables, fields, recorded by path if at all) and names the graph should
+   their memory. Keep two lists: names that were never symbols (a test in a file the
+   configuration ignores, a field, recorded by path if at all) and names the graph should
    hold but does not. Only the second is a finding: the code was renamed, moved or
    deleted after the memory was written. `git log -S<name> --oneline -1` shows the
    commit that last added or removed it. Searching for what does its job now and
@@ -120,7 +121,7 @@ reading code: enola already compared the versions.
 |---|---|---|
 | `current` | Same symbol, same code | Use the memory as it is |
 | `rewritten` | Same symbol, its code changed. `change: signature` means only the signature did; `change: body` means the body did | For `signature`, a memory about behaviour still holds; one about how to call it needs a look. For `body`, re-check the claim against the code (`show_symbol`) before relying on it, then re-stamp it or update it. `cited: intact` means the cited lines are still in the symbol |
-| `moved` | Same code under a new id, in another file or package | Replace the stamp with the returned `symbol`'s fields. Nothing to re-check |
+| `moved` | Same declared name and code under a new id, which can be in the same file | Replace the stamp with the returned `symbol`'s fields. Nothing to re-check |
 | `present` | Same symbol, but a version is missing on one side | Treat as unverified |
 | `gone`, no candidates | The symbol is not in the graph | The code it described was deleted. Mark the memory stale and ask the user before removing it |
 | `gone`, with candidates | Same name with other code, or a copy elsewhere | Probably moved and rewritten at once. If the memory matters for the task now, look at the best candidate once; otherwise mark it unresolved and move on |

@@ -149,7 +149,7 @@ as `gone`, with the moved symbol among the candidates.
 |---|---|---|
 | `current` | Same symbol, same code | It still describes the code |
 | `rewritten` | Same symbol, its code changed | Re-check it. `cited: intact` says the lines it cites are still there |
-| `moved` | A new id, in another file or package, with the same declared name and code: in the stamp's `repo` when it names one, anywhere in the graph when it does not | Follow `symbol`, and store its new id |
+| `moved` | A new id with the same declared name and code, in the same file or another: in the stamp's `repo` when it names one, anywhere in the graph when it does not | Follow `symbol`, and store its new id |
 | `present` | Same symbol, but one side has no version, so a change cannot be told | Treat as unverified |
 | `gone` | Not in the graph. `candidates` holds symbols of the same name with other code, or with the same code in a repository other than the stamp's `repo` | It may have moved and been rewritten at once, or been copied. Look, do not assume |
 | `ambiguous` | Cannot be tied to one symbol. No `symbol`; `candidates` holds at least one | Keep it and show the candidates. Do not choose one |
