@@ -4568,7 +4568,10 @@ import (
 // content is replaced by its expansion when it fits, so its declarations keep
 // their namespace; a typedef in another namespace no longer hides a class of
 // the caller's own directory.
-const cacheVersion = "v859"
+// v860: C/C++: a member declaration whose stub body an #if/#endif cuts out of
+// it, followed by its ;, is read as the declaration, so the grammar no longer
+// reads the rest of the class as free functions.
+const cacheVersion = "v860"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

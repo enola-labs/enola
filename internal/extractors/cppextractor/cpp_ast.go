@@ -42,6 +42,7 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		return nil
 	}
 	kinds := kindsFor(lang)
+	src = blankDeclarationBodyConditionals(src)
 	tree := parser.Parse(src, nil)
 	if tree == nil {
 		return nil
