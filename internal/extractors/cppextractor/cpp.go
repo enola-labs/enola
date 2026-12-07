@@ -170,6 +170,7 @@ func extractC(ctx context.Context, repoPath string, files, testFiles []string, r
 		langByFile: make(map[string]string),
 		read:       read,
 		parse:      extractFileAST,
+		parseIn:    extractFileASTIn,
 	}
 	for _, relFile := range files {
 		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
@@ -189,6 +190,9 @@ type unitSet struct {
 	langByFile map[string]string // rel path -> "c"/"cpp"
 	read       readFile
 	parse      func(src []byte, relFile, lang string, macros macroTable) []facts.Fact
+	// parseIn, when set, parses a file as the body of a namespace: one included
+	// only inside that namespace (wrappedIncludes).
+	parseIn func(src []byte, relFile, lang string, macros macroTable, ns []string) []facts.Fact
 	// qualify, when set, renames what the files declare alike before they are merged.
 	qualify func(perFile [][]facts.Fact)
 }
@@ -234,17 +238,34 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// extractFileAST is pure; parse in parallel. The type index below is then
 	// rebuilt by iterating the per-file results in file order, so it (and the order
 	// of the directories declaring a duplicated name) is identical to a serial run.
-	perFileFacts := parallel.MapFiles(ctx, cppFiles, func(relFile string) []facts.Fact {
+	readUnit := func(relFile string) ([]byte, bool) {
 		src, err := units.read(relFile)
 		if err != nil {
 			clilog.Warnf("[cpp-extractor] error reading %s: %v", relFile, err)
-			return nil
+			return nil, false
 		}
 		if byContent[relFile] {
 			src = blankNamespaceMacros(blankClassMacros(src, macros), macros)
 		}
+		return src, true
+	}
+	perFileFacts := parallel.MapFiles(ctx, cppFiles, func(relFile string) []facts.Fact {
+		src, ok := readUnit(relFile)
+		if !ok {
+			return nil
+		}
 		return units.parse(src, relFile, langByFile[relFile], macros)
 	})
+	if wrapped := wrappedIncludes(perFileFacts, cppFiles); units.parseIn != nil {
+		for i, ns := range wrapped {
+			if src, ok := readUnit(cppFiles[i]); ok {
+				perFileFacts[i] = units.parseIn(src, cppFiles[i], langByFile[cppFiles[i]], macros, ns)
+				for j := range perFileFacts[i] {
+					delete(perFileFacts[i][j].Props, namespaceProp)
+				}
+			}
+		}
+	}
 	qualifyMains(perFileFacts, cppFiles)
 	if units.qualify != nil {
 		units.qualify(perFileFacts)

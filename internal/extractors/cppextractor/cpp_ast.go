@@ -3,6 +3,7 @@ package cppextractor
 import (
 	"bytes"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -32,6 +33,12 @@ import (
 // kinds (class_specifier, namespace_definition, template_declaration,
 // qualified_identifier, alias_declaration) simply never appear in C trees.
 func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts.Fact {
+	return extractFileASTIn(src, relFile, lang, macros, nil)
+}
+
+// extractFileASTIn reads a file as the body of namespace ns, as an #include
+// inside a namespace block makes the compiler read it (see wrappedIncludes).
+func extractFileASTIn(src []byte, relFile, lang string, macros macroTable, ns []string) []facts.Fact {
 	parser := sitter.NewParser()
 	defer parser.Close()
 	grammar := cpp.Language()
@@ -56,6 +63,8 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		lang:           lang,
 		moduleOwnerIdx: -1,
 		macros:         macros,
+		nsStack:        slices.Clone(ns),
+		nsBase:         len(ns),
 	}
 	tree, recovered, kept := w.recoverFlattened(parser, tree)
 	defer tree.Close()
@@ -194,6 +203,9 @@ type astWalker struct {
 
 	// nsStack holds the enclosing namespace components (e.g. ["gmsh","fs"]).
 	nsStack []string
+	// nsBase is how many of nsStack the file is read in (extractFileASTIn), rather
+	// than opens itself.
+	nsBase int
 	// typeStack holds the enclosing class/struct/union names. methodStack is
 	// parallel and holds the set of method names declared directly in each
 	// enclosing type, used to resolve same-type bare/this calls.
@@ -2374,6 +2386,9 @@ func (w *astWalker) emitInclude(inc, style string, line int) {
 		},
 		Relations: []facts.Relation{{Kind: facts.RelImports, Target: inc}},
 	})
+	if len(w.nsStack) > w.nsBase && w.anonDepth == 0 && len(w.typeStack) == 0 && style == "quoted" {
+		w.out[len(w.out)-1].Props[namespaceProp] = strings.Join(w.nsStack, "::")
+	}
 }
 
 // applyFuncQualifiers tags a function/method fact with the static, virtual,

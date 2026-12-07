@@ -137,3 +137,37 @@ void bevel_all(int mesh) {
 		t.Errorf("edge_split may be bevel::edge_split through the using-directive, got %+v", fn.Relations)
 	}
 }
+
+// A header #included only inside a namespace block is read as part of that
+// namespace, as the compiler reads it, so the includer's out-of-line member
+// definitions name its class and their calls bind to its members.
+func TestCppHeaderIncludedInsideANamespaceIsInIt(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"mesh/tet.h":       "class tetmesh {\n public:\n  void init();\n  bool rebuild();\n};\n",
+		"mesh/recover.cpp": "namespace tet {\n#include \"tet.h\"\n  void helper() {}\n  void tetmesh::init() {}\n  bool tetmesh::rebuild() {\n    init();\n    helper();\n    return true;\n  }\n} // namespace tet\n",
+		// Included outside a namespace too, so read as written.
+		"geo/shared.h": "class shape {\n public:\n  void draw();\n};\n",
+		"geo/a.cpp":    "namespace a {\n#include \"shared.h\"\n}\n",
+		"geo/b.cpp":    "#include \"shared.h\"\nvoid shape::draw() {}\n",
+	})
+	mustFact(t, ff, "mesh.tet::tetmesh")
+	f := mustFact(t, ff, "mesh.tet::tetmesh::rebuild")
+	calls := map[string]bool{}
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelCalls {
+			calls[r.Target] = true
+		}
+	}
+	if !calls["mesh.tet::tetmesh::init"] || !calls["mesh.tet::helper"] {
+		t.Errorf("rebuild calls %v", calls)
+	}
+	mustFact(t, ff, "geo.shape::draw")
+	for _, f := range ff {
+		if f.Kind == facts.KindSymbol && (f.Name == "mesh.tetmesh" || strings.HasPrefix(f.Name, "geo.a::")) {
+			t.Errorf("read outside its namespace: %s", f.Name)
+		}
+		if _, ok := f.Props[namespaceProp]; ok {
+			t.Errorf("%s keeps %s", f.Name, namespaceProp)
+		}
+	}
+}

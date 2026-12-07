@@ -4571,7 +4571,10 @@ import (
 // v860: C/C++: a member declaration whose stub body an #if/#endif cuts out of
 // it, followed by its ;, is read as the declaration, so the grammar no longer
 // reads the rest of the class as free functions.
-const cacheVersion = "v860"
+// v861: C/C++: a file #included only inside one named namespace block is read
+// as part of that namespace, as the compiler reads it, so the includer's out-
+// of-line member definitions name its classes.
+const cacheVersion = "v861"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
