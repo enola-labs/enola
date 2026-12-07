@@ -77,3 +77,72 @@ func TestHeaderBesideObjectiveCStaysC(t *testing.T) {
 		t.Error("the class of an Objective-C++ source's header is declared")
 	}
 }
+
+// A header read as C++ by its content may name its classes behind an export macro
+// (`class DLL_API Name {`), which the grammar reads as a function returning
+// `class DLL_API`; the class's members then leak out as free functions.
+func TestClassBehindMacroInHeaderReadByContent(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"ann/include/ann/perf.h": `
+#ifdef _WIN32
+#define DLL_API __declspec(dllexport)
+#else
+#define DLL_API
+#endif
+class DLL_API PointSet {
+public:
+	virtual ~PointSet() {}
+	virtual int nPoints() = 0;
+};
+class DLL_API Tree : public PointSet {
+public:
+	int nPoints() { return 0; }
+};
+class DLL_API SampStat {
+	int n;
+public :
+	void reset()
+	{
+		n = 0;
+	}
+	SampStat() { reset(); }
+	void operator+=(double x) { n++; }
+	int samples() { return n; }
+};
+`,
+		"src/main.c": "int main(void) { return 0; }\n",
+	})
+	for _, name := range []string{"ann/include/ann.SampStat::samples", "ann/include/ann.SampStat::reset",
+		"ann/include/ann.Tree::nPoints", "ann/include/ann.PointSet"} {
+		mustFact(t, ff, name)
+	}
+	for _, name := range []string{"ann/include/ann.samples", "ann/include/ann.reset", "ann/include/ann.operator+="} {
+		if f, ok := findFact(ff, name); ok {
+			t.Errorf("%s is a free %s", name, f.PropString("symbol_kind"))
+		}
+	}
+	if f := mustFact(t, ff, "ann/include/ann.SampStat"); f.PropString("symbol_kind") != "class" {
+		t.Errorf("SampStat is a %s", f.PropString("symbol_kind"))
+	}
+}
+
+func TestBlankClassMacros(t *testing.T) {
+	macros := macroTable{"DLL_API": {}, "ATTR": {}, "FN": {params: []string{"x"}}}
+	for _, c := range []struct{ src, want string }{
+		{"class DLL_API Box {", "class         Box {"},
+		{"  struct DLL_API ATTR Box : public Base", "  struct              Box : public Base"},
+		{"class DLL_API Box final", "class         Box final"},
+		{"class DLL_API Box\n{", "class         Box\n{"},
+		{"class DLL_API Box;", "class DLL_API Box;"},
+		{"struct DLL_API box = {0};", "struct DLL_API box = {0};"},
+		{"class DLL_API Box::Inner {", "class DLL_API Box::Inner {"},
+		{"class UNDEFINED_API Box {", "class UNDEFINED_API Box {"},
+		{"class FN Box {", "class FN Box {"},
+		{"class Box final {", "class Box final {"},
+		{"class Box {", "class Box {"},
+	} {
+		if got := string(blankClassMacros([]byte(c.src), macros)); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.src, got, c.want)
+		}
+	}
+}

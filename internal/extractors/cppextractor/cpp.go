@@ -216,9 +216,11 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	perFileMacros, isCpp := collectFileMacros(ctx, cppFiles, units.read, func(relFile string) bool {
 		return langByFile[relFile] == langC && undecidedHeader(relFile, hdrLang)
 	})
+	byContent := make(map[string]bool)
 	for i, f := range cppFiles {
 		if isCpp[i] {
 			langByFile[f] = langCpp
+			byContent[f] = true
 		}
 	}
 	macros := macroTable{}
@@ -237,6 +239,9 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 		if err != nil {
 			clilog.Warnf("[cpp-extractor] error reading %s: %v", relFile, err)
 			return nil
+		}
+		if byContent[relFile] {
+			src = blankClassMacros(src, macros)
 		}
 		return units.parse(src, relFile, langByFile[relFile], macros)
 	})

@@ -10,7 +10,9 @@ A `.h` is C++ when its directory or one above it holds a C++ source. Otherwise i
 only by its own content, as in a header-only library: it holds a template, a namespace,
 a class body or an access specifier, outside comments and directives. A header that asks
 which language reads it (`#ifdef __cplusplus`) stays C, as does one beside Objective-C
-sources, whose C++ is implemented where enola does not read it.
+sources, whose C++ is implemented where enola does not read it. In a header read as C++
+by its content, a class named behind an export macro the project defines
+(`class DLL_API Name {`) is read as that class; elsewhere the macro is left as written.
 
 Fixture: [`cpp_sample`](../../internal/engine/testdata/repos/cpp_sample/)
 

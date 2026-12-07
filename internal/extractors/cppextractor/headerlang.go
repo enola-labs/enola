@@ -134,3 +134,107 @@ func opensBody(head, rest []byte, allowed func(byte) bool) bool {
 	}
 	return false
 }
+
+// blankClassMacros blanks the export macro of each class a header names behind one
+// (`class DLL_API Name {`, `struct LIB_EXPORT Name : Base`), which the grammar
+// otherwise reads as a function returning `class DLL_API` whose body is the class's
+// members, so they leak out as free functions or vanish. A macro is blanked only
+// when it is in capitals and macros holds it as object-like; spaces replace it, so
+// every line and column stays where it was.
+//
+// It is applied to the headers read as C++ by their content only. A header its
+// directory makes C++ keeps the reading it had: elsewhere the declarations it holds
+// were matched with definitions read in the same way, and reading one side only
+// right splits them.
+func blankClassMacros(src []byte, macros macroTable) []byte {
+	var out []byte
+	for off := 0; off < len(src); {
+		line, next := physicalLine(src, off)
+		for _, span := range classMacroSpans(line, macros) {
+			if out == nil {
+				out = bytes.Clone(src)
+			}
+			for i := off + span[0]; i < off+span[1]; i++ {
+				out[i] = ' '
+			}
+		}
+		off = next
+	}
+	if out == nil {
+		return src
+	}
+	return out
+}
+
+// classMacroSpans returns the byte spans of the macros between a class key and the
+// class's name on a line that opens a class (its name followed by a base list, a
+// body, `final` or the end of the line).
+func classMacroSpans(line []byte, macros macroTable) [][2]int {
+	i := skipBlank(line, 0)
+	key, i := identAt(line, i)
+	if key != "class" && key != "struct" && key != "union" {
+		return nil
+	}
+	var spans [][2]int
+	for {
+		start := skipBlank(line, i)
+		if start == i {
+			return nil
+		}
+		word, end := identAt(line, start)
+		if word == "" {
+			return nil
+		}
+		after := skipBlank(line, end)
+		next, _ := identAt(line, after)
+		if next == "" || next == "final" {
+			if len(spans) == 0 || !opensClass(line[after:]) {
+				return nil
+			}
+			return spans
+		}
+		if def, ok := macros[word]; !ok || def.params != nil || !isAllCapsConst(word) {
+			return nil
+		}
+		spans = append(spans, [2]int{start, end})
+		i = end
+	}
+}
+
+// opensClass reports whether rest, what follows a class's name, opens its body or
+// its base list: `{`, a single `:`, `final`, or nothing before the line ends.
+func opensClass(rest []byte) bool {
+	rest = bytes.TrimLeft(rest, " \t")
+	if f, end := identAt(rest, 0); f == "final" {
+		rest = bytes.TrimLeft(rest[end:], " \t")
+	}
+	switch {
+	case len(rest) == 0, bytes.HasPrefix(rest, []byte("//")), bytes.HasPrefix(rest, []byte("/*")):
+		return true
+	case rest[0] == '{':
+		return true
+	case rest[0] == ':':
+		return len(rest) == 1 || rest[1] != ':'
+	}
+	return false
+}
+
+// identAt returns the identifier starting at i and the offset after it, or "" and i.
+func identAt(line []byte, i int) (string, int) {
+	if i >= len(line) || !isIdentStart(line[i]) {
+		return "", i
+	}
+	end := i
+	for end < len(line) && isIdentPart(line[end]) {
+		end++
+	}
+	return string(line[i:end]), end
+}
+
+// skipBlank returns the offset of the first byte at or after i that is no space or tab.
+func skipBlank(line []byte, i int) int {
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	return i
+}

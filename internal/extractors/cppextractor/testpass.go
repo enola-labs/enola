@@ -38,12 +38,14 @@ type testPass struct {
 	files  []string          // test files the grammar parses, sorted
 	lang   map[string]string // test file -> "c" / "cpp"
 	isTest map[string]bool
-	macros macroTable // every file's #defines merged in path order, tests included
-	joint  []string   // production and test C/C++ files, sorted
+	// byContent holds the headers read as C++ by their content (headerlang.go).
+	byContent map[string]bool
+	macros    macroTable // every file's #defines merged in path order, tests included
+	joint     []string   // production and test C/C++ files, sorted
 }
 
 func newTestPass(ctx context.Context, repoPath string, testFiles []string, hdrLang map[string]string, prodFiles []string, prodMacros []macroTable) *testPass {
-	tp := &testPass{lang: map[string]string{}, isTest: map[string]bool{}}
+	tp := &testPass{lang: map[string]string{}, isTest: map[string]bool{}, byContent: map[string]bool{}}
 	for _, relFile := range testFiles {
 		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
 			tp.files = append(tp.files, relFile)
@@ -61,6 +63,7 @@ func newTestPass(ctx context.Context, repoPath string, testFiles []string, hdrLa
 	for i, f := range tp.files {
 		if isCpp[i] {
 			tp.lang[f] = langCpp
+			tp.byContent[f] = true
 		}
 	}
 
@@ -100,6 +103,9 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 		if err != nil {
 			clilog.Warnf("[cpp-extractor] error reading test file %s: %v", relFile, err)
 			return nil
+		}
+		if tp.byContent[relFile] {
+			src = blankClassMacros(src, tp.macros)
 		}
 		return extractFileAST(src, relFile, tp.lang[relFile], tp.macros)
 	})

@@ -4539,7 +4539,8 @@ import (
 // directory whose includes reach it (include/ beside src/): calls bind to the
 // definition, and the declaration is no separate symbol.
 // v850: C/C++: a .h its directory leaves as C is read as C++ when its content is
-// (a template, a namespace, a class body or an access specifier).
+// (a template, a namespace, a class body or an access specifier); in such a header
+// a class named behind an export macro (`class DLL_API Name {`) is read as a class.
 const cacheVersion = "v850"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
