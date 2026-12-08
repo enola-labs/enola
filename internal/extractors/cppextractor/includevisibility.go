@@ -97,6 +97,8 @@ type includeVisibility struct {
 	dirIDs  map[string]int32
 	dirName []string
 	besides map[besideKey]bool
+	// owns caches ownCandidate.
+	owns map[ownKey]int32
 	// grouped holds the files that are one of a group's candidates.
 	grouped map[int32]bool
 	headers map[string][]uint64
@@ -1139,6 +1141,24 @@ func (v *includeVisibility) ownCandidate(g int32, tu string) int32 {
 	if tu == "" {
 		return -1
 	}
+	key := ownKey{g, tu}
+	if c, ok := v.owns[key]; ok {
+		return c
+	}
+	c := v.findOwnCandidate(g, tu)
+	if v.owns == nil {
+		v.owns = map[ownKey]int32{}
+	}
+	v.owns[key] = c
+	return c
+}
+
+type ownKey struct {
+	group int32
+	tu    string
+}
+
+func (v *includeVisibility) findOwnCandidate(g int32, tu string) int32 {
 	found := int32(-1)
 	for _, dir := range v.unitDirs(tu) {
 		c := v.nearestCandidate(g, dir)
