@@ -88,8 +88,15 @@ type includeVisibility struct {
 	maybeCache map[string]map[string]bool
 	// altCache caches alternativesReach per source directory, families
 	// familyOf per group.
-	altCache map[string]map[string]bool
+	altCache map[string][]uint64
 	families map[int32]map[int32]string
+	largest  map[int32]string
+	// fileDir, dirIDs and dirName intern the directories of files (dirOf),
+	// besides caches besideDir.
+	fileDir []int32
+	dirIDs  map[string]int32
+	dirName []string
+	besides map[besideKey]bool
 	// grouped holds the files that are one of a group's candidates.
 	grouped map[int32]bool
 	headers map[string][]uint64
@@ -284,12 +291,18 @@ func (v *includeVisibility) externHere(name string) bool {
 	if !ok {
 		names = map[string]bool{}
 		src, err := v.read(v.file)
-		if err == nil && (bytes.Contains(src, []byte("extern")) || bytes.Contains(src, []byte("#define"))) {
+		extern := err == nil && bytes.Contains(src, []byte("extern"))
+		stringizing := err == nil && bytes.Contains(src, []byte("#define")) && mayStringize(src)
+		if extern || stringizing {
 			text := lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil)
-			for _, m := range externDecl.FindAllSubmatch(text, -1) {
-				names[string(m[1])] = true
+			if extern {
+				for _, m := range externDecl.FindAllSubmatch(text, -1) {
+					names[string(m[1])] = true
+				}
 			}
-			lookedUpByName(text, names)
+			if stringizing {
+				lookedUpByName(text, names)
+			}
 		}
 		if v.externs == nil {
 			v.externs = map[string]map[string]bool{}
@@ -310,10 +323,7 @@ func (v *includeVisibility) calledHere(name string) bool {
 	if !ok {
 		names = map[string]bool{}
 		if src, err := v.read(v.file); err == nil {
-			text := lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil)
-			for _, m := range callSite.FindAllSubmatch(text, -1) {
-				names[string(m[1])] = true
-			}
+			callSites(lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil), names)
 		}
 		if v.called == nil {
 			v.called = map[string]map[string]bool{}
@@ -324,7 +334,51 @@ func (v *includeVisibility) calledHere(name string) bool {
 }
 
 // callSite is a name followed by an argument list: `name (`.
-var callSite = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`)
+// callSites adds to names each identifier text calls: one followed by an
+// opening parenthesis, spaces between.
+func callSites(text []byte, names map[string]bool) {
+	for i := 0; i < len(text); {
+		if !isIdentByte(text[i]) {
+			i++
+			continue
+		}
+		start := i
+		for i < len(text) && isIdentByte(text[i]) {
+			i++
+		}
+		if c := text[start]; c >= '0' && c <= '9' {
+			continue // a number, or an identifier's tail
+		}
+		j := i
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '\n' || text[j] == '\r' || text[j] == '\f') {
+			j++
+		}
+		if j < len(text) && text[j] == '(' {
+			names[string(text[start:i])] = true
+		}
+	}
+}
+
+// mayStringize reports whether src has a '#' after an opening parenthesis or a
+// comma, spaces and tabs between, or after a comment's end: without one no macro
+// in it passes a parameter as a string (stringizes), with comments stripped or not.
+func mayStringize(src []byte) bool {
+	for i := bytes.IndexByte(src, '#'); i >= 0; {
+		j := i - 1
+		for j >= 0 && (src[j] == ' ' || src[j] == '\t') {
+			j--
+		}
+		if j >= 0 && (src[j] == '(' || src[j] == ',' || src[j] == '/') {
+			return true
+		}
+		next := bytes.IndexByte(src[i+1:], '#')
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+	return false
+}
 
 // externDecl is an extern function declaration: `extern bool name(`.
 var externDecl = regexp.MustCompile(`\bextern\s+(?:"C"\s+)?[\w\s*]+?[\s*](\w+)\s*\(`)
@@ -585,37 +639,83 @@ func (v *includeVisibility) alternativesReach(source, target string) bool {
 		return true
 	}
 	if v.altCache == nil {
-		v.altCache = map[string]map[string]bool{}
+		v.altCache = map[string][]uint64{}
 	}
 	reachable, ok := v.altCache[source]
 	if !ok {
 		reachable = v.alternativesClosure(source)
 		v.altCache[source] = reachable
 	}
-	return reachable[target]
+	t, ok := v.dirIDs[target]
+	return ok && int(t/64) < len(reachable) && reachable[t/64]&(1<<(uint(t)%64)) != 0
 }
 
-func (v *includeVisibility) alternativesClosure(source string) map[string]bool {
+// alternativesClosure is the set of directories alternativesReach finds from
+// source, as bits over dirOf's directory ids.
+func (v *includeVisibility) alternativesClosure(source string) []uint64 {
 	type state struct {
 		file int32
-		alt  string // the alternative the file is read for, "" for any
+		alt  int32 // the directory of the alternative the file is read for, -1 for any
 	}
-	seen := map[state]bool{}
+	// pick is, per unsure group, source's own candidate or the alternatives it may
+	// be built with (each with its directory), before the one a file is read for
+	// narrows them.
+	type pick struct {
+		own  int32
+		alts []int32
+	}
+	picks := map[int32]*pick{}
+	pickFor := func(g int32) *pick {
+		if p, ok := picks[g]; ok {
+			return p
+		}
+		p := &pick{own: v.ownCandidate(g, source)}
+		picks[g] = p
+		if p.own >= 0 {
+			return p
+		}
+		// Of the candidates source may be built with, the near ones and those
+		// of the largest family of alternatives: one per architecture under
+		// arch/*/include/asm, not the tools tree's few under tools/*/asm, even
+		// where the architecture source is built for has none of its own.
+		largest := v.largestFamily(g)
+		if largest == "" {
+			return p // no family: none of the candidates is near enough to follow
+		}
+		family := v.familyOf(g)
+		for _, c := range v.groups[g] {
+			dir := v.dirName[v.dirOf(c)]
+			if v.besideDir(source, v.dirOf(c)) {
+				continue // another alternative than the one source is built for
+			}
+			if family[c] == largest {
+				p.alts = append(p.alts, c)
+			} else if _, ok := rankRoot(source, dir); ok {
+				p.alts = append(p.alts, c)
+			}
+		}
+		return p
+	}
+	seen := map[state]struct{}{}
 	var queue []state
 	push := func(s state) {
-		if !seen[s] {
-			seen[s] = true
+		if _, ok := seen[s]; !ok {
+			seen[s] = struct{}{}
 			queue = append(queue, s)
 		}
 	}
 	for _, r := range v.files[source] {
-		push(state{r, ""})
+		push(state{r, -1})
 	}
-	dirs := map[string]bool{}
+	var dirs []uint64
 	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		dirs[factpath.Dir(v.paths[cur.file])] = true
+		cur := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		d := v.dirOf(cur.file)
+		for int(d/64) >= len(dirs) {
+			dirs = append(dirs, 0)
+		}
+		dirs[d/64] |= 1 << (uint(d) % 64)
 		if int(cur.file) < len(v.edges) {
 			for _, next := range v.edges[cur.file] {
 				push(state{next, cur.alt})
@@ -625,51 +725,89 @@ func (v *includeVisibility) alternativesClosure(source string) map[string]bool {
 			continue
 		}
 		for _, g := range v.unsure[cur.file] {
-			if c := v.ownCandidate(g, source); c >= 0 {
-				push(state{c, cur.alt})
+			p := pickFor(g)
+			if p.own >= 0 {
+				push(state{p.own, cur.alt})
 				continue
 			}
-			// Of the candidates source may be built with, the near ones and those
-			// of the largest family of alternatives: one per architecture under
-			// arch/*/include/asm, not the tools tree's few under tools/*/asm, even
-			// where the architecture source is built for has none of its own.
-			family := v.familyOf(g)
-			var near []int32
-			sizes := map[string]int{}
-			for _, c := range v.groups[g] {
-				if key := family[c]; key != "" {
-					sizes[key]++
+			for _, c := range p.alts {
+				dir := v.dirOf(c)
+				if cur.alt >= 0 && v.besideDir(v.dirName[cur.alt], dir) {
+					continue // another alternative than the one the file is built for
 				}
-			}
-			largest := ""
-			for key, n := range sizes {
-				if largest == "" || n > sizes[largest] || n == sizes[largest] && key < largest {
-					largest = key
-				}
-			}
-			for _, c := range v.groups[g] {
-				dir := factpath.Dir(v.paths[c])
-				if beside(source, dir) || cur.alt != "" && beside(cur.alt, dir) {
-					continue // another alternative than the one source, or the file, is built for
-				}
-				if _, ok := rankRoot(source, dir); ok && family[c] != largest {
-					near = append(near, c)
-				}
-			}
-			for _, c := range v.groups[g] {
-				if largest != "" && family[c] == largest {
-					dir := factpath.Dir(v.paths[c])
-					if !beside(source, dir) && (cur.alt == "" || !beside(cur.alt, dir)) {
-						near = append(near, c)
-					}
-				}
-			}
-			for _, c := range near {
-				push(state{c, factpath.Dir(v.paths[c])})
+				push(state{c, dir})
 			}
 		}
 	}
 	return dirs
+}
+
+// dirOf is the id of the directory of the file at id, interned in dirIDs and
+// dirName.
+func (v *includeVisibility) dirOf(id int32) int32 {
+	for int(id) >= len(v.fileDir) {
+		v.fileDir = append(v.fileDir, -1)
+	}
+	if d := v.fileDir[id]; d >= 0 {
+		return d
+	}
+	dir := factpath.Dir(v.paths[id])
+	if v.dirIDs == nil {
+		v.dirIDs = map[string]int32{}
+	}
+	d, ok := v.dirIDs[dir]
+	if !ok {
+		d = int32(len(v.dirName))
+		v.dirIDs[dir] = d
+		v.dirName = append(v.dirName, dir)
+	}
+	v.fileDir[id] = d
+	return d
+}
+
+// besideDir is beside(source, the directory at id), cached.
+func (v *includeVisibility) besideDir(source string, dir int32) bool {
+	key := besideKey{source, dir}
+	b, ok := v.besides[key]
+	if !ok {
+		b = beside(source, v.dirName[dir])
+		if v.besides == nil {
+			v.besides = map[besideKey]bool{}
+		}
+		v.besides[key] = b
+	}
+	return b
+}
+
+type besideKey struct {
+	source string
+	dir    int32
+}
+
+// largestFamily is the family of group g's candidates with the most members,
+// the first by key among equals; "" when no candidate is in one.
+func (v *includeVisibility) largestFamily(g int32) string {
+	if l, ok := v.largest[g]; ok {
+		return l
+	}
+	family := v.familyOf(g)
+	sizes := map[string]int{}
+	for _, c := range v.groups[g] {
+		if key := family[c]; key != "" {
+			sizes[key]++
+		}
+	}
+	largest := ""
+	for key, n := range sizes {
+		if largest == "" || n > sizes[largest] || n == sizes[largest] && key < largest {
+			largest = key
+		}
+	}
+	if v.largest == nil {
+		v.largest = map[int32]string{}
+	}
+	v.largest[g] = largest
+	return largest
 }
 
 // familyOf maps each candidate of group g that is one of a family of
