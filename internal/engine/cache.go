@@ -4582,7 +4582,15 @@ import (
 // v863: C/C++: a namespace named by an object-like macro of a qualified name is
 // the namespace it expands to, so callers that write the expansion bind to its
 // members.
-const cacheVersion = "v863"
+// v864: C/C++: include visibility follows includes file by file, so a directory no
+// longer sees what another directory's other files include; a path several trees
+// end with (<linux/kernel.h>), or a quoted bare name several files have
+// ("catch.hpp"), names the copy under the includer's nearest include root (most
+// directories shared, then fewest below them, never another tree's), also in the
+// module graph; what every candidate of an include the build
+// configures (<asm/byteorder.h>) includes is in sight; a function defined in a
+// source file is in sight through a shared header that declares it.
+const cacheVersion = "v864"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

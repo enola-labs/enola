@@ -609,7 +609,8 @@ func TestQualifiedCallResolvesByUniqueQualifiedSuffix(t *testing.T) {
 		{Kind: facts.KindSymbol, Name: "lib.DB::Util::check", File: "lib/check.cpp", Props: map[string]any{"symbol_kind": facts.SymbolMethod}},
 		{Kind: facts.KindSymbol, Name: "app.run", File: "app/run.cpp", Props: map[string]any{"symbol_kind": facts.SymbolFunc}, Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "Util::check"}}},
 	}
-	visibility := &includeVisibility{edges: map[string]map[string]bool{"app": {"lib": true}}, cache: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}}
+	visibility := buildIncludeVisibility([]facts.Fact{{Kind: facts.KindDependency, File: "app/run.cpp",
+		Props: map[string]any{"include": "../lib/check.h", "include_style": "quoted"}}}, buildHeaderPathIndex([]string{"lib/check.h"}), nil)
 	types := newTypeIndex()
 	types.add("Util", "lib", "lib.DB::Util")
 	stats := canonicalizeTargets(ff, types, indexFunctionNames(ff), visibility)
@@ -748,7 +749,7 @@ func TestHeaderPathIndexDoesNotCrossVendoredLibrariesByBasename(t *testing.T) {
 		"third_party/re2/util/mutex.h",
 		"third_party/jemalloc/include/jemalloc/internal/assert.h",
 	})
-	if got := index.resolve("third_party/jemalloc/src/arena.c", "jemalloc/internal/mutex.h", "quoted"); got != "third_party/jemalloc/include/jemalloc/internal" {
+	if got := index.resolve("third_party/jemalloc/src/arena.c", "jemalloc/internal/mutex.h", "quoted"); got != "third_party/jemalloc/include/jemalloc/internal/mutex.h" {
 		t.Fatalf("path-qualified jemalloc header resolved to %q", got)
 	}
 	if got := index.resolve("third_party/re2/re2/re2.cc", "assert.h", "angle"); got != "" {

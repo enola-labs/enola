@@ -173,7 +173,9 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	}
 	prototyped := bodilessCallables(joint)
 	joint = dedupeSymbols(joint, isMacro)
-	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), buildHeaderDirIndex(tp.joint))
+	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), func(relFile string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoPath, relFile))
+	})
 	joint, joined := joinSplitDeclarations(joint, prototyped, types, visibility, isMacro, func(file string) bool { return !tp.isTest[factpath.Slash(file)] })
 	visibility.declaredIn = joined.declaredIn
 	canonicalizeTargets(joint, types, indexFunctionNames(joint).withAliases(joined), visibility)

@@ -2,7 +2,6 @@ package cppextractor
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -13,17 +12,7 @@ import (
 // lands on in PropImportFile, with a file_ref standing for that header. The including
 // file's file_ref relays the import to it for traversal and impact.
 func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string) []facts.Fact {
-	index := headerPathIndex{}
-	for _, file := range files {
-		for suffix := file; suffix != "."; {
-			indexUniqueName(index, suffix, file)
-			i := strings.IndexByte(suffix, '/')
-			if i < 0 {
-				break
-			}
-			suffix = suffix[i+1:]
-		}
-	}
+	index := newPathIndex(files, nil)
 	needed := map[string]bool{}
 	relays := map[string]map[string]bool{} // including file -> header files it lands on
 	for i := range all {

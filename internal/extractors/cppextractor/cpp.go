@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -210,7 +209,6 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	moduleRefs := make(map[string][]facts.Relation) // dir -> file-scope macro-call refs
 
 	headerIndex := buildHeaderPathIndex(cppFiles)
-	headerDirs := buildHeaderDirIndex(cppFiles)
 
 	// Pre-pass: build a project-wide #define table (parallel scan), so a file-scope
 	// macro invocation (CONFIGFS_ATTR, DEVICE_ATTR_RO, …) can be expanded using the
@@ -357,7 +355,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// the repository has the same short name, bind it to that declaration. This
 	// recovers free functions declared through headers without guessing among
 	// overloads or common helper names.
-	visibility := buildIncludeVisibility(allFacts, headerIndex, headerDirs)
+	visibility := buildIncludeVisibility(allFacts, headerIndex, units.read)
 	allFacts, joined := joinSplitDeclarations(allFacts, prototyped, types, visibility, isMacro, nil)
 	visibility.declaredIn = joined.declaredIn
 	carryOverride(allFacts, visibility)
@@ -1225,138 +1223,6 @@ func sourceDir(f *facts.Fact) string {
 	return factpath.Dir(f.File)
 }
 
-type includeVisibility struct {
-	edges map[string]map[string]bool
-	cache map[string]map[string]bool
-	// maybe holds, for an include the index cannot place (a bare <name.h> found
-	// through an -I path, an installed <pkg/name.h>, a path several headers end
-	// with), an edge to every directory with a header of that file name. What
-	// such a file sees is not known, so mayReach counts those directories as
-	// possibly in sight.
-	maybe      map[string]map[string]bool
-	maybeCache map[string]map[string]bool
-	// declaredIn holds, for a definition joined with a declaration in another
-	// directory, the directories that declared it: a caller sees it through them.
-	declaredIn map[string][]string
-}
-
-// buildIncludeVisibility records the module graph established by quoted includes.
-// It deliberately uses the same basename index as resolveIncludeDependencies, so
-// call resolution and the module graph cannot disagree about what an include names.
-// headerDirs (file name to the directories with a header of that name) supplies the
-// possible targets of an include the index does not place.
-func buildIncludeVisibility(allFacts []facts.Fact, headerIndex headerPathIndex, headerDirs map[string][]string) *includeVisibility {
-	v := &includeVisibility{edges: map[string]map[string]bool{}, cache: map[string]map[string]bool{},
-		maybe: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}}
-	for i := range allFacts {
-		f := &allFacts[i]
-		if f.Kind != facts.KindDependency {
-			continue
-		}
-		inc := f.PropString("include")
-		target := headerIndex.resolve(f.File, inc, f.PropString("include_style"))
-		source := factpath.Dir(f.File)
-		if source == "" {
-			continue
-		}
-		if target == "" {
-			for _, dir := range headerDirs[path.Base(filepath.ToSlash(inc))] {
-				if dir != source {
-					addEdge(v.maybe, source, dir)
-				}
-			}
-			continue
-		}
-		if source != target {
-			addEdge(v.edges, source, target)
-		}
-	}
-	return v
-}
-
-func addEdge(edges map[string]map[string]bool, from, to string) {
-	if edges[from] == nil {
-		edges[from] = map[string]bool{}
-	}
-	edges[from][to] = true
-}
-
-func (v *includeVisibility) allows(source, targetName string) bool {
-	return v.seesDeclaration(source, targetName, false)
-}
-
-// seesDeclaration reports whether source reaches the directory of the declaration
-// named targetName, or one that declared it before it was joined with its
-// definition (splitdecl.go). With may, an include the index cannot place counts
-// (mayReach).
-func (v *includeVisibility) seesDeclaration(source, targetName string, may bool) bool {
-	dir, _, ok := cutFactDir(targetName)
-	if !ok {
-		return false
-	}
-	reach := v.reaches
-	if may {
-		reach = v.mayReach
-	}
-	if reach(source, dir) {
-		return true
-	}
-	for _, declared := range v.declaredIn[targetName] {
-		if reach(source, declared) {
-			return true
-		}
-	}
-	return false
-}
-
-// reaches reports whether target is source itself or a module its quoted includes
-// lead to, directly or transitively.
-func (v *includeVisibility) reaches(source, target string) bool {
-	if source == target {
-		return true
-	}
-	if reachable, ok := v.cache[source]; ok {
-		return reachable[target]
-	}
-	reachable := closure(source, v.edges, nil)
-	v.cache[source] = reachable
-	return reachable[target]
-}
-
-// mayReach is reaches with the includes the index could not place followed to
-// every directory they may name: false only when source cannot include target.
-func (v *includeVisibility) mayReach(source, target string) bool {
-	if source == target {
-		return true
-	}
-	if reachable, ok := v.maybeCache[source]; ok {
-		return reachable[target]
-	}
-	reachable := closure(source, v.edges, v.maybe)
-	v.maybeCache[source] = reachable
-	return reachable[target]
-}
-
-// closure is the set of modules source's includes lead to over edges and extra.
-func closure(source string, edges, extra map[string]map[string]bool) map[string]bool {
-	reachable := map[string]bool{}
-	queue := []string{source}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, next := range [2]map[string]bool{edges[cur], extra[cur]} {
-			for dir := range next {
-				if reachable[dir] {
-					continue
-				}
-				reachable[dir] = true
-				queue = append(queue, dir)
-			}
-		}
-	}
-	return reachable
-}
-
 type functionNames struct {
 	short, qualified map[string]string
 	// scoped is qualified restricted to one directory, keyed "<dir>.<suffix>": the
@@ -1491,7 +1357,7 @@ func indexUniqueName(index map[string]string, key, canonical string) {
 // header paths) to the module dir that declares the header. Includes that resolve
 // to a different module are kept as inter-module edges; same-dir and unresolved
 // (external/vendored/system) includes are marked accordingly.
-func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex headerPathIndex) []facts.Fact {
+func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex *headerPathIndex) []facts.Fact {
 	kept := allFacts[:0]
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -1504,10 +1370,10 @@ func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex headerPathInd
 			kept = append(kept, *f)
 			continue
 		}
-		if dir := headerIndex.resolve(f.File, inc, f.PropString("include_style")); dir != "" {
+		if header := headerIndex.resolve(f.File, inc, f.PropString("include_style")); header != "" {
 			for j := range f.Relations {
 				if f.Relations[j].Kind == facts.RelImports {
-					f.Relations[j].Target = dir
+					f.Relations[j].Target = factpath.Dir(header)
 				}
 			}
 			f.SetProp("source", "internal")
@@ -1520,61 +1386,6 @@ func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex headerPathInd
 		kept = append(kept, *f)
 	}
 	return kept
-}
-
-type headerPathIndex map[string]string
-
-// buildHeaderPathIndex maps every path suffix to a module only while that suffix
-// is unique. Thus "jemalloc/internal/mutex.h" cannot be stolen by re2's mutex.h,
-// while a genuinely unambiguous local "other.h" remains resolvable.
-func buildHeaderPathIndex(files []string) headerPathIndex {
-	index := headerPathIndex{}
-	for _, file := range files {
-		if !cfamily.IsHeader(file) && !cfamily.IsMetal(file) {
-			continue
-		}
-		for suffix := path.Clean(filepath.ToSlash(file)); suffix != "."; {
-			indexUniqueName(index, suffix, factpath.Dir(file))
-			i := strings.IndexByte(suffix, '/')
-			if i < 0 {
-				break
-			}
-			suffix = suffix[i+1:]
-		}
-	}
-	return index
-}
-
-// buildHeaderDirIndex maps a header's file name to every directory with a header
-// of that name, in file order.
-func buildHeaderDirIndex(files []string) map[string][]string {
-	out := map[string][]string{}
-	for _, file := range files {
-		if !cfamily.IsHeader(file) && !cfamily.IsMetal(file) {
-			continue
-		}
-		base, dir := path.Base(filepath.ToSlash(file)), factpath.Dir(file)
-		if !slices.Contains(out[base], dir) {
-			out[base] = append(out[base], dir)
-		}
-	}
-	return out
-}
-
-func (index headerPathIndex) resolve(sourceFile, include, style string) string {
-	include = path.Clean(filepath.ToSlash(include))
-	if include == "." || include == "" {
-		return ""
-	}
-	// A bare <assert.h> or <stdint.h> denotes the toolchain even when a vendored
-	// library happens to contain a file with that basename.
-	if style == "angle" && !strings.ContainsRune(include, '/') {
-		return ""
-	}
-	if relative := path.Clean(path.Join(factpath.Dir(sourceFile), include)); index[relative] != "" {
-		return index[relative]
-	}
-	return index[include]
 }
 
 // lastScopeComponent returns the final "::"-separated component of a "<dir>.<...>"
