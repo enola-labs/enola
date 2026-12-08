@@ -20,11 +20,11 @@ type condLine struct {
 	cont       bool // a continuation line of the directive before it
 	opens      int
 	closes     int
-	dip        int    // the lowest the line's own running count goes, <= 0
-	first      byte   // first significant byte of the code, 0 when none
-	last       byte   // last significant byte of the code, 0 when none
-	externC    bool   // the line opens an extern "C" block
-	head       string // the code's leading identifier
+	dip        int  // the lowest the line's own running count goes, <= 0
+	first      byte // first significant byte of the code, 0 when none
+	last       byte // last significant byte of the code, 0 when none
+	externC    bool // the line opens an extern "C" block
+	stmtHead   bool // the code starts with for, while, if, else or switch
 }
 
 // condGroup is an #if/#ifdef/#ifndef group: the line of each branch's directive,
@@ -73,7 +73,7 @@ func scanCondLines(src []byte) []condLine {
 			startsInComment := inComment
 			inComment = countBraces(line, inComment, &l)
 			if !startsInComment && l.first != 0 {
-				l.head, _ = identAt(trimmed, 0)
+				l.stmtHead = startsStatementHead(trimmed)
 			}
 		}
 		prevDirectiveCont = (l.directive != "" || l.cont) && bytes.HasSuffix(bytes.TrimRight(line, " \t\r"), []byte("\\"))
@@ -436,7 +436,20 @@ func (r *condRewrite) endsInHead(g *condGroup, b int) bool {
 		}
 		start = prev
 	}
-	switch r.lines[start].head {
+	return r.lines[start].stmtHead
+}
+
+// startsStatementHead reports whether code starts with the keyword of a for,
+// while, if, else or switch statement.
+func startsStatementHead(code []byte) bool {
+	if len(code) == 0 || !isIdentStart(code[0]) {
+		return false
+	}
+	end := 0
+	for end < len(code) && isIdentPart(code[end]) {
+		end++
+	}
+	switch string(code[:end]) {
 	case "for", "while", "if", "else", "switch":
 		return true
 	}
