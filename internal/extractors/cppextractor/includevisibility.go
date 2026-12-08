@@ -75,8 +75,8 @@ type includeVisibility struct {
 	unplaced map[string]bool
 	// isMacro reports whether the tree defines a name as a macro.
 	isMacro func(string) bool
-	// externs caches externHere's names per file.
-	externs map[string]map[string]bool
+	// externs caches externHere's names per file, called calledHere's.
+	externs, called map[string]map[string]bool
 	// lone lists, per directory, the headers its files include by a bare name the
 	// index does not place (no build file puts them on the include path) and the
 	// tree holds once: a test's <glib.h> is the project's own eglib/glib.h. The
@@ -268,7 +268,7 @@ func (v *includeVisibility) allows(source, targetName string) bool {
 	}
 	name := lastScopeComponent(targetName)
 	return v.declaredInCommon(source, dir, name) || v.includedBy(dir) || v.externHere(name) ||
-		v.unplaced[v.file] && !strings.Contains(scoped, "::") && (v.isMacro == nil || !v.isMacro(name))
+		v.unplaced[v.file] && !strings.Contains(scoped, "::") && (v.isMacro == nil || !v.isMacro(name)) && v.calledHere(name)
 }
 
 // externHere reports whether the file at names declares name extern itself
@@ -298,6 +298,33 @@ func (v *includeVisibility) externHere(name string) bool {
 	}
 	return names[name]
 }
+
+// calledHere reports whether the file at names calls name, written name( in it:
+// a name it passes as a value (a BPF map, a macro's argument) is not one a
+// generated header declares.
+func (v *includeVisibility) calledHere(name string) bool {
+	if v.file == "" || v.read == nil {
+		return false
+	}
+	names, ok := v.called[v.file]
+	if !ok {
+		names = map[string]bool{}
+		if src, err := v.read(v.file); err == nil {
+			text := lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil)
+			for _, m := range callSite.FindAllSubmatch(text, -1) {
+				names[string(m[1])] = true
+			}
+		}
+		if v.called == nil {
+			v.called = map[string]map[string]bool{}
+		}
+		v.called[v.file] = names
+	}
+	return names[name]
+}
+
+// callSite is a name followed by an argument list: `name (`.
+var callSite = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(`)
 
 // externDecl is an extern function declaration: `extern bool name(`.
 var externDecl = regexp.MustCompile(`\bextern\s+(?:"C"\s+)?[\w\s*]+?[\s*](\w+)\s*\(`)
@@ -338,10 +365,11 @@ func lookedUpByName(text []byte, names map[string]bool) {
 	}
 }
 
-// stringizes reports whether a macro body makes a string of param (#param) and
-// uses it for nothing but that and token pasting (sym_##param): a body that also
-// takes the argument as a value (register_icall's (gconstpointer)func) is
-// compiled against the declaration in sight, as any other use.
+// stringizes reports whether a macro body makes a string of param (#param), as
+// an argument of its own, and uses it for nothing but that and token pasting
+// (sym_##param): a body that also takes the argument as a value
+// (register_icall's (gconstpointer)func) is compiled against the declaration in
+// sight, as any other use, and a string glued to other text is no name.
 func stringizes(body []byte, param string) bool {
 	found := false
 	for i := 0; i+len(param) <= len(body); i++ {
@@ -354,6 +382,13 @@ func stringizes(body []byte, param string) bool {
 		switch {
 		case bytes.HasSuffix(before, []byte("##")) || bytes.HasPrefix(after, []byte("##")):
 		case bytes.HasSuffix(before, []byte("#")):
+			// The string is an argument of its own (lookup (#name)), not glued
+			// to other text (an instruction in " " #op " ,%0").
+			lead := bytes.TrimRight(before[:len(before)-1], " \t")
+			if !bytes.HasSuffix(lead, []byte("(")) && !bytes.HasSuffix(lead, []byte(",")) ||
+				!bytes.HasPrefix(after, []byte(")")) && !bytes.HasPrefix(after, []byte(",")) {
+				return false
+			}
 			found = true
 		default:
 			return false

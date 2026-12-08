@@ -282,6 +282,9 @@ func (index *headerPathIndex) elsewhere(sourceFile, include string, candidates [
 	if len(candidates) == 0 || len(index.declaredMatches(sourceFile, include, false)) > 0 {
 		return false
 	}
+	if switchedDirectory(candidates) {
+		return false // one per architecture (asm/xen/hypervisor.h): a configured include
+	}
 	include = unclimbed(include)
 	dir := factpath.Dir(sourceFile)
 	for _, file := range candidates {
@@ -294,6 +297,33 @@ func (index *headerPathIndex) elsewhere(sourceFile, include string, candidates [
 		}
 	}
 	return true
+}
+
+// switchedDirectory reports whether two of files are one path with one directory
+// switched (arch/arm64/include/asm/x.h and arch/x86/include/asm/x.h): the
+// alternatives of an include the build configures.
+func switchedDirectory(files []string) bool {
+	split := make([][]string, len(files))
+	for i, f := range files {
+		split[i] = strings.Split(f, "/")
+	}
+	for i := range split {
+		for j := i + 1; j < len(split); j++ {
+			if len(split[i]) != len(split[j]) {
+				continue
+			}
+			differ := 0
+			for k := range split[i] {
+				if split[i][k] != split[j][k] {
+					differ++
+				}
+			}
+			if differ == 1 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // unclimbed is a cleaned include path without its leading "../" steps.

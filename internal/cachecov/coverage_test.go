@@ -59,6 +59,7 @@ var versionCoverage = map[int][]string{
 	870: {"TestCallThroughAHeaderOnlyOtherTreesHaveBindsTheOneDefinition"},
 	871: {"TestNameLookedUpByAStringizingMacroBindsTheOneDefinition"},
 	872: {"TestCppArchitecturePrototypeJoinsTheGenericDefinition"},
+	873: {"TestCallThroughAHeaderOnlyOtherTreesHaveBindsTheOneDefinition", "TestNameLookedUpByAStringizingMacroBindsTheOneDefinition"},
 	866: {"TestCppUnittestBesideTheCodeSeesItsTestingHeaders"},
 	865: {"TestBareAngleIncludeResolvesThroughDeclaredIncludeDirectory", "TestKbuildIncludeDirectoryServesItsDirectory", "TestArchitectureIncludeDirectorySeesItsIncluder", "TestIncludeFollowsTheRootsTheIncludersOtherIncludesUse", "TestFunctionDeclaredThroughFunctionTypedefIsInSight", "TestIncludedSourceFileIsInSight", "TestConfiguredIncludeReachesTheDirectoryEveryCandidateReaches", "TestHeaderSeesWhatEveryIncluderReaches", "TestHeaderCallsWhatItDeclaresAndAnotherDirectoryDefines", "TestConfiguredIncludeFollowsTheTranslationUnitsArchitecture", "TestHeaderCallsWhatItsIncluderDefines", "TestNamespacedCallSeesTheDefinitionItsHeaderDeclares", "TestLinkedTargetExportsItsIncludeDirectories", "TestBareIncludeOnlyOneFileAnswersDeclaresWhatItsTreeDefines", "TestFunctionDeclaredThroughDeclarationMacroIsInSight", "TestConfiguredIncludeFollowsTheArchitectureTheUnitPathNames", "TestConditionalIncludeDirectoriesAreAlternatives", "TestOwnExternDeclarationPutsTheDefinitionInSight"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},

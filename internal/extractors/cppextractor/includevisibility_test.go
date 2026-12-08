@@ -499,9 +499,21 @@ func TestCallThroughAHeaderOnlyOtherTreesHaveBindsTheOneDefinition(t *testing.T)
 		"arch/openrisc/kernel/vmlinux.h":             "extern char _stext[];\n",
 		"tools/testing/selftests/bpf/progs/memcg.c":  "#include <vmlinux.h>\n" + `int prog(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
 		"tools/perf/util/bpf_skel/lock.bpf.c":        "#include \"vmlinux.h\"\n" + `int lock(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+		"scripts/gendwarfksyms/examples.c": `int g(void) { return 0; }
+int genksyms_only(void) { return 1; }`,
+		"tools/testing/selftests/bpf/progs/args.c": "#include <vmlinux.h>\n" + `int prog2(void) { return BPF_PROG_ARGS(g); }`,
+		"arch/arm64/include/asm/xen/hypervisor.h":  "#define XEN_ARM64 1\n",
+		"arch/x86/include/asm/xen/hypervisor.h":    "#define XEN_X86 1\n",
+		"drivers/block/xen/blkback.c":              "#include <asm/xen/hypervisor.h>\n" + `int back(void) { return genksyms_only(); }`,
 	})
 	if f := mustFact(t, ff, "tools/testing/selftests/bpf/progs.prog"); !hasRelation(f, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
 		t.Errorf("memcg.c's vmlinux.h is none of the other trees' copies, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "tools/testing/selftests/bpf/progs.prog2"); hasRelation(f, facts.RelCalls, "scripts/gendwarfksyms.g") {
+		t.Errorf("a name passed as a value is not a call through the generated header, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "drivers/block/xen.back"); hasRelation(f, facts.RelCalls, "scripts/gendwarfksyms.genksyms_only") {
+		t.Errorf("an architecture's <asm/xen/hypervisor.h> is a configured include, not a generated one, got %+v", f.Relations)
 	}
 	if f := mustFact(t, ff, "tools/perf/util/bpf_skel.lock"); hasRelation(f, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
 		t.Errorf("lock.bpf.c's vmlinux.h is the one in its own tree, which does not declare it, got %+v", f.Relations)
@@ -521,13 +533,16 @@ static int (*sym_mono_paste)(void);
 } while (0)
 #define PASTE_ONLY(name) sym_##name = 0
 #define REGISTER(func) register_info ((void *)func, #func)
+#define INSN(op) asm volatile (" " #op " 0,%0" : : "r" (0))
 static void *lookup_mono_symbol(const char *n) { return dlsym(RTLD_DEFAULT, n); }
 void init(void) {
 	SYM_LOOKUP (mono_class_from_name);
 	PASTE_ONLY (mono_paste);
 	REGISTER (pthread_getspecific);
+	INSN (lfd);
 }`,
-		"wasi/runtime/stubs.c": `void *pthread_getspecific(int key) { return 0; }`,
+		"arch/powerpc/math-emu/lfd.c": `int lfd(void *frD, void *ea) { return 0; }`,
+		"wasi/runtime/stubs.c":        `void *pthread_getspecific(int key) { return 0; }`,
 	})
 	f := mustFact(t, ff, "tests.init")
 	if !hasRelation(f, facts.RelCalls, "metadata.mono_class_from_name") {
@@ -535,6 +550,9 @@ void init(void) {
 	}
 	if hasRelation(f, facts.RelCalls, "metadata.mono_paste") {
 		t.Errorf("PASTE_ONLY makes no string of its argument, got %+v", f.Relations)
+	}
+	if hasRelation(f, facts.RelCalls, "arch/powerpc/math-emu.lfd") {
+		t.Errorf("INSN glues its argument into an instruction, no name to look up, got %+v", f.Relations)
 	}
 	if hasRelation(f, facts.RelCalls, "wasi/runtime.pthread_getspecific") {
 		t.Errorf("REGISTER takes its argument as a value too: the C library's, got %+v", f.Relations)

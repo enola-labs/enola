@@ -4631,7 +4631,11 @@ import (
 // only arch/sh's), and when the header defining it is one a configured include
 // names and a directory including it reaches the prototype (an architecture's
 // aes.h, read by lib/crypto with include/crypto/aes.h).
-const cacheVersion = "v872"
+// v873: C/C++: the generated-header binding (v867, v870) takes calls only, not a
+// name passed as a value, and an include whose candidates are one per
+// architecture is a configured one, not another tree's; a name looked up by
+// name (v871) is a string of its own, not one glued into an instruction.
+const cacheVersion = "v873"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
