@@ -127,6 +127,18 @@ var testFileSuffixes = []string{
 	// Cypress specs, end-to-end and component (`Button.cy.tsx` beside Button.tsx):
 	// the suffix the runner discovers, so, like `.e2e.ts`, tool-enforced.
 	".cy.ts", ".cy.tsx", ".cy.js", ".cy.jsx",
+	// C and C++ gtest-style tests beside the code they test (Chromium, Flutter's
+	// engine, the Dart VM): `foo_unittest(s).cc`, `foo_test(s).cc`. Across the
+	// corpus the rule matched 679 files; 587 no directory segment claims, all in
+	// three repositories' trees, and every one read as test code: 566 use a test
+	// framework (TEST, TEST_F, VM_UNIT_TEST_CASE, gtest), the other 21 are test
+	// runners, assembler test generators, the test fixtures' shared setup or a
+	// library's example test drivers. A production file named this way would
+	// belong in this note as `_test.rb` is above.
+	"_unittest.cc", "_unittests.cc", "_test.cc", "_tests.cc",
+	"_unittest.cpp", "_unittests.cpp", "_test.cpp", "_tests.cpp",
+	"_unittest.cxx", "_unittests.cxx", "_test.cxx", "_tests.cxx",
+	"_unittest.mm", "_unittests.mm", "_test.mm", "_tests.mm",
 }
 
 // testRunnerConfigs are the config files a browser-test runner loads. Cypress runs

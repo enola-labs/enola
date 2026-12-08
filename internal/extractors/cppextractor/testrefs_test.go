@@ -323,3 +323,43 @@ func TestCTestRefBindsAHeaderStaticProductionFolds(t *testing.T) {
 		}
 	}
 }
+
+// A gtest file beside the code it tests is a test, and through the testing
+// header it includes it reaches what that header includes.
+func TestCppUnittestBesideTheCodeSeesItsTestingHeaders(t *testing.T) {
+	repo := writeCppRepo(t, map[string]string{
+		"runtime/dart_vm.h":               `namespace flutter { class DartVMRef { public: static int Create(int); }; }`,
+		"runtime/dart_vm.cc":              "#include \"runtime/dart_vm.h\"\n" + `namespace flutter { int DartVMRef::Create(int s) { return s; } }`,
+		"testing/dart_isolate_runner.h":   "#include \"runtime/dart_vm.h\"\n",
+		"tonic/file_loader/file_loader.h": `int LoadFile(int);`,
+		"tonic/file_loader/file_loader_unittests.cc": "#include \"testing/dart_isolate_runner.h\"\n" +
+			"#include \"tonic/file_loader/file_loader.h\"\n" + `void Run() { flutter::DartVMRef::Create(1); }`,
+		"other/runtime/dart_vm.h":  `namespace flutter { class DartVMRef { public: static int Create(int); }; }`,
+		"other/runtime/dart_vm.cc": "#include \"dart_vm.h\"\n" + `namespace flutter { int DartVMRef::Create(int s) { return -s; } }`,
+	})
+	var tests, prod []string
+	for _, f := range []string{"runtime/dart_vm.h", "runtime/dart_vm.cc", "testing/dart_isolate_runner.h", "tonic/file_loader/file_loader.h",
+		"tonic/file_loader/file_loader_unittests.cc", "other/runtime/dart_vm.h", "other/runtime/dart_vm.cc"} {
+		if facts.IsTestPath(f) {
+			tests = append(tests, f)
+		} else {
+			prod = append(prod, f)
+		}
+	}
+	got, err := extractTestRefs(t, repo, tests, prod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range got {
+		if f.File != "tonic/file_loader/file_loader_unittests.cc" {
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Target == "runtime.flutter::DartVMRef::Create" {
+				return
+			}
+		}
+		t.Fatalf("the unittest reaches runtime through its testing header, got %+v", f.Relations)
+	}
+	t.Fatalf("file_loader_unittests.cc is a test, got no test ref: %+v", got)
+}

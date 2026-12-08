@@ -4605,7 +4605,9 @@ import (
 // names, and the caller's own extern declaration put a definition in sight,
 // in namespace lookup too; an alias does not shadow a type a qualified name
 // found.
-const cacheVersion = "v865"
+// v866: C/C++: a file named foo_unittest(s)/foo_test(s) (.cc, .cpp, .cxx, .mm)
+// is a test, so the test pass reads it with the testing headers it includes.
+const cacheVersion = "v866"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
