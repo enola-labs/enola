@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -18,7 +19,13 @@ import (
 // other directory (two definitions are two candidates, and stay apart), when that
 // directory's includes reach the declaring one (for a namespace- or
 // class-qualified name, may reach it through an include the index cannot place),
-// and when each declaration of the name has a definition of its signature there.
+// or the declaring directory's includes reach the definition's (a prototype
+// written beside its callers, an extern char *mono_type_full_name(MonoType *);
+// in a source or architecture header no definition includes, of a function a
+// source file defines: a header's inline definition the declaring directory
+// reaches is another platform's, as pal.h's _InterlockedCompareExchange128 is to
+// the intrinsic a Windows header declares), and when each
+// declaration of the name has a definition of its signature there.
 // Only definitions in a file production reads count (production, when set, says
 // which): a test's own helper of a production header's name does not take the
 // declaration over. Nor does a definition its own directory has a prototype of
@@ -92,10 +99,11 @@ func joinSplitDeclarations(in []facts.Fact, prototyped map[string]bool, types ty
 			continue // its own directory declares it: this header is another copy's
 		}
 		qualified := strings.Contains(scoped, "::")
-		if !visibility.reaches(defDir, declDir) && (!qualified || !visibility.mayReach(defDir, declDir)) {
+		target := defDir + "." + scoped
+		if !visibility.reaches(defDir, declDir) && (!qualified || !visibility.mayReach(defDir, declDir)) &&
+			(!visibility.reaches(declDir, defDir) || slices.ContainsFunc(defs[target], func(i int) bool { return cfamily.IsHeader(in[i].File) })) {
 			continue
 		}
-		target := defDir + "." + scoped
 		into := map[int]int{}
 		for _, di := range decls[name] {
 			j := matchingDefinition(in, in[di], defs[target], isMacro)

@@ -4610,7 +4610,11 @@ import (
 // v867: C/C++: a call in a file that includes a header no file in the tree has
 // and the toolchain does not provide (a generated vmlinux.h) binds to the one
 // definition of its name; several stay unresolved.
-const cacheVersion = "v867"
+// v868: C/C++: a function's prototype joins its one definition also when the
+// declaring directory's includes reach the definition's (an extern prototype
+// beside its callers, in a source file or an architecture header) and a source
+// file defines it.
+const cacheVersion = "v868"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -70,6 +70,36 @@ func TestCppSplitDeclarationNeedsTheHeaderInSight(t *testing.T) {
 	}
 }
 
+func TestCppPrototypeBesideItsCallersJoinsTheDefinitionItReaches(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"geo/model.h":        "class Entity {};\n",
+		"geo/arrays.cc":      "#include \"model.h\"\nunsigned ColorOf(Entity *e) { return 1; }\nunsigned SizeOf(Entity *e) { return 2; }\n",
+		"graphics/arch.h":    "#include \"model.h\"\nextern unsigned SizeOf(Entity *e);\n",
+		"graphics/draw.cc":   "#include \"arch.h\"\nextern unsigned ColorOf(Entity *e);\nvoid Draw(Entity *e) { ColorOf(e); SizeOf(e); }\n",
+		"tools/unrelated.cc": "extern unsigned ColorOf(Entity *e);\nvoid Other(Entity *e) { ColorOf(e); }\n",
+		"pal/pal.h":          "inline int Cas(int x) { return x; }\n",
+		"win/intrin.h":       "#include \"../pal/pal.h\"\nextern int Cas(int x);\n",
+	})
+	if n := countNamed(ff, "graphics.ColorOf"); n != 0 {
+		t.Errorf("a prototype where it is called is the definition's, got %d facts", n)
+	}
+	if n := countNamed(ff, "graphics.SizeOf"); n != 0 {
+		t.Errorf("a header's prototype whose directory reaches the definition is the definition's, got %d facts", n)
+	}
+	draw := mustFact(t, ff, "graphics.Draw")
+	for _, want := range []string{"geo.ColorOf", "geo.SizeOf"} {
+		if !hasRelation(draw, facts.RelCalls, want) {
+			t.Errorf("Draw should call %s, got %+v", want, draw.Relations)
+		}
+	}
+	if n := countNamed(ff, "win.Cas"); n != 1 {
+		t.Errorf("a header's inline definition is another platform's, not the prototype's, got %d", n)
+	}
+	if n := countNamed(ff, "tools.ColorOf"); n != 1 {
+		t.Errorf("a source file that reaches nothing of the definition's keeps its prototype, got %d", n)
+	}
+}
+
 func TestCppSplitDeclarationOfAnotherSignatureStaysApart(t *testing.T) {
 	ff := extractProject(t, map[string]string{
 		"include/api.h": "int Api_Init(double flags);\n",
