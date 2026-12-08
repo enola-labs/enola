@@ -274,6 +274,28 @@ func (index *headerPathIndex) candidates(sourceFile, include string) (files []st
 	return index.byName[path.Base(include)], false
 }
 
+// elsewhere reports candidates of an include that all lie in another tree than
+// sourceFile's (rankRoot): a BPF program's vmlinux.h, whose only copies are
+// another tool's and an architecture's. The build generates the program's own.
+func (index *headerPathIndex) elsewhere(sourceFile, include string, candidates []string) bool {
+	include = path.Clean(filepath.ToSlash(include))
+	if len(candidates) == 0 || len(index.declaredMatches(sourceFile, include, false)) > 0 {
+		return false
+	}
+	include = unclimbed(include)
+	dir := factpath.Dir(sourceFile)
+	for _, file := range candidates {
+		root, ok := strings.CutSuffix(file, include)
+		if !ok || (root != "" && !strings.HasSuffix(root, "/")) {
+			return false
+		}
+		if _, near := rankRoot(dir, strings.TrimSuffix(root, "/")); near {
+			return false
+		}
+	}
+	return true
+}
+
 // unclimbed is a cleaned include path without its leading "../" steps.
 func unclimbed(include string) string {
 	for strings.HasPrefix(include, "../") {

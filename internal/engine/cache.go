@@ -4618,7 +4618,10 @@ import (
 // itself or through its own headers, the C library's, the platform's or the C++
 // library's headers (its calls may be
 // theirs), a class member, and a name the tree defines as a macro.
-const cacheVersion = "v869"
+// v870: C/C++: an include whose only candidates lie in other trees (a BPF
+// program's vmlinux.h, of which another tool and an architecture have copies)
+// counts as the build's generated header for the v867 binding.
+const cacheVersion = "v870"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

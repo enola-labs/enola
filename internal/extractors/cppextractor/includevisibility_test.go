@@ -489,3 +489,21 @@ func TestCallThroughAGeneratedHeaderBindsTheOneDefinition(t *testing.T) {
 		t.Errorf("list_for_each_entry is the tree's macro, got %+v", w.Relations)
 	}
 }
+
+// A header whose only copies lie in other trees (another tool's vmlinux.h, an
+// architecture's) is the program's own generated one all the same.
+func TestCallThroughAHeaderOnlyOtherTreesHaveBindsTheOneDefinition(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"mm/bpf_memcontrol.c":                        `struct mem_cgroup *bpf_get_mem_cgroup(void *css) { return 0; }`,
+		"tools/perf/util/bpf_skel/vmlinux/vmlinux.h": "struct task_struct;\n",
+		"arch/openrisc/kernel/vmlinux.h":             "extern char _stext[];\n",
+		"tools/testing/selftests/bpf/progs/memcg.c":  "#include <vmlinux.h>\n" + `int prog(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+		"tools/perf/util/bpf_skel/lock.bpf.c":        "#include \"vmlinux.h\"\n" + `int lock(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+	})
+	if f := mustFact(t, ff, "tools/testing/selftests/bpf/progs.prog"); !hasRelation(f, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
+		t.Errorf("memcg.c's vmlinux.h is none of the other trees' copies, got %+v", f.Relations)
+	}
+	if f := mustFact(t, ff, "tools/perf/util/bpf_skel.lock"); hasRelation(f, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
+		t.Errorf("lock.bpf.c's vmlinux.h is the one in its own tree, which does not declare it, got %+v", f.Relations)
+	}
+}

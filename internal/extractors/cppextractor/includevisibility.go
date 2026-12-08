@@ -156,9 +156,10 @@ func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex,
 			continue
 		}
 		candidates, unsure := headerIndex.candidates(f.File, inc)
-		// A header no file in the tree has, and not the toolchain's, is one the
-		// build generates (vmlinux.h): what it declares is not known.
-		if len(candidates) == 0 && !isSystemHeader(inc) {
+		// A header no file in the tree has, or only another tree has, and not the
+		// toolchain's, is one the build generates (vmlinux.h): what it declares is
+		// not known.
+		if (len(candidates) == 0 || headerIndex.elsewhere(f.File, inc, candidates)) && !isSystemHeader(inc) {
 			v.unplaced[f.File] = true
 		}
 		if len(candidates) == 1 && !unsure && !strings.ContainsRune(inc, '/') {
