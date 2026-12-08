@@ -4607,7 +4607,10 @@ import (
 // found.
 // v866: C/C++: a file named foo_unittest(s)/foo_test(s) (.cc, .cpp, .cxx, .mm)
 // is a test, so the test pass reads it with the testing headers it includes.
-const cacheVersion = "v866"
+// v867: C/C++: a call in a file that includes a header no file in the tree has
+// and the toolchain does not provide (a generated vmlinux.h) binds to the one
+// definition of its name; several stay unresolved.
+const cacheVersion = "v867"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

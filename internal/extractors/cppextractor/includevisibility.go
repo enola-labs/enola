@@ -63,6 +63,10 @@ type includeVisibility struct {
 	units map[string][]string
 	// byDir lists each directory's files.
 	byDir map[string][]int32
+	// unplaced holds the files that include a header no file in the tree has
+	// (a generated vmlinux.h): a function defined in the tree may be declared
+	// there, so a call in such a file may bind to its one definition.
+	unplaced map[string]bool
 	// externs caches externHere's names per file.
 	externs map[string]map[string]bool
 	// lone lists, per directory, the headers its files include by a bare name the
@@ -84,7 +88,7 @@ type includeVisibility struct {
 func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex, read readFile) *includeVisibility {
 	v := &includeVisibility{ids: map[string]int32{}, files: map[string][]int32{}, defined: map[string]bool{},
 		certain: map[int32][]int32{}, certainDirs: map[int32][]string{}, read: read, declared: map[int32]map[string]bool{},
-		ctxCache: map[string]map[string]bool{}, lone: map[string][]int32{}, units: map[string][]string{}, cache: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}, headers: map[string][]uint64{}}
+		ctxCache: map[string]map[string]bool{}, lone: map[string][]int32{}, unplaced: map[string]bool{}, units: map[string][]string{}, cache: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}, headers: map[string][]uint64{}}
 	groupOf := map[string]int32{}
 	inHeader := map[string]bool{}
 	listed := map[int32]bool{}
@@ -140,6 +144,11 @@ func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex,
 			continue
 		}
 		candidates, unsure := headerIndex.candidates(f.File, inc)
+		// A header no file in the tree has, and not the toolchain's, is one the
+		// build generates (vmlinux.h): what it declares is not known.
+		if len(candidates) == 0 && !isSystemHeader(inc) {
+			v.unplaced[f.File] = true
+		}
 		if len(candidates) == 1 && !unsure && !strings.ContainsRune(inc, '/') {
 			if id := v.id(candidates[0]); !containsID(v.lone[source], id) {
 				v.lone[source] = append(v.lone[source], id)
@@ -219,7 +228,7 @@ func (v *includeVisibility) allows(source, targetName string) bool {
 		return false
 	}
 	name := lastScopeComponent(targetName)
-	return v.declaredInCommon(source, dir, name) || v.includedBy(dir) || v.externHere(name)
+	return v.declaredInCommon(source, dir, name) || v.includedBy(dir) || v.externHere(name) || v.unplaced[v.file]
 }
 
 // externHere reports whether the file at names declares name extern itself

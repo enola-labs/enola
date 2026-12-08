@@ -444,3 +444,26 @@ func TestOwnExternDeclarationPutsTheDefinitionInSight(t *testing.T) {
 		t.Errorf("other.cpp declares nothing, got %+v", f.Relations)
 	}
 }
+
+// A file that includes a header no file in the tree has (a generated vmlinux.h)
+// may call the one definition of a name; of two it calls neither, and a file
+// whose includes are all placed or the toolchain's binds nothing that way.
+func TestCallThroughAGeneratedHeaderBindsTheOneDefinition(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"mm/memcontrol.c":             `struct mem_cgroup *bpf_get_mem_cgroup(void *css) { return 0; }`,
+		"kernel/a.c":                  `int twice(int x) { return x; }`,
+		"lib/b.c":                     `int twice(int x) { return x * 2; }`,
+		"selftests/bpf/progs/iter.c":  "#include <vmlinux.h>\n" + `int prog(void *c) { bpf_get_mem_cgroup(c); return twice(1); }`,
+		"selftests/bpf/plain/other.c": "#include <stdio.h>\n" + `int user(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+	})
+	f := mustFact(t, ff, "selftests/bpf/progs.prog")
+	if !hasRelation(f, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
+		t.Errorf("iter.c includes the generated vmlinux.h, got %+v", f.Relations)
+	}
+	if hasRelation(f, facts.RelCalls, "kernel.twice") || hasRelation(f, facts.RelCalls, "lib.twice") {
+		t.Errorf("two definitions of twice stay unresolved, got %+v", f.Relations)
+	}
+	if u := mustFact(t, ff, "selftests/bpf/plain.user"); hasRelation(u, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
+		t.Errorf("other.c includes only the toolchain's stdio.h, got %+v", u.Relations)
+	}
+}
