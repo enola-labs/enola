@@ -86,7 +86,13 @@ type includeVisibility struct {
 
 	cache      map[string]map[string]bool
 	maybeCache map[string]map[string]bool
-	headers    map[string][]uint64
+	// altCache caches alternativesReach per source directory, families
+	// familyOf per group.
+	altCache map[string]map[string]bool
+	families map[int32]map[int32]string
+	// grouped holds the files that are one of a group's candidates.
+	grouped map[int32]bool
+	headers map[string][]uint64
 }
 
 // buildIncludeVisibility records the file graph established by includes. It
@@ -379,6 +385,42 @@ func (v *includeVisibility) includedBy(dir string) bool {
 	return int(id/64) < len(y) && y[id/64]&(1<<(uint(id)%64)) != 0
 }
 
+// alternative reports whether the file at id is one of the candidates of an
+// include the build configures (lib/crypto/arm64/aes.h for lib/crypto's
+// <aes.h>).
+func (v *includeVisibility) alternative(id int32) bool {
+	if v.grouped == nil {
+		v.grouped = map[int32]bool{}
+		for _, group := range v.groups {
+			for _, c := range group {
+				v.grouped[c] = true
+			}
+		}
+	}
+	return v.grouped[id]
+}
+
+// includersReach reports whether a directory whose files include the header at
+// file, other than target itself, reaches target, when the header is one of the
+// alternatives an include the build configures names: an architecture's
+// lib/crypto/arm64/aes.h defines what include/crypto/aes.h declares, read by
+// lib/crypto/aes.c, which includes both. A header every build reads is none: an
+// extern of a name pal.h defines inline is another platform's function, and so
+// is one in the declaring directory.
+func (v *includeVisibility) includersReach(file, target string) bool {
+	id, ok := v.ids[file]
+	if !ok || int(id) >= len(v.includers) || !v.alternative(id) {
+		return false
+	}
+	for _, from := range v.includers[id] {
+		dir := factpath.Dir(v.paths[from])
+		if dir != target && v.reaches(dir, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // seesDeclaration reports whether source reaches the directory of the declaration
 // named targetName, or one that declared it before it was joined with its
 // definition (splitdecl.go). With may, an include the index cannot place counts
@@ -494,6 +536,172 @@ func (v *includeVisibility) mayReach(source, target string) bool {
 		v.maybeCache[source] = reachable
 	}
 	return reachable[target] || v.context(source)[target]
+}
+
+// alternativesReach is whether source's files reach target over the placed
+// includes and, for an include the build configures per alternative (generic
+// code's <asm/preempt.h>, one per architecture), over the file of every
+// alternative source may be built with: its own, when it lies in one (arch/sh
+// reads arch/sh's only, and none when arch/sh has none), else each one. What an
+// alternative's file includes is read for that alternative alone. Includes the
+// index places nowhere near (another tree's copies) are not followed.
+func (v *includeVisibility) alternativesReach(source, target string) bool {
+	if source == target {
+		return true
+	}
+	if v.altCache == nil {
+		v.altCache = map[string]map[string]bool{}
+	}
+	reachable, ok := v.altCache[source]
+	if !ok {
+		reachable = v.alternativesClosure(source)
+		v.altCache[source] = reachable
+	}
+	return reachable[target]
+}
+
+func (v *includeVisibility) alternativesClosure(source string) map[string]bool {
+	type state struct {
+		file int32
+		alt  string // the alternative the file is read for, "" for any
+	}
+	seen := map[state]bool{}
+	var queue []state
+	push := func(s state) {
+		if !seen[s] {
+			seen[s] = true
+			queue = append(queue, s)
+		}
+	}
+	for _, r := range v.files[source] {
+		push(state{r, ""})
+	}
+	dirs := map[string]bool{}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		dirs[factpath.Dir(v.paths[cur.file])] = true
+		if int(cur.file) < len(v.edges) {
+			for _, next := range v.edges[cur.file] {
+				push(state{next, cur.alt})
+			}
+		}
+		if int(cur.file) >= len(v.unsure) {
+			continue
+		}
+		for _, g := range v.unsure[cur.file] {
+			if c := v.ownCandidate(g, source); c >= 0 {
+				push(state{c, cur.alt})
+				continue
+			}
+			// Of the candidates source may be built with, the near ones and those
+			// of the largest family of alternatives: one per architecture under
+			// arch/*/include/asm, not the tools tree's few under tools/*/asm, even
+			// where the architecture source is built for has none of its own.
+			family := v.familyOf(g)
+			var near []int32
+			sizes := map[string]int{}
+			for _, c := range v.groups[g] {
+				if key := family[c]; key != "" {
+					sizes[key]++
+				}
+			}
+			largest := ""
+			for key, n := range sizes {
+				if largest == "" || n > sizes[largest] || n == sizes[largest] && key < largest {
+					largest = key
+				}
+			}
+			for _, c := range v.groups[g] {
+				dir := factpath.Dir(v.paths[c])
+				if beside(source, dir) || cur.alt != "" && beside(cur.alt, dir) {
+					continue // another alternative than the one source, or the file, is built for
+				}
+				if _, ok := rankRoot(source, dir); ok && family[c] != largest {
+					near = append(near, c)
+				}
+			}
+			for _, c := range v.groups[g] {
+				if largest != "" && family[c] == largest {
+					dir := factpath.Dir(v.paths[c])
+					if !beside(source, dir) && (cur.alt == "" || !beside(cur.alt, dir)) {
+						near = append(near, c)
+					}
+				}
+			}
+			for _, c := range near {
+				push(state{c, factpath.Dir(v.paths[c])})
+			}
+		}
+	}
+	return dirs
+}
+
+// familyOf maps each candidate of group g that is one of a family of
+// alternatives to the family: the path with the one directory a build
+// configures left open (arch/*/include/asm/barrier.h), the largest such family
+// the candidate belongs to. A candidate in no family is a copy elsewhere.
+func (v *includeVisibility) familyOf(g int32) map[int32]string {
+	if f, ok := v.families[g]; ok {
+		return f
+	}
+	group := v.groups[g]
+	split := make([][]string, len(group))
+	for i, c := range group {
+		split[i] = strings.Split(v.paths[c], "/")
+	}
+	members := map[string]map[int32]bool{}
+	for i := range group {
+		for j := i + 1; j < len(group); j++ {
+			a, b := split[i], split[j]
+			if len(a) != len(b) {
+				continue
+			}
+			at := -1
+			for k := range a {
+				if a[k] != b[k] {
+					if at >= 0 {
+						at = -2
+						break
+					}
+					at = k
+				}
+			}
+			if at < 0 {
+				continue
+			}
+			key := strings.Join(a[:at], "/") + "/*/" + strings.Join(a[at+1:], "/")
+			if members[key] == nil {
+				members[key] = map[int32]bool{}
+			}
+			members[key][group[i]], members[key][group[j]] = true, true
+		}
+	}
+	family := map[int32]string{}
+	for key, set := range members {
+		for c := range set {
+			if old, ok := family[c]; !ok || len(set) > len(members[old]) || len(set) == len(members[old]) && key < old {
+				family[c] = key
+			}
+		}
+	}
+	if v.families == nil {
+		v.families = map[int32]map[int32]string{}
+	}
+	v.families[g] = family
+	return family
+}
+
+// beside reports whether dir lies in another tree than source under a directory
+// the two share (arch/alpha/include/asm for arch/mips/mm, rankRoot): what is
+// built in source reads its own tree's file. A tree under no common directory
+// (arch/arm64/include/asm for a generic kernel/sched) may be any build's.
+func beside(source, dir string) bool {
+	if source == "" || dir == "" || strings.SplitN(source, "/", 2)[0] != strings.SplitN(dir, "/", 2)[0] {
+		return false
+	}
+	_, near := rankRoot(source, dir)
+	return !near
 }
 
 // declaredInCommon reports whether a header the files of source and of dir both

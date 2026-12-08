@@ -4624,7 +4624,14 @@ import (
 // v871: C/C++: a name a file passes to a macro of its own that only makes a
 // string of it or pastes it (SYM_LOOKUP(name) for a dlsym) is looked up by
 // name, and binds the one definition as the file's own extern declaration does.
-const cacheVersion = "v871"
+// v872: C/C++: a prototype joins its one definition also when the definition's
+// directory reaches it through an include the build configures per alternative
+// (generic code's <asm/preempt.h> reads each architecture's of the largest
+// family, arch/*/include/asm, not the tools tree's copies; arch/sh code reads
+// only arch/sh's), and when the header defining it is one a configured include
+// names and a directory including it reaches the prototype (an architecture's
+// aes.h, read by lib/crypto with include/crypto/aes.h).
+const cacheVersion = "v872"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

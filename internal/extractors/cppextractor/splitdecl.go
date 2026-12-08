@@ -18,8 +18,12 @@ import (
 // A declaration joins only when every definition of its scoped name lies in one
 // other directory (two definitions are two candidates, and stay apart), when that
 // directory's includes reach the declaring one (for a namespace- or
-// class-qualified name, may reach it through an include the index cannot place),
-// or the declaring directory's includes reach the definition's (a prototype
+// class-qualified name, may reach it through an include the index cannot place;
+// for any name, through an include the build configures per alternative: generic
+// code's <asm/preempt.h> is each architecture's, and each architecture's prototype
+// is of the generic definition, while arch/sh reads only its own), when a header
+// defining it is read by a directory that reaches the declaring one (lib/crypto
+// reads lib/crypto/arm64/aes.h and include/crypto/aes.h), or the declaring directory's includes reach the definition's (a prototype
 // written beside its callers, an extern char *mono_type_full_name(MonoType *);
 // in a source or architecture header no definition includes, of a function a
 // source file defines: a header's inline definition the declaring directory
@@ -100,7 +104,10 @@ func joinSplitDeclarations(in []facts.Fact, prototyped map[string]bool, types ty
 		}
 		qualified := strings.Contains(scoped, "::")
 		target := defDir + "." + scoped
-		if !visibility.reaches(defDir, declDir) && (!qualified || !visibility.mayReach(defDir, declDir)) &&
+		if !visibility.reaches(defDir, declDir) && (!qualified || !visibility.mayReach(defDir, declDir)) && !visibility.alternativesReach(defDir, declDir) &&
+			!slices.ContainsFunc(defs[target], func(i int) bool {
+				return cfamily.IsHeader(in[i].File) && visibility.includersReach(in[i].File, declDir)
+			}) &&
 			(!visibility.reaches(declDir, defDir) || slices.ContainsFunc(defs[target], func(i int) bool { return cfamily.IsHeader(in[i].File) })) {
 			continue
 		}

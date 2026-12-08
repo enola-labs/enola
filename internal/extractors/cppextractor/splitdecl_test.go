@@ -100,6 +100,97 @@ func TestCppPrototypeBesideItsCallersJoinsTheDefinitionItReaches(t *testing.T) {
 	}
 }
 
+// Generic code includes every architecture's header of a name through an include
+// the build configures (<asm/preempt.h>): each architecture's prototype is of the
+// one definition that generic code has.
+func TestCppArchitecturePrototypeJoinsTheGenericDefinition(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"include/linux/preempt.h":                "#include <asm/preempt.h>\n",
+		"arch/arm64/include/asm/preempt.h":       "void preempt_schedule(void);\n",
+		"arch/s390/include/asm/preempt.h":        "void preempt_schedule(void);\n",
+		"kernel/sched/core.c":                    "#include <linux/preempt.h>\nvoid preempt_schedule(void) {}\n",
+		"tools/other/stub.h":                     "void preempt_schedule(void);\n",
+		"include/linux/io.h":                     "#include <asm/io.h>\n",
+		"arch/arm/include/asm/io.h":              "void __raw_readsl(const void *a, void *d, int n);\n",
+		"arch/sh/include/asm/io.h":               "#define IO_SPACE_LIMIT 0xffffffff\n",
+		"arch/sh/lib/io.c":                       "#include <linux/io.h>\nvoid __raw_readsl(const void *a, void *d, int n) {}\n",
+		"arch/x86/include/asm/pvclock.h":         "#include <linux/types.h>\n",
+		"tools/arch/x86/include/asm/pvclock.h":   "unsigned char pvclock_read_flags(void *src);\n",
+		"include/linux/mm.h":                     "#include <asm/page.h>\n",
+		"arch/alpha/include/asm/page.h":          "void clear_page(void *page);\n",
+		"tools/include/asm/page.h":               "#define PAGE_SIZE 4096\n",
+		"arch/sparc/include/asm/page.h":          "#define PAGE_SHIFT 13\n",
+		"arch/mips/mm/page.c":                    "#include <linux/mm.h>\nvoid clear_page(void *page) {}\n",
+		"arch/x86/kernel/pvclock.c":              "#include <asm/pvclock.h>\nunsigned char pvclock_read_flags(void *src) { return 0; }\n",
+		"include/linux/slab.h":                   "#include <asm/slab.h>\n",
+		"arch/arm64/include/asm/slab.h":          "#define SLAB_ALIGN 64\n",
+		"tools/include/asm/slab.h":               "void kmem_cache_free(void *c, void *p);\n",
+		"arch/s390/include/asm/slab.h":           "#define SLAB_ALIGN 256\n",
+		"mm/slub.c":                              "#include <linux/slab.h>\nvoid kmem_cache_free(void *c, void *p) {}\n",
+		"include/linux/mman.h":                   "#include <asm/mman.h>\n",
+		"arch/x86/include/asm/mman.h":            "#define MAP_32BIT 0x40\n",
+		"arch/arm64/include/asm/mman.h":          "#define PROT_BTI 0x10\n",
+		"tools/arch/x86/include/asm/mman.h":      "int slab_is_available(void);\n",
+		"tools/arch/arm64/include/asm/mman.h":    "#define PROT_BTI 0x10\n",
+		"mm/slab_common.c":                       "#include <linux/mman.h>\nint slab_is_available(void) { return 1; }\n",
+		"include/linux/list.h":                   "#include <asm/barrier.h>\n",
+		"arch/x86/include/asm/barrier.h":         "#define mb() asm volatile(\"mfence\")\n",
+		"arch/arm64/include/asm/barrier.h":       "#define mb() asm volatile(\"dmb\")\n",
+		"arch/s390/include/asm/barrier.h":        "#define mb() asm volatile(\"bcr\")\n",
+		"tools/include/asm/barrier.h":            "void cma_release(void *p);\n",
+		"tools/virtio/asm/barrier.h":             "#define mb() __sync_synchronize()\n",
+		"mm/cma.c":                               "#include <linux/list.h>\nvoid cma_release(void *p) {}\n",
+		"include/linux/spinlock.h":               "#include <asm/spinlock.h>\n",
+		"arch/hexagon/include/asm/spinlock.h":    "#include <asm/barrier.h>\n",
+		"arch/x86/include/asm/spinlock.h":        "#define arch_spin_relax() cpu_relax()\n",
+		"tools/arch/riscv/include/asm/barrier.h": "void debug_vm_pgtable(void);\n",
+		"tools/arch/x86/include/asm/barrier.h":   "#define mb() asm volatile(\"mfence\")\n",
+		"mm/debug_vm_pgtable.c":                  "#include <linux/spinlock.h>\nvoid debug_vm_pgtable(void) {}\n",
+		"include/crypto/aes.h":                   "int ce_aes_expandkey(void *ctx);\n",
+		"arch/arm64/include/asm/aes-impl.h":      "int ce_aes_expandkey(void *ctx) { return 0; }\n",
+		"arch/x86/include/asm/aes-impl.h":        "#define AES_X86 1\n",
+		"lib/crypto/aes.c":                       "#include <crypto/aes.h>\n#include <asm/aes-impl.h>\nint aes_init(void *ctx) { return ce_aes_expandkey(ctx); }\n",
+		"include/pal/pal.h":                      "inline int PalCas(int x) { return x; }\n",
+		"minipal/minipal.h":                      "extern int PalCas(int x);\n",
+		"vm/use.c":                               "#include \"../minipal/minipal.h\"\n#include \"../include/pal/pal.h\"\nint use(void) { return PalCas(1); }\n",
+	})
+	for _, arch := range []string{"arch/arm64/include/asm", "arch/s390/include/asm"} {
+		if n := countNamed(ff, arch+".preempt_schedule"); n != 0 {
+			t.Errorf("%s's prototype is kernel/sched's definition, got %d facts", arch, n)
+		}
+	}
+	if n := countNamed(ff, "arch/arm/include/asm.__raw_readsl"); n != 1 {
+		t.Errorf("arch/sh is built with its own <asm/io.h>, not arm's, got %d", n)
+	}
+	if n := countNamed(ff, "arch/alpha/include/asm.clear_page"); n != 1 {
+		t.Errorf("arch/mips is built with none of alpha's headers, got %d", n)
+	}
+	if n := countNamed(ff, "tools/arch/x86/include/asm.slab_is_available"); n != 1 {
+		t.Errorf("the tools tree's copies of the architectures' headers are not the kernel's, got %d", n)
+	}
+	if n := countNamed(ff, "tools/include/asm.cma_release"); n != 1 {
+		t.Errorf("the architectures' family of <asm/barrier.h>, not the tools tree's, got %d", n)
+	}
+	if n := countNamed(ff, "tools/arch/riscv/include/asm.debug_vm_pgtable"); n != 1 {
+		t.Errorf("hexagon's <asm/barrier.h> is none of the tools tree's, got %d", n)
+	}
+	if n := countNamed(ff, "tools/include/asm.kmem_cache_free"); n != 1 {
+		t.Errorf("a lone copy in the tools tree is no architecture's header, got %d", n)
+	}
+	if n := countNamed(ff, "tools/arch/x86/include/asm.pvclock_read_flags"); n != 1 {
+		t.Errorf("the tools tree's copy of a header is not the kernel's, got %d", n)
+	}
+	if n := countNamed(ff, "include/crypto.ce_aes_expandkey"); n != 0 {
+		t.Errorf("a header's definition joins the prototype its includer reads with it, got %d", n)
+	}
+	if n := countNamed(ff, "minipal.PalCas"); n != 1 {
+		t.Errorf("a header every build reads defines another platform's function, got %d", n)
+	}
+	if n := countNamed(ff, "tools/other.preempt_schedule"); n != 1 {
+		t.Errorf("a header nothing of the definition's may include keeps its prototype, got %d", n)
+	}
+}
+
 func TestCppSplitDeclarationOfAnotherSignatureStaysApart(t *testing.T) {
 	ff := extractProject(t, map[string]string{
 		"include/api.h": "int Api_Init(double flags);\n",
