@@ -284,13 +284,6 @@ func blankNamespaceMacros(src []byte, macros macroTable) []byte {
 	return out
 }
 
-// namespaceMacro reports whether macros define name, object-like, as one or more
-// namespace openings (`namespace a { namespace b {`) or one or more closing braces.
-func namespaceMacro(macros macroTable, name string) bool {
-	_, ok := namespaceExpansion(macros, name)
-	return ok
-}
-
 // namespaceExpansion is the text a namespace macro stands for, with each namespace
 // name that is itself an object-like macro of a qualified name replaced by it
 // (`namespace RAPIDJSON_NAMESPACE {` is `namespace rapidjson {`).

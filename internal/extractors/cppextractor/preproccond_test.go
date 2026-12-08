@@ -132,13 +132,13 @@ func TestUnbalancedConditionalOutsideABlockIsLeft(t *testing.T) {
 		"function head":  "#ifdef WIN\nstatic int f(int a) {\n#else\nint f(int a) {\n#endif\n  return a;\n}\n",
 		"balanced":       "int f(void) {\n#ifdef X\n  if (a) { b(); }\n#else\n  c();\n#endif\n}\n",
 	} {
-		if got := keepFirstBranchOfUnbalancedGroups([]byte(src)); string(got) != src {
+		if got, _ := rewriteUnbalancedGroups([]byte(src)); string(got) != src {
 			t.Errorf("%s: rewritten to %q", name, got)
 		}
 	}
 	src := "int f(void) {\n#ifdef X\n  if (a) {\n#else\n  if (b) {\n#endif\n    c();\n  }\n}\n"
 	want := "int f(void) {\n        \n  if (a) {\n     \n          \n      \n    c();\n  }\n}\n"
-	if got := keepFirstBranchOfUnbalancedGroups([]byte(src)); string(got) != want {
+	if got, _ := rewriteUnbalancedGroups([]byte(src)); string(got) != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

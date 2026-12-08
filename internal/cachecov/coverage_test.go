@@ -38,7 +38,7 @@ var versionCoverage = map[int][]string{
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
 	849: {"TestCppSplitDeclarationJoinsItsDefinition", "TestCppSplitDeclarationWithTwoDefinitionsStaysApart", "TestCppSplitDeclarationNeedsTheHeaderInSight"},
 	850: {"TestReadsAsCpp", "TestHeaderOnlyCppLibraryIsReadAsCpp", "TestHeaderBesideObjectiveCStaysC", "TestClassBehindMacroInHeaderReadByContent", "TestBlankClassMacros"},
-	851: {"TestNamespaceMacroInHeaderReadByContent", "TestNamespaceMacro"},
+	851: {"TestNamespaceMacroInHeaderReadByContent", "TestNamespaceExpansion"},
 	852: {"TestCppTypeOfAnElseBranchYieldsToTheIncludedOne", "TestCppConstructionBesideAnElseStandInIsTheIncludedType"},
 	853: {"TestCppAmbiguousShortNameBindsToTheOneInSight"},
 	854: {"TestCppPointerReceiverOfANestedTypeIsTheNestedType"},

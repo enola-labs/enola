@@ -284,7 +284,7 @@ func declarationBody(lines []condLine, g *condGroup) bool {
 	return seen && depth == 0 && blocks == 1
 }
 
-// keepFirstBranchOfUnbalancedGroups rewrites each conditional group inside a brace
+// rewriteUnbalancedGroups rewrites each conditional group inside a brace
 // block whose branches do not each balance their braces:
 //
 //	#ifdef MPI
@@ -301,14 +301,10 @@ func declarationBody(lines []condLine, g *condGroup) bool {
 // defines each condition compiles it, and the directives and the other branches are
 // blanked; every line stays where it was. A group outside any brace block, an
 // `extern "C" {` guard and a declaration a configuration picks, is left as it is.
-func keepFirstBranchOfUnbalancedGroups(src []byte) []byte {
-	out, _ := rewriteUnbalancedGroups(src)
-	return out
-}
-
-// rewriteUnbalancedGroups is keepFirstBranchOfUnbalancedGroups, also returning
-// the byte ranges of the branches it blanked that some configuration compiles
-// (not the body of an #if 0): their calls are still the function's.
+//
+// It also returns the byte ranges of the branches it blanked that some
+// configuration compiles (not the body of an #if 0): their calls are still the
+// function's.
 func rewriteUnbalancedGroups(src []byte) ([]byte, [][2]uint) {
 	if !bytes.Contains(src, []byte("#if")) {
 		return src, nil

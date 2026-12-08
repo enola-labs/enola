@@ -187,12 +187,12 @@ JSON_END
 	}
 }
 
-func TestNamespaceMacro(t *testing.T) {
+func TestNamespaceExpansion(t *testing.T) {
 	macros := macroTable{}
 	collectMacros([]byte("#define A namespace a { namespace b::c {\n#define Z } }\n#define F(x) namespace x {\n#define E extern \"C\" {\n#define N\n"), macros)
 	for name, want := range map[string]bool{"A": true, "Z": true, "F": false, "E": false, "N": false, "missing": false} {
-		if got := namespaceMacro(macros, name); got != want {
-			t.Errorf("namespaceMacro(%s) = %v, want %v", name, got, want)
+		if _, got := namespaceExpansion(macros, name); got != want {
+			t.Errorf("namespaceExpansion(%s) ok = %v, want %v", name, got, want)
 		}
 	}
 	collectMacros([]byte("#define NS my::json\n#define B namespace NS { namespace detail {\n"), macros)
