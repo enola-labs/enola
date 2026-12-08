@@ -583,6 +583,12 @@ func Default() *Config {
 			"**/testing/**/*.hh",
 			"**/testing/**/*.[ch]pp",
 			"**/testing/**/*.[ch]xx",
+			// A test beside the code it tests, by the name gtest projects give it
+			// (facts.IsTestPath vetted these suffixes across the corpus).
+			"**/*_unittest.cc", "**/*_unittests.cc", "**/*_test.cc", "**/*_tests.cc",
+			"**/*_unittest.cpp", "**/*_unittests.cpp", "**/*_test.cpp", "**/*_tests.cpp",
+			"**/*_unittest.cxx", "**/*_unittests.cxx", "**/*_test.cxx", "**/*_tests.cxx",
+			"**/*_unittest.mm", "**/*_unittests.mm", "**/*_test.mm", "**/*_tests.mm",
 			// Dart/Flutter build and package caches.
 			"**/.dart_tool/**",
 			"**/.pub-cache/**",
@@ -772,6 +778,10 @@ func Default() *Config {
 			"**/testing/**/*.hh",
 			"**/testing/**/*.[ch]pp",
 			"**/testing/**/*.[ch]xx",
+			"**/*_unittest.cc", "**/*_unittests.cc", "**/*_test.cc", "**/*_tests.cc",
+			"**/*_unittest.cpp", "**/*_unittests.cpp", "**/*_test.cpp", "**/*_tests.cpp",
+			"**/*_unittest.cxx", "**/*_unittests.cxx", "**/*_test.cxx", "**/*_tests.cxx",
+			"**/*_unittest.mm", "**/*_unittests.mm", "**/*_test.mm", "**/*_tests.mm",
 		},
 		Extractors: []string{"asyncapi", "cpp", "dart", "dotnet", "go", "grpc", "java", "kotlin", "openapi", "php", "python", "typescript", "swift", "ruby", "rust", "scala", "hcl", "ansible", "kubernetes", "helm", "vespa", "dbt", "lookml", "avro", "rego", "mdintent", "manifests"},
 		Explainers: append([]string(nil), KnownExplainers...),
