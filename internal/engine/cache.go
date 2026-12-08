@@ -4635,7 +4635,10 @@ import (
 // name passed as a value, and an include whose candidates are one per
 // architecture is a configured one, not another tree's; a name looked up by
 // name (v871) is a string of its own, not one glued into an instruction.
-const cacheVersion = "v873"
+// v874: C/C++: an #if group whose branches each end in an if/for/while head
+// written over several lines, with the body after the group, is rewritten like a
+// one-line head (a function holding one was dropped from the parse).
+const cacheVersion = "v874"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -187,3 +187,29 @@ func condLinesOf(src string) []condLine {
 	}
 	return scanCondLines([]byte(src))
 }
+
+// An if head the branches each write over several lines, with the body after the
+// group, is rewritten like a one-line head, so the function around it is read.
+func TestUnbalancedConditionalMultiLineIfHead(t *testing.T) {
+	src := `inline int read_banner(FILE *f) {
+#ifdef SECURE_CRT
+    if (sscanf_s(line, "%s %s", banner, sizeof(banner),
+                 mtx, sizeof(mtx)) != 2)
+#else
+    if (sscanf(line, "%s %s", banner,
+               mtx) != 2)
+#endif
+      return premature_eof();
+  return 0;
+}
+int premature_eof(void) { return -1; }
+`
+	if got, _ := rewriteUnbalancedGroups([]byte(src), condLinesOf(src)); string(got) == src {
+		t.Fatalf("not rewritten")
+	}
+	ff := extractProject(t, map[string]string{"gmm/gmm_inoutput.h": src})
+	f := mustFact(t, ff, "gmm.read_banner")
+	if !hasRelation(f, facts.RelCalls, "gmm.premature_eof") {
+		t.Errorf("read_banner calls premature_eof, got %+v", f.Relations)
+	}
+}

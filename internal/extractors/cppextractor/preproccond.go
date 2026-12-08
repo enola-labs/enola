@@ -419,25 +419,47 @@ func (r *condRewrite) unbalanced(g *condGroup) bool {
 	return false
 }
 
-// endsInHead reports whether the last code line of branch b of g is a for, while,
-// if, else or switch head with its body still to come.
+// endsInHead reports whether branch b of g ends in a for, while, if, else or
+// switch head with its body still to come. The head may run over several lines:
+// its statement starts after the last line that ends one.
 func (r *condRewrite) endsInHead(g *condGroup, b int) bool {
 	from, to := g.branch(b)
+	last := r.lastCode(from, to)
+	if last < 0 || endsStatement(r.lines[last].last) {
+		return false
+	}
+	start := last
+	for {
+		prev := r.lastCode(from, start)
+		if prev < 0 || endsStatement(r.lines[prev].last) || r.lines[prev].last == ':' {
+			break
+		}
+		start = prev
+	}
+	switch r.lines[start].head {
+	case "for", "while", "if", "else", "switch":
+		return true
+	}
+	return false
+}
+
+// lastCode is the last code line in lines[from:to], or -1 when there is none
+// before a directive (a nested group ends the branch).
+func (r *condRewrite) lastCode(from, to int) int {
 	for i := to - 1; i >= from; i-- {
 		l := r.lines[i]
 		if l.directive != "" || l.cont {
-			return false // a nested group ends the branch
+			return -1
 		}
-		if l.first == 0 {
-			continue
+		if l.first != 0 {
+			return i
 		}
-		switch l.head {
-		case "for", "while", "if", "else", "switch":
-			return l.last != ';' && l.last != '{' && l.last != '}'
-		}
-		return false
 	}
-	return false
+	return -1
+}
+
+func endsStatement(c byte) bool {
+	return c == ';' || c == '{' || c == '}'
 }
 
 // walk follows lines[from:to], whose top-level groups are groups, from brace depth
