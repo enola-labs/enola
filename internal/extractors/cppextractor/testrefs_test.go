@@ -363,3 +363,39 @@ func TestCppUnittestBesideTheCodeSeesItsTestingHeaders(t *testing.T) {
 	}
 	t.Fatalf("file_loader_unittests.cc is a test, got no test ref: %+v", got)
 }
+
+func TestCppTestCallThroughAGeneratedHeaderBindsTheOneDefinition(t *testing.T) {
+	files := map[string]string{
+		"mm/memcontrol.c":                           `struct mem_cgroup *bpf_get_mem_cgroup(void *css) { return 0; }`,
+		"tools/testing/selftests/bpf/progs/iter.c":  "#include <vmlinux.h>\n" + `int prog(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+		"tools/testing/selftests/bpf/plain/other.c": "#include <stdio.h>\n" + `int user(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+	}
+	repo := writeCppRepo(t, files)
+	var tests, prod []string
+	for f := range files {
+		if facts.IsTestPath(f) {
+			tests = append(tests, f)
+		} else {
+			prod = append(prod, f)
+		}
+	}
+	sort.Strings(tests)
+	got, err := extractTestRefs(t, repo, tests, prod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, f := range got {
+		for _, r := range f.Relations {
+			if r.Target == "mm.bpf_get_mem_cgroup" {
+				seen[f.File] = true
+			}
+		}
+	}
+	if !seen["tools/testing/selftests/bpf/progs/iter.c"] {
+		t.Errorf("iter.c includes the generated vmlinux.h, got %+v", got)
+	}
+	if seen["tools/testing/selftests/bpf/plain/other.c"] {
+		t.Errorf("other.c includes only the toolchain's stdio.h, got %+v", got)
+	}
+}
