@@ -3,6 +3,7 @@ package install
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -413,5 +414,145 @@ func TestOpencode_ShapeOwnershipStaysNarrow(t *testing.T) {
 	own := map[string]any{"type": "local", "command": []any{"/x/enola"}, "enabled": true}
 	if !opencodeOwnsServer(own, "enola") {
 		t.Errorf("enola failed to recognise its own registration: %v", own)
+	}
+}
+
+// TestOpencode_PluginServesBothPluginAPIs drives the plugin through stand-ins for both
+// of opencode's plugin APIs.
+//
+// opencode 2.x refuses a default export that is a bare function, which is what this
+// plugin used to be, and reported it on every start while every mechanism in it stayed
+// off. It also serves MCP tools through Code Mode by default, where no tool is named
+// `enola_explore` and models conclude enola is not installed. The stand-ins model the
+// hooks as opencode 2.4.6 and 1.19.6 were observed to call them.
+func TestOpencode_PluginServesBothPluginAPIs(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not on PATH: the plugin cannot be run")
+	}
+	work := t.TempDir()
+	plugin := filepath.Join(work, "enola.mjs")
+	writeFile(t, plugin, opencodePlugin)
+	driver := filepath.Join(work, "driver.mjs")
+	writeFile(t, driver, `
+const mod = (await import(process.argv[2])).default
+const out = { id: mod.id, kinds: [typeof mod.server, typeof mod.setup] }
+const attempt = async (fn) => { try { await fn(); return "ran" } catch (e) { return "refused" } }
+
+// 1.x: hooks returned by server(), servers read from the merged config.
+{
+  const h = await mod.server({}, {})
+  await h.config({ mcp: { enola: { type: "local", command: ["/opt/enola"] } } })
+  const def = { description: "Search file contents." }
+  await h["tool.definition"]({ toolID: "grep" }, def)
+  const sys = { system: [] }
+  await h["experimental.chat.system.transform"]({}, sys)
+  const before = (tool) => attempt(() => h["tool.execute.before"]({ tool, sessionID: "s1" }))
+  out.v1 = {
+    described: def.description.includes("enola_explore"),
+    system: sys.system,
+    gate: [await before("grep"), await before("enola_explore"), await before("grep")],
+  }
+}
+
+// 2.x: setup(ctx) registering an MCP transform and session and tool hooks.
+const run2 = async (servers) => {
+  const hooks = {}
+  let transform
+  const reg = { dispose: async () => {} }
+  const ctx = {
+    mcp: { transform: async (fn) => { transform = fn; return reg } },
+    session: { hook: async (name, fn) => { hooks["session." + name] = fn; return reg } },
+    tool: { hook: async (name, fn) => { hooks["tool." + name] = fn; return reg } },
+  }
+  const cleanup = await mod.setup(ctx)
+  const draft = {
+    list: () => Object.entries(servers),
+    update: (name, fn) => fn(servers[name]),
+  }
+  transform(draft)
+  // Direct tools exist only for servers out of Code Mode, as in opencode.
+  const tools = { grep: { description: "Search file contents." }, execute: { description: "Run JavaScript." } }
+  for (const [name, s] of Object.entries(servers)) {
+    if (s.codemode === false && !s.disabled) tools[name + "_explore"] = { description: "" }
+  }
+  const c = { tools, system: [] }
+  hooks["session.context"](c)
+  const before = (tool) => attempt(() => hooks["tool.execute.before"]({ tool, sessionID: "s1", codemode: false }))
+  const result = {
+    codemode: Object.fromEntries(Object.entries(servers).map(([n, s]) => [n, s.codemode ?? null])),
+    described: tools.grep.description.includes("enola_explore"),
+    system: c.system.map((p) => p.text),
+    gate: [await before("grep"), await before("enola_explore"), await before("grep")],
+  }
+  await cleanup()
+  return result
+}
+out.v2 = await run2({
+  enola: { type: "local", command: ["/opt/enola"] },
+  other: { type: "local", command: ["/opt/other"] },
+})
+out.v2explicit = await run2({ enola: { type: "local", command: ["/opt/enola"], codemode: true } })
+console.log(JSON.stringify(out))
+`)
+	raw, err := exec.Command(node, driver, plugin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("driving the plugin: %v\n%s", err, raw)
+	}
+	type run struct {
+		Codemode  map[string]any
+		Described bool
+		System    []string
+		Gate      []string
+	}
+	var got struct {
+		ID         string
+		Kinds      []string
+		V1         run
+		V2         run
+		V2explicit run
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("driver output %q: %v", raw, err)
+	}
+
+	// Both loaders: 1.x reads id and server(), 2.x id and setup().
+	if got.ID != "enola" || strings.Join(got.Kinds, ",") != "function,function" {
+		t.Errorf("default export is not {id, server, setup}: id=%q kinds=%v", got.ID, got.Kinds)
+	}
+
+	// The gate refuses the first search, then stands down once enola is called.
+	wantGate := "refused,ran,ran"
+	for name, r := range map[string]run{"1.x": got.V1, "2.x": got.V2} {
+		if !r.Described {
+			t.Errorf("%s: grep's description does not name enola_explore", name)
+		}
+		if len(r.System) == 0 || !strings.Contains(strings.Join(r.System, "\n"), "enola_explore") {
+			t.Errorf("%s: the system prompt does not name enola_explore: %v", name, r.System)
+		}
+		if g := strings.Join(r.Gate, ","); g != wantGate {
+			t.Errorf("%s: gate went %s, want %s", name, g, wantGate)
+		}
+	}
+
+	// 2.x: enola leaves Code Mode, and a server that is not enola is not touched.
+	if got.V2.Codemode["enola"] != false || got.V2.Codemode["other"] != nil {
+		t.Errorf("Code Mode was not switched off for enola alone: %v", got.V2.Codemode)
+	}
+
+	// An explicit setting is the user's: it stays, the prompt says where the tools are,
+	// and nothing names a tool that cannot be called directly.
+	e := got.V2explicit
+	if e.Codemode["enola"] != true {
+		t.Errorf("an explicit codemode was overridden: %v", e.Codemode)
+	}
+	if e.Described || strings.Contains(strings.Join(e.System, "\n"), "enola_explore") {
+		t.Errorf("Code Mode left on, yet a direct enola tool was named: %+v", e)
+	}
+	if !strings.Contains(strings.Join(e.System, "\n"), `search("enola")`) {
+		t.Errorf("Code Mode left on, and the prompt does not say how to reach enola: %v", e.System)
+	}
+	if g := strings.Join(e.Gate, ","); g != "ran,ran,ran" {
+		t.Errorf("the gate refused a search with no direct enola tool to offer: %s", g)
 	}
 }
