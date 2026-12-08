@@ -4614,7 +4614,11 @@ import (
 // declaring directory's includes reach the definition's (an extern prototype
 // beside its callers, in a source file or an architecture header) and a source
 // file defines it.
-const cacheVersion = "v868"
+// v869: C/C++: the generated-header binding (v867) skips a file that includes,
+// itself or through its own headers, the C library's, the platform's or the C++
+// library's headers (its calls may be
+// theirs), a class member, and a name the tree defines as a macro.
+const cacheVersion = "v869"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

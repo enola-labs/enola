@@ -51,3 +51,19 @@ func isSystemHeader(include string) bool {
 	}
 	return false
 }
+
+// freestandingHeaders are the C headers a freestanding or BPF build uses for
+// types and constants alone (stdint.h, errno.h's codes): they say nothing of
+// whether the program links the C library.
+var freestandingHeaders = map[string]bool{
+	"errno.h": true, "float.h": true, "inttypes.h": true, "iso646.h": true, "limits.h": true,
+	"stdalign.h": true, "stdarg.h": true, "stdatomic.h": true, "stdbool.h": true,
+	"stddef.h": true, "stdint.h": true, "stdnoreturn.h": true, "string.h": true,
+}
+
+// isHostedHeader reports whether include names the C library's, the platform's
+// or the C++ standard library's header, short of a freestanding one: a file
+// including it is a program built against them.
+func isHostedHeader(include string) bool {
+	return isSystemHeader(include) && !freestandingHeaders[path.Clean(include)]
+}

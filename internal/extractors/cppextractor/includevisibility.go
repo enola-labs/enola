@@ -65,8 +65,16 @@ type includeVisibility struct {
 	byDir map[string][]int32
 	// unplaced holds the files that include a header no file in the tree has
 	// (a generated vmlinux.h): a function defined in the tree may be declared
-	// there, so a call in such a file may bind to its one definition.
+	// there, so a call in such a file may bind to its one definition. Not a file
+	// that includes the C library's or the platform's headers (a program's
+	// <stdio.h>, <windows.h>, <vector>): a call it does not declare may be theirs
+	// (sched_setaffinity, CloseHandle). Nor a name the tree defines as a macro
+	// (list_for_each_entry, BIT): that call is the macro's expansion. Only a free
+	// function: a generated header declares C functions (vmlinux.h's kfuncs), and a
+	// member bound by its short name would be any class's.
 	unplaced map[string]bool
+	// isMacro reports whether the tree defines a name as a macro.
+	isMacro func(string) bool
 	// externs caches externHere's names per file.
 	externs map[string]map[string]bool
 	// lone lists, per directory, the headers its files include by a bare name the
@@ -91,6 +99,7 @@ func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex,
 		ctxCache: map[string]map[string]bool{}, lone: map[string][]int32{}, unplaced: map[string]bool{}, units: map[string][]string{}, cache: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}, headers: map[string][]uint64{}}
 	groupOf := map[string]int32{}
 	inHeader := map[string]bool{}
+	hosted := map[string]bool{} // files that include the C library's or the platform's headers
 	listed := map[int32]bool{}
 	seen := map[[2]int32]bool{}
 	add := func(edges *[][]int32, from int32, to string) bool {
@@ -137,6 +146,9 @@ func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex,
 			v.files[source] = append(v.files[source], from)
 		}
 		inc := f.PropString("include")
+		if isHostedHeader(inc) {
+			hosted[f.File] = true
+		}
 		if target := headerIndex.resolve(f.File, inc, f.PropString("include_style")); target != "" {
 			if add(&v.edges, from, target) {
 				includedBy(target)
@@ -184,6 +196,26 @@ func buildIncludeVisibility(allFacts []facts.Fact, headerIndex *headerPathIndex,
 	for name := range inHeader {
 		delete(v.defined, name)
 	}
+	// A program reaches the C library's headers through its own (a config.h
+	// that includes <pthread.h>) as often as directly.
+	for file := range v.unplaced {
+		if hosted[file] {
+			delete(v.unplaced, file)
+			continue
+		}
+		_, reached := v.closure([]int32{v.ids[file]}, false, file)
+		for w, word := range reached {
+			for ; word != 0; word &= word - 1 {
+				if hosted[v.paths[w*64+bits.TrailingZeros64(word)]] {
+					delete(v.unplaced, file)
+					break
+				}
+			}
+			if !v.unplaced[file] {
+				break
+			}
+		}
+	}
 	return v
 }
 
@@ -212,7 +244,7 @@ func containsID(ids []int32, id int32) bool {
 // the caller's files and the definition's directory include a header in common
 // that declares it.
 func (v *includeVisibility) allows(source, targetName string) bool {
-	dir, _, ok := cutFactDir(targetName)
+	dir, scoped, ok := cutFactDir(targetName)
 	if !ok {
 		return false
 	}
@@ -228,7 +260,8 @@ func (v *includeVisibility) allows(source, targetName string) bool {
 		return false
 	}
 	name := lastScopeComponent(targetName)
-	return v.declaredInCommon(source, dir, name) || v.includedBy(dir) || v.externHere(name) || v.unplaced[v.file]
+	return v.declaredInCommon(source, dir, name) || v.includedBy(dir) || v.externHere(name) ||
+		v.unplaced[v.file] && !strings.Contains(scoped, "::") && (v.isMacro == nil || !v.isMacro(name))
 }
 
 // externHere reports whether the file at names declares name extern itself

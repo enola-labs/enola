@@ -455,6 +455,16 @@ func TestCallThroughAGeneratedHeaderBindsTheOneDefinition(t *testing.T) {
 		"lib/b.c":                     `int twice(int x) { return x * 2; }`,
 		"selftests/bpf/progs/iter.c":  "#include <vmlinux.h>\n" + `int prog(void *c) { bpf_get_mem_cgroup(c); return twice(1); }`,
 		"selftests/bpf/plain/other.c": "#include <stdio.h>\n" + `int user(void *c) { bpf_get_mem_cgroup(c); return 0; }`,
+		"kernel/sched/core.c":         `long sched_setaffinity(int pid, void *mask) { return 0; }`,
+		"tools/bench/numa.c":          "#include <numa.h>\n#include <sched.h>\n" + `int bench(void) { return sched_setaffinity(0, 0, 0); }`,
+		"include/linux/list.h":        "#define list_for_each_entry(pos, head, member) for (;;)\n",
+		"drivers/gpu/vmw.c":           `int list_for_each_entry(int a) { return a; }`,
+		"wasi/runtime/stubs.c":        `int pthread_self(void) { return 1; }`,
+		"utils/config.h":              "#include <pthread.h>\n",
+		"utils/threads-wasm.c":        "#include <emscripten.h>\n#include \"config.h\"\n" + `int tid(void) { return pthread_self(); }`,
+		"ov/frontend.cpp":             `namespace ov { struct FrontEnd { int convert(int x) { return x; } }; }`,
+		"sycl/esimd.cpp":              "#include <sycl/sycl.hpp>\n" + `struct Traits { int load(int x) { return convert(x); } };`,
+		"selftests/bpf/progs/walk.c":  "#include <vmlinux.h>\n#include \"../../../include/linux/list.h\"\n" + `int walk(void *h) { list_for_each_entry(h, h, h); return 0; }`,
 	})
 	f := mustFact(t, ff, "selftests/bpf/progs.prog")
 	if !hasRelation(f, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
@@ -465,5 +475,17 @@ func TestCallThroughAGeneratedHeaderBindsTheOneDefinition(t *testing.T) {
 	}
 	if u := mustFact(t, ff, "selftests/bpf/plain.user"); hasRelation(u, facts.RelCalls, "mm.bpf_get_mem_cgroup") {
 		t.Errorf("other.c includes only the toolchain's stdio.h, got %+v", u.Relations)
+	}
+	if b := mustFact(t, ff, "tools/bench.bench"); hasRelation(b, facts.RelCalls, "kernel/sched.sched_setaffinity") {
+		t.Errorf("numa.c is a program on the C library: its sched_setaffinity is the library's, got %+v", b.Relations)
+	}
+	if w := mustFact(t, ff, "utils.tid"); hasRelation(w, facts.RelCalls, "wasi/runtime.pthread_self") {
+		t.Errorf("threads-wasm.c reaches <pthread.h> through config.h, got %+v", w.Relations)
+	}
+	if l := mustFact(t, ff, "sycl.Traits::load"); hasRelation(l, facts.RelCalls, "ov.ov::FrontEnd::convert") {
+		t.Errorf("a member is not a generated header's function, got %+v", l.Relations)
+	}
+	if w := mustFact(t, ff, "selftests/bpf/progs.walk"); hasRelation(w, facts.RelCalls, "drivers/gpu.list_for_each_entry") {
+		t.Errorf("list_for_each_entry is the tree's macro, got %+v", w.Relations)
 	}
 }

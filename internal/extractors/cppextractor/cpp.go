@@ -364,6 +364,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	visibility := buildIncludeVisibility(allFacts, headerIndex, units.read)
 	allFacts, joined := joinSplitDeclarations(allFacts, prototyped, types, visibility, isMacro, nil)
 	visibility.declaredIn = joined.declaredIn
+	visibility.isMacro = isMacro
 	carryOverride(allFacts, visibility)
 	resolution := canonicalizeTargets(allFacts, types, indexFunctionNames(allFacts).withAliases(joined), visibility)
 	resolveConstructions(allFacts, types, visibility)

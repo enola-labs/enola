@@ -183,6 +183,7 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	})
 	joint, joined := joinSplitDeclarations(joint, prototyped, types, visibility, isMacro, func(file string) bool { return !tp.isTest[factpath.Slash(file)] })
 	visibility.declaredIn = joined.declaredIn
+	visibility.isMacro = isMacro
 	canonicalizeTargets(joint, types, indexFunctionNames(joint).withAliases(joined), visibility)
 	resolveConstructions(joint, types, visibility)
 	joined.finish(joint, nil)
