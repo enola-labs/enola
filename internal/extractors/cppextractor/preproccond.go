@@ -2,7 +2,6 @@ package cppextractor
 
 import (
 	"bytes"
-	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -17,8 +16,8 @@ import (
 type condLine struct {
 	start, end int // byte offsets, end excluding the newline
 	directive  string
-	cond       string // the directive's argument, for #if
-	cont       bool   // a continuation line of the directive before it
+	ifZero     bool // the directive is `#if 0`
+	cont       bool // a continuation line of the directive before it
 	opens      int
 	closes     int
 	dip        int    // the lowest the line's own running count goes, <= 0
@@ -45,8 +44,10 @@ func (g *condGroup) branch(b int) (int, int) {
 	return g.dirs[b] + 1, to
 }
 
+// scanCondLines reads src's lines. It runs over every file with a conditional,
+// so it allocates its slice once and no string for a directive it knows.
 func scanCondLines(src []byte) []condLine {
-	var lines []condLine
+	lines := make([]condLine, 0, bytes.Count(src, []byte("\n"))+1)
 	inComment := false
 	prevDirectiveCont := false
 	for off := 0; off < len(src); {
@@ -67,7 +68,7 @@ func scanCondLines(src []byte) []condLine {
 		case !inComment && len(trimmed) > 0 && trimmed[0] == '#':
 			word, rest := condDirective(trimmed[1:])
 			l.directive = word
-			l.cond = strings.TrimSpace(rest)
+			l.ifZero = word == "if" && string(bytes.TrimSpace(rest)) == "0"
 		default:
 			startsInComment := inComment
 			inComment = countBraces(line, inComment, &l)
@@ -82,13 +83,49 @@ func scanCondLines(src []byte) []condLine {
 	return lines
 }
 
-func condDirective(s []byte) (string, string) {
+func condDirective(s []byte) (string, []byte) {
 	s = bytes.TrimLeft(s, " \t")
 	i := 0
 	for i < len(s) && (s[i] >= 'a' && s[i] <= 'z') {
 		i++
 	}
-	return string(s[:i]), string(s[i:])
+	return directiveName(s[:i]), s[i:]
+}
+
+// directiveName returns the directive's name, without allocating for the ones a
+// file is made of.
+func directiveName(b []byte) string {
+	switch string(b) {
+	case "":
+		return ""
+	case "if":
+		return "if"
+	case "ifdef":
+		return "ifdef"
+	case "ifndef":
+		return "ifndef"
+	case "elif":
+		return "elif"
+	case "elifdef":
+		return "elifdef"
+	case "elifndef":
+		return "elifndef"
+	case "else":
+		return "else"
+	case "endif":
+		return "endif"
+	case "define":
+		return "define"
+	case "undef":
+		return "undef"
+	case "include":
+		return "include"
+	case "pragma":
+		return "pragma"
+	case "error":
+		return "error"
+	}
+	return string(b)
 }
 
 // countBraces counts l's braces outside comments and literals and records its
@@ -203,9 +240,12 @@ func blankLines(out []byte, lines []condLine, from, to int) {
 // The grammar cannot read a declaration cut by a directive and reads the rest of
 // the class as free functions; blanked, it is the declaration the configuration
 // with the library compiles, whose definitions live elsewhere.
-func blankDeclarationBodyConditionals(src []byte) []byte {
+//
+// It also returns the lines of what it returns, for rewriteUnbalancedGroups: nil
+// when src has no conditional.
+func blankDeclarationBodyConditionals(src []byte) ([]byte, []condLine) {
 	if !bytes.Contains(src, []byte("#if")) {
-		return src
+		return src, nil
 	}
 	lines := scanCondLines(src)
 	var out []byte
@@ -226,9 +266,9 @@ func blankDeclarationBodyConditionals(src []byte) []byte {
 	}
 	visit(parseCondGroups(lines))
 	if out == nil {
-		return src
+		return src, lines
 	}
-	return out
+	return out, scanCondLines(out)
 }
 
 // declarationBody reports whether g is one branch holding one brace block, cut
@@ -305,11 +345,13 @@ func declarationBody(lines []condLine, g *condGroup) bool {
 // It also returns the byte ranges of the branches it blanked that some
 // configuration compiles (not the body of an #if 0): their calls are still the
 // function's.
-func rewriteUnbalancedGroups(src []byte) ([]byte, [][2]uint) {
-	if !bytes.Contains(src, []byte("#if")) {
+//
+// lines are src's, as scanCondLines reads them; nil when src has no conditional.
+func rewriteUnbalancedGroups(src []byte, lines []condLine) ([]byte, [][2]uint) {
+	if lines == nil {
 		return src, nil
 	}
-	r := condRewrite{src: src, lines: scanCondLines(src)}
+	r := condRewrite{src: src, lines: lines}
 	groups := parseCondGroups(r.lines)
 	r.walk(0, len(r.lines), groups, 0)
 	if r.out == nil {
@@ -328,7 +370,7 @@ type condRewrite struct {
 // chosen is the branch the rewrite keeps: the first, or after `#if 0` the next
 // one; -1 when `#if 0` has none.
 func (r *condRewrite) chosen(g *condGroup) int {
-	if r.lines[g.dirs[0]].directive == "if" && r.lines[g.dirs[0]].cond == "0" {
+	if r.lines[g.dirs[0]].ifZero {
 		if len(g.dirs) > 1 {
 			return 1
 		}
@@ -435,7 +477,7 @@ func (r *condRewrite) group(g *condGroup, depth int) int {
 			if b != c {
 				from, to := g.branch(b)
 				blankLines(r.out, r.lines, from, to)
-				dead := b == 0 && r.lines[g.dirs[0]].directive == "if" && r.lines[g.dirs[0]].cond == "0"
+				dead := b == 0 && r.lines[g.dirs[0]].ifZero
 				if from < to && !dead {
 					r.dropped = append(r.dropped, [2]uint{uint(r.lines[from].start), uint(r.lines[to-1].end)})
 				}

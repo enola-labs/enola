@@ -49,7 +49,7 @@ func extractFileASTIn(src []byte, relFile, lang string, macros macroTable, ns []
 		return nil
 	}
 	kinds := kindsFor(lang)
-	src = blankDeclarationBodyConditionals(src)
+	src, condLines := blankDeclarationBodyConditionals(src)
 	tree := parser.Parse(src, nil)
 	if tree == nil {
 		return nil
@@ -59,7 +59,7 @@ func extractFileASTIn(src []byte, relFile, lang string, macros macroTable, ns []
 	// still fails, the recovery that salvages the old read stays the file's.
 	var dropped [][2]uint
 	unrewritten := src
-	if kept, ranges := rewriteUnbalancedGroups(src); len(src) > 0 && &kept[0] != &src[0] {
+	if kept, ranges := rewriteUnbalancedGroups(src, condLines); len(src) > 0 && &kept[0] != &src[0] {
 		if alt := parser.Parse(kept, nil); alt != nil {
 			if 2*errorBytes(alt.RootNode()) < errorBytes(tree.RootNode()) && !assumesClosingBrace(alt.RootNode()) {
 				tree.Close()

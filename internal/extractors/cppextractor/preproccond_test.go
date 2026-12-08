@@ -1,6 +1,7 @@
 package cppextractor
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -61,13 +62,13 @@ func TestDeclarationBodyConditionalIsNarrow(t *testing.T) {
 		"else branch":        "void f()\n#if X\n{ b(); }\n#else\n{ c(); }\n#endif\n;\n",
 		"code after block":   "void f()\n#if X\n{ b(); }\nint y;\n#endif\n;\n",
 	} {
-		if got := blankDeclarationBodyConditionals([]byte(src)); string(got) != src {
+		if got, _ := blankDeclarationBodyConditionals([]byte(src)); string(got) != src {
 			t.Errorf("%s: rewritten to %q", name, got)
 		}
 	}
 	src := "void f()\n#if X\n  { b(); }\n#endif\n;\n"
 	want := "void f()\n     \n          \n      \n;\n"
-	if got := blankDeclarationBodyConditionals([]byte(src)); string(got) != want {
+	if got, _ := blankDeclarationBodyConditionals([]byte(src)); string(got) != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -132,13 +133,13 @@ func TestUnbalancedConditionalOutsideABlockIsLeft(t *testing.T) {
 		"function head":  "#ifdef WIN\nstatic int f(int a) {\n#else\nint f(int a) {\n#endif\n  return a;\n}\n",
 		"balanced":       "int f(void) {\n#ifdef X\n  if (a) { b(); }\n#else\n  c();\n#endif\n}\n",
 	} {
-		if got, _ := rewriteUnbalancedGroups([]byte(src)); string(got) != src {
+		if got, _ := rewriteUnbalancedGroups([]byte(src), condLinesOf(src)); string(got) != src {
 			t.Errorf("%s: rewritten to %q", name, got)
 		}
 	}
 	src := "int f(void) {\n#ifdef X\n  if (a) {\n#else\n  if (b) {\n#endif\n    c();\n  }\n}\n"
 	want := "int f(void) {\n        \n  if (a) {\n     \n          \n      \n    c();\n  }\n}\n"
-	if got, _ := rewriteUnbalancedGroups([]byte(src)); string(got) != want {
+	if got, _ := rewriteUnbalancedGroups([]byte(src), condLinesOf(src)); string(got) != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -162,7 +163,7 @@ int a_call(int i) { return i; }
 int b_call(int i) { return i; }
 void done(void) {}
 `
-	if _, dropped := rewriteUnbalancedGroups([]byte(src)); len(dropped) != 1 {
+	if _, dropped := rewriteUnbalancedGroups([]byte(src), condLinesOf(src)); len(dropped) != 1 {
 		t.Fatalf("dropped %v", dropped)
 	}
 	ff := extractProject(t, map[string]string{"bench/bench.c": src})
@@ -177,4 +178,12 @@ void done(void) {}
 			t.Errorf("the reading of a branch became a symbol")
 		}
 	}
+}
+
+// condLinesOf is what extractFileASTIn passes rewriteUnbalancedGroups.
+func condLinesOf(src string) []condLine {
+	if !strings.Contains(src, "#if") {
+		return nil
+	}
+	return scanCondLines([]byte(src))
 }
