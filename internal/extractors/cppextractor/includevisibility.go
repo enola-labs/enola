@@ -266,8 +266,10 @@ func (v *includeVisibility) allows(source, targetName string) bool {
 }
 
 // externHere reports whether the file at names declares name extern itself
-// (`extern bool PalGenerateCoreDump(...);` in the function that calls it): it
-// declares the definition another file has.
+// (`extern bool PalGenerateCoreDump(...);` in the function that calls it), or
+// looks it up by name through a macro of its own that makes a string of its
+// argument (`SYM_LOOKUP (mono_class_from_name)` for a dlsym): either way it names
+// the definition another file has, with no header.
 func (v *includeVisibility) externHere(name string) bool {
 	if v.file == "" || v.read == nil {
 		return false
@@ -275,11 +277,13 @@ func (v *includeVisibility) externHere(name string) bool {
 	names, ok := v.externs[v.file]
 	if !ok {
 		names = map[string]bool{}
-		if src, err := v.read(v.file); err == nil && bytes.Contains(src, []byte("extern")) {
+		src, err := v.read(v.file)
+		if err == nil && (bytes.Contains(src, []byte("extern")) || bytes.Contains(src, []byte("#define"))) {
 			text := lineComment.ReplaceAll(blockComment.ReplaceAll(src, nil), nil)
 			for _, m := range externDecl.FindAllSubmatch(text, -1) {
 				names[string(m[1])] = true
 			}
+			lookedUpByName(text, names)
 		}
 		if v.externs == nil {
 			v.externs = map[string]map[string]bool{}
@@ -291,6 +295,73 @@ func (v *includeVisibility) externHere(name string) bool {
 
 // externDecl is an extern function declaration: `extern bool name(`.
 var externDecl = regexp.MustCompile(`\bextern\s+(?:"C"\s+)?[\w\s*]+?[\s*](\w+)\s*\(`)
+
+// macroDefine is a function-like #define with its parameters and its body, the
+// continued lines included.
+var macroDefine = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*define[ \t]+(\w+)\(([\w\s,]*)\)((?:[^\n]*\\\n)*[^\n]*)`)
+
+// lookedUpByName adds to names the identifiers text passes to a macro it defines
+// that makes a string of that parameter (`#name`, not `##name`): a symbol the code
+// looks up by name.
+func lookedUpByName(text []byte, names map[string]bool) {
+	for _, m := range macroDefine.FindAllSubmatch(text, -1) {
+		var stringized []int
+		for i, param := range strings.Split(string(m[2]), ",") {
+			param = strings.TrimSpace(param)
+			if param == "" {
+				continue
+			}
+			if stringizes(m[3], param) {
+				stringized = append(stringized, i)
+			}
+		}
+		if len(stringized) == 0 {
+			continue
+		}
+		use := regexp.MustCompile(`\b` + regexp.QuoteMeta(string(m[1])) + `\s*\(([\w\s,]*)\)`)
+		for _, call := range use.FindAllSubmatch(text, -1) {
+			args := strings.Split(string(call[1]), ",")
+			for _, i := range stringized {
+				if i < len(args) {
+					if arg := strings.TrimSpace(args[i]); identifier.MatchString(arg) {
+						names[arg] = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// stringizes reports whether a macro body makes a string of param (#param) and
+// uses it for nothing but that and token pasting (sym_##param): a body that also
+// takes the argument as a value (register_icall's (gconstpointer)func) is
+// compiled against the declaration in sight, as any other use.
+func stringizes(body []byte, param string) bool {
+	found := false
+	for i := 0; i+len(param) <= len(body); i++ {
+		if !bytes.HasPrefix(body[i:], []byte(param)) || (i > 0 && isIdentByte(body[i-1])) ||
+			(i+len(param) < len(body) && isIdentByte(body[i+len(param)])) {
+			continue
+		}
+		before := bytes.TrimRight(body[:i], " \t")
+		after := bytes.TrimLeft(body[i+len(param):], " \t")
+		switch {
+		case bytes.HasSuffix(before, []byte("##")) || bytes.HasPrefix(after, []byte("##")):
+		case bytes.HasSuffix(before, []byte("#")):
+			found = true
+		default:
+			return false
+		}
+		i += len(param) - 1
+	}
+	return found
+}
+
+var identifier = regexp.MustCompile(`^[A-Za-z_]\w*$`)
+
+func isIdentByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
 
 // includedBy reports whether the files of dir include the file at names: a
 // header whose inline code names a function the including program defines

@@ -4621,7 +4621,10 @@ import (
 // v870: C/C++: an include whose only candidates lie in other trees (a BPF
 // program's vmlinux.h, of which another tool and an architecture have copies)
 // counts as the build's generated header for the v867 binding.
-const cacheVersion = "v870"
+// v871: C/C++: a name a file passes to a macro of its own that only makes a
+// string of it or pastes it (SYM_LOOKUP(name) for a dlsym) is looked up by
+// name, and binds the one definition as the file's own extern declaration does.
+const cacheVersion = "v871"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -507,3 +507,36 @@ func TestCallThroughAHeaderOnlyOtherTreesHaveBindsTheOneDefinition(t *testing.T)
 		t.Errorf("lock.bpf.c's vmlinux.h is the one in its own tree, which does not declare it, got %+v", f.Relations)
 	}
 }
+
+// A name a file passes to a macro of its own that makes a string of it is a
+// symbol it looks up by name (dlsym): it names the one definition.
+func TestNameLookedUpByAStringizingMacroBindsTheOneDefinition(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"metadata/class.c": `void *mono_class_from_name(void *image, const char *ns, const char *name) { return 0; }
+int mono_paste(void) { return 0; }`,
+		"tests/libtest.c": "#include <stdio.h>\n#include <dlfcn.h>\n" + `static void *(*sym_mono_class_from_name)(void *, const char *, const char *);
+static int (*sym_mono_paste)(void);
+#define SYM_LOOKUP(name) do { \\
+	sym_##name = lookup_mono_symbol (#name); \\
+} while (0)
+#define PASTE_ONLY(name) sym_##name = 0
+#define REGISTER(func) register_info ((void *)func, #func)
+static void *lookup_mono_symbol(const char *n) { return dlsym(RTLD_DEFAULT, n); }
+void init(void) {
+	SYM_LOOKUP (mono_class_from_name);
+	PASTE_ONLY (mono_paste);
+	REGISTER (pthread_getspecific);
+}`,
+		"wasi/runtime/stubs.c": `void *pthread_getspecific(int key) { return 0; }`,
+	})
+	f := mustFact(t, ff, "tests.init")
+	if !hasRelation(f, facts.RelCalls, "metadata.mono_class_from_name") {
+		t.Errorf("SYM_LOOKUP looks mono_class_from_name up by name, got %+v", f.Relations)
+	}
+	if hasRelation(f, facts.RelCalls, "metadata.mono_paste") {
+		t.Errorf("PASTE_ONLY makes no string of its argument, got %+v", f.Relations)
+	}
+	if hasRelation(f, facts.RelCalls, "wasi/runtime.pthread_getspecific") {
+		t.Errorf("REGISTER takes its argument as a value too: the C library's, got %+v", f.Relations)
+	}
+}
