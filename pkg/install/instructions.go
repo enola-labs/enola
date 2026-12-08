@@ -149,17 +149,32 @@ func body(o Options) string {
 // thing a config writer must never do: announce a mechanism it did not install.
 const OpencodeGateNote = `
 
-enola's opencode plugin is installed for this project. It does one thing: for the first
-searches of a session, ` + "`grep`" + `, ` + "`glob`" + ` and ` + "`list`" + ` are refused with a message naming the
-enola tool that answers the same question from the index. It stops as soon as any enola
-tool is called, and it gives up on its own after two refusals, so it can delay an answer
-but never prevent one. If enola reports no facts for the repository, run
-` + "`generate_snapshot`" + ` once and carry on.`
+enola's opencode plugin is installed for this project. For the first searches of a
+session, ` + "`grep`" + ` and ` + "`glob`" + ` are refused with a message naming the enola tool that
+answers the same question from the index. It stops as soon as any enola tool is called,
+and it gives up on its own after two refusals, so it can delay an answer but never
+prevent one. If enola reports no facts for the repository, run ` + "`generate_snapshot`" + `
+once and carry on.`
+
+// OpencodeCodeModeNote is for opencode 2.x, which by default serves MCP tools through
+// Code Mode: there is no tool named `enola_explore`, only an `execute` tool whose
+// JavaScript calls `tools.enola.explore(...)`. A model told to call enola's tools that
+// finds none of them by name concludes enola is not installed, and local models were
+// observed saying exactly that. The plugin takes enola out of Code Mode where the user
+// has not decided otherwise, but the plugin is opt-in, so the instructions cover the
+// case themselves.
+const OpencodeCodeModeNote = `
+
+In opencode 2 and later, enola's tools may be served through Code Mode instead of as
+tools of their own. A missing ` + "`enola_explore`" + ` does not mean enola is absent: inside the
+` + "`execute`" + ` tool, find its tools with ` + "`search(\"enola\")`" + ` and call them as the path it
+returns, for example ` + "`await tools.enola.explore({})`" + `.`
 
 // opencodeInstructions is the body of the file opencode loads through its `instructions`
-// list. Same text as every other target, with the plugin note in place of the hooks one.
+// list. Same text as every other target, with the Code Mode note, and the plugin note in
+// place of the hooks one.
 func opencodeInstructions(o Options) string {
-	out := Instructions
+	out := Instructions + OpencodeCodeModeNote
 	if o.Hooks {
 		out += OpencodeGateNote
 	}
@@ -177,7 +192,7 @@ func gateSummary(o Options) []string {
 	for _, t := range o.selectedTargets() {
 		if t == "opencode" {
 			return []string{
-				"in opencode, the first grep/glob/list of a session is refused with the " +
+				"in opencode, the first grep/glob of a session is refused with the " +
 					"enola tool that answers it from the index instead — bounded to two " +
 					"refusals, and dropped as soon as any enola tool is called",
 			}
