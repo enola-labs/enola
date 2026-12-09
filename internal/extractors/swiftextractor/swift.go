@@ -252,6 +252,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// call is bound, so a value that is also called here adds nothing.
 	allFacts = resolveValueRefs(allFacts, index, &swiftHierarchies{facts: allFacts})
 	markConditionalCalls(allFacts)
+	markStaticFactoryCalls(allFacts)
 	// What the compiler and the linker enter (compilerentry.go).
 	bindSilgenCalls(allFacts, &silgen)
 	markResultBuilderMethods(allFacts)
@@ -312,6 +313,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		}
 	}
 
+	namedModules := namedTypeModules(allFacts, moduleForFile)
 	for _, relFile := range swiftFiles {
 		select {
 		case <-ctx.Done():
@@ -344,6 +346,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 		refs := extractTypeReferences(absFile)
 		ix := index.forFile(relFile)
 
+		var targets []string
 		for _, typeName := range refs {
 			// An ambiguous short name (defined in >1 module) cannot be resolved to a
 			// single owning module by name alone; emitting an edge to the arbitrary
@@ -352,8 +355,16 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 			if ix.ambiguous[typeName] {
 				continue
 			}
-			targetModule, ok := ix.types[typeName]
-			if !ok || targetModule == sourceModule {
+			if targetModule, ok := ix.types[typeName]; ok {
+				targets = append(targets, targetModule)
+			}
+		}
+		// The types the file's declarations name, bound as Swift looks them up
+		// (typeuses.go): `Store.shared.load()` and `Theme.accent` as well as the
+		// annotations the scan above reads.
+		targets = append(targets, namedModules[relFile]...)
+		for _, targetModule := range targets {
+			if targetModule == sourceModule {
 				continue
 			}
 			e := edge{sourceModule, targetModule}
@@ -395,6 +406,36 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	canonicalizeConformances(allFacts, index, vis, named)
 
 	return allFacts, nil
+}
+
+// namedTypeModules returns, per file, the modules of the repository's types its
+// facts name, in the order the facts name them.
+func namedTypeModules(allFacts []facts.Fact, moduleForFile func(string) string) map[string][]string {
+	typeModule := map[string]string{}
+	for _, f := range allFacts {
+		if f.Kind != facts.KindSymbol || f.PropString("language") != "swift" {
+			continue
+		}
+		switch f.PropString("symbol_kind") {
+		case facts.SymbolClass, facts.SymbolStruct, facts.SymbolEnum, facts.SymbolInterface, facts.SymbolType:
+			typeModule[f.Name] = moduleForFile(f.File)
+		}
+	}
+	out := map[string][]string{}
+	for _, f := range allFacts {
+		if f.Kind != facts.KindSymbol && f.Kind != facts.KindFileRef {
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Kind != facts.RelNames {
+				continue
+			}
+			if m, ok := typeModule[r.Target]; ok && !slices.Contains(out[f.File], m) {
+				out[f.File] = append(out[f.File], m)
+			}
+		}
+	}
+	return out
 }
 
 // canonicalizeTargets rewrites bare simple-name targets of call-graph relations

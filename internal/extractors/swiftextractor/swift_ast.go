@@ -1244,6 +1244,7 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 		f.SetProp(propDelegateCallback, true)
 	}
 	noteDeclaredTypes(&f, modifierText, node, w.src)
+	noteStaticFactory(&f, enclosing, modifierText, node, w.src) // staticfactory.go
 	if strings.Contains(header, "@MainActor") || containsAnnotation(attrs, "MainActor") {
 		f.SetProp("main_actor", true)
 	}
@@ -1735,6 +1736,13 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 // init delegation, a free function or construction, a member of the enclosing type,
 // a static call on a type, or a member call on a receiver, typed where the walk can.
 func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav, directSelf bool) {
+	// A member call is bound after the walk (receivers.go), past addOwnerEdge, which
+	// notes the condition of each edge it adds; note the member's here.
+	if isNav && name != "" {
+		if idx := w.currentOwner(); idx >= 0 {
+			w.noteCallCondition(idx, name)
+		}
+	}
 	switch {
 	case isNav && w.noteInitDelegation(callee, node):
 		// self.init(…), super.init(…), Type.init(…)
@@ -1773,10 +1781,14 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 			w.noteTypedCall(lastDotComponent(w.enclosingType()), name)
 		}
 	case isNav && isCapitalized(root) && !isSystemType(root):
-		// e.g. AppComposition.shared.makeRepo() — depend on the root type,
-		// and also credit the invoked method by short name (post-pass).
-		w.addOwnerEdge(facts.RelCalls, root)
-		w.recordCallMetrics(root, node)
+		// AppComposition.shared.makeRepo(), Config.make(), Self.make().run(): the
+		// root type is named, not called; the call is to the member at the end of
+		// the chain, credited by short name (post-pass). Self names no type here
+		// (typeuses.go), and a name no visible type has binds to nothing.
+		if root != "Self" {
+			w.addOwnerEdge(facts.RelNames, root)
+		}
+		w.recordCallMetrics(root+"."+name, node)
 		w.noteRootedCall(callee, root, name)
 		w.noteKotlinFacadeCall(callee, root, name)
 		// Type.member(), Outer.Type.member(): a static call on a type binds to

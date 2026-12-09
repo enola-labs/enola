@@ -92,11 +92,8 @@ type swiftImplicitCall struct {
 // stated types.
 func noteDeclaredTypes(f *facts.Fact, modifierText string, fn *sitter.Node, src []byte) {
 	labels := parameterLabels(fn, src)
-	for _, m := range strings.Fields(modifierText) {
-		if m == "static" || m == "class" {
-			f.SetProp(propStaticLabels, append([]string{}, labels...))
-			break
-		}
+	if isTypeMember(modifierText, fn) {
+		f.SetProp(propStaticLabels, append([]string{}, labels...))
 	}
 	types := map[string]string{}
 	k := 0
@@ -292,17 +289,7 @@ func (w *astWalker) declaredResultType(node *sitter.Node) string {
 			}
 			return ""
 		case "function_declaration":
-			arrow := false
-			for i := uint(0); i < p.ChildCount(); i++ {
-				c := p.Child(i)
-				if arrow && c.IsNamed() {
-					return statedType(c, w.src)
-				}
-				if kindOf(c) == "->" {
-					arrow = true
-				}
-			}
-			return ""
+			return statedReturnType(p, w.src)
 		}
 	}
 	return ""

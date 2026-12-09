@@ -116,7 +116,7 @@ class Coord {
 }
 
 func TestRelCalls_TypeDotMethod(t *testing.T) {
-	// Foo.bar() credits both the root type and the invoked method short name.
+	// Foo.bar() names the root type and credits the invoked method by short name.
 	ff := extractAST(t, `
 class C {
     func go() {
@@ -129,8 +129,8 @@ class C {
 	if !ok {
 		t.Fatal("expected fact for pkg.C.go")
 	}
-	if !hasRelation(f, facts.RelCalls, "AppComposition") {
-		t.Errorf("expected calls AppComposition (root type); relations=%v", f.Relations)
+	if !hasRelation(f, facts.RelNames, "AppComposition") || hasRelation(f, facts.RelCalls, "AppComposition") {
+		t.Errorf("expected names AppComposition (root type), no call to it; relations=%v", f.Relations)
 	}
 	// The method is noted with its root, for resolveRootedCalls to bind once the
 	// repository's declarations are known.

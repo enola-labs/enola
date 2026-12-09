@@ -121,8 +121,8 @@ func (w *astWalker) noteTypeUsesIn(n *sitter.Node) {
 
 // noteStaticPath records the type path a navigation chain is rooted at: the leading
 // capitalized components of `Colors.Background.Accent.pressed` or
-// `AFError.UnexpectedInputStreamLength(...)`. A call through the root alone
-// (`Router.shared.go()`) is recorded as a call of the root already.
+// `AFError.UnexpectedInputStreamLength(...)`. The root of a call through the root
+// alone (`Router.shared.go()`) is named by the call's walk already (noteCall).
 //
 // A lower-case component may be a nested type too (`Config.lens.features`, a lens
 // namespace). When the chain goes on past its capitalized components, the whole chain

@@ -4638,7 +4638,17 @@ import (
 // v874: C/C++: an #if group whose branches each end in an if/for/while head
 // written over several lines, with the body after the group, is rewritten like a
 // one-line head (a function holding one was dropped from the parse).
-const cacheVersion = "v874"
+// v875: Swift: a type or Self at the root of a member chain that ends in a call
+// (`Config.make()`, `DispatchQueue.main.async {}`) is named, not called; the call
+// is to the member.
+// v876: Swift: a member call bound after the walk (through its type or a typed
+// receiver) and made only inside an #if block is listed in conditional_calls.
+// v877: Swift: a call to a static factory, a static or class method stating it
+// returns its own type or Self, instantiates the type; a lone `class func` is a
+// type member for implicit `.member()` calls too.
+// v878: Swift: in a loose project or a subdivided app target, the repository
+// types a file names couple its directory to theirs, as its annotations do.
+const cacheVersion = "v878"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -29,6 +29,8 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `Digest(3)` where `Digest` is a function, not a type | `calls` the function, by the rule a lowercase call follows | relation |
 | `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
 | `Lib.compute(1)`, `Swift.max(1, 2)` | `calls Sources/Lib.compute`; the module name is no callee | relation |
+| `Config.make()`, `Self.make().describe()`, `DispatchQueue.main.async { … }` | `calls` the member (`Sources/App.Config.make`); a type at the root of the chain is named (`names Sources/App.Config`), not called, and `Self` or a framework type records no edge | relations |
+| `Report.make()`, `.make()`, where `static func make() -> Report` (or `-> Self`, `-> Self?`, a `class func`) | `calls` the method and `instantiates Sources/App.Report`, as `Report()` does; a static method returning another type, an array or a `Result` of it is a call alone | relations |
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
 | a method that calls itself | `recursive_self=true`; not when the name is a local binding or nested function, or the call sits in a closure no synchronous iterator runs (`asyncAfter { self?.blink() }`) | props |
 | loops | `loop_depth` counts nesting; an iterator in a `for` collection, an Optional's `map` (`x?.map`, `x.map { … } ?? d`), a `for` over an array literal and a literal `stride` (negative steps too) add none | props |
@@ -299,8 +301,10 @@ evaluate.
 - **Xcode build settings.** `.xcconfig` files are not read; a module name built from
   variables falls back to the target's name.
 - **`#if` branches** are all parsed; enola does not evaluate build configurations, but the
-  affected declarations, imports and calls carry `conditional=true` and the condition as
-  written (`!WITH_FAULTS && DEBUG` for an `#elseif`), so you can tell. A call counts as
+  affected declarations and imports carry `conditional=true` and the condition as
+  written (`!WITH_FAULTS && DEBUG` for an `#elseif`), so you can tell. A call is labelled
+  on the calling function instead, which carries no `conditional` itself: the callee in
+  `conditional_calls`, its condition in `conditional_call_conditions`. A call counts as
   conditional only when every call of that name in the function sits inside a block. A
   constraint breach on such an edge names the condition.
 
