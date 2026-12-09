@@ -14,6 +14,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,6 +145,30 @@ func TestE2E_ListTools(t *testing.T) {
 	for _, name := range expectedTools {
 		if !got[name] {
 			t.Errorf("expected tool %q to be registered; registered: %v", name, keys(got))
+		}
+	}
+}
+
+// Every tool's input schema must carry a "properties" object, even a tool with no
+// arguments: OpenAI-style function-calling validators (opencode with a local
+// model, for one) reject the entire tool list when one schema lacks it.
+func TestE2E_ToolSchemasHaveProperties(t *testing.T) {
+	s := startInMemory(t)
+	res, err := s.cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	for _, tool := range res.Tools {
+		raw, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatalf("%s: marshal input schema: %v", tool.Name, err)
+		}
+		var schema map[string]any
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatalf("%s: unmarshal input schema: %v", tool.Name, err)
+		}
+		if _, ok := schema["properties"].(map[string]any); !ok {
+			t.Errorf("tool %q input schema has no properties object: %s", tool.Name, raw)
 		}
 	}
 }

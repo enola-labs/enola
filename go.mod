@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/ebitengine/purego v0.11.3
+	github.com/google/jsonschema-go v0.4.3
 	github.com/mattn/go-pointer v0.0.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
@@ -21,7 +22,6 @@ require (
 )
 
 require (
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/tree-sitter/go-tree-sitter v0.24.1-0.20250202211042-adc13ffd8b2c // indirect
