@@ -19,6 +19,7 @@ import (
 	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/enola-labs/enola/pkg/coverage"
 	"github.com/enola-labs/enola/pkg/status"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -282,7 +283,8 @@ func (s *Server) registerSetBaselineTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "set_baseline",
 		Description: "Pin the current snapshot as the baseline diff_snapshot compares against. Call it once at the START of a task, after generate_snapshot. " +
-			"It survives later generate_snapshot runs, so it holds across several edit rounds, unlike 'previous', which only ever holds the run before.",
+			"It survives later generate_snapshot runs, so it holds across edit rounds, unlike 'previous', which holds only the run before.",
+		InputSchema: noArgsSchema(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args setBaselineArgs) (*mcp.CallToolResult, any, error) {
 		members := s.graphMembers()
 		if len(members) == 0 {
@@ -731,6 +733,18 @@ func (s *Server) missingPinNote(looked, repo string) string {
 
 // setBaselineArgs has no parameters: set_baseline always pins the current snapshot.
 type setBaselineArgs struct{}
+
+// noArgsSchema is the input schema of a tool that takes no arguments. Inferred
+// from an empty struct it would have no "properties" key, and OpenAI-style
+// function-calling validators (opencode's, for one) reject the whole tool list
+// over it, so it is spelled out with an empty properties object.
+func noArgsSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Type:                 "object",
+		Properties:           map[string]*jsonschema.Schema{},
+		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
+	}
+}
 
 type diffSnapshotArgs struct {
 	Baseline         string   `json:"baseline,omitempty" jsonschema:"'pinned' (DEFAULT, the snapshot frozen by set_baseline), 'previous' (the run before, rotated automatically), or a directory containing facts.jsonl."`

@@ -7,6 +7,59 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.7 — 2026-12-10
+
+**A quiet CLI, C and C++ read through the includes a build declares, Swift calls bound as the compiler binds them, and cycles that name the imports behind them**
+
+- CLI: one-shot commands are quiet by default and `--verbose` prints the full log. The
+  log tail shows only when a step fails, snapshot progress is one redrawn status line,
+  every command ends with the update notice, and a dev build always says it is a local
+  build.
+- C/C++: includes resolve through the directories the build declares and visibility
+  follows them file by file. A header declaration joins its definition in another
+  directory, a bare header is read as C++ when its content is, and preprocessor groups,
+  namespace macros and files included inside a namespace are read as a configuration
+  compiles them. An ambiguous bare call binds to the one namesake in sight.
+  `foo_unittest` and `foo_test` files are tests, and operator overloads are low
+  confidence dead code.
+- Swift: a protocol-typed call binds to the requirement, also with one conformer. Swift
+  targets get no inferred module edges, and a constraint breach on an inferred edge
+  reports at 0.8. Imports and calls inside `#if` carry their condition. `@_cdecl` and
+  `@_silgen_name` exports, operators and result builder methods are entry points. A type
+  at the root of a call chain is named, not called, a static factory instantiates its
+  type, and an iterator method given a function is a loop.
+- Kotlin and Java: Kotlin files with multi-dollar strings, empty collection literals,
+  trailing commas in type arguments and guarded `when` entries parse. Container
+  stereotypes, request-mapping routes, wildcard imports and object members resolve; Java
+  event listeners and scheduled methods of scanned beans, JMH benchmarks and Scala classes
+  in `META-INF/services` are entry points. Java, Scala and Dart supertype type arguments
+  are uses.
+- Python: tests and notebooks resolve against production symbols, declarations under a
+  module-level conditional are symbols, members of a re-exported class resolve, and a
+  class attribute read is a name, not a call.
+- TypeScript and Dart: tsconfig path aliases at any depth and webpack `resolve.alias`
+  resolve, language and test-runner globals are not the directory's, and file-scope
+  inline functions name what they hand on. A Dart closure's untyped parameters take their
+  types from the callee.
+- Cycles: a cycle names its level, whether its files loop, and the imports behind each
+  direction. In `facts.jsonl` an external import carries its package's `target_id` and a
+  relation to an imported name carries `target_origin`; pyproject dependency arrays are
+  read to their end.
+- Dead code: a member's full-name use counts for its type, providers accept `names`
+  relations and mark entry points, Kubernetes and Helm manifests are left out of orphans
+  and god-class, and the delta judges a dead-code entrant by its own orphan mark.
+- Multi-repo: `explore`, `query_facts`, `show_symbol` and `locate` read the scoped
+  `repo:<label> <name>` form, `explore` lists each repository's module for a shared name,
+  and the endpoint walk stays in the repository it starts in.
+- MCP: `architecture_history` takes `limit=0` as all, `endpoint` clamps max routes to
+  200 and counts what it left out, `governing_intent` says how many files it left out,
+  and `constraints_for` names where constraints live and when the tree has drifted.
+- Install: the opencode plugin loads under opencode 2 and takes enola out of Code Mode,
+  and a target whose enola block sits in a user file counts as installed.
+- Security: a `plan` patch path a symlink resolves outside the scratch copy is refused,
+  and a served cluster's `history.dir` is confined to the roots.
+- Engine: cache version is v878, so existing caches re-extract.
+
 ## v0.5.6 — 2026-12-03
 
 **Answers from a stored snapshot, fact ids and rewrites in the delta, the files a snapshot did not parse whole, and Python links through constructions and re-exports**

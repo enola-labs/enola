@@ -745,9 +745,10 @@
   },
   {
     "name": "set_baseline",
-    "description": "Pin the current snapshot as the baseline diff_snapshot compares against. Call it once at the START of a task, after generate_snapshot. It survives later generate_snapshot runs, so it holds across several edit rounds, unlike 'previous', which only ever holds the run before.",
+    "description": "Pin the current snapshot as the baseline diff_snapshot compares against. Call it once at the START of a task, after generate_snapshot. It survives later generate_snapshot runs, so it holds across edit rounds, unlike 'previous', which holds only the run before.",
     "input_schema": {
       "additionalProperties": false,
+      "properties": {},
       "type": "object"
     }
   },
