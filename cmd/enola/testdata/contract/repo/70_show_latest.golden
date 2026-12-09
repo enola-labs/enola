@@ -1,7 +1,7 @@
 $ enola show .
 exit: 0
 --- stdout
-# revision c424dc3 · <TIME>
+# revision 2a05dba · <TIME>
 
 # Architecture diff
 

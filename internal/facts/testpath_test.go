@@ -66,6 +66,11 @@ func TestIsTestPath(t *testing.T) {
 
 		// Colocated conventions that are safe on their own.
 		{"rspec suffix", "app/models/user_spec.rb", true},
+		{"gtest unittests beside the code", "third_party/tonic/file_loader/file_loader_unittests.cc", true},
+		{"gtest unittest beside the code", "ax/platform/ax_node_unittest.cc", true},
+		{"vm test beside the code", "runtime/vm/object_test.cc", true},
+		{"objective-c++ test beside the code", "shell/platform/darwin/ios/view_tests.mm", true},
+		{"c++ source named like a test word", "runtime/vm/test_runner.cc", false},
 		// pytest's `*_test.py` counts only inside a test tree, like `test_*.py`.
 		{"pytest suffix in tests tree", "tests/unit/models/connection_test.py", true},
 

@@ -26,10 +26,11 @@ import (
 const spmManifestName = "Package.swift"
 
 // AffectsKey implements plugin.KeyDependent: a Package.swift decides which
-// directories form one C module, and an Objective-C source which headers are shared
-// with Metal.
+// directories form one C module, an Objective-C source which headers are shared
+// with Metal, and a CMakeLists.txt, Makefile or Kbuild file where an include is
+// found (buildincludes.go).
 func (e *CppExtractor) AffectsKey(relFile string) bool {
-	return isHostSource(relFile) || path.Base(filepath.ToSlash(relFile)) == spmManifestName
+	return isHostSource(relFile) || path.Base(filepath.ToSlash(relFile)) == spmManifestName || isIncludeBuildFile(relFile)
 }
 
 // spmTarget is a SwiftPM target that holds C-family sources.

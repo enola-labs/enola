@@ -2,7 +2,6 @@ package cppextractor
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/enola-labs/enola/internal/extractors/cfamily"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -12,18 +11,10 @@ import (
 // Keep the directory import used by architecture analysis and record the header it
 // lands on in PropImportFile, with a file_ref standing for that header. The including
 // file's file_ref relays the import to it for traversal and impact.
-func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string) []facts.Fact {
-	index := headerPathIndex{}
-	for _, file := range files {
-		for suffix := file; suffix != "."; {
-			indexUniqueName(index, suffix, file)
-			i := strings.IndexByte(suffix, '/')
-			if i < 0 {
-				break
-			}
-			suffix = suffix[i+1:]
-		}
-	}
+func bindIncludeFiles(all []facts.Fact, files []string, languages map[string]string, declared declaredIncludes) []facts.Fact {
+	index := newPathIndex(files, nil)
+	index.declared = declared
+	index.learnEvidence(all)
 	needed := map[string]bool{}
 	relays := map[string]map[string]bool{} // including file -> header files it lands on
 	for i := range all {

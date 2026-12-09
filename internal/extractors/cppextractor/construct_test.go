@@ -305,14 +305,14 @@ void Planner::Shadow() {
 // argument a call writes.
 func TestCppMemberFactoryTemplatesInstantiate(t *testing.T) {
 	ff := memberFactoryProject(t)
-	build := mustFact(t, ff, "src.db::Planner::Build")
+	build := mustFact(t, ff, "include.db::Planner::Build")
 	if !hasRelation(build, facts.RelInstantiates, "include.db::ByPlanner") {
 		t.Errorf("Build should instantiate ByPlanner through Planner::Make, Plan::Make and Arena::Make, got %+v", build.Relations)
 	}
 	if hasRelation(build, facts.RelInstantiates, "include.db::ByGet") {
 		t.Errorf("a member template that only casts is no factory, got %+v", build.Relations)
 	}
-	typed := mustFact(t, ff, "src.db::Planner::Typed")
+	typed := mustFact(t, ff, "include.db::Planner::Typed")
 	for _, want := range []string{"include.db::ByTyped", "include.db::ByArena", "include.db::ByArenaAlias"} {
 		if !hasRelation(typed, facts.RelInstantiates, want) {
 			t.Errorf("Typed should instantiate %s, got %+v", want, typed.Relations)
@@ -335,13 +335,13 @@ func TestCppMemberFactoryTemplatesInstantiate(t *testing.T) {
 // hides it.
 func TestCppEmplaceInstantiatesElementType(t *testing.T) {
 	ff := memberFactoryProject(t)
-	build := mustFact(t, ff, "src.db::Planner::Build")
+	build := mustFact(t, ff, "include.db::Planner::Build")
 	for _, want := range []string{"include.db::ByEmplaceLocal", "include.db::ByEmplaceField"} {
 		if !hasRelation(build, facts.RelInstantiates, want) {
 			t.Errorf("Build should instantiate %s, got %+v", want, build.Relations)
 		}
 	}
-	if shadow := mustFact(t, ff, "src.db::Planner::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByEmplaceField") {
+	if shadow := mustFact(t, ff, "include.db::Planner::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByEmplaceField") {
 		t.Errorf("a local hides the member of its name, got %+v", shadow.Relations)
 	}
 }
@@ -396,5 +396,36 @@ struct H {
 		if f := mustFact(t, ff, name); !hasRelation(f, facts.RelInstantiates, want) {
 			t.Errorf("%s should instantiate %s, got %+v", name, want, f.Relations)
 		}
+	}
+}
+
+// A class of the caller's own directory is what `new Name()` constructs, though a
+// library its includes may reach (through an include the index cannot place)
+// declares a typedef of that name.
+func TestCppConstructionOfAnOwnClassIgnoresATypedefOnlyMaybeInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"ilasm/pdb.h":               "#include <document.h>\nclass Document { public: Document(); };\n",
+		"ilasm/pdb.cpp":             "#include \"pdb.h\"\nDocument::Document() {}\nvoid Define() { Document* d = new Document(); }\n",
+		"ext/json/document.h":       "template <typename E> class GenericDocument {};\ntypedef GenericDocument<char> Document;\n",
+		"ext/json/other/document.h": "int other();\n",
+		"ext/json/a.cpp":            "int a() { return 0; }\n",
+	})
+	if def := mustFact(t, ff, "ilasm.Define"); !hasRelation(def, facts.RelInstantiates, "ilasm.Document") {
+		t.Errorf("Define constructs its own Document, got %+v", def.Relations)
+	}
+}
+
+// A library's typedef inside its namespace macro is that namespace's name: a file
+// that includes the library still constructs its own class of the simple name.
+func TestCppConstructionOfAnOwnClassIgnoresATypedefInANamespaceMacro(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"ilasm/pdb.h":         "#include \"../ext/json/document.h\"\nclass Document { public: Document(); };\n",
+		"ilasm/pdb.cpp":       "#include \"pdb.h\"\nDocument::Document() {}\nvoid Define() { Document* d = new Document(); }\n",
+		"ext/json/json.h":     "#define JSON_NAMESPACE json\n#define JSON_NAMESPACE_BEGIN namespace JSON_NAMESPACE {\n#define JSON_NAMESPACE_END }\n",
+		"ext/json/document.h": "#include \"json.h\"\nJSON_NAMESPACE_BEGIN\ntemplate <typename E> class GenericDocument {};\ntypedef GenericDocument<char> Document;\nJSON_NAMESPACE_END\n",
+		"ext/json/reader.h":   "int read();\n",
+	})
+	if def := mustFact(t, ff, "ilasm.Define"); !hasRelation(def, facts.RelInstantiates, "ilasm.Document") {
+		t.Errorf("Define constructs its own Document, got %+v", def.Relations)
 	}
 }

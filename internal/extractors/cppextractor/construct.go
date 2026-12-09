@@ -616,6 +616,7 @@ func collectFileTypeNames(w *astWalker, nv sitter.Node) {
 // the calls (a factory is found through its call edge), and drops the rest along
 // with the factory props.
 func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *includeVisibility) {
+	defer visibility.at("")
 	kinds := map[string]string{}
 	aliases := newTypeIndex()
 	members := map[string]memberTypes{}
@@ -744,6 +745,7 @@ func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *in
 		var built []builtType
 		kept := rels[:0]
 		source := sourceDir(f)
+		visibility.at(f.File)
 		for _, r := range rels {
 			switch r.Kind {
 			case relConstructCandidate:
@@ -774,7 +776,7 @@ func resolveConstructions(allFacts []facts.Fact, types typeIndex, visibility *in
 			// A nested class of the caller's own class or namespaces comes first, as for
 			// a written construction.
 			simple, local := strings.CutPrefix(typ.written, fileLocalMark)
-			if scoped := scopedTypeName(f, simple, types); scoped != simple && typ.source == source {
+			if scoped := scopedTypeName(f, simple, types, visibility); scoped != simple && typ.source == source {
 				typ.written = scoped
 				if local {
 					typ.written = fileLocalMark + scoped
@@ -826,8 +828,11 @@ func fieldTemplates(f *facts.Fact) map[string]string {
 // resolveWrittenType finds the declaration a written type names: its simple name
 // through the type index and the caller's include visibility, kept only when the
 // declaration's qualified name ends with what the source wrote. A typedef or alias
-// of that name the caller sees in another directory may be what it means, and a
-// name its own file declares binds only in its own directory: both are dropped.
+// of that name the caller sees in another directory may be what it means (when the
+// type is the caller's own directory's, only one its includes are known to reach),
+// and a name its own file declares binds only in its own directory: both are
+// dropped, unless its own directory's declaration is an #else stand-in
+// (preprocalt.go) for the one resolution found.
 func resolveWrittenType(written, source string, types, aliases typeIndex, visibility *includeVisibility) string {
 	written, local := strings.CutPrefix(written, fileLocalMark)
 	simple := lastScopeComponent(written)
@@ -836,13 +841,16 @@ func resolveWrittenType(written, source string, types, aliases typeIndex, visibi
 		lookup = written
 	}
 	dir := types.resolve(lookup, source, visibility, nil)
-	if dir == "" || local && dir != source {
-		return ""
-	}
-	if alias := aliases.resolve(simple, source, visibility, nil); alias != "" && alias != dir {
+	if dir == "" || local && dir != source && !types.alternativeIn(lookup, source) {
 		return ""
 	}
 	class := types.canonical(dir, lookup)
+	// An alias shadows a type its simple name found, not one a qualified name
+	// found (an alias `iterator` elsewhere is not
+	// Catch::clara::TextFlow::Column::iterator).
+	if alias := aliases.resolve(simple, source, visibility, nil); lookup == simple && alias != "" && alias != dir && (dir != source || visibility.reaches(source, alias) && !otherScope(aliases.canonical(alias, simple), class)) {
+		return ""
+	}
 	if !strings.Contains(written, "::") {
 		return class
 	}
@@ -850,6 +858,20 @@ func resolveWrittenType(written, source string, types, aliases typeIndex, visibi
 		return class
 	}
 	return ""
+}
+
+// otherScope reports whether the typedef alias is declared in a namespace or class
+// the class is not: a library's typedef inside its own namespace does not hide a
+// class of the caller's directory that the caller names by its simple name.
+func otherScope(alias, class string) bool {
+	_, a, _ := cutFactDir(alias)
+	_, c, _ := cutFactDir(class)
+	scope, _, ok := cutLast(a, "::")
+	if !ok {
+		return false
+	}
+	own, _, _ := cutLast(c, "::")
+	return scope != own
 }
 
 // calledTarget returns the one resolved call target whose simple name is callee.

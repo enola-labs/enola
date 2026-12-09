@@ -103,7 +103,7 @@ void Derived::Shadow() {
 // found on its base.
 func TestCppChainedReceiverFactoriesInstantiate(t *testing.T) {
 	ff := chainFactoryProject(t)
-	run := mustFact(t, ff, "src.db::Runner::Run")
+	run := mustFact(t, ff, "include.db::Runner::Run")
 	for _, want := range []string{"ByForward", "ByParamChain", "ByAlias", "ByPtrChain", "ByInherited"} {
 		if !hasRelation(run, facts.RelInstantiates, "include.db::"+want) {
 			t.Errorf("Run should instantiate %s, got %+v", want, run.Relations)
@@ -114,13 +114,13 @@ func TestCppChainedReceiverFactoriesInstantiate(t *testing.T) {
 			t.Errorf("a chain through no class member, or to a class whose own Make hides the base factory, reaches none: %s, got %+v", not, run.Relations)
 		}
 	}
-	push := mustFact(t, ff, "src.db::Derived::Push")
+	push := mustFact(t, ff, "include.db::Derived::Push")
 	for _, want := range []string{"ByBaseField", "ByBaseChain"} {
 		if !hasRelation(push, facts.RelInstantiates, "include.db::"+want) {
 			t.Errorf("Push should instantiate %s through a member of its base, got %+v", want, push.Relations)
 		}
 	}
-	if shadow := mustFact(t, ff, "src.db::Derived::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByShadow") {
+	if shadow := mustFact(t, ff, "include.db::Derived::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByShadow") {
 		t.Errorf("a local hides the inherited member of its name, got %+v", shadow.Relations)
 	}
 }
@@ -187,16 +187,16 @@ void Outer::Shadow() {
 // class does.
 func TestCppEmplaceThroughMemberChainInstantiates(t *testing.T) {
 	ff := chainEmplaceProject(t)
-	member := mustFact(t, ff, "src.db::Outer::Member")
+	member := mustFact(t, ff, "include.db::Outer::Member")
 	for _, want := range []string{"ByMemberChain", "ByThisChain", "ByBaseChain", "ByAliasChain"} {
 		if !hasRelation(member, facts.RelInstantiates, "include.db::"+want) {
 			t.Errorf("Member should instantiate %s, got %+v", want, member.Relations)
 		}
 	}
-	if param := mustFact(t, ff, "src.db::Outer::Param"); !hasRelation(param, facts.RelInstantiates, "include.db::ByParamChain") {
+	if param := mustFact(t, ff, "include.db::Outer::Param"); !hasRelation(param, facts.RelInstantiates, "include.db::ByParamChain") {
 		t.Errorf("Param should instantiate ByParamChain, got %+v", param.Relations)
 	}
-	if shadow := mustFact(t, ff, "src.db::Outer::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByShadow") {
+	if shadow := mustFact(t, ff, "include.db::Outer::Shadow"); hasRelation(shadow, facts.RelInstantiates, "include.db::ByShadow") {
 		t.Errorf("a local hides the member of its name, got %+v", shadow.Relations)
 	}
 	for _, f := range ff {

@@ -6,6 +6,14 @@ source (`.cpp`/`.cc`/`.cxx`/`.hpp`/…), or a build file (`CMakeLists.txt`, `Mak
 by the same extractor. Language is recorded **per fact**, so a mixed
 tree reports `c` and `cpp` separately rather than collapsing to one.
 
+A `.h` is C++ when its directory or one above it holds a C++ source. Otherwise it is C++
+only by its own content, as in a header-only library: it holds a template, a namespace,
+a class body or an access specifier, outside comments and directives. A header that asks
+which language reads it (`#ifdef __cplusplus`) stays C, as does one beside Objective-C
+sources, whose C++ is implemented where enola does not read it. In a header read as C++
+by its content, a class named behind an export macro the project defines
+(`class DLL_API Name {`) is read as that class; elsewhere the macro is left as written.
+
 Fixture: [`cpp_sample`](../../internal/engine/testdata/repos/cpp_sample/)
 
 ## At a glance
@@ -16,7 +24,7 @@ Fixture: [`cpp_sample`](../../internal/engine/testdata/repos/cpp_sample/)
 | `int foo(void) { … }` | a symbol with `has_body=true` | `symbol` |
 | `static int foo(void)` | the same, with `static=true`, `exported=false` | `symbol` |
 | a declaration in a header + definition in a `.c` **in the same directory** | **one** merged symbol, not two | `symbol` |
-| the same pair split across two directories | **two** symbols: the declaration carries the specifiers, the definition carries `has_body` | `symbol` |
+| the same pair split across two directories (`include/` + `src/`) | **one** symbol at the definition, when the defining directory's includes reach the header and nothing else defines the name; otherwise two | `symbol` |
 | `#define X`, `const int` | a `constant` symbol | `symbol` |
 | `gc->set = xlp_gpio_set;` | a call edge to the assigned function | relation |
 | `.lock = fn` in a compound literal | a call edge to `fn` | relation |
@@ -170,15 +178,20 @@ A `for` is constant-bounded only when it both starts and stops at a constant. `f
 ## C++ specifics
 
 Namespaces, templates and class methods are extracted, with header and source methods
-merged into one symbol as above — and as above, that means a pair in the *same*
-directory. A symbol name carries its directory, so the usual C++ split (declaration in
-`include/`, definition in `src/`) stays two symbols: the declaration and the body. The
-body takes the declaration's `virtual`, `override` and `final` when its directory's
-includes reach the declaring header and both carry the same qualified name, so
-`find_orphans` drops both halves of an override. A same-named class in a directory the
-definition cannot include gives it nothing. The fixture below is split this way on
-purpose; a same-directory pair, which merges into one symbol, is pinned by
-`qualifiers_test.go`.
+merged into one symbol as above. A symbol name carries its directory, so the usual C++
+split (declaration in `include/`, definition in `src/`) is joined by a pass of its own:
+a bodiless declaration becomes one symbol with its definition in another directory when
+every definition of that scoped name lies in that one directory, that directory's
+includes reach the declaring header (for a namespace- or class-qualified name, may reach
+it through an include the index cannot place), each declaration has a definition of its
+signature there, and the definition's own directory holds no prototype of it (a header
+elsewhere is then a vendored copy's). The joined symbol sits at the definition and
+carries the declaration's `virtual`, `override` and `final`. A free function keeps the
+definition's name; a class member keeps the name its class gives it, and the
+declaration's module, so what lists a class's members still finds it. A caller that
+includes only the header binds to it. Two definitions stay apart, and so does a
+declaration whose definition's directory cannot include it. The fixture below is split
+this way on purpose; a same-directory pair is pinned by `qualifiers_test.go`.
 
 The virtual specifiers are read from the AST, not from the declaration's text:
 `virtual` and `static` are children of the declaration, `override` and `final` hang off

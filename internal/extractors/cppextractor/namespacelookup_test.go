@@ -73,8 +73,8 @@ func TestCppUnqualifiedCallBindsToTheIncludedDeclaration(t *testing.T) {
 		"tools/shell/shell.cpp":   `int Compute(int x) { return x; }`,
 	})
 	exec := mustFact(t, ff, "src/exec.db::Exec")
-	if !hasRelation(exec, facts.RelCalls, "src/include/db.db::Compute") {
-		t.Errorf("Exec should call the db::Compute its file includes, got %+v", exec.Relations)
+	if !hasRelation(exec, facts.RelCalls, "src/util.db::Compute") {
+		t.Errorf("Exec should call the definition of the db::Compute its file includes, got %+v", exec.Relations)
 	}
 	for _, r := range exec.Relations {
 		if strings.HasPrefix(r.Target, "tools/") {
@@ -109,7 +109,7 @@ int Flush(int x) { return x; }
 int Derived::Work(int x) { return Flush(x); }
 }`,
 	})
-	work := mustFact(t, ff, "src/core.db::Derived::Work")
+	work := mustFact(t, ff, "src/include.db::Derived::Work")
 	for _, r := range work.Relations {
 		if r.Kind == facts.RelCalls && (r.Target == "src/core.db::Flush" || r.Target == "src/include.db::Flush") {
 			t.Errorf("Flush inside Derived names the inherited Base::Flush, not db::Flush, got %+v", r)
@@ -135,5 +135,53 @@ void bevel_all(int mesh) {
 	fn := mustFact(t, ff, "mesh.geo::bevel_all")
 	if hasRelation(fn, facts.RelCalls, "mesh.geo::edge_split") {
 		t.Errorf("edge_split may be bevel::edge_split through the using-directive, got %+v", fn.Relations)
+	}
+}
+
+// A header #included only inside a namespace block is read as part of that
+// namespace, as the compiler reads it, so the includer's out-of-line member
+// definitions name its class and their calls bind to its members.
+func TestCppHeaderIncludedInsideANamespaceIsInIt(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"mesh/tet.h":       "class tetmesh {\n public:\n  void init();\n  bool rebuild();\n};\n",
+		"mesh/recover.cpp": "namespace tet {\n#include \"tet.h\"\n  void helper() {}\n  void tetmesh::init() {}\n  bool tetmesh::rebuild() {\n    init();\n    helper();\n    return true;\n  }\n} // namespace tet\n",
+		// Included outside a namespace too, so read as written.
+		"geo/shared.h": "class shape {\n public:\n  void draw();\n};\n",
+		"geo/a.cpp":    "namespace a {\n#include \"shared.h\"\n}\n",
+		"geo/b.cpp":    "#include \"shared.h\"\nvoid shape::draw() {}\n",
+	})
+	mustFact(t, ff, "mesh.tet::tetmesh")
+	f := mustFact(t, ff, "mesh.tet::tetmesh::rebuild")
+	calls := map[string]bool{}
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelCalls {
+			calls[r.Target] = true
+		}
+	}
+	if !calls["mesh.tet::tetmesh::init"] || !calls["mesh.tet::helper"] {
+		t.Errorf("rebuild calls %v", calls)
+	}
+	mustFact(t, ff, "geo.shape::draw")
+	for _, f := range ff {
+		if f.Kind == facts.KindSymbol && (f.Name == "mesh.tetmesh" || strings.HasPrefix(f.Name, "geo.a::")) {
+			t.Errorf("read outside its namespace: %s", f.Name)
+		}
+		if _, ok := f.Props[namespaceProp]; ok {
+			t.Errorf("%s keeps %s", f.Name, namespaceProp)
+		}
+	}
+}
+
+// A namespace named by an object-like macro of a name is that namespace, so a
+// caller that writes the expansion binds to its members.
+func TestCppNamespaceNamedByAMacroIsItsExpansion(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"http/lib.hpp": "#define HTTPLIB_NS app_http\nnamespace HTTPLIB_NS {\nclass Result {\n public:\n  int error() const { return 0; }\n};\n}\n",
+		"main/use.cpp": "#include \"../http/lib.hpp\"\nint check(const app_http::Result &res) {\n  return res.error();\n}\n",
+	})
+	mustFact(t, ff, "http.app_http::Result::error")
+	f := mustFact(t, ff, "main.check")
+	if !hasRelation(f, facts.RelCalls, "http.app_http::Result::error") {
+		t.Errorf("check calls %+v", f.Relations)
 	}
 }

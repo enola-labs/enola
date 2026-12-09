@@ -38,12 +38,16 @@ type testPass struct {
 	files  []string          // test files the grammar parses, sorted
 	lang   map[string]string // test file -> "c" / "cpp"
 	isTest map[string]bool
-	macros macroTable // every file's #defines merged in path order, tests included
-	joint  []string   // production and test C/C++ files, sorted
+	// byContent holds the headers read as C++ by their content (headerlang.go).
+	byContent map[string]bool
+	macros    macroTable // every file's #defines merged in path order, tests included
+	joint     []string   // production and test C/C++ files, sorted
+	// declared holds the include directories the build declares.
+	declared declaredIncludes
 }
 
 func newTestPass(ctx context.Context, repoPath string, testFiles []string, hdrLang map[string]string, prodFiles []string, prodMacros []macroTable) *testPass {
-	tp := &testPass{lang: map[string]string{}, isTest: map[string]bool{}}
+	tp := &testPass{lang: map[string]string{}, isTest: map[string]bool{}, byContent: map[string]bool{}}
 	for _, relFile := range testFiles {
 		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
 			tp.files = append(tp.files, relFile)
@@ -55,15 +59,15 @@ func newTestPass(ctx context.Context, repoPath string, testFiles []string, hdrLa
 		return nil
 	}
 	sort.Strings(tp.files)
-	testMacros := parallel.MapFiles(ctx, tp.files, func(relFile string) macroTable {
-		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
-		if err != nil {
-			return nil
+	testMacros, isCpp := collectFileMacros(ctx, tp.files, func(relFile string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoPath, relFile))
+	}, func(relFile string) bool { return tp.lang[relFile] == langC && undecidedHeader(relFile, hdrLang) })
+	for i, f := range tp.files {
+		if isCpp[i] {
+			tp.lang[f] = langCpp
+			tp.byContent[f] = true
 		}
-		t := macroTable{}
-		collectMacros(src, t)
-		return t
-	})
+	}
 
 	// Last write wins in path order, as one extraction over both sets merged them.
 	type fileMacros struct {
@@ -101,6 +105,9 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 		if err != nil {
 			clilog.Warnf("[cpp-extractor] error reading test file %s: %v", relFile, err)
 			return nil
+		}
+		if tp.byContent[relFile] {
+			src = blankNamespaceMacros(blankClassMacros(src, tp.macros), tp.macros)
 		}
 		return extractFileAST(src, relFile, tp.lang[relFile], tp.macros)
 	})
@@ -146,7 +153,7 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 			if f.PropBool("nested_type") {
 				simple = strings.TrimPrefix(f.Name, factpath.Dir(f.File)+".")
 			}
-			types.add(simple, factpath.Dir(f.File), f.Name)
+			types.addFact(simple, factpath.Dir(f.File), f)
 		case facts.SymbolFunc, facts.SymbolMethod:
 			funcNames[simple] = true
 		}
@@ -162,13 +169,24 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 	}
 
 	resolveFuncPtrRefs(joint, funcNames)
-	joint = dedupeSymbols(joint, func(name string) bool {
+	isMacro := func(name string) bool {
 		_, defined := tp.macros[name]
 		return defined && len(types.dirs[name]) == 0
+	}
+	prototyped := bodilessCallables(joint)
+	joint = dedupeSymbols(joint, isMacro)
+	index := buildHeaderPathIndex(tp.joint)
+	index.declared = tp.declared
+	index.learnEvidence(joint)
+	visibility := buildIncludeVisibility(joint, index, func(relFile string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoPath, relFile))
 	})
-	visibility := buildIncludeVisibility(joint, buildHeaderPathIndex(tp.joint), buildHeaderDirIndex(tp.joint))
-	canonicalizeTargets(joint, types, indexFunctionNames(joint), visibility)
+	joint, joined := joinSplitDeclarations(joint, prototyped, types, visibility, isMacro, func(file string) bool { return !tp.isTest[factpath.Slash(file)] })
+	visibility.declaredIn = joined.declaredIn
+	visibility.isMacro = isMacro
+	canonicalizeTargets(joint, types, indexFunctionNames(joint).withAliases(joined), visibility)
 	resolveConstructions(joint, types, visibility)
+	joined.finish(joint, nil)
 
 	store := facts.NewStore()
 	store.Add(joint...)
@@ -184,7 +202,7 @@ var resolutionProps = []string{
 	"signature", "parameter_count",
 	"type_parameters", "template_bases",
 	"pointee_type", "cpp_static_fields",
-	"nested_type",
+	"nested_type", propPreprocAlternative,
 	"symbol_kind", "has_body", "receiver", "language", propReturnType, "superclass",
 	"abstract", "final", "override", "exported", "static", facts.PropFieldTypes,
 	"include", "include_style", propFactoryNew, propFactoryForwards, propFieldTemplates,

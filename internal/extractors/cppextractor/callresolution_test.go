@@ -624,3 +624,127 @@ void Two::make() { p = std::make_unique<impl>(); }
 		}
 	}
 }
+
+// A short name two libraries declare binds to the one the caller's includes reach
+// when the other is out of its sight altogether.
+func TestCppAmbiguousShortNameBindsToTheOneInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"third_party/http/http.hpp":  "namespace detail { inline int parse_int(const char *s) { return 0; } }\n",
+		"third_party/float/float.h":  "namespace ff { inline int parse_int(const char *s) { return 1; } }\n",
+		"third_party/http/server.cc": "#include \"http.hpp\"\nint quality(const char *s) { return parse_int(s); }\n",
+		"src/both.cc":                "#include \"../third_party/http/http.hpp\"\n#include \"../third_party/float/float.h\"\nint both(const char *s) { return parse_int(s); }\n",
+	})
+	if q := mustFact(t, ff, "third_party/http.quality"); !hasRelation(q, facts.RelCalls, "third_party/http.detail::parse_int") {
+		t.Errorf("quality sees only the http parse_int, got %+v", q.Relations)
+	}
+	for _, r := range mustFact(t, ff, "src.both").Relations {
+		if r.Kind == facts.RelCalls && strings.HasSuffix(r.Target, "::parse_int") {
+			t.Errorf("both sees two parse_int: no binding, got %+v", r)
+		}
+	}
+}
+
+// A header's static is declared only in the files that include that header: a
+// file whose directory reaches the header's directory, but not that header, calls
+// another function of the name (a system header's), so the call stays open.
+func TestCppAmbiguousShortNameDoesNotBindAHeaderStaticOfADirectoryInSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"lib/hx/api.h":    "int hx_run(void);\n",
+		"lib/hx/hx_omp.h": "static inline int thread_num(void) { return 0; }\n",
+		"lib/hx/hx.c":     "#include \"hx_omp.h\"\nint hx_run(void) { return thread_num(); }\n",
+		"gk/omp.c":        "int thread_num(void) { return 0; }\n",
+		"app/msg.cpp":     "#include \"../lib/hx/api.h\"\n#include <omp.h>\nint current(void) { return thread_num(); }\n",
+	})
+	if run := mustFact(t, ff, "lib/hx.hx_run"); !hasRelation(run, facts.RelCalls, "lib/hx.thread_num@hx_omp_h") {
+		t.Errorf("hx_run includes the header: its static, got %+v", run.Relations)
+	}
+	for _, r := range mustFact(t, ff, "app.current").Relations {
+		if r.Kind == facts.RelCalls && strings.Contains(r.Target, "thread_num") && r.Target != "app.thread_num" {
+			t.Errorf("current never includes hx_omp.h: no binding, got %+v", r)
+		}
+	}
+}
+
+// A pointer receiver of a class's nested type, written by its simple name in a
+// member, is that nested type, not a namesake elsewhere that has the member.
+func TestCppPointerReceiverOfANestedTypeIsTheNestedType(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"jit/ren.h":                 "#include <stack.h>\nclass Ren {\n  struct Node;\n  class Stack {\n   public:\n    Node* Top() { return 0; }\n  };\n  void Dump(Stack* stack);\n};\n",
+		"jit/ren.cpp":               "#include \"ren.h\"\nvoid Ren::Dump(Stack* stack) { stack->Top(); }\n",
+		"inc/stack.h":               "class Stack { public: void Push(int); };\n",
+		"ext/json/internal/stack.h": "namespace internal {\nclass Stack { public: int* Top() { return 0; } };\n}\n",
+		"ext/json/a.cpp":            "int a() { return 0; }\n",
+	})
+	if dump := mustFact(t, ff, "jit.Ren::Dump"); !hasRelation(dump, facts.RelCalls, "jit.Ren::Stack::Top") {
+		t.Errorf("Dump calls its own nested Stack's Top, got %+v", dump.Relations)
+	}
+}
+
+// A single-header library calls its own function by a short name another library
+// in sight also declares: the one in the caller's file is the one it means.
+func TestCppAmbiguousShortNameBindsToTheOneInTheCallersFile(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"third_party/http/http.hpp": "#include \"../float/float.h\"\nnamespace detail { inline int parse_int(const char *s) { return 0; } }\nint quality(const char *s) { return parse_int(s); }\n",
+		"third_party/float/float.h": "namespace ff { inline int parse_int(const char *s) { return 1; } }\n",
+		"src/main.cc":               "int main() { return 0; }\n",
+	})
+	if q := mustFact(t, ff, "third_party/http.quality"); !hasRelation(q, facts.RelCalls, "third_party/http.detail::parse_int") {
+		t.Errorf("quality calls the parse_int its own file declares, got %+v", q.Relations)
+	}
+}
+
+// A member of a class template defined out of line names the class's nested type
+// by its simple name: the nested one, not a namespace-level namesake elsewhere.
+func TestCppReceiverInAnOutOfLineTemplateMemberIsTheNestedType(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"platform/tree.h":     "namespace dart {\ntemplate <typename K, class V>\nclass Tree {\n public:\n  class Node {\n   public:\n    Node* left() { return left_; }\n    Node* left_;\n  };\n  void Walk();\n  Node* root_;\n};\n}\n",
+		"platform/tree-inl.h": "#include \"tree.h\"\nnamespace dart {\ntemplate <typename K, class V>\nvoid Tree<K, V>::Walk() {\n  Node* node = root_;\n  node->left();\n}\n}\n",
+		"platform/utils.cc":   "#include \"tree-inl.h\"\n",
+		"heap/node.h":         "namespace dart {\nclass Node {\n public:\n  Node* left() { return 0; }\n};\n}\n",
+		"heap/heap.cc":        "#include \"node.h\"\n#include \"../platform/tree-inl.h\"\n",
+	})
+	walk := mustFact(t, ff, "platform.dart::Tree<K, V>::Walk")
+	if !hasRelation(walk, facts.RelCalls, "platform.dart::Tree::Node::left") || hasRelation(walk, facts.RelCalls, "heap.dart::Node::left") {
+		t.Errorf("Walk calls its own nested Node's left, got %+v", walk.Relations)
+	}
+}
+
+// A class template another directory copies, which the grammar cannot read here,
+// does not lend the copy's nested type to an out-of-line member: the copy is only
+// maybe in sight.
+func TestCppOutOfLineTemplateMemberIgnoresAnotherCopysNestedType(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"inc/shash.h":     "template <typename T>\nclass EMPTY_BASES SHash : public T {\n public:\n  class EMPTY_BASES Iterator : public Index {};\n  Iterator Begin() const;\n};\n",
+		"inc/shash.inl":   "#include \"shash.h\"\n#include \"rhassert.h\"\ntemplate <typename T>\ntypename SHash<T>::Iterator SHash<T>::Begin() const {\n  return Iterator(this);\n}\n",
+		"inc/util.cpp":    "#include \"shash.inl\"\n",
+		"aot/shash.h":     "template <typename T>\nclass SHash {\n public:\n  class Iterator {\n   public:\n    Iterator(const SHash* h) {}\n  };\n  Iterator Begin() const;\n};\n",
+		"aot/runtime.cpp": "#include \"shash.h\"\n",
+		"aot/rhassert.h":  "int rh_assert(int);\n",
+		"gc/rhassert.h":   "int gc_assert(int);\n",
+	})
+	for _, f := range ff {
+		if f.File != "inc/shash.inl" {
+			continue
+		}
+		for _, r := range f.Relations {
+			if strings.HasPrefix(r.Target, "aot.") {
+				t.Errorf("%s reaches into the other copy: %+v", f.Name, r)
+			}
+		}
+	}
+}
+
+// A pointer receiver's type named like a class of the caller's namespace that the
+// caller cannot see is not that class: the one it includes keeps the call.
+func TestCppPointerReceiverIgnoresANamespaceNamesakeOutOfSight(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"fml/task_runner.h":      "namespace fml {\nclass TaskRunner {\n public:\n  void PostTask(int task);\n};\n}\n",
+		"fml/task_runner.cc":     "#include \"task_runner.h\"\nnamespace fml {\nvoid TaskRunner::PostTask(int task) {}\n}\n",
+		"windows/task_runner.h":  "namespace flutter {\nclass TaskRunner {\n public:\n  void Post(int task);\n};\n}\n",
+		"windows/task_runner.cc": "#include \"task_runner.h\"\nnamespace flutter {\nvoid TaskRunner::Post(int task) {}\n}\n",
+		"ui/response.cc":         "#include \"../fml/task_runner.h\"\nnamespace flutter {\nvoid Complete(TaskRunner* runner) {\n  runner->PostTask(1);\n}\n}\n",
+	})
+	if c := mustFact(t, ff, "ui.flutter::Complete"); !hasRelation(c, facts.RelCalls, "fml.fml::TaskRunner::PostTask") {
+		t.Errorf("Complete calls the TaskRunner it includes, got %+v", c.Relations)
+	}
+}

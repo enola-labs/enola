@@ -4535,7 +4535,110 @@ import (
 // v848: Swift: a call in an extension on a property the type declares elsewhere
 // takes the property's type, a generic parameter's from the extension's where
 // clause; a `where T == X` clause bounds T to X.
-const cacheVersion = "v848"
+// v849: C/C++: a bodiless declaration joins its one definition in another
+// directory whose includes reach it (include/ beside src/): calls bind to the
+// definition, and the declaration is no separate symbol.
+// v850: C/C++: a .h its directory leaves as C is read as C++ when its content is
+// (a template, a namespace, a class body or an access specifier); in such a header
+// a class named behind an export macro (`class DLL_API Name {`) is read as a class.
+// v851: C/C++: in a header read as C++ by its content, a line that is only a
+// macro opening or closing a namespace (RAPIDJSON_NAMESPACE_BEGIN) is blanked,
+// so the namespace after it and its declarations are read.
+// v852: C/C++: a type declared only in an #else/#elif branch yields to a same-
+// named type in another directory the caller also sees (a stub beside the
+// library its header otherwise includes).
+// v853: C/C++: a bare call whose short name several functions declare binds to
+// the one the caller's includes reach when no include of its may lead to any
+// other.
+// v854: C/C++: a pointer receiver written by a simple name inside a member is
+// scoped to the nearest enclosing class declaring a nested type of that name,
+// as a value receiver already was.
+// v855: C/C++: a bare call whose short name several functions declare binds to
+// the one its own file declares.
+// v856: C/C++: a construction of a class the caller's own directory declares is
+// not vetoed by a same-named typedef in a directory its includes only may
+// reach.
+// v857: C/C++: a type a member of a class template defined out of line names by
+// its simple name is looked up in the class's scope without its template
+// arguments, so a nested type wins over a namespace-level namesake.
+// v858: C/C++: a pointer receiver's type scoped to a class of the caller's
+// namespace that the caller cannot see keeps its written name, so a call
+// through it binds to the class the caller includes.
+// v859: C/C++: a namespace-opening macro line in a header read as C++ by
+// content is replaced by its expansion when it fits, so its declarations keep
+// their namespace; a typedef in another namespace no longer hides a class of
+// the caller's own directory.
+// v860: C/C++: a member declaration whose stub body an #if/#endif cuts out of
+// it, followed by its ;, is read as the declaration, so the grammar no longer
+// reads the rest of the class as free functions.
+// v861: C/C++: a file #included only inside one named namespace block is read
+// as part of that namespace, as the compiler reads it, so the includer's out-
+// of-line member definitions name its classes.
+// v862: C/C++: a preprocessor group inside a block whose branches open or close
+// braces differently is read with one branch (the first, or the #else of an #if
+// 0), kept only when that leaves less than half as much of the file unparsed and
+// no block unclosed, so a function body's locals no longer become symbols. The
+// calls of the branches left out are still credited to the function.
+// v863: C/C++: a namespace named by an object-like macro of a qualified name is
+// the namespace it expands to, so callers that write the expansion bind to its
+// members.
+// v864: C/C++: include visibility follows includes file by file, so a directory no
+// longer sees what another directory's other files include; a path several trees
+// end with (<linux/kernel.h>), or a quoted bare name several files have
+// ("catch.hpp"), names the copy under the includer's nearest include root (most
+// directories shared, then fewest below them, never another tree's), also in the
+// module graph; what every candidate of an include the build
+// configures (<asm/byteorder.h>) includes is in sight; a function defined in a
+// source file is in sight through a shared header that declares it.
+// v865: C/C++: an include is also found through the include directories the build
+// declares (CMake include_directories, then target_include_directories and the
+// INTERFACE/PUBLIC directories of a target it links, with set() directory
+// variables and a .cmake-configured one as one per configuration, directories
+// under if() as alternatives; Kbuild ccflags/subdir-ccflags/CFLAGS_<obj> -I, an
+// architecture's directory as one per architecture) and through the roots the
+// includer's other includes were found under; an included source file is
+// followed; a configured include's candidate is the one the translation unit's
+// directory or path names; what every candidate reaches counts by directory; a
+// header sees what all its includers reach and calls what they define; a
+// header's own directory's declarations, functions declared through a typedef
+// of a function type or a declaration macro, the one file a bare include
+// names, and the caller's own extern declaration put a definition in sight,
+// in namespace lookup too; an alias does not shadow a type a qualified name
+// found.
+// v866: C/C++: a file named foo_unittest(s)/foo_test(s) (.cc, .cpp, .cxx, .mm)
+// is a test, so the test pass reads it with the testing headers it includes.
+// v867: C/C++: a call in a file that includes a header no file in the tree has
+// and the toolchain does not provide (a generated vmlinux.h) binds to the one
+// definition of its name; several stay unresolved.
+// v868: C/C++: a function's prototype joins its one definition also when the
+// declaring directory's includes reach the definition's (an extern prototype
+// beside its callers, in a source file or an architecture header) and a source
+// file defines it.
+// v869: C/C++: the generated-header binding (v867) skips a file that includes,
+// itself or through its own headers, the C library's, the platform's or the C++
+// library's headers (its calls may be
+// theirs), a class member, and a name the tree defines as a macro.
+// v870: C/C++: an include whose only candidates lie in other trees (a BPF
+// program's vmlinux.h, of which another tool and an architecture have copies)
+// counts as the build's generated header for the v867 binding.
+// v871: C/C++: a name a file passes to a macro of its own that only makes a
+// string of it or pastes it (SYM_LOOKUP(name) for a dlsym) is looked up by
+// name, and binds the one definition as the file's own extern declaration does.
+// v872: C/C++: a prototype joins its one definition also when the definition's
+// directory reaches it through an include the build configures per alternative
+// (generic code's <asm/preempt.h> reads each architecture's of the largest
+// family, arch/*/include/asm, not the tools tree's copies; arch/sh code reads
+// only arch/sh's), and when the header defining it is one a configured include
+// names and a directory including it reaches the prototype (an architecture's
+// aes.h, read by lib/crypto with include/crypto/aes.h).
+// v873: C/C++: the generated-header binding (v867, v870) takes calls only, not a
+// name passed as a value, and an include whose candidates are one per
+// architecture is a configured one, not another tree's; a name looked up by
+// name (v871) is a string of its own, not one glued into an instruction.
+// v874: C/C++: an #if group whose branches each end in an if/for/while head
+// written over several lines, with the body after the group, is rewritten like a
+// one-line head (a function holding one was dropped from the parse).
+const cacheVersion = "v874"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

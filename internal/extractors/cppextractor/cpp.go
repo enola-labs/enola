@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -162,13 +161,15 @@ func extractC(ctx context.Context, repoPath string, files, testFiles []string, r
 	// Per-directory grammar attribution for bare .h headers: a header is C++ only
 	// when its own directory subtree contains C++ sources. This localises a handful
 	// of stray .cpp files (e.g. tools/ in a kernel tree) instead of flipping every
-	// .h in the repo to the C++ grammar.
+	// .h in the repo to the C++ grammar. One that stays C there and holds C++ is
+	// read as C++ by its content (headerlang.go).
 	hdrLang := buildHeaderLangIndex(withTests(files, testFiles))
 
 	units := unitSet{
 		langByFile: make(map[string]string),
 		read:       read,
 		parse:      extractFileAST,
+		parseIn:    extractFileASTIn,
 	}
 	for _, relFile := range files {
 		if lang := parsedLanguage(relFile, hdrLang); lang != "" {
@@ -188,6 +189,9 @@ type unitSet struct {
 	langByFile map[string]string // rel path -> "c"/"cpp"
 	read       readFile
 	parse      func(src []byte, relFile, lang string, macros macroTable) []facts.Fact
+	// parseIn, when set, parses a file as the body of a namespace: one included
+	// only inside that namespace (wrappedIncludes).
+	parseIn func(src []byte, relFile, lang string, macros macroTable, ns []string) []facts.Fact
 	// qualify, when set, renames what the files declare alike before they are merged.
 	qualify func(perFile [][]facts.Fact)
 }
@@ -204,22 +208,25 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	funcNames := make(map[string]bool)              // short names of all functions/methods
 	moduleRefs := make(map[string][]facts.Relation) // dir -> file-scope macro-call refs
 
+	declared := readDeclaredIncludes(repoPath, withTests(cppFiles, testFiles))
 	headerIndex := buildHeaderPathIndex(cppFiles)
-	headerDirs := buildHeaderDirIndex(cppFiles)
+	headerIndex.declared = declared
 
 	// Pre-pass: build a project-wide #define table (parallel scan), so a file-scope
 	// macro invocation (CONFIGFS_ATTR, DEVICE_ATTR_RO, …) can be expanded using the
 	// definition that lives in a header, recovering the token-pasted callbacks it
 	// references. Merged in file order for deterministic last-write-wins.
-	perFileMacros := parallel.MapFiles(ctx, cppFiles, func(relFile string) macroTable {
-		src, err := units.read(relFile)
-		if err != nil {
-			return nil
-		}
-		t := macroTable{}
-		collectMacros(src, t)
-		return t
+	// The same read settles the language of a header its directory leaves as C.
+	perFileMacros, isCpp := collectFileMacros(ctx, cppFiles, units.read, func(relFile string) bool {
+		return langByFile[relFile] == langC && undecidedHeader(relFile, hdrLang)
 	})
+	byContent := make(map[string]bool)
+	for i, f := range cppFiles {
+		if isCpp[i] {
+			langByFile[f] = langCpp
+			byContent[f] = true
+		}
+	}
 	macros := macroTable{}
 	for _, t := range perFileMacros {
 		for name, def := range t {
@@ -227,18 +234,41 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 		}
 	}
 	tests := newTestPass(ctx, repoPath, testFiles, hdrLang, cppFiles, perFileMacros)
+	if tests != nil {
+		tests.declared = declared
+	}
 
 	// extractFileAST is pure; parse in parallel. The type index below is then
 	// rebuilt by iterating the per-file results in file order, so it (and the order
 	// of the directories declaring a duplicated name) is identical to a serial run.
-	perFileFacts := parallel.MapFiles(ctx, cppFiles, func(relFile string) []facts.Fact {
+	readUnit := func(relFile string) ([]byte, bool) {
 		src, err := units.read(relFile)
 		if err != nil {
 			clilog.Warnf("[cpp-extractor] error reading %s: %v", relFile, err)
+			return nil, false
+		}
+		if byContent[relFile] {
+			src = blankNamespaceMacros(blankClassMacros(src, macros), macros)
+		}
+		return src, true
+	}
+	perFileFacts := parallel.MapFiles(ctx, cppFiles, func(relFile string) []facts.Fact {
+		src, ok := readUnit(relFile)
+		if !ok {
 			return nil
 		}
 		return units.parse(src, relFile, langByFile[relFile], macros)
 	})
+	if wrapped := wrappedIncludes(perFileFacts, cppFiles); units.parseIn != nil {
+		for i, ns := range wrapped {
+			if src, ok := readUnit(cppFiles[i]); ok {
+				perFileFacts[i] = units.parseIn(src, cppFiles[i], langByFile[cppFiles[i]], macros, ns)
+				for j := range perFileFacts[i] {
+					delete(perFileFacts[i][j].Props, namespaceProp)
+				}
+			}
+		}
+	}
 	qualifyMains(perFileFacts, cppFiles)
 	if units.qualify != nil {
 		units.qualify(perFileFacts)
@@ -280,7 +310,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 					if fact.PropBool("nested_type") {
 						simple = strings.TrimPrefix(fact.Name, dir+".")
 					}
-					types.add(simple, dir, fact.Name)
+					types.addFact(simple, dir, fact)
 				}
 			case facts.SymbolFunc, facts.SymbolMethod:
 				if simple := lastScopeComponent(fact.Name); simple != "" {
@@ -322,6 +352,7 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 		_, defined := macros[name]
 		return defined && len(types.dirs[name]) == 0
 	}
+	prototyped := bodilessCallables(allFacts)
 	allFacts = dedupeSymbols(allFacts, isMacro)
 
 	// Canonicalise edge targets. A bare call is initially scoped to its caller's
@@ -329,10 +360,15 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 	// the repository has the same short name, bind it to that declaration. This
 	// recovers free functions declared through headers without guessing among
 	// overloads or common helper names.
-	visibility := buildIncludeVisibility(allFacts, headerIndex, headerDirs)
+	headerIndex.learnEvidence(allFacts)
+	visibility := buildIncludeVisibility(allFacts, headerIndex, units.read)
+	allFacts, joined := joinSplitDeclarations(allFacts, prototyped, types, visibility, isMacro, nil)
+	visibility.declaredIn = joined.declaredIn
+	visibility.isMacro = isMacro
 	carryOverride(allFacts, visibility)
-	resolution := canonicalizeTargets(allFacts, types, indexFunctionNames(allFacts), visibility)
+	resolution := canonicalizeTargets(allFacts, types, indexFunctionNames(allFacts).withAliases(joined), visibility)
 	resolveConstructions(allFacts, types, visibility)
+	joined.finish(allFacts, testRefs)
 	log.Printf("[cpp-extractor] call resolution: total=%d exact=%d type_scoped=%d unique_short=%d qualified_suffix=%d enclosing_scope=%d receiver_resolved=%d receiver_rejected=%d rejected_no_include_path=%d unresolved=%d",
 		resolution.total, resolution.exact, resolution.typeScoped, resolution.uniqueShort, resolution.qualifiedSuffix, resolution.enclosingScope, resolution.receiverResolved, resolution.receiverRejected, resolution.noIncludePath, resolution.unresolved)
 
@@ -345,9 +381,33 @@ func extractUnits(ctx context.Context, repoPath string, units unitSet, testFiles
 
 	// Resolve quoted #include targets to module dirs.
 	allFacts = resolveIncludeDependencies(allFacts, headerIndex)
-	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile)
+	allFacts = bindIncludeFiles(allFacts, cppFiles, langByFile, declared)
+	dropAlternativeMarks(allFacts)
 
 	return append(allFacts, testRefs...)
+}
+
+// collectFileMacros reads each file's #defines and, where undecided, whether it
+// reads as C++ (headerlang.go), both in file order.
+func collectFileMacros(ctx context.Context, files []string, read readFile, undecided func(relFile string) bool) ([]macroTable, []bool) {
+	type prepass struct {
+		macros macroTable
+		isCpp  bool
+	}
+	perFile := parallel.MapFiles(ctx, files, func(relFile string) prepass {
+		src, err := read(relFile)
+		if err != nil {
+			return prepass{}
+		}
+		p := prepass{macros: macroTable{}, isCpp: undecided(relFile) && readsAsCpp(src)}
+		collectMacros(src, p.macros)
+		return p
+	})
+	macros, isCpp := make([]macroTable, len(files)), make([]bool, len(files))
+	for i, p := range perFile {
+		macros[i], isCpp[i] = p.macros, p.isCpp
+	}
+	return macros, isCpp
 }
 
 // dedupeSymbols merges duplicate symbol facts that share a canonical name — most
@@ -540,6 +600,7 @@ type callResolutionStats struct {
 }
 
 func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions functionNames, visibility *includeVisibility) callResolutionStats {
+	defer visibility.at("")
 	var stats callResolutionStats
 	known := make(map[string]bool)
 	callable := make(map[string]bool)
@@ -561,6 +622,9 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 			}
 		}
 	}
+	for alias, to := range functions.aliases {
+		known[alias], callable[alias], methods[alias] = true, callable[to], methods[to]
+	}
 	qualifyBases(allFacts, types, visibility)
 	returns := newReturnIndex(allFacts, known, functions, types, visibility)
 	bases := classBases(allFacts, types, visibility)
@@ -573,6 +637,7 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 		rels := allFacts[i].Relations
 		kept := rels[:0]
 		source := sourceDir(&allFacts[i])
+		visibility.at(allFacts[i].File)
 		for _, r := range rels {
 			if r.Kind == relLexicalFieldCall {
 				field, method, ok := strings.Cut(r.Target, ".")
@@ -590,17 +655,28 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 			// class, then of its namespaces. Outside them it stays the simple name.
 			switch r.Kind {
 			case relCapitalizedCallCandidate, facts.RelInstantiates:
-				r.Target = scopedTypeName(&allFacts[i], r.Target, types)
+				r.Target = scopedTypeName(&allFacts[i], r.Target, types, visibility)
 			case relReceiverCallCandidate:
 				if written, target, ok := strings.Cut(r.Target, writtenTypeMark); ok {
 					r.Target = target
-					if nested := scopedQualifiedType(&allFacts[i], written, types); nested != "" {
+					if nested := scopedQualifiedType(&allFacts[i], written, types, visibility); nested != "" {
 						r.Target = nested + strings.TrimPrefix(target, lastScopeComponent(written))
 						break
 					}
 				}
 				if typ, rest, ok := strings.Cut(r.Target, "::"); ok {
-					r.Target = scopedTypeName(&allFacts[i], typ, types) + "::" + rest
+					// A pointer receiver is marked `T->`: scope T, and keep the mark.
+					// A namesake of the pointer's type in the caller's namespace that the
+					// caller cannot see is another target's class: keep the name as written.
+					base, arrow := strings.CutSuffix(typ, "->")
+					typ = scopedTypeName(&allFacts[i], base, types, visibility)
+					if arrow {
+						if typ != base && types.resolve(typ, source, visibility, nil) == "" {
+							typ = base
+						}
+						typ += "->"
+					}
+					r.Target = typ + "::" + rest
 				}
 			}
 			// A capitalized callee is a type when the caller can see one by that
@@ -825,6 +901,14 @@ func canonicalizeTargets(allFacts []facts.Fact, types typeIndex, functions funct
 								} else {
 									stats.noIncludePath++
 								}
+							} else if canonical == "" {
+								if only := functions.onlyInSight(candidate, source, allFacts[i].File, visibility, func(c string) bool {
+									return bareNameMayBind(c, &allFacts[i], bareValue, source, callable, methods, types)
+								}); only != "" {
+									r.Target = only
+									stats.uniqueShort++
+									resolved = true
+								}
 							}
 						}
 					}
@@ -938,10 +1022,27 @@ type typeIndex struct {
 	// type inside a namespace or another type (dir.ns::Type) is reached by its
 	// simple name. Empty when the directory declares that simple name twice.
 	names map[string]string
+	// primary holds "<dir>.<name>" for every name dir declares outside an #else
+	// branch (propPreprocAlternative), under each spelling add indexes.
+	primary map[string]bool
 }
 
 func newTypeIndex() typeIndex {
-	return typeIndex{dirs: map[string][]string{}, names: map[string]string{}}
+	return typeIndex{dirs: map[string][]string{}, names: map[string]string{}, primary: map[string]bool{}}
+}
+
+// addFact indexes a type fact under name, as add does, noting whether it is a
+// preprocessor alternative.
+func (t typeIndex) addFact(name, dir string, f facts.Fact) {
+	t.add(name, dir, f.Name)
+	if f.PropBool(propPreprocAlternative) {
+		return
+	}
+	t.primary[dir+"."+name] = true
+	t.primary[dir+"."+f.Name] = true
+	if qualified, ok := strings.CutPrefix(f.Name, dir+"."); ok {
+		t.primary[dir+"."+qualified] = true
+	}
 }
 
 func (t typeIndex) add(name, dir, factName string) {
@@ -1008,6 +1109,7 @@ func (t typeIndex) resolve(name, sourceDir string, visibility *includeVisibility
 	if len(candidates) == 0 {
 		return ""
 	}
+	candidates = t.preferPrimary(name, candidates)
 	if len(candidates) == 1 && (len(all) == 1 || byMember) {
 		return candidates[0]
 	}
@@ -1130,115 +1232,6 @@ func sourceDir(f *facts.Fact) string {
 	return factpath.Dir(f.File)
 }
 
-type includeVisibility struct {
-	edges map[string]map[string]bool
-	cache map[string]map[string]bool
-	// maybe holds, for an include the index cannot place (a bare <name.h> found
-	// through an -I path, an installed <pkg/name.h>, a path several headers end
-	// with), an edge to every directory with a header of that file name. What
-	// such a file sees is not known, so mayReach counts those directories as
-	// possibly in sight.
-	maybe      map[string]map[string]bool
-	maybeCache map[string]map[string]bool
-}
-
-// buildIncludeVisibility records the module graph established by quoted includes.
-// It deliberately uses the same basename index as resolveIncludeDependencies, so
-// call resolution and the module graph cannot disagree about what an include names.
-// headerDirs (file name to the directories with a header of that name) supplies the
-// possible targets of an include the index does not place.
-func buildIncludeVisibility(allFacts []facts.Fact, headerIndex headerPathIndex, headerDirs map[string][]string) *includeVisibility {
-	v := &includeVisibility{edges: map[string]map[string]bool{}, cache: map[string]map[string]bool{},
-		maybe: map[string]map[string]bool{}, maybeCache: map[string]map[string]bool{}}
-	for i := range allFacts {
-		f := &allFacts[i]
-		if f.Kind != facts.KindDependency {
-			continue
-		}
-		inc := f.PropString("include")
-		target := headerIndex.resolve(f.File, inc, f.PropString("include_style"))
-		source := factpath.Dir(f.File)
-		if source == "" {
-			continue
-		}
-		if target == "" {
-			for _, dir := range headerDirs[path.Base(filepath.ToSlash(inc))] {
-				if dir != source {
-					addEdge(v.maybe, source, dir)
-				}
-			}
-			continue
-		}
-		if source != target {
-			addEdge(v.edges, source, target)
-		}
-	}
-	return v
-}
-
-func addEdge(edges map[string]map[string]bool, from, to string) {
-	if edges[from] == nil {
-		edges[from] = map[string]bool{}
-	}
-	edges[from][to] = true
-}
-
-func (v *includeVisibility) allows(source, targetName string) bool {
-	dir, _, ok := cutFactDir(targetName)
-	if !ok {
-		return false
-	}
-	return v.reaches(source, dir)
-}
-
-// reaches reports whether target is source itself or a module its quoted includes
-// lead to, directly or transitively.
-func (v *includeVisibility) reaches(source, target string) bool {
-	if source == target {
-		return true
-	}
-	if reachable, ok := v.cache[source]; ok {
-		return reachable[target]
-	}
-	reachable := closure(source, v.edges, nil)
-	v.cache[source] = reachable
-	return reachable[target]
-}
-
-// mayReach is reaches with the includes the index could not place followed to
-// every directory they may name: false only when source cannot include target.
-func (v *includeVisibility) mayReach(source, target string) bool {
-	if source == target {
-		return true
-	}
-	if reachable, ok := v.maybeCache[source]; ok {
-		return reachable[target]
-	}
-	reachable := closure(source, v.edges, v.maybe)
-	v.maybeCache[source] = reachable
-	return reachable[target]
-}
-
-// closure is the set of modules source's includes lead to over edges and extra.
-func closure(source string, edges, extra map[string]map[string]bool) map[string]bool {
-	reachable := map[string]bool{}
-	queue := []string{source}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, next := range [2]map[string]bool{edges[cur], extra[cur]} {
-			for dir := range next {
-				if reachable[dir] {
-					continue
-				}
-				reachable[dir] = true
-				queue = append(queue, dir)
-			}
-		}
-	}
-	return reachable
-}
-
 type functionNames struct {
 	short, qualified map[string]string
 	// scoped is qualified restricted to one directory, keyed "<dir>.<suffix>": the
@@ -1248,13 +1241,59 @@ type functionNames struct {
 	// call (internallinkage.go); includedSources is what that depends on.
 	internals       internalIndex
 	includedSources map[string]bool
+	// aliases names the definition each joined declaration became (splitdecl.go).
+	aliases map[string]string
+	// shorts lists every function of a short name, in fact order, each once, and
+	// files the files declaring each.
+	shorts map[string][]string
+	files  map[string][]string
+}
+
+// onlyInSight is the one function of a short name several declare that a call in
+// file (in directory source) means: the one file itself declares, else the one it
+// can see when every other one is out of its sight, no include of source's leading
+// to it. A C or C++ call names a function its translation unit declares, so a
+// namesake in a library the caller never includes is not a candidate. "" when none
+// or several are in sight, or one may be.
+func (fn functionNames) onlyInSight(short, source, file string, visibility *includeVisibility, mayBind func(string) bool) string {
+	// The caller's own file declaring one of them is the one it means: a declaration
+	// there precedes the call in every translation unit that compiles it.
+	own := ""
+	for _, c := range fn.shorts[short] {
+		if slices.Contains(fn.files[c], file) {
+			if own != "" {
+				own = ""
+				break
+			}
+			own = c
+		}
+	}
+	if own != "" && mayBind(own) {
+		return own
+	}
+	only := ""
+	for _, c := range fn.shorts[short] {
+		if !visibility.seesDeclaration(source, c, true) {
+			continue
+		}
+		// A header's static is declared only in the files that include that header,
+		// which a directory in sight does not show: internals.resolve decides those.
+		if _, internal := splitInternal(c); internal {
+			return ""
+		}
+		if only != "" || !mayBind(c) || !visibility.allows(source, c) {
+			return ""
+		}
+		only = c
+	}
+	return only
 }
 
 // indexFunctionNames maps both short names and namespace/class-qualified suffixes
 // to canonical fact names. A value is usable only when the repository declares
 // that spelling once; an empty value marks ambiguity.
 func indexFunctionNames(allFacts []facts.Fact) functionNames {
-	out := functionNames{short: map[string]string{}, qualified: map[string]string{}, scoped: map[string]string{}}
+	out := functionNames{short: map[string]string{}, qualified: map[string]string{}, scoped: map[string]string{}, shorts: map[string][]string{}, files: map[string][]string{}}
 	out.includedSources = includedSourceNames(allFacts)
 	out.internals = newInternalIndex(allFacts, out.includedSources)
 	// A source file's static function is never found by name from another file,
@@ -1289,6 +1328,12 @@ func indexFunctionNames(allFacts []facts.Fact) functionNames {
 			continue
 		}
 		indexUniqueName(out.short, short, f.Name)
+		if !slices.Contains(out.shorts[short], f.Name) {
+			out.shorts[short] = append(out.shorts[short], f.Name)
+		}
+		if !slices.Contains(out.files[f.Name], f.File) {
+			out.files[f.Name] = append(out.files[f.Name], f.File)
+		}
 		if dir, qualified, ok := cutFactDir(name); ok && qualified != "" {
 			if strings.Contains(qualified, "::") {
 				// A call site can omit enclosing namespaces that are active through
@@ -1321,7 +1366,7 @@ func indexUniqueName(index map[string]string, key, canonical string) {
 // header paths) to the module dir that declares the header. Includes that resolve
 // to a different module are kept as inter-module edges; same-dir and unresolved
 // (external/vendored/system) includes are marked accordingly.
-func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex headerPathIndex) []facts.Fact {
+func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex *headerPathIndex) []facts.Fact {
 	kept := allFacts[:0]
 	for i := range allFacts {
 		f := &allFacts[i]
@@ -1334,10 +1379,10 @@ func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex headerPathInd
 			kept = append(kept, *f)
 			continue
 		}
-		if dir := headerIndex.resolve(f.File, inc, f.PropString("include_style")); dir != "" {
+		if header := headerIndex.resolve(f.File, inc, f.PropString("include_style")); header != "" {
 			for j := range f.Relations {
 				if f.Relations[j].Kind == facts.RelImports {
-					f.Relations[j].Target = dir
+					f.Relations[j].Target = factpath.Dir(header)
 				}
 			}
 			f.SetProp("source", "internal")
@@ -1350,61 +1395,6 @@ func resolveIncludeDependencies(allFacts []facts.Fact, headerIndex headerPathInd
 		kept = append(kept, *f)
 	}
 	return kept
-}
-
-type headerPathIndex map[string]string
-
-// buildHeaderPathIndex maps every path suffix to a module only while that suffix
-// is unique. Thus "jemalloc/internal/mutex.h" cannot be stolen by re2's mutex.h,
-// while a genuinely unambiguous local "other.h" remains resolvable.
-func buildHeaderPathIndex(files []string) headerPathIndex {
-	index := headerPathIndex{}
-	for _, file := range files {
-		if !cfamily.IsHeader(file) && !cfamily.IsMetal(file) {
-			continue
-		}
-		for suffix := path.Clean(filepath.ToSlash(file)); suffix != "."; {
-			indexUniqueName(index, suffix, factpath.Dir(file))
-			i := strings.IndexByte(suffix, '/')
-			if i < 0 {
-				break
-			}
-			suffix = suffix[i+1:]
-		}
-	}
-	return index
-}
-
-// buildHeaderDirIndex maps a header's file name to every directory with a header
-// of that name, in file order.
-func buildHeaderDirIndex(files []string) map[string][]string {
-	out := map[string][]string{}
-	for _, file := range files {
-		if !cfamily.IsHeader(file) && !cfamily.IsMetal(file) {
-			continue
-		}
-		base, dir := path.Base(filepath.ToSlash(file)), factpath.Dir(file)
-		if !slices.Contains(out[base], dir) {
-			out[base] = append(out[base], dir)
-		}
-	}
-	return out
-}
-
-func (index headerPathIndex) resolve(sourceFile, include, style string) string {
-	include = path.Clean(filepath.ToSlash(include))
-	if include == "." || include == "" {
-		return ""
-	}
-	// A bare <assert.h> or <stdint.h> denotes the toolchain even when a vendored
-	// library happens to contain a file with that basename.
-	if style == "angle" && !strings.ContainsRune(include, '/') {
-		return ""
-	}
-	if relative := path.Clean(path.Join(factpath.Dir(sourceFile), include)); index[relative] != "" {
-		return index[relative]
-	}
-	return index[include]
 }
 
 // lastScopeComponent returns the final "::"-separated component of a "<dir>.<...>"
@@ -1469,13 +1459,20 @@ func parsedLanguage(path string, hdrLang map[string]string) string {
 // subtrees instead of flipping every .h in the repo to the C++ grammar.
 //
 // The returned map holds langCpp for directories whose subtree contains C++
-// sources; directories absent from the map default to langC at lookup time.
+// sources, and langC for others that hold an Objective-C source: a C++ class
+// declared there is implemented and used in files that are not read, so its header
+// stays C. Directories absent from the map default to langC at lookup time, unless
+// a header's own content says C++ (headerlang.go).
 func buildHeaderLangIndex(files []string) map[string]string {
-	// Directories that directly contain an unambiguous C++ source.
+	// Directories that directly contain an unambiguous C++ or an Objective-C source.
 	cppDirs := make(map[string]bool)
+	objcDirs := make(map[string]bool)
 	for _, f := range files {
 		if cfamily.IsCpp(f) {
 			cppDirs[factpath.Dir(f)] = true
+		}
+		if ext := filepath.Ext(f); ext == ".m" || ext == ".mm" {
+			objcDirs[factpath.Dir(f)] = true
 		}
 	}
 	// A header's directory is C++ if it, or any ancestor directory, directly
@@ -1488,6 +1485,9 @@ func buildHeaderLangIndex(files []string) map[string]string {
 		dir := factpath.Dir(f)
 		if _, done := hdrLang[dir]; done {
 			continue
+		}
+		if objcDirs[dir] {
+			hdrLang[dir] = langC
 		}
 		for d := dir; ; d = factpath.Dir(d) {
 			if cppDirs[d] {
@@ -1517,7 +1517,7 @@ func (e *CppExtractor) OwnsFile(relFile string) bool {
 // scopedTypeName qualifies a simple type name written inside caller with the
 // nearest enclosing scope that declares a type of that name, or returns it as
 // written. The scopes are the caller's own, innermost first.
-func scopedTypeName(caller *facts.Fact, name string, types typeIndex) string {
+func scopedTypeName(caller *facts.Fact, name string, types typeIndex, visibility *includeVisibility) string {
 	if name == "" || strings.ContainsAny(name, ":.<") {
 		return name
 	}
@@ -1525,22 +1525,57 @@ func scopedTypeName(caller *facts.Fact, name string, types typeIndex) string {
 	if !ok {
 		return name
 	}
-	scopes := strings.Split(qualified, "::")
+	scopes := callerScopes(qualified)
+	source := sourceDir(caller)
 	for n := len(scopes) - 1; n > 0; n-- {
-		if candidate := strings.Join(scopes[:n], "::") + "::" + name; len(types.dirs[candidate]) > 0 {
+		if candidate := strings.Join(scopes[:n], "::") + "::" + name; len(types.dirs[candidate]) > 0 && ownScopeDeclares(types, visibility, source, strings.Join(scopes[:n], "::"), candidate) {
 			return candidate
 		}
 	}
 	return name
 }
 
+// ownScopeDeclares reports whether candidate, a type nested in scope, may be the
+// one a caller in source means: when the caller's own directory declares the class
+// scope, its nested type is that copy's, so another copy's does not count; when
+// another directory does, a copy there counts only if the caller's includes are
+// known to reach it. A namespace scope is not checked.
+func ownScopeDeclares(types typeIndex, visibility *includeVisibility, source, scope, candidate string) bool {
+	if slices.Contains(types.dirs[scope], source) {
+		return slices.Contains(types.dirs[candidate], source)
+	}
+	if len(types.dirs[scope]) == 0 || visibility == nil {
+		return true
+	}
+	for _, dir := range types.dirs[candidate] {
+		if visibility.reaches(source, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// callerScopes splits a caller's qualified name into its scopes, each without its
+// template arguments: a member defined out of line as SplayTree<K, V>::Walk is in
+// the scope of the class SplayTree, whose nested types it names by simple name.
+func callerScopes(qualified string) []string {
+	scopes := strings.Split(qualified, "::")
+	for i, s := range scopes[:len(scopes)-1] {
+		if strings.Count(s, "<") != strings.Count(s, ">") {
+			return scopes // a template argument with a scope of its own: as written
+		}
+		scopes[i] = templateBase(s)
+	}
+	return scopes
+}
+
 // scopedQualifiedType is the type a qualified name written inside caller means, searched
 // as C++ does from the caller's innermost scope outwards, or "" when none declares it.
-func scopedQualifiedType(caller *facts.Fact, written string, types typeIndex) string {
+func scopedQualifiedType(caller *facts.Fact, written string, types typeIndex, visibility *includeVisibility) string {
 	qualified, _ := strings.CutPrefix(caller.Name, sourceDir(caller)+".")
-	scopes := strings.Split(qualified, "::")
+	scopes := callerScopes(qualified)
 	for n := len(scopes) - 1; n >= 0; n-- {
-		if candidate := strings.Join(append(scopes[:n:n], written), "::"); len(types.dirs[candidate]) > 0 {
+		if candidate := strings.Join(append(scopes[:n:n], written), "::"); len(types.dirs[candidate]) > 0 && (n == 0 || ownScopeDeclares(types, visibility, sourceDir(caller), strings.Join(scopes[:n], "::"), candidate)) {
 			return candidate
 		}
 	}

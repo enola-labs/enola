@@ -3,6 +3,7 @@ package cppextractor
 import (
 	"bytes"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -32,6 +33,12 @@ import (
 // kinds (class_specifier, namespace_definition, template_declaration,
 // qualified_identifier, alias_declaration) simply never appear in C trees.
 func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts.Fact {
+	return extractFileASTIn(src, relFile, lang, macros, nil)
+}
+
+// extractFileASTIn reads a file as the body of namespace ns, as an #include
+// inside a namespace block makes the compiler read it (see wrappedIncludes).
+func extractFileASTIn(src []byte, relFile, lang string, macros macroTable, ns []string) []facts.Fact {
 	parser := sitter.NewParser()
 	defer parser.Close()
 	grammar := cpp.Language()
@@ -42,9 +49,25 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		return nil
 	}
 	kinds := kindsFor(lang)
+	src, condLines := blankDeclarationBodyConditionals(src)
 	tree := parser.Parse(src, nil)
 	if tree == nil {
 		return nil
+	}
+	// A group rewrite is kept only when it leaves less than half as much of the
+	// file unparsed and closes every block it opens: where the rewritten read
+	// still fails, the recovery that salvages the old read stays the file's.
+	var dropped [][2]uint
+	unrewritten := src
+	if kept, ranges := rewriteUnbalancedGroups(src, condLines); len(src) > 0 && &kept[0] != &src[0] {
+		if alt := parser.Parse(kept, nil); alt != nil {
+			if 2*errorBytes(alt.RootNode()) < errorBytes(tree.RootNode()) && !assumesClosingBrace(alt.RootNode()) {
+				tree.Close()
+				tree, src, dropped = alt, kept, ranges
+			} else {
+				alt.Close()
+			}
+		}
 	}
 
 	w := &astWalker{
@@ -55,6 +78,11 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		lang:           lang,
 		moduleOwnerIdx: -1,
 		macros:         macros,
+		nsStack:        slices.Clone(ns),
+		nsBase:         len(ns),
+		dropped:        dropped,
+		unrewritten:    unrewritten,
+		parser:         parser,
 	}
 	tree, recovered, kept := w.recoverFlattened(parser, tree)
 	defer tree.Close()
@@ -121,6 +149,7 @@ func extractFileAST(src []byte, relFile, lang string, macros macroTable) []facts
 		}
 	}
 	qualifyInternals(w.out, w.internal, relFile, w.dir, true)
+	markAlternatives(w.out, w.alternatives)
 	return w.out
 }
 
@@ -192,6 +221,15 @@ type astWalker struct {
 
 	// nsStack holds the enclosing namespace components (e.g. ["gmsh","fs"]).
 	nsStack []string
+	// nsBase is how many of nsStack the file is read in (extractFileASTIn), rather
+	// than opens itself.
+	nsBase int
+	// dropped holds the byte ranges of the branches rewriteUnbalancedGroups
+	// blanked, unrewritten the source before it did, and parser the file's parser,
+	// for walkDroppedBranches.
+	dropped     [][2]uint
+	unrewritten []byte
+	parser      *sitter.Parser
 	// typeStack holds the enclosing class/struct/union names. methodStack is
 	// parallel and holds the set of method names declared directly in each
 	// enclosing type, used to resolve same-type bare/this calls.
@@ -258,6 +296,8 @@ type astWalker struct {
 	// are legitimately inside the body.
 	swallowed       []*sitter.Node
 	localClassDepth int
+	// alternatives holds the line spans of the #else and #elif branches walked.
+	alternatives [][2]int
 	// errorGuardDepth is non-zero while walking a preprocessor guard reached
 	// through an ERROR node, where only definitions are trusted.
 	errorGuardDepth int
@@ -731,6 +771,9 @@ func (w *astWalker) walkDecl(node *sitter.Node) {
 		// Descend through #if/#ifdef guards: declarations inside them are direct
 		// children (after the condition/name field). gmsh wraps large amounts of
 		// code in #if defined(HAVE_*); headers wrap everything in #ifndef guards.
+		if k := kindOf(w.kinds, node); k != "preproc_if" && k != "preproc_ifdef" {
+			w.alternatives = append(w.alternatives, [2]int{int(node.StartPosition().Row) + 1, int(node.EndPosition().Row) + 1})
+		}
 		w.walkGuardChildren(node)
 	case "ERROR":
 		w.walkErrorRegion(node)
@@ -864,7 +907,13 @@ func (w *astWalker) handleNamespace(node *sitter.Node) {
 	var pushed int
 	if nameNode != nil {
 		// namespace_identifier (simple) or nested_namespace_specifier (C++17 A::B).
-		for _, comp := range strings.Split(nodeText(nameNode, w.src), "::") {
+		// A name the project defines as an object-like macro of a qualified name
+		// (`namespace CPPHTTPLIB_NAMESPACE {`) is the namespace it expands to.
+		written := nodeText(nameNode, w.src)
+		if def, ok := w.macros[written]; ok && def.params == nil && !def.variadic && qualifiedName(strings.TrimSpace(def.body)) {
+			written = strings.TrimSpace(def.body)
+		}
+		for _, comp := range strings.Split(written, "::") {
 			comp = strings.TrimSpace(comp)
 			if comp == "" {
 				continue
@@ -1206,6 +1255,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 			w.paramNames = nil
 		}
 		w.walkForCalls(body)
+		w.walkDroppedBranches(body)
 	}
 	w.valueScope = savedValueScope
 	w.factoryParams = savedFactory
@@ -2367,6 +2417,9 @@ func (w *astWalker) emitInclude(inc, style string, line int) {
 		},
 		Relations: []facts.Relation{{Kind: facts.RelImports, Target: inc}},
 	})
+	if len(w.nsStack) > w.nsBase && w.anonDepth == 0 && len(w.typeStack) == 0 && style == "quoted" {
+		w.out[len(w.out)-1].Props[namespaceProp] = strings.Join(w.nsStack, "::")
+	}
 }
 
 // applyFuncQualifiers tags a function/method fact with the static, virtual,
@@ -3560,4 +3613,54 @@ func countIncludeDirectives(src []byte) int {
 		}
 	}
 	return n
+}
+
+// walkDroppedBranches credits the calls of the branches rewriteUnbalancedGroups
+// blanked inside body to the function being walked: the rewrite keeps one
+// configuration so the grammar reads the block, but each branch is code some
+// configuration compiles. A branch is read on its own, its blocks closed and at
+// its own lines, as the body of a function nothing else sees.
+func (w *astWalker) walkDroppedBranches(body *sitter.Node) {
+	if len(w.dropped) == 0 {
+		return
+	}
+	w.declaresTypeInFile("") // the file's types, read from the real tree first
+	for i, r := range w.dropped {
+		if r[0] < body.StartByte() || r[1] > body.EndByte() || r[1] <= r[0] {
+			continue
+		}
+		w.dropped[i] = [2]uint{} // read once, by the innermost function walked first
+		text := w.unrewritten[r[0]:r[1]]
+		depth, low := 0, 0
+		for _, l := range scanCondLines(text) {
+			if l.directive != "" || l.cont {
+				continue
+			}
+			low = min(low, depth+l.dip)
+			depth += l.opens - l.closes
+		}
+		var frag bytes.Buffer
+		frag.WriteString("void enola_branch(void) {")
+		frag.WriteString(strings.Repeat("{", -low))
+		frag.WriteString(strings.Repeat("\n", bytes.Count(w.unrewritten[:r[0]], []byte("\n"))))
+		frag.WriteString(strings.Repeat(" ", int(r[0])-(bytes.LastIndexByte(w.unrewritten[:r[0]], '\n')+1)))
+		frag.Write(text)
+		frag.WriteString("\n;")
+		frag.WriteString(strings.Repeat("}", depth-low+1))
+		frag.WriteString("\n")
+		src := frag.Bytes()
+		tree := w.parser.Parse(src, nil)
+		if tree == nil {
+			continue
+		}
+		fn := tree.RootNode().NamedChild(0)
+		if fn != nil && kindOf(w.kinds, fn) == "function_definition" {
+			w.valueLocal("") // the body's locals, read from the real tree first
+			savedSrc, savedMetrics := w.src, w.metrics
+			w.src, w.metrics = src, nil
+			w.walkForCalls(fn.ChildByFieldName("body"))
+			w.src, w.metrics = savedSrc, savedMetrics
+		}
+		tree.Close()
+	}
 }
