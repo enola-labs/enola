@@ -145,8 +145,8 @@ final class FeatureBuilder {
 	if !ok {
 		t.Fatal("expected fact for pkg.FeatureBuilder.make")
 	}
-	if !hasRelation(f, facts.RelCalls, "AppComposition") {
-		t.Errorf("expected calls AppComposition (DI-hub navigation); relations=%v", f.Relations)
+	if !hasRelation(f, facts.RelNames, "AppComposition") || hasRelation(f, facts.RelCalls, "AppComposition") {
+		t.Errorf("expected names AppComposition and no call to it (DI-hub navigation); relations=%v", f.Relations)
 	}
 }
 

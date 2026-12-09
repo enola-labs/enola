@@ -4638,7 +4638,10 @@ import (
 // v874: C/C++: an #if group whose branches each end in an if/for/while head
 // written over several lines, with the body after the group, is rewritten like a
 // one-line head (a function holding one was dropped from the parse).
-const cacheVersion = "v874"
+// v875: Swift: a type or Self at the root of a member chain that ends in a call
+// (`Config.make()`, `DispatchQueue.main.async {}`) is named, not called; the call
+// is to the member.
+const cacheVersion = "v875"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

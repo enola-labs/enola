@@ -1773,10 +1773,14 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 			w.noteTypedCall(lastDotComponent(w.enclosingType()), name)
 		}
 	case isNav && isCapitalized(root) && !isSystemType(root):
-		// e.g. AppComposition.shared.makeRepo() — depend on the root type,
-		// and also credit the invoked method by short name (post-pass).
-		w.addOwnerEdge(facts.RelCalls, root)
-		w.recordCallMetrics(root, node)
+		// AppComposition.shared.makeRepo(), Config.make(), Self.make().run(): the
+		// root type is named, not called; the call is to the member at the end of
+		// the chain, credited by short name (post-pass). Self names no type here
+		// (typeuses.go), and a name no visible type has binds to nothing.
+		if root != "Self" {
+			w.addOwnerEdge(facts.RelNames, root)
+		}
+		w.recordCallMetrics(root+"."+name, node)
 		w.noteRootedCall(callee, root, name)
 		w.noteKotlinFacadeCall(callee, root, name)
 		// Type.member(), Outer.Type.member(): a static call on a type binds to
