@@ -1244,6 +1244,7 @@ func (w *astWalker) handleFunction(node *sitter.Node) {
 		f.SetProp(propDelegateCallback, true)
 	}
 	noteDeclaredTypes(&f, modifierText, node, w.src)
+	noteStaticFactory(&f, enclosing, modifierText, node, w.src) // staticfactory.go
 	if strings.Contains(header, "@MainActor") || containsAnnotation(attrs, "MainActor") {
 		f.SetProp("main_actor", true)
 	}

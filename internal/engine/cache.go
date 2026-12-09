@@ -4643,7 +4643,10 @@ import (
 // is to the member.
 // v876: Swift: a member call bound after the walk (through its type or a typed
 // receiver) and made only inside an #if block is listed in conditional_calls.
-const cacheVersion = "v876"
+// v877: Swift: a call to a static factory, a static or class method stating it
+// returns its own type or Self, instantiates the type; a lone `class func` is a
+// type member for implicit `.member()` calls too.
+const cacheVersion = "v877"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

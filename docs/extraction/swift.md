@@ -30,6 +30,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
 | `Lib.compute(1)`, `Swift.max(1, 2)` | `calls Sources/Lib.compute`; the module name is no callee | relation |
 | `Config.make()`, `Self.make().describe()`, `DispatchQueue.main.async { … }` | `calls` the member (`Sources/App.Config.make`); a type at the root of the chain is named (`names Sources/App.Config`), not called, and `Self` or a framework type records no edge | relations |
+| `Report.make()`, `.make()`, where `static func make() -> Report` (or `-> Self`, `-> Self?`, a `class func`) | `calls` the method and `instantiates Sources/App.Report`, as `Report()` does; a static method returning another type, an array or a `Result` of it is a call alone | relations |
 | `@inlinable`, `@usableFromInline`, `@inline(…)`, `@_alwaysEmitIntoClient`, `@frozen`, `@_specialize` | `inlinable`, `usable_from_inline` + `abi_public`, `inline`, `always_emit_into_client`, `frozen`, `specialize` | props |
 | a method that calls itself | `recursive_self=true`; not when the name is a local binding or nested function, or the call sits in a closure no synchronous iterator runs (`asyncAfter { self?.blink() }`) | props |
 | loops | `loop_depth` counts nesting; an iterator in a `for` collection, an Optional's `map` (`x?.map`, `x.map { … } ?? d`), a `for` over an array literal and a literal `stride` (negative steps too) add none | props |

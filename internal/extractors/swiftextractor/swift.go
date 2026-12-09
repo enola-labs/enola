@@ -252,6 +252,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// call is bound, so a value that is also called here adds nothing.
 	allFacts = resolveValueRefs(allFacts, index, &swiftHierarchies{facts: allFacts})
 	markConditionalCalls(allFacts)
+	markStaticFactoryCalls(allFacts)
 	// What the compiler and the linker enter (compilerentry.go).
 	bindSilgenCalls(allFacts, &silgen)
 	markResultBuilderMethods(allFacts)
