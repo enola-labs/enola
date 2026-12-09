@@ -88,3 +88,29 @@ func hubCall() -> Int { Config.make() + Report.make().describe() }
 		}
 	}
 }
+
+// In a loose project nothing is imported, so the types a directory's code names are
+// its coupling to the directory that declares them: a type reached only through a
+// member chain (`Manager.shared.load()`) or a static read (`Theme.accent`) couples
+// as an annotation does. A framework type couples nothing.
+func TestSwiftNamedTypeCouplesLooseDirectories(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"App/Core/Manager.swift": "final class Manager {\n  static let shared = Manager()\n  func load() -> Int { 1 }\n}\n",
+		"App/Style/Theme.swift":  "enum Theme {\n  static let accent = 2\n}\n",
+		"App/Images/Remote.swift": `import Foundation
+
+final class Remote {
+  func fetch() -> Int { Manager.shared.load() + Theme.accent + Int(Date().timeIntervalSince1970) }
+  func later() { DispatchQueue.main.async {} }
+}
+`,
+	})
+	for _, to := range []string{"App/Core", "App/Style"} {
+		if !hasDepEdge(ff, "App/Images", to, "internal") {
+			t.Errorf("no App/Images -> %s dependency", to)
+		}
+	}
+	if hasDepEdge(ff, "App/Core", "App/Images", "internal") || hasDepEdge(ff, "App/Style", "App/Images", "internal") {
+		t.Error("a dependency points back at the directory that names the types")
+	}
+}

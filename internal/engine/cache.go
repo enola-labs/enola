@@ -4646,7 +4646,9 @@ import (
 // v877: Swift: a call to a static factory, a static or class method stating it
 // returns its own type or Self, instantiates the type; a lone `class func` is a
 // type member for implicit `.member()` calls too.
-const cacheVersion = "v877"
+// v878: Swift: in a loose project or a subdivided app target, the repository
+// types a file names couple its directory to theirs, as its annotations do.
+const cacheVersion = "v878"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
