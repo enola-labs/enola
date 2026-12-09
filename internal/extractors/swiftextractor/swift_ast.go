@@ -1735,6 +1735,13 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 // init delegation, a free function or construction, a member of the enclosing type,
 // a static call on a type, or a member call on a receiver, typed where the walk can.
 func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav, directSelf bool) {
+	// A member call is bound after the walk (receivers.go), past addOwnerEdge, which
+	// notes the condition of each edge it adds; note the member's here.
+	if isNav && name != "" {
+		if idx := w.currentOwner(); idx >= 0 {
+			w.noteCallCondition(idx, name)
+		}
+	}
 	switch {
 	case isNav && w.noteInitDelegation(callee, node):
 		// self.init(…), super.init(…), Type.init(…)

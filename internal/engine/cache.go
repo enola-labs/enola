@@ -4641,7 +4641,9 @@ import (
 // v875: Swift: a type or Self at the root of a member chain that ends in a call
 // (`Config.make()`, `DispatchQueue.main.async {}`) is named, not called; the call
 // is to the member.
-const cacheVersion = "v875"
+// v876: Swift: a member call bound after the walk (through its type or a typed
+// receiver) and made only inside an #if block is listed in conditional_calls.
+const cacheVersion = "v876"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
