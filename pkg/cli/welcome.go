@@ -190,7 +190,7 @@ func mascotRows() []string {
 }
 
 // Welcome renders the screen a bare `enola` shows at a terminal: the cat and the
-// text column in a rounded box, then a note that MCP clients still get the server.
+// text column in a rounded box.
 // What does not fit goes, the cat first and then the box. The cat needs colour.
 func Welcome(o WelcomeOptions) string {
 	lines := welcomeLines(o)
@@ -215,12 +215,6 @@ func Welcome(o WelcomeOptions) string {
 		}
 		inner += mascotWidth() + gap
 	}
-	bin := o.Bin
-	if bin == "" {
-		bin = "enola"
-	}
-	note := line{{text: "MCP clients still get the server, as before. " + bin + " mcp serves from here too.", style: sgrDim}}
-
 	var b strings.Builder
 	b.WriteString("\n")
 	const pad = 3 // columns between the border and the text, each side
@@ -228,7 +222,6 @@ func Welcome(o WelcomeOptions) string {
 		for _, l := range lines {
 			b.WriteString(" " + l.render(o.Color) + "\n")
 		}
-		b.WriteString("\n " + note.render(o.Color) + "\n")
 		return b.String()
 	}
 	border := func(s string) string {
@@ -251,6 +244,5 @@ func Welcome(o WelcomeOptions) string {
 	}
 	b.WriteString(empty)
 	b.WriteString(border("╰"+edge+"╯") + "\n")
-	b.WriteString(" " + note.render(o.Color) + "\n")
 	return b.String()
 }
