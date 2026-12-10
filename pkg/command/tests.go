@@ -277,6 +277,8 @@ func renderSelection(sel testselect.Selection) string {
 		for _, p := range sel.Packages {
 			if p.Whole {
 				fmt.Fprintf(&b, "  %s (all tests: %s)\n", p.Dir, p.Reason)
+			} else if p.Run != "" {
+				fmt.Fprintf(&b, "  %s  -run '%s'\n", p.Dir, p.Run)
 			} else {
 				fmt.Fprintf(&b, "  %s\n", p.Dir)
 			}

@@ -5,9 +5,8 @@ import (
 	"go/parser"
 	"go/token"
 	"sort"
-	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/enola-labs/enola/internal/facts"
 )
 
 // TestFuncsChanged names, for each changed Go test file, the test functions the change
@@ -135,21 +134,4 @@ func testFuncScope(read func(string) ([]byte, bool), file string, lines []int, n
 	return true
 }
 
-// isTestFunc reports whether name is one `go test` runs on its own: Test, Benchmark,
-// Fuzz or Example, followed by nothing or by a character that is not a lower-case
-// letter. TestMain runs every test of the package, so it is not one.
-func isTestFunc(name string) bool {
-	if name == "TestMain" {
-		return false
-	}
-	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
-		if rest, ok := strings.CutPrefix(name, prefix); ok {
-			if rest == "" {
-				return true
-			}
-			r, _ := utf8.DecodeRuneInString(rest)
-			return !unicode.IsLower(r)
-		}
-	}
-	return false
-}
+func isTestFunc(name string) bool { return facts.IsGoTestFunc(name) }

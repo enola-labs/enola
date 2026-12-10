@@ -1,7 +1,7 @@
 $ enola diff .. .
 exit: 0
 --- stdout
-# 451a4e5..dbf8e25 · <TIME> → <TIME>
+# 1232ad5..284d32a · <TIME> → <TIME>
 
 # Architecture diff
 

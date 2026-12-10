@@ -1,7 +1,7 @@
 $ enola show HEAD .
 exit: 0
 --- stdout
-# revision 179665d · <TIME> · (9522ef6c8541, backfill)
+# revision c3248a8 · <TIME> · (9522ef6c8541, backfill)
 
 # Architecture diff
 

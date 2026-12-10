@@ -73,6 +73,9 @@ type Package struct {
 	Tests []Test `json:"tests,omitempty"`
 	// Reason is why the whole package runs, when Whole.
 	Reason string `json:"reason,omitempty"`
+	// Run, when the package does not run whole and every selected test is named, is
+	// the `go test -run` pattern that runs only them.
+	Run string `json:"run,omitempty"`
 }
 
 // Test is one test file and why it runs.
@@ -169,6 +172,8 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 		widen:  map[string]Widened{},
 		goDirs: goPackageDirs(store),
 		keep:   map[string]bool{},
+
+		walkWholes: map[string]string{},
 	}
 
 	// Files first: what the graph cannot place widens.
@@ -189,13 +194,25 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 	}
 	reach, truncated := g.ReverseReachPaths(seeds, opt.MaxNodes, opt.Dispatch)
 	s.sel.Truncated = truncated
+	reachedIn := map[string][]Test{} // directory -> its reached test files
 	for f := range store.OfKind(facts.KindTestRef) {
 		r, ok := reach[g.KeyOf(&f)]
 		if !ok || f.PropString("language") != "go" {
 			continue
 		}
 		why, through := pathOf(reach, g.KeyOf(&f))
-		s.test(path.Dir(f.File), Test{File: f.File, Depth: r.Depth, Why: why, ThroughInterface: through})
+		t := Test{File: f.File, Depth: r.Depth, Why: why, ThroughInterface: through}
+		if facts.TestCases(f) == nil {
+			s.test(path.Dir(f.File), t) // nothing says which of its tests: all of them
+			continue
+		}
+		reachedIn[path.Dir(f.File)] = append(reachedIn[path.Dir(f.File)], t)
+	}
+	for dir, tests := range reachedIn {
+		s.testCases(dir, tests, func(target, repo string) bool {
+			_, ok := reach[g.KeyOf(&facts.Fact{Name: target, Repo: repo})]
+			return ok
+		})
 	}
 
 	// Tests naming a symbol the change removed no longer compile.
@@ -233,6 +250,11 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 			if !p.Whole && !linked[dir] && !s.keep[dir] {
 				delete(s.pkgs, dir)
 			}
+		}
+	}
+	for dir, reason := range s.walkWholes {
+		if _, kept := s.pkgs[dir]; kept {
+			s.whole(dir, reason)
 		}
 	}
 	return s.result()
@@ -361,6 +383,148 @@ func testdataOwner(file string) (string, bool) {
 	return "", false
 }
 
+// testCases selects, in one directory whose test files the walk reached, the test
+// functions that reach the change: through their own calls, or through a helper of
+// their package in any test file of the directory that does. Code that runs for every
+// test (TestMain, init, a var initializer), a method (any test may call it) and a
+// helper no declaration names (it may be called in ways the extractor cannot see) run
+// the package whole when they reach the change. A reached file none of whose
+// declarations explains runs its package whole.
+func (s *selector) testCases(dir string, reached []Test, reaches func(target, repo string) bool) {
+	type entry struct {
+		file string
+		pkg  string
+		c    facts.TestCase
+		hit  bool
+	}
+	var entries []*entry
+	for _, f := range s.testRefs()[dir] {
+		pkg := f.PropString(facts.PropTestPackage)
+		for _, c := range facts.TestCases(f) {
+			e := &entry{file: f.File, pkg: pkg, c: c}
+			for _, i := range c.Rels {
+				if i < len(f.Relations) && reaches(f.Relations[i].Target, f.Repo) {
+					e.hit = true
+					break
+				}
+			}
+			entries = append(entries, e)
+		}
+	}
+	// A declaration naming a helper that reaches the change reaches it too.
+	hitHelper, named := map[string]bool{}, map[string]bool{}
+	for _, e := range entries {
+		for _, r := range e.c.Refs {
+			named[e.pkg+"\x00"+r] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, e := range entries {
+			if !e.hit {
+				for _, r := range e.c.Refs {
+					if hitHelper[e.pkg+"\x00"+r] {
+						e.hit, changed = true, true
+						break
+					}
+				}
+			}
+			if e.hit && e.c.Kind == facts.TestCaseHelper && !hitHelper[e.pkg+"\x00"+e.c.Name] {
+				hitHelper[e.pkg+"\x00"+e.c.Name] = true
+				changed = true
+			}
+		}
+	}
+
+	byFile := map[string]Test{}
+	nearest := reached[0]
+	for _, t := range reached {
+		byFile[t.File] = t
+		if t.Depth < nearest.Depth {
+			nearest = t
+		}
+	}
+	funcs := map[string][]string{}
+	explained := map[string]bool{}
+	for _, e := range entries {
+		if !e.hit {
+			continue
+		}
+		explained[e.file] = true
+		switch e.c.Kind {
+		case facts.TestCasePackage:
+			s.walkWhole(dir, "the change reaches "+e.c.Name+" in "+e.file+", which runs for every test of the package")
+		case facts.TestCaseMethod:
+			s.walkWhole(dir, "the change reaches the method "+e.c.Name+" in "+e.file+", which any test of the package may call")
+		case facts.TestCaseHelper:
+			if !named[e.pkg+"\x00"+e.c.Name] {
+				s.walkWhole(dir, "the change reaches "+e.c.Name+" in "+e.file+", which nothing in the package names")
+			}
+		case facts.TestCaseTest:
+			funcs[e.file] = append(funcs[e.file], e.c.Name)
+		}
+	}
+	for file, names := range funcs {
+		t, ok := byFile[file]
+		if !ok {
+			// Reached through a helper in another file of the directory.
+			t = Test{Depth: nearest.Depth + 1, Why: append([]string{file}, nearest.Why...), ThroughInterface: nearest.ThroughInterface}
+		}
+		t.File, t.Funcs, t.only = file, names, true
+		s.test(dir, t)
+	}
+	for _, t := range reached {
+		if !explained[t.File] {
+			s.walkWhole(dir, "the walk reached "+t.File+" through nothing its declarations record")
+		}
+	}
+}
+
+// walkWhole marks a package to run whole because the walk reached code every test of
+// it may run. Unlike a rule's whole package, it is bound by the test binary like any
+// test the walk reached.
+func (s *selector) walkWhole(dir, reason string) {
+	if s.walkWholes[dir] == "" {
+		s.walkWholes[dir] = reason
+	}
+	s.pkg(dir)
+}
+
+// testRefs indexes the Go test_refs by directory, once.
+func (s *selector) testRefs() map[string][]facts.Fact {
+	if s.refsByDir == nil {
+		s.refsByDir = map[string][]facts.Fact{}
+		for f := range s.store.OfKind(facts.KindTestRef) {
+			if f.PropString("language") == "go" {
+				s.refsByDir[path.Dir(f.File)] = append(s.refsByDir[path.Dir(f.File)], f)
+			}
+		}
+	}
+	return s.refsByDir
+}
+
+// testNames lists a test file's test functions, and false when its test_ref does not
+// say.
+func (s *selector) testNames(file string) ([]string, bool) {
+	for _, f := range s.testRefs()[path.Dir(file)] {
+		if f.File != file {
+			continue
+		}
+		cases := facts.TestCases(f)
+		if cases == nil {
+			return nil, false
+		}
+		var names []string
+		for _, c := range cases {
+			if c.Kind == facts.TestCaseTest {
+				names = append(names, c.Name)
+			}
+		}
+		return names, true
+	}
+	return nil, false
+}
+
 type selector struct {
 	store  *facts.Store
 	sel    Selection
@@ -370,6 +534,8 @@ type selector struct {
 	keep   map[string]bool   // directories whose tests run however they link
 
 	importedBy map[string][]string // import path -> importers, built on first use
+	refsByDir  map[string][]facts.Fact
+	walkWholes map[string]string // directory -> why the walk runs it whole
 }
 
 func (s *selector) pkg(dir string) *Package {
@@ -500,6 +666,7 @@ func (s *selector) result() Selection {
 				}
 				return p.Tests[i].File < p.Tests[j].File
 			})
+			p.Run = s.runPattern(p)
 			out.Packages = append(out.Packages, *p)
 		}
 		sort.Slice(out.Packages, func(i, j int) bool {
@@ -519,6 +686,31 @@ func (s *selector) result() Selection {
 		out.Widened = append(out.Widened, s.widen[k])
 	}
 	return out
+}
+
+// runPattern is the -run pattern naming every test the package has to run, or "" when
+// it runs whole or a selected file's tests are not known by name.
+func (s *selector) runPattern(p *Package) string {
+	if p.Whole || len(p.Tests) == 0 {
+		return ""
+	}
+	var names []string
+	for _, t := range p.Tests {
+		if t.only {
+			names = append(names, t.Funcs...)
+			continue
+		}
+		all, ok := s.testNames(t.File)
+		if !ok {
+			return ""
+		}
+		names = append(names, all...)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return "^(" + strings.Join(slices.Compact(names), "|") + ")$"
 }
 
 // nearest orders packages: the change's own first, then by their closest test.

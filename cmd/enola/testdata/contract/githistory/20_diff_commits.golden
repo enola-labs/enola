@@ -1,7 +1,7 @@
 $ enola diff HEAD~1..HEAD .
 exit: 0
 --- stdout
-# cd44e91..179665d · <TIME> → <TIME>
+# 9f3765f..c3248a8 · <TIME> → <TIME>
 
 # Architecture diff
 

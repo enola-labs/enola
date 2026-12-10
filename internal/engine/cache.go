@@ -4680,7 +4680,11 @@ import (
 // file imports (test_imports), so test selection can bound a test by its binary.
 // v888: Go: a package records its //go:embed patterns (embeds), and so does a test
 // file's test_ref for its own.
-const cacheVersion = "v888"
+// v889: Go: a test_ref lists its file's declarations for test selection (test_cases:
+// test functions, helpers, methods, package-wide code, each with the calls it makes
+// and the helpers it names) and the package it declares (test_package). A test file
+// whose calls all go through helpers now has a test_ref.
+const cacheVersion = "v889"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
