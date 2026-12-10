@@ -1337,6 +1337,8 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		if t := w.targetForType(node.ChildByFieldName("type")); t != "" {
 			w.relate(w.currentOwner(), facts.RelInstantiates, t)
 		}
+	case "method_reference":
+		w.handleMethodReference(node)
 	case "method_invocation":
 		w.handleInvocation(node)
 		// A Stream/Collection iterator with a lambda (items.forEach(x -> …)) is a
