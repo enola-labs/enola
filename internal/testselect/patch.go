@@ -218,30 +218,17 @@ func substantiveOutside(diff string, after, before *locate.Index) map[string]int
 			key = f.oldPath
 		}
 		for _, h := range f.hunks {
-			oldLine, newLine := h.oldStart, h.newStart
-			if h.oldCount == 0 {
-				oldLine++
-			}
-			if h.newCount == 0 {
-				newLine++
-			}
-			for _, l := range h.lines {
-				switch l.op {
-				case ' ':
-					oldLine++
-					newLine++
-				case '+':
-					if !trivialLine(l.text) && !inside(after, f.newPath, newLine) {
-						out[key]++
-					}
-					newLine++
-				case '-':
-					if !trivialLine(l.text) && (before == nil || !inside(before, f.oldPath, oldLine)) {
-						out[key]++
-					}
-					oldLine++
+			walkHunk(h, func(op byte, oldLine, newLine int, text string) {
+				if trivialLine(text) {
+					return
 				}
-			}
+				if op == '+' && !inside(after, f.newPath, newLine) {
+					out[key]++
+				}
+				if op == '-' && (before == nil || !inside(before, f.oldPath, oldLine)) {
+					out[key]++
+				}
+			})
 		}
 	}
 	return out

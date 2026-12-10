@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -103,7 +104,7 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 	store := tgt.engine.Store()
 	repoPath := tgt.repoPaths[0]
 
-	before, oldUnknown := r.testsBefore(ctx, tgt.engine, repoPath, string(diff))
+	before, oldFiles, oldUnknown := r.testsBefore(ctx, tgt.engine, repoPath, string(diff))
 	if oldUnknown != "" {
 		say("the files as they were are unknown (%s); the changed packages widen to their importers", oldUnknown)
 	}
@@ -117,9 +118,24 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 		return usageError
 	}
 	change.OldUnknown = oldUnknown
+	readRepo := func(p string) ([]byte, bool) {
+		b, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(p)))
+		return b, err == nil
+	}
+	scoped := testselect.TestFuncsChanged(string(diff), readRepo, func(p string) ([]byte, bool) {
+		b, ok := oldFiles[p]
+		return b, ok
+	})
+	for i, f := range change.Files {
+		if funcs, ok := scoped[f.Path]; ok {
+			change.Files[i].TestFuncs, change.Files[i].TestScoped = funcs, true
+		}
+	}
 	sel := testselect.Select(store, change, testselect.Options{
 		MaxNodes: *maxNodes,
 		Dispatch: impact.InterfaceDispatch(store, store.Graph()),
+		Ignore:   tgt.engine.Config().TestSelection.Ignore,
+		Namer:    testselect.NewNamer(goFiles(repoPath), readRepo),
 	})
 
 	if *asJSON {
@@ -138,21 +154,22 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 // testsBefore indexes the symbols of the files the diff changed, as they were before it.
 // It rebuilds them by applying the diff in reverse to the working tree, writes them into a
 // scratch tree with the go.mod each one belongs to, and extracts only those. The empty
-// index and a reason come back when that cannot be done.
-func (r *Runner) testsBefore(ctx context.Context, eng *bootstrap.Engine, repoPath, diff string) (*locate.Index, string) {
+// index and a reason come back when that cannot be done. The old versions come back
+// too, keyed by repository-relative path.
+func (r *Runner) testsBefore(ctx context.Context, eng *bootstrap.Engine, repoPath, diff string) (*locate.Index, map[string][]byte, string) {
 	old, err := testselect.OldVersions(diff, func(p string) ([]byte, bool) {
 		b, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(p)))
 		return b, err == nil
 	})
 	if err != nil {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
 	if len(old) == 0 {
-		return locate.NewIndex(nil), ""
+		return locate.NewIndex(nil), old, ""
 	}
 	tmp, err := os.MkdirTemp("", "enola-tests-before-")
 	if err != nil {
-		return nil, err.Error()
+		return nil, old, err.Error()
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	write := func(rel string, content []byte) error {
@@ -173,7 +190,7 @@ func (r *Runner) testsBefore(ctx context.Context, eng *bootstrap.Engine, repoPat
 	mods, probed := map[string]bool{}, map[string]string{}
 	for _, rel := range files {
 		if err := write(rel, old[rel]); err != nil {
-			return nil, err.Error()
+			return nil, old, err.Error()
 		}
 		if mod := nearestGoMod(repoPath, filepath.Dir(rel), probed); mod != "" {
 			if _, changed := old[mod]; !changed {
@@ -184,21 +201,51 @@ func (r *Runner) testsBefore(ctx context.Context, eng *bootstrap.Engine, repoPat
 	for mod := range mods {
 		b, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(mod)))
 		if err != nil {
-			return nil, err.Error()
+			return nil, old, err.Error()
 		}
 		if err := write(mod, b); err != nil {
-			return nil, err.Error()
+			return nil, old, err.Error()
 		}
 	}
 	label, err := engine.RepoLabel(repoPath)
 	if err != nil {
-		return nil, err.Error()
+		return nil, old, err.Error()
 	}
 	ff, err := eng.ExtractFiles(ctx, tmp, label, files)
 	if err != nil {
-		return nil, err.Error()
+		return nil, old, err.Error()
 	}
-	return locate.NewIndex(ff), ""
+	return locate.NewIndex(ff), old, ""
+}
+
+// goFiles lists the repository's Go files, repository-relative and sorted, from the
+// tree rather than the graph: a test file that calls nothing of the repository's has
+// no test_ref and may still read a file, and the configuration may ignore a package.
+// Directories the go command skips (testdata, vendor, dot and underscore names) are
+// skipped too.
+func goFiles(repoPath string) []string {
+	var out []string
+	_ = filepath.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p != repoPath && (name == "testdata" || name == "vendor" || name == "node_modules" ||
+				strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(name, ".go") {
+			if rel, err := filepath.Rel(repoPath, p); err == nil {
+				out = append(out, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
 }
 
 // nearestGoMod is the go.mod governing dir, repository-relative with forward slashes, or
@@ -238,7 +285,11 @@ func renderSelection(sel testselect.Selection) string {
 				if t.ThroughInterface {
 					via = ", through an interface"
 				}
-				fmt.Fprintf(&b, "    %s  depth %d%s\n", t.File, t.Depth, via)
+				only := ""
+				if len(t.Funcs) > 0 {
+					only = " (" + strings.Join(t.Funcs, ", ") + ")"
+				}
+				fmt.Fprintf(&b, "    %s%s  depth %d%s\n", t.File, only, t.Depth, via)
 			}
 		}
 	}

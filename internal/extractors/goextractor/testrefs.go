@@ -1,6 +1,7 @@
 package goextractor
 
 import (
+	"bytes"
 	"context"
 	"go/ast"
 	"go/parser"
@@ -130,7 +131,11 @@ func parseGoTest(repoPath, relFile string) *ast.File {
 		clilog.Warnf("[go-extractor] error reading test file %s: %v", relFile, err)
 		return nil
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), relFile, src, parser.SkipObjectResolution)
+	mode := parser.SkipObjectResolution
+	if bytes.Contains(src, []byte("//go:embed")) {
+		mode |= parser.ParseComments // the directives are comments
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), relFile, src, mode)
 	if err != nil {
 		if f = keepCleanDecls(f); f == nil {
 			clilog.Warnf("[go-extractor] error parsing test file %s: %v", relFile, err)
@@ -232,6 +237,9 @@ func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map
 	props := map[string]any{"language": "go"}
 	if imps := repoTestImports(f, mods); len(imps) > 0 {
 		props[facts.PropTestImports] = imps
+	}
+	if pats := embedPatterns(f); len(pats) > 0 {
+		props[facts.PropEmbeds] = pats
 	}
 	return []facts.Fact{{
 		Kind:      facts.KindTestRef,

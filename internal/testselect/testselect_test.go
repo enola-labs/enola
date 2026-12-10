@@ -1,6 +1,7 @@
 package testselect
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,8 +25,12 @@ func fixture() *facts.Store {
 		}
 		return f
 	}
-	mod := func(dir string) facts.Fact {
-		return facts.Fact{Kind: facts.KindModule, Name: "ex.com/m/" + dir, File: dir, Props: map[string]any{"language": "go"}}
+	mod := func(dir string, embeds ...string) facts.Fact {
+		f := facts.Fact{Kind: facts.KindModule, Name: "ex.com/m/" + dir, File: dir, Props: map[string]any{"language": "go"}}
+		if len(embeds) > 0 {
+			f.Props[facts.PropEmbeds] = embeds
+		}
+		return f
 	}
 	dep := func(from, to string) facts.Fact {
 		return facts.Fact{Kind: facts.KindDependency, Name: "ex.com/m/" + from + " -> ex.com/m/" + to, File: from + "/x.go",
@@ -44,7 +49,7 @@ func fixture() *facts.Store {
 	}
 	s := facts.NewStore()
 	s.Add(
-		mod("a"), mod("b"), mod("c"), mod("d"), mod("e"), mod("z"), mod("t"),
+		mod("a"), mod("b", "static", "tmpl/*.tmpl"), mod("c"), mod("d"), mod("e"), mod("z"), mod("t"),
 		dep("b", "a"), dep("c", "b"), dep("d", "a"), dep("e", "vend"),
 		sym("a.F", "a/a.go", 5, 9),
 		sym("a.I.M", "a/a.go", 11, 11),
@@ -60,7 +65,11 @@ func fixture() *facts.Store {
 		test("b/b_test.go", nil, "b.G"),
 		test("c/c_test.go", nil, "c.K"),
 		test("d/d_test.go", nil, "d.Use"),
-		test("e/e_test.go", nil, "e.Alone"),
+		func() facts.Fact {
+			f := test("e/e_test.go", nil, "e.Alone")
+			f.Props[facts.PropEmbeds] = []string{"cases/*.json"}
+			return f
+		}(),
 		test("z/z_test.go", nil, "z.Use"),
 		// t imports b only from its test file.
 		test("t/t_test.go", []string{"b"}, "b.G"),
@@ -185,6 +194,69 @@ func TestSelectWidens(t *testing.T) {
 		sel := Select(store, Change{Files: []File{{Path: "e/e_test.go"}}}, Options{})
 		if sel.Full || pkgOf(sel, "e") == nil {
 			t.Fatalf("got %+v", sel)
+		}
+	})
+}
+
+func TestSelectFileRules(t *testing.T) {
+	store := fixture()
+	sel := func(opt Options, files ...File) Selection { return Select(store, Change{Files: files}, opt) }
+	t.Run("testdata runs the package that owns it", func(t *testing.T) {
+		got := sel(Options{}, File{Path: "c/testdata/golden/x.json"}, File{Path: "c/testdata/fixture.go"})
+		if got.Full || len(got.Packages) != 1 || got.Packages[0].Dir != "c" || !got.Packages[0].Whole {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	t.Run("a file a package embeds runs the package and what links it", func(t *testing.T) {
+		for _, f := range []string{"b/static/css/site.css", "b/tmpl/page.tmpl"} {
+			got := sel(Options{}, File{Path: f})
+			if got.Full || pkgOf(got, "b") == nil || pkgOf(got, "c") == nil || pkgOf(got, "a") != nil {
+				t.Fatalf("%s: got %+v", f, got)
+			}
+		}
+		if got := sel(Options{}, File{Path: "b/tmpl/sub/page.tmpl"}); !got.Full {
+			t.Errorf("a pattern does not reach below its own directory: %+v", got)
+		}
+	})
+	t.Run("a file a test embeds runs its package only", func(t *testing.T) {
+		got := sel(Options{}, File{Path: "e/cases/one.json"})
+		if got.Full || len(got.Packages) != 1 || got.Packages[0].Dir != "e" {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	t.Run("module files run everything", func(t *testing.T) {
+		got := sel(Options{}, File{Path: "go.sum"})
+		if !got.Full || !strings.Contains(got.Widened[0].Reason, "module requirements") {
+			t.Fatalf("got %+v", got)
+		}
+	})
+	t.Run("ignored files select nothing", func(t *testing.T) {
+		got := sel(Options{Ignore: []string{"docs/**", "*.md"}}, File{Path: "docs/guide/x.md"}, File{Path: "README.md"})
+		if got.Full || len(got.Packages) != 0 || len(got.Widened) != 2 {
+			t.Fatalf("got %+v", got)
+		}
+		if got := sel(Options{}, File{Path: "README.md"}); !got.Full {
+			t.Errorf("without the ignore list an unplaced file runs everything")
+		}
+	})
+	t.Run("a test confined to its functions runs them", func(t *testing.T) {
+		got := sel(Options{}, File{Path: "c/c_test.go", TestScoped: true, TestFuncs: []string{"TestK"}})
+		c := pkgOf(got, "c")
+		if c == nil || c.Whole || len(c.Tests) != 1 || !slices.Equal(c.Tests[0].Funcs, []string{"TestK"}) {
+			t.Fatalf("got %+v", got)
+		}
+		// The walk reaching the same file runs it whole.
+		both := Select(store, Change{
+			Symbols: []locate.Symbol{symbol(store, "c.K")},
+			Files:   []File{{Path: "c/c.go", Matched: true}, {Path: "c/c_test.go", TestScoped: true, TestFuncs: []string{"TestK"}}},
+		}, Options{})
+		for _, tt := range pkgOf(both, "c").Tests {
+			if tt.File == "c/c_test.go" && len(tt.Funcs) != 0 {
+				t.Errorf("a file the walk reaches runs whole: %+v", tt)
+			}
+		}
+		if got := sel(Options{}, File{Path: "c/c_test.go"}); !pkgOf(got, "c").Whole {
+			t.Errorf("a test file changed outside its tests runs its package whole")
 		}
 	})
 }

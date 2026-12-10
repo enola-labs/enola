@@ -169,6 +169,11 @@ const PropClientReachable = "client_reachable"
 // linked into its test binary, so these imports bound which changes it can observe.
 const PropTestImports = "test_imports"
 
+// PropEmbeds lists the //go:embed patterns of a Go package (on its module fact) or of
+// one test file (on its test_ref), as written: relative to the package directory, an
+// "all:" prefix kept. A file they match is part of the package's build.
+const PropEmbeds = "embeds"
+
 // PropSpecDeclaration is true on an operation of a client spec whose generated client
 // the repo's code is seen calling. The calls are routes of their own, at the code
 // making them, so the operation is a declaration: it records what the client could

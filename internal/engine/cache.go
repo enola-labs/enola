@@ -4678,7 +4678,9 @@ import (
 // do not declare is the one script, among those any page loads, that declares it.
 // v887: Go: a test_ref lists the packages of the repository's own modules its test
 // file imports (test_imports), so test selection can bound a test by its binary.
-const cacheVersion = "v887"
+// v888: Go: a package records its //go:embed patterns (embeds), and so does a test
+// file's test_ref for its own.
+const cacheVersion = "v888"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

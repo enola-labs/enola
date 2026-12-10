@@ -14,11 +14,13 @@ package testselect
 
 import (
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/locate"
+	"github.com/enola-labs/enola/internal/pathglob"
 )
 
 // Change is what a diff changed, as the graph names it.
@@ -45,6 +47,10 @@ type File struct {
 	// package does: imports, build constraints, directives. Blank lines and comments
 	// are not counted.
 	Outside int
+	// TestFuncs, when TestScoped, are the test functions a change to a test file is
+	// confined to (TestFuncsChanged); none when it only touched imports.
+	TestFuncs  []string
+	TestScoped bool
 }
 
 // Selection is the tests a change has to run.
@@ -79,6 +85,11 @@ type Test struct {
 	// ThroughInterface says the path crosses an interface: another implementation
 	// may be what the test runs.
 	ThroughInterface bool `json:"through_interface,omitempty"`
+	// Funcs, when set, are the only test functions of File that have to run; none
+	// means the whole file.
+	Funcs []string `json:"funcs,omitempty"`
+
+	only bool // Funcs is a restriction, not yet widened to the file
 }
 
 // Widened is a scope the selection grew to without a path through the graph.
@@ -93,6 +104,12 @@ type Options struct {
 	// Dispatch maps an implementing method to the interface methods it implements
 	// (impact.InterfaceDispatch), so a test calling through an interface is reached.
 	Dispatch map[string][]string
+	// Ignore lists globs of files no test reads (test_selection.ignore): an ignored
+	// file the rules do not place runs only the packages whose Go files name it.
+	Ignore []string
+	// Namer, when set, finds the Go files that name a changed file in a path literal;
+	// their packages run. It never stands in for a full run.
+	Namer *Namer
 }
 
 // FromDiff names what a unified diff changed. after indexes the graph of the tree with
@@ -156,26 +173,7 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 
 	// Files first: what the graph cannot place widens.
 	for _, f := range change.Files {
-		switch {
-		case !isGoSource(f.Path):
-			s.full("changed " + f.Path + ": no rule says which tests read it")
-		case isGoTest(f.Path):
-			// A test file's symbols are not facts. Phase 2 narrows this to the file.
-			s.whole(path.Dir(f.Path), "a test file in it changed: "+f.Path)
-		case !f.Matched:
-			// A Go file reaches other code only through its package, whatever the
-			// graph holds of it (cgo files hold nothing).
-			s.importers(path.Dir(f.Path), "the graph holds no declarations for "+f.Path)
-		default:
-			dir := path.Dir(f.Path)
-			s.whole(dir, "the change is in this package")
-			if f.Outside > 0 {
-				s.importers(dir, "changed lines outside any declaration in "+f.Path)
-			}
-			if change.OldUnknown != "" {
-				s.importers(dir, "what "+f.Path+" declared before the change is unknown: "+change.OldUnknown)
-			}
-		}
+		s.file(f, change.OldUnknown, opt)
 	}
 	for _, sym := range change.Symbols {
 		if !isGoSource(sym.File) {
@@ -240,6 +238,129 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 	return s.result()
 }
 
+// file applies the rules that place one changed file.
+func (s *selector) file(f File, oldUnknown string, opt Options) {
+	switch base := path.Base(f.Path); {
+	case base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum":
+		s.full("changed " + f.Path + ": module requirements reach every package")
+		return
+	case isGoSource(f.Path) && !inTestdata(f.Path):
+		s.goFile(f, oldUnknown)
+		return
+	}
+	// Any other file: every rule that places it adds what it selects.
+	placed := false
+	if dir, ok := testdataOwner(f.Path); ok {
+		// Go resolves testdata from the package directory, and builds nothing in it.
+		s.whole(dir, "its testdata changed: "+f.Path)
+		placed = true
+	}
+	if s.embedded(f.Path) {
+		placed = true
+	}
+	// A Go file naming the path is a reader, not proof that nothing else reads it:
+	// its package runs, and the file still widens unless a rule above placed it or
+	// the repository declared it read by no test.
+	if opt.Namer != nil {
+		for _, g := range opt.Namer.NamedBy(f.Path) {
+			s.whole(path.Dir(g), g+" names "+f.Path)
+		}
+	}
+	if placed {
+		return
+	}
+	if _, ok := pathglob.Match(f.Path, opt.Ignore); ok {
+		s.widen["-\x00"+f.Path] = Widened{Scope: "no other tests", Reason: "changed " + f.Path + ": test_selection.ignore says no test reads it"}
+		return
+	}
+	s.full("changed " + f.Path + ": no rule says which tests read it")
+}
+
+// goFile places a changed Go source file outside testdata.
+func (s *selector) goFile(f File, oldUnknown string) {
+	dir := path.Dir(f.Path)
+	switch {
+	case isGoTest(f.Path):
+		if f.TestScoped {
+			s.test(dir, Test{File: f.Path, Why: []string{f.Path + " changed"}, Funcs: f.TestFuncs, only: len(f.TestFuncs) > 0})
+		} else {
+			s.whole(dir, "a test file in it changed outside its test functions: "+f.Path)
+		}
+	case !f.Matched:
+		// A Go file reaches other code only through its package, whatever the graph
+		// holds of it (cgo files hold nothing).
+		s.importers(dir, "the graph holds no declarations for "+f.Path)
+	default:
+		s.whole(dir, "the change is in this package")
+		if f.Outside > 0 {
+			s.importers(dir, "changed lines outside any declaration in "+f.Path)
+		}
+		if oldUnknown != "" {
+			s.importers(dir, "what "+f.Path+" declared before the change is unknown: "+oldUnknown)
+		}
+	}
+}
+
+func inTestdata(file string) bool { _, ok := testdataOwner(file); return ok }
+
+// embedded selects the packages whose //go:embed patterns take in file: a package's
+// own, with what links it; a test file's, its package. False when none does.
+func (s *selector) embedded(file string) bool {
+	found := false
+	for m := range s.store.OfKind(facts.KindModule) {
+		if !facts.IsGoPackage(m) {
+			continue
+		}
+		dir := facts.ModulePath(m)
+		if embeds(m.PropStrings(facts.PropEmbeds), dir, file) {
+			s.importers(dir, "it embeds "+file)
+			found = true
+		}
+	}
+	for t := range s.store.OfKind(facts.KindTestRef) {
+		dir := path.Dir(t.File)
+		if embeds(t.PropStrings(facts.PropEmbeds), dir, file) {
+			s.whole(dir, "its test file "+t.File+" embeds "+file)
+			found = true
+		}
+	}
+	return found
+}
+
+// embeds reports whether one of patterns, written relative to dir, takes in file: the
+// pattern names the file, or a directory above it (embedded whole). Files the go
+// command skips (dot and underscore names) are matched anyway; that only selects more.
+func embeds(patterns []string, dir, file string) bool {
+	rel, ok := under(file, dir)
+	if !ok || rel == "" {
+		return false
+	}
+	for _, p := range patterns {
+		p = strings.TrimPrefix(p, "all:")
+		for a := rel; a != "." && a != ""; a = path.Dir(a) {
+			if m, _ := path.Match(p, a); m {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// testdataOwner returns the package directory that owns a file under a testdata
+// directory: the directory holding the first testdata segment.
+func testdataOwner(file string) (string, bool) {
+	parts := strings.Split(file, "/")
+	for i, p := range parts[:len(parts)-1] {
+		if p == "testdata" {
+			if i == 0 {
+				return ".", true
+			}
+			return strings.Join(parts[:i], "/"), true
+		}
+	}
+	return "", false
+}
+
 type selector struct {
 	store  *facts.Store
 	sel    Selection
@@ -270,12 +391,22 @@ func (s *selector) whole(dir, reason string) {
 func (s *selector) test(dir string, t Test) {
 	p := s.pkg(dir)
 	for i, have := range p.Tests {
-		if have.File == t.File {
-			if t.Depth < have.Depth {
-				p.Tests[i] = t
-			}
-			return
+		if have.File != t.File {
+			continue
 		}
+		// The file runs whole unless both ask for some functions only.
+		funcs, only := []string(nil), have.only && t.only
+		if only {
+			funcs = append(append(funcs, have.Funcs...), t.Funcs...)
+			sort.Strings(funcs)
+			funcs = slices.Compact(funcs)
+		}
+		if t.Depth < have.Depth {
+			have = t
+		}
+		have.Funcs, have.only = funcs, only
+		p.Tests[i] = have
+		return
 	}
 	p.Tests = append(p.Tests, t)
 }
