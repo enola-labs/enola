@@ -560,6 +560,9 @@ type routeScope struct {
 	springBeanHost    bool
 	springHandlerHost bool
 	isAspect          bool
+	// listenerHost: a class-level @KafkaListener/@RabbitListener, which delivers
+	// to the class's @KafkaHandler/@RabbitHandler methods.
+	listenerHost bool
 }
 
 func (w *astWalker) enclosingType() string { return strings.Join(w.typeStack, ".") }
@@ -775,6 +778,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	}
 	if kindOf(node) == "annotation_type_declaration" {
 		f.SetProp("annotation_class", true)
+		markSpringEntryMeta(&f, annotations)
 	}
 
 	// Inheritance: `extends` superclass + `implements`/`extends` interfaces.
@@ -836,6 +840,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 		springBeanHost:    w.out[owner].PropString("component") != "",
 		springHandlerHost: isSpringController(annotations) || hasAnnotation(annotations, "ControllerAdvice", "RestControllerAdvice"),
 		isAspect:          hasAnnotation(annotations, "Aspect"),
+		listenerHost:      hasAnnotation(annotations, springListenerClasses...),
 	})
 
 	// Constructor-based DI: a class with a single constructor, or one annotated

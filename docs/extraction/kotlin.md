@@ -108,6 +108,13 @@ As in [Java](java.md#dependency-injection-which-is-where-callers-disappear), the
 that a `@Binds` provider has no direct caller. Marking it as wiring rather than dead code
 is the difference between a useful dead-code report and one nobody reads.
 
+## Methods Spring calls
+
+Listeners, scheduled methods, message handlers, exception handlers and advice are read
+as in [Java](java.md#methods-spring-calls), annotation classes that carry an entry
+annotation included. A stereotype counts only when it is imported from
+`org.springframework`.
+
 ## Loops and recursion
 
 ```

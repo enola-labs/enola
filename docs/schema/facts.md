@@ -625,6 +625,14 @@ leading to it. It exists to say which part of the factory a line is in. It has a
 beyond its module, so the calls in it stay the factory's and the factory's own `body_hash` covers
 it. It is `framework_registered`, since whatever receives the object invokes it.
 
+### framework_callback
+
+`framework_callback` (Java and Kotlin) marks a symbol a framework calls inside a
+request or a call some other entry already began: a Spring `@ExceptionHandler`, an
+`@Aspect`'s advice. It rides beside `framework_registered`, which keeps it out of the
+dead-code report, and tells the [flows](flows.md#mechanisms) it is a step of the flow
+it runs in, not an entry of its own.
+
 ### tool_config
 
 `tool_config` (TypeScript and JavaScript) names the tool that loads the symbol's file by the

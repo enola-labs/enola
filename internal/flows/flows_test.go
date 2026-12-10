@@ -545,6 +545,20 @@ func TestAnalyze_ACallbackIsNotAnEntry(t *testing.T) {
 	}
 }
 
+// An exception handler or an advice is registered with its framework, so it is no
+// dead code, and still runs inside a call another entry began.
+func TestAnalyze_ARegisteredCallbackIsNotAnEntry(t *testing.T) {
+	handler := method("web.Errors.handle", "web/Errors.java", "log.Logger.error")
+	handler.Props["framework_registered"] = true
+	handler.Props[facts.PropFrameworkCallback] = true
+	listener := method("jobs.Jobs.tick", "jobs/Jobs.java", "log.Logger.error")
+	listener.Props["framework_registered"] = true
+	a := analyze(handler, listener, sym("log.Logger.error", "log/Logger.java"))
+	if a.Roots[MechanismRegistered] != 1 || len(a.Flows) != 1 || a.Flows[0].Name != "jobs.Jobs.tick" {
+		t.Errorf("flows = %v, roots = %v", names(a), a.Roots)
+	}
+}
+
 // method is sym for a method of a type, and iface for an interface.
 func method(name, file string, calls ...string) facts.Fact {
 	f := sym(name, file, calls...)

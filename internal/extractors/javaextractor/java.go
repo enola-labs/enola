@@ -116,6 +116,7 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 	typeIndex := canonicalizeTargets(allFacts, packageIndex, jvmsrc.BuildDeclaredNames(repoPath, files, packageDirs))
 	allFacts = dropEmptyFileRefs(allFacts)
 	resolveTableConstants(allFacts)
+	jvmsrc.ResolveSpringEntryMeta(allFacts)
 
 	// Calls on a receiver of declared type become edges here, now that every type
 	// of the repository is known and the implements targets are canonical.

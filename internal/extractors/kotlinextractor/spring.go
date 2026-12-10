@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -30,6 +31,7 @@ var springStereotypes = []struct{ annotation, role string }{
 	{"Repository", "repository"},
 	{"Configuration", "configuration"},
 	{"SpringBootApplication", "configuration"},
+	{"SpringBootConfiguration", "configuration"},
 	{"AutoConfiguration", "configuration"},
 	{"RestControllerAdvice", "controller_advice"},
 	{"ControllerAdvice", "controller_advice"},
@@ -85,6 +87,8 @@ type springScope struct {
 	controller  bool   // @Controller/@RestController: mappings are routes
 	handlerHost bool   // a controller or an advice: @ExceptionHandler is read
 	beanHost    bool   // any stereotype: @Bean, @EventListener, @Scheduled are read
+	listener    bool   // a class-level @KafkaListener/@RabbitListener: its handlers are called
+	aspect      bool   // an @Aspect: Spring AOP runs its advice
 	basePath    string // the class-level @RequestMapping path
 	baseUnknown bool   // the base path names a constant this file does not declare
 }
@@ -95,8 +99,36 @@ var springMappingVerbs = map[string]string{
 	"DeleteMapping": "DELETE", "PatchMapping": "PATCH",
 }
 
-// springBeanHostCalls are the method annotations the container reads on any bean.
-var springBeanHostCalls = []string{"EventListener", "TransactionalEventListener", "Scheduled"}
+// springBeanHostCalls are the method annotations the container reads on any bean:
+// it calls the method when an event is published, a schedule fires or a message
+// arrives on the queue or topic the listener names.
+var springBeanHostCalls = []string{
+	"EventListener", "TransactionalEventListener", "Scheduled",
+	"KafkaListener", "RabbitListener", "JmsListener", "SqsListener",
+}
+
+// springListenerClasses are the listener annotations that may stand on a class
+// instead, which then delivers each message to the method springListenerHandlers
+// marks for its payload type.
+var springListenerClasses = []string{"KafkaListener", "RabbitListener"}
+
+var springListenerHandlers = []string{"KafkaHandler", "RabbitHandler"}
+
+// springAdviceAnnotations are the AspectJ advice and pointcut annotations Spring
+// AOP reads off an @Aspect class.
+var springAdviceAnnotations = []string{"Pointcut", "Before", "After", "AfterReturning", "AfterThrowing", "Around"}
+
+func containsAnyAnnotation(annotations []string, names []string) bool {
+	return slices.ContainsFunc(names, func(a string) bool { return containsAnnotation(annotations, a) })
+}
+
+// markSpringEntryMeta marks an annotation class whose own annotations include an
+// entry annotation: Spring reads it as that annotation (jvmsrc.ResolveSpringEntryMeta).
+func markSpringEntryMeta(f *facts.Fact, annotations []string) {
+	if containsAnyAnnotation(annotations, springBeanHostCalls) {
+		f.SetProp(jvmsrc.PropSpringEntryMeta, true)
+	}
+}
 
 // ktAnnotation is one annotation with its arguments' value nodes: positional in
 // order, named by name.
@@ -285,14 +317,26 @@ func splitKtAnnotations(split *pendingAnnotations, src []byte) []ktAnnotation {
 }
 
 func (w *astWalker) setSpringScopeFrom(f *facts.Fact, annotations []ktAnnotation) {
+	if len(w.springStack) == 0 {
+		return
+	}
+	// A class-level listener delivers to its handlers on a bean that inherits them
+	// too, so it is read on any class.
+	listener := slices.ContainsFunc(annotations, func(a ktAnnotation) bool { return slices.Contains(springListenerClasses, a.name) })
+	// AspectJ's annotation, read whether or not a stereotype makes the class a bean
+	// (an aspect may be registered with @Bean), as the Java extractor reads it.
+	aspect := slices.ContainsFunc(annotations, func(a ktAnnotation) bool { return a.name == "Aspect" })
 	role := f.PropString("component")
-	if role == "" || f.PropString("framework") != "spring" || len(w.springStack) == 0 {
+	if role == "" || f.PropString("framework") != "spring" {
+		w.springStack[len(w.springStack)-1] = springScope{listener: listener, aspect: aspect}
 		return
 	}
 	s := springScope{
 		controller:  role == "controller",
 		handlerHost: role == "controller" || role == "controller_advice",
 		beanHost:    true,
+		listener:    listener,
+		aspect:      aspect,
 	}
 	for _, a := range annotations {
 		if a.name == "RequestMapping" {
@@ -317,10 +361,19 @@ func (w *astWalker) springMethod(f *facts.Fact, modifiers *sitter.Node, annotati
 	switch {
 	case s.beanHost && containsAnnotation(annotations, "Bean"):
 		f.SetProp("di_provider", true)
-	case s.handlerHost && containsAnnotation(annotations, "ExceptionHandler"):
+	case s.handlerHost && containsAnnotation(annotations, "ExceptionHandler"),
+		s.aspect && containsAnyAnnotation(annotations, springAdviceAnnotations):
+		// Runs inside a request or a call another entry began.
 		f.SetProp("framework_registered", true)
-	case s.beanHost && slices.ContainsFunc(springBeanHostCalls, func(a string) bool { return containsAnnotation(annotations, a) }):
-		f.SetProp("framework_registered", true)
+		f.SetProp(facts.PropFrameworkCallback, true)
+	case containsAnyAnnotation(annotations, springBeanHostCalls) ||
+		(s.listener && containsAnyAnnotation(annotations, springListenerHandlers)):
+		if s.beanHost {
+			f.SetProp("framework_registered", true)
+		} else {
+			// A bean may inherit it: decided once the subclasses are known.
+			f.SetProp(jvmsrc.PropSpringEntryUnscoped, true)
+		}
 	}
 	if !s.controller {
 		return

@@ -171,6 +171,7 @@ func (w *astWalker) emitRecoveredClass(at *sitter.Node, keyword, name, modifiers
 		f.SetProp("abstract", true)
 	case "annotation":
 		f.SetProp("annotation_class", true)
+		markSpringEntryMeta(&f, annotations)
 	}
 	w.addDIContainerProps(&f, annotations)
 	if w.isAndroid {

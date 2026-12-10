@@ -141,6 +141,46 @@ hint disambiguates between two services that happen to serve the same path.
 class-level prefix composed onto each method, the same shape as
 [NestJS](typescript.md#routes--nestjs-controller-prefixes).
 
+## Methods Spring calls
+
+Nothing in the code calls a listener or a scheduled method; Spring does, on the beans
+it scans. Such a method is marked `framework_registered`, which keeps it out of the
+dead-code report and makes it an entry of the [flows](../schema/flows.md#mechanisms):
+
+| On the method | Called when |
+|---|---|
+| `@EventListener`, `@TransactionalEventListener` | an event is published |
+| `@Scheduled` | the schedule fires |
+| `@KafkaListener`, `@RabbitListener`, `@JmsListener`, `@SqsListener` | a message arrives |
+| `@KafkaHandler`, `@RabbitHandler`, under a class-level `@KafkaListener` or `@RabbitListener` | a message of its payload type arrives |
+
+The class must be one Spring scans: a class with a stereotype (`@Component`,
+`@Service`, `@Configuration`, `@SpringBootApplication`, `@SpringBootConfiguration`
+and the rest), or a supertype of one at any depth, since a bean has the listeners it
+inherits. The same annotation on a class nothing scans marks nothing.
+
+An annotation type that carries one of these stands for it, as Spring reads it:
+
+```java
+@EventListener(ApplicationReadyEvent.class)
+public @interface AfterStartUp { int order(); }
+
+@Service
+public class Consumer {
+    @AfterStartUp(order = 1)
+    public void start() { … }      // framework_registered, as with @EventListener
+}
+```
+
+So does an annotation type annotated with such a type. The annotation is resolved
+through the imports to the type the repository declares, so a same-named annotation of
+another package marks nothing.
+
+An `@ExceptionHandler` on a controller or an advice, and an advice or pointcut on an
+`@Aspect`, are `framework_registered` too, and also `framework_callback`: they run
+inside a request or a call another entry began, so the flows read them as a step of
+that flow rather than a way in.
+
 ## What is deliberately not extracted
 
 - **Runtime proxies and AOP.** A call intercepted by a Spring proxy resolves to the
