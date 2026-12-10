@@ -41,7 +41,7 @@ func (a *Analysis) stages(f *Flow) []Stage {
 	var out []Stage
 	// The calls the flow's own walk followed, in whatever self type it ran: a
 	// base method's step is the override the walk went to, not the abstract one.
-	_, _, _, followed := a.walkFrom(step{f.entry, a.nodes[f.entry].ownerID}, nil, true)
+	_, _, _, followed := a.walkFrom(a.entrySteps(f.entry), nil, true)
 
 	type stage struct {
 		id    int32
@@ -72,7 +72,7 @@ func (a *Analysis) stages(f *Flow) []Stage {
 			if placed[callee] || !share[callee] {
 				continue
 			}
-			walked, _, _, _ := a.walkFrom(s, placed, false)
+			walked, _, _, _ := a.walkFrom([]step{s}, placed, false)
 			reach := walked[:0]
 			for _, id := range walked {
 				if share[id] {

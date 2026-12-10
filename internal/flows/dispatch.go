@@ -218,6 +218,42 @@ func (a *Analysis) types() *hierarchy.Index {
 	return a.tree
 }
 
+// Entries on an abstract type.
+//
+// A framework calls an entry on an object, and an entry declared on an abstract
+// class runs on an instance of a concrete subclass: a listener method a base class
+// declares runs once per bean that extends it. Walked in the abstract type, every
+// call the entry makes on its own object goes to the base's declaration, and the
+// subclass's override of a step, where the work differs, is never reached. So the
+// entry is walked from each concrete subtype that inherits it, as a call spelled
+// through a subtype is, when there are few enough of them for the flow to stay one
+// description; past maxImplementations it is walked in its own type as before.
+
+// entrySteps returns where a walk from an entry starts: the entry in each concrete
+// subtype that inherits it when its type is abstract, else the entry in its own type.
+func (a *Analysis) entrySteps(id int32) []step {
+	n := a.nodes[id]
+	own := []step{{id, n.ownerID}}
+	if n.owner == "" {
+		return own
+	}
+	repo := n.fact.Repo
+	t := a.types()
+	if !t.IsAbstract(repo, n.owner) {
+		return own
+	}
+	_, member := hierarchy.SplitMember(n.fact.Name)
+	subs := t.Inheritors(repo, n.owner, member)
+	if len(subs) == 0 || len(subs) > maxImplementations {
+		return own
+	}
+	out := make([]step, 0, len(subs))
+	for _, s := range subs {
+		out = append(out, step{id, a.selfID(s)})
+	}
+	return out
+}
+
 // implementations returns the nodes of the methods implementing an interface or
 // abstract method, or nil when the node is not one, or has none or too many. They
 // are the topmost overriders below the method's type, however deep the first one

@@ -614,7 +614,7 @@ func (a *Analysis) eligible(id int32) bool {
 // reached (sorted, the start included), the deepest hop, and whether it stopped
 // at the reach bound. Symbols in blocked are neither entered nor counted.
 func (a *Analysis) walk(start int32, blocked map[int32]bool) ([]int32, int, bool) {
-	reach, deepest, truncated, _ := a.walkFrom(step{start, a.nodes[start].ownerID}, blocked, false)
+	reach, deepest, truncated, _ := a.walkFrom(a.entrySteps(start), blocked, false)
 	return reach, deepest, truncated
 }
 
@@ -625,7 +625,7 @@ func (a *Analysis) walk(start int32, blocked map[int32]bool) ([]int32, int, bool
 // The walk carries a self type, the type whose object the code it is in runs on
 // (see dispatch.go), so one symbol can be walked once per type it is reached
 // through. Reach counts symbols, not those visits.
-func (a *Analysis) walkFrom(first step, blocked map[int32]bool, taken bool) ([]int32, int, bool, map[int32][]step) {
+func (a *Analysis) walkFrom(firsts []step, blocked map[int32]bool, taken bool) ([]int32, int, bool, map[int32][]step) {
 	type visit = step
 	// Per symbol, reused across walks: whether this walk reached it, and in how
 	// many self types. A walk is a fresh epoch, so nothing is cleared between them.
@@ -642,14 +642,21 @@ func (a *Analysis) walkFrom(first step, blocked map[int32]bool, taken bool) ([]i
 		a.contexts[id]++
 	}
 	a.reached = a.reached[:0]
-	depthOf := map[visit]int{first: 0}
-	seen(first.id)
-	enter(first.id)
+	depthOf := make(map[visit]int, len(firsts))
+	var queue []visit
+	for _, first := range firsts {
+		if _, ok := depthOf[first]; ok {
+			continue
+		}
+		seen(first.id)
+		enter(first.id)
+		depthOf[first] = 0
+		queue = append(queue, first)
+	}
 	var followed map[int32][]step
 	if taken {
 		followed = map[int32][]step{}
 	}
-	queue := []visit{first}
 	deepest, truncated := 0, false
 	for len(queue) > 0 && !truncated {
 		v := queue[0]

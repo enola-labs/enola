@@ -213,6 +213,39 @@ func (ix *Index) Overriders(repo, typ, member string) []string {
 	return out
 }
 
+// Inheritors returns the concrete subtypes of a type that inherit one of its members:
+// every non-abstract type below it from which the member name still reaches the
+// type's own declaration, sorted. A subtype that overrides the member, and the
+// subtypes below it, run the override instead.
+func (ix *Index) Inheritors(repo, typ, member string) []string {
+	decl, ok := ix.Declares(repo, typ, member)
+	if !ok {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{typ: true}
+	queue := []string{typ}
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		for _, c := range ix.children[key{repo, t}] {
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			if got, ok := ix.Lookup(repo, c, member); !ok || got != decl {
+				continue
+			}
+			if !ix.abstract[key{repo, c}] {
+				out = append(out, c)
+			}
+			queue = append(queue, c)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Ancestors returns a type's bases, transitively, nearest first. The result is
 // shared: callers must not modify it. An Index is not safe for concurrent use.
 func (ix *Index) Ancestors(repo, typ string) []string {

@@ -163,3 +163,28 @@ func TestAncestors_ACycleEnds(t *testing.T) {
 		t.Error("nothing declares m")
 	}
 }
+
+// The concrete types an inherited member runs on: below abstract and concrete types
+// alike, and not below one that overrides it.
+func TestInheritors_StopAtAnOverride(t *testing.T) {
+	abstract := func(f facts.Fact) facts.Fact { f.Props["abstract"] = true; return f }
+	ix := Build([]facts.Fact{
+		abstract(typ("q.Base", facts.SymbolClass)), meth("q.Base.start"),
+		typ("q.Core", facts.SymbolClass, "q.Base"),
+		typ("q.Edge", facts.SymbolClass, "q.Base"),
+		typ("q.EdgeLeaf", facts.SymbolClass, "q.Edge"),
+		abstract(typ("q.Partitioned", facts.SymbolClass, "q.Base")), meth("q.Partitioned.start"),
+		typ("q.Rules", facts.SymbolClass, "q.Partitioned"),
+		abstract(typ("q.Mid", facts.SymbolClass, "q.Base")),
+		typ("q.Leaf", facts.SymbolClass, "q.Mid"),
+	})
+	if got, want := ix.Inheritors("r", "q.Base", "start"), []string{"q.Core", "q.Edge", "q.EdgeLeaf", "q.Leaf"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Inheritors(Base.start) = %v, want %v", got, want)
+	}
+	if got, want := ix.Inheritors("r", "q.Partitioned", "start"), []string{"q.Rules"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Inheritors(Partitioned.start) = %v, want %v", got, want)
+	}
+	if got := ix.Inheritors("r", "q.Core", "start"); got != nil {
+		t.Errorf("a member the type does not declare has no inheritors: %v", got)
+	}
+}
