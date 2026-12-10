@@ -94,34 +94,7 @@ func main() {
 		os.Exit(0)
 	}
 
-	// `mcp` is the stdio MCP server, asked for by name: what a bare `enola` does when
-	// an MCP client starts it. The word comes off here and the run goes on to the
-	// server below, positional repository or config included.
-	mcpAsked := len(args) > 0 && args[0] == "mcp"
-	if mcpAsked {
-		if command.HelpRequested(args[1:]) {
-			fmt.Fprint(os.Stderr, mcpHelp(binary().Name, cmds.HelpFooter("mcp")))
-			os.Exit(2)
-		}
-		args = args[1:]
-		if err := checkMCPArgs(binary().Name, args); err != nil {
-			clilog.Fatalf("%v", err)
-		}
-	}
-	// A bare `enola` typed at a terminal greets the person instead of serving: a stdio
-	// server there only waits, silently, for JSON-RPC nobody will type. An MCP client
-	// never gets here, because it starts enola with pipes, not a terminal.
-	if !mcpAsked && len(args) == 0 && cli.ShowWelcome(os.Stdin, os.Stdout) {
-		command.SpawnUpdateRefresh()
-		fmt.Print(cli.Welcome(cli.WelcomeOptions{
-			Bin:     binary().Name,
-			Version: version.Version,
-			Width:   clilog.Width(os.Stdout),
-			Color:   cli.WelcomeColor(),
-		}))
-		updatecheck.Fprint(os.Stdout, engine.ExtractorVersion())
-		os.Exit(0)
-	}
+	args = mcpOrWelcome(cmds, args)
 	cmds.Dispatch(ctx, args) // returns only when this was not a subcommand
 
 	generateMode := false

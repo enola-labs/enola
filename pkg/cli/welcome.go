@@ -119,14 +119,101 @@ func welcomeLines(o WelcomeOptions) []line {
 	)
 }
 
-// Welcome renders the screen a bare `enola` shows at a terminal: the text column in
-// a rounded box, or the bare column when the box does not fit, then a note that MCP
-// clients still get the server.
+// mascot is the enola cat's head, drawn by hand one pixel per letter: a downscaled
+// copy of the dashboard's mascot loses the ears and the eyes at this size. Two pixel
+// rows make one terminal row. '.' is transparent.
+var mascot = []string{
+	"....................y.......",
+	"...................yy.......",
+	".....y.............yry......",
+	".....yy............yrry.....",
+	".....yry...........yrrry....",
+	".....yrry..........yrrry....",
+	".....yrrryyyyyyyyyyyyyyy....",
+	".....yyyyyyyyyyyyyyyyyyyy...",
+	".....yyyyyyyyyyyyyyyyyyyy...",
+	".....yywwwwyyyyywwwwwyyyy...",
+	".....ywwwwwwyyywwwwwwwyyy...",
+	"ggg..wdddwwwyyywdddwwwyy.ggg",
+	".....wddddwwyyywddddwwyy....",
+	"gggg.wddddwwyyywddddwwyyyggg",
+	".....wdddwwwyyywdddwwwyy....",
+	"ggg..ywwwwwwyyyywwwwwyyy.ggg",
+	".....yywwwwyyyyyywwwyyyy....",
+	".....yyyyyyyyyyyyyyyyyyy....",
+	".....yyyyyyyyyyyyyyyyyyy....",
+	".....yyyyyyyyyyyyyyyyyyy....",
+}
+
+// mascotPalette is the dashboard mascot's colours, as 24-bit SGR parameters.
+var mascotPalette = map[byte]string{
+	'y': "244;196;74",  // fur
+	'r': "192;45;45",   // inner ear
+	'w': "250;250;250", // eye
+	'd': "36;48;56",    // pupil
+	'g': "69;85;96",    // whisker
+}
+
+// mascotWidth is the sprite's width in columns: one column per pixel.
+func mascotWidth() int { return len(mascot[0]) }
+
+// mascotRows renders the sprite as terminal rows of half blocks. A cell whose two
+// pixels share a colour is drawn as a space on that background instead of a block:
+// a terminal paints a cell's background across its full line height, gaps between
+// lines included, and a glyph only across the font's, so solid fur shows no stripes.
+func mascotRows() []string {
+	rows := make([]string, 0, (len(mascot)+1)/2)
+	for y := 0; y < len(mascot); y += 2 {
+		var b strings.Builder
+		for x := 0; x < len(mascot[y]); x++ {
+			top := mascotPalette[mascot[y][x]]
+			bottom := ""
+			if y+1 < len(mascot) {
+				bottom = mascotPalette[mascot[y+1][x]]
+			}
+			switch {
+			case top == "" && bottom == "":
+				b.WriteString(" ")
+			case top == bottom:
+				b.WriteString("\x1b[48;2;" + top + "m \x1b[0m")
+			case top == "":
+				b.WriteString("\x1b[38;2;" + bottom + "m▄\x1b[0m")
+			case bottom == "":
+				b.WriteString("\x1b[38;2;" + top + "m▀\x1b[0m")
+			default:
+				b.WriteString("\x1b[38;2;" + top + ";48;2;" + bottom + "m▀\x1b[0m")
+			}
+		}
+		rows = append(rows, b.String())
+	}
+	return rows
+}
+
+// Welcome renders the screen a bare `enola` shows at a terminal: the cat and the
+// text column in a rounded box, then a note that MCP clients still get the server.
+// What does not fit goes, the cat first and then the box. The cat needs colour.
 func Welcome(o WelcomeOptions) string {
 	lines := welcomeLines(o)
 	inner := 0
 	for _, l := range lines {
 		inner = max(inner, l.width())
+	}
+	const gap = 4 // columns between the cat and the text
+	var cat []string
+	if o.Color && (o.Width <= 0 || o.Width >= inner+mascotWidth()+gap+2*3+2) {
+		cat = mascotRows()
+	}
+	left := func(i int) string { return "" }
+	if cat != nil {
+		top := (len(lines) - len(cat)) / 2 // centred beside the text
+		blank := strings.Repeat(" ", mascotWidth()+gap)
+		left = func(i int) string {
+			if j := i - top; j >= 0 && j < len(cat) {
+				return cat[j] + strings.Repeat(" ", gap)
+			}
+			return blank
+		}
+		inner += mascotWidth() + gap
 	}
 	bin := o.Bin
 	if bin == "" {
@@ -154,9 +241,13 @@ func Welcome(o WelcomeOptions) string {
 	empty := border("│") + strings.Repeat(" ", inner+2*pad) + border("│") + "\n"
 	b.WriteString(border("╭"+edge+"╮") + "\n")
 	b.WriteString(empty)
-	for _, l := range lines {
-		b.WriteString(border("│") + strings.Repeat(" ", pad) + l.render(o.Color) +
-			strings.Repeat(" ", inner-l.width()+pad) + border("│") + "\n")
+	textWidth := inner
+	if cat != nil {
+		textWidth -= mascotWidth() + gap
+	}
+	for i, l := range lines {
+		b.WriteString(border("│") + strings.Repeat(" ", pad) + left(i) + l.render(o.Color) +
+			strings.Repeat(" ", textWidth-l.width()+pad) + border("│") + "\n")
 	}
 	b.WriteString(empty)
 	b.WriteString(border("╰"+edge+"╯") + "\n")
