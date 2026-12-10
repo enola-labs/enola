@@ -104,7 +104,7 @@ func welcomeLines(o WelcomeOptions) []line {
 	lines := []line{
 		{{text: "Welcome to " + bin, style: sgrBold}, {text: " " + ver, style: sgrDim}},
 		{{text: "Every repository. And how they connect."}},
-		{{text: "Architecture checks for every pull request.", style: sgrDim}},
+		{{text: "Compiled from your code. On your machine. In seconds.", style: sgrDim}},
 		{},
 		{{text: "Get started", style: sgrBold}},
 	}
