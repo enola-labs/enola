@@ -216,8 +216,10 @@ share is at least 5% of the flow.
 | `nextjs` | a function a Next.js file exports by one of the framework's reserved names |
 | `k6` | a k6 script's default export, its lifecycle functions and the functions its scenarios name |
 
-A `root` of `callback` is not an entry: a callback runs inside a request a route
-already entered, so it is a step of that flow. Symbols in test code are never
+A `root` of `callback` is not an entry, and neither is a symbol marked
+[`framework_callback`](facts.md#framework_callback), such as a Spring exception
+handler: a callback runs inside a request a route already entered, so it is a step of
+that flow. Symbols in test code are never
 entries. New mechanisms are additive vocabulary.
 
 ## What is not an entry
