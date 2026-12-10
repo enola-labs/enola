@@ -69,6 +69,7 @@ var versionCoverage = map[int][]string{
 	880: {"TestSpring_MessageListenersOfBeanAreRegistered", "TestSpringMessageListenersOfBeanAreRegistered"},
 	881: {"TestSpring_ExceptionHandlerOfAdviceIsRegistered", "TestSpring_AspectAdviceIsRegistered", "TestSpringCallbacksAreMarked"},
 	882: {"TestJavaMethodReferenceIsACall"},
+	883: {"TestJavaSuperCallIsACallAboveTheOverride"},
 	866: {"TestCppUnittestBesideTheCodeSeesItsTestingHeaders"},
 	865: {"TestBareAngleIncludeResolvesThroughDeclaredIncludeDirectory", "TestKbuildIncludeDirectoryServesItsDirectory", "TestArchitectureIncludeDirectorySeesItsIncluder", "TestIncludeFollowsTheRootsTheIncludersOtherIncludesUse", "TestFunctionDeclaredThroughFunctionTypedefIsInSight", "TestIncludedSourceFileIsInSight", "TestConfiguredIncludeReachesTheDirectoryEveryCandidateReaches", "TestHeaderSeesWhatEveryIncluderReaches", "TestHeaderCallsWhatItDeclaresAndAnotherDirectoryDefines", "TestConfiguredIncludeFollowsTheTranslationUnitsArchitecture", "TestHeaderCallsWhatItsIncluderDefines", "TestNamespacedCallSeesTheDefinitionItsHeaderDeclares", "TestLinkedTargetExportsItsIncludeDirectories", "TestBareIncludeOnlyOneFileAnswersDeclaresWhatItsTreeDefines", "TestFunctionDeclaredThroughDeclarationMacroIsInSight", "TestConfiguredIncludeFollowsTheArchitectureTheUnitPathNames", "TestConditionalIncludeDirectoriesAreAlternatives", "TestOwnExternDeclarationPutsTheDefinitionInSight"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},

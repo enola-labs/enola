@@ -4665,7 +4665,9 @@ import (
 // calls edge from the declaration it is written in, resolved as the invocation on
 // the same receiver; `Type::new` instantiates the type. A reference to a library's
 // member is not read for I/O.
-const cacheVersion = "v882"
+// v883: Java: `super.m()` is a calls edge to the method the supertypes declare,
+// looked up above the enclosing type's own override; it was no edge.
+const cacheVersion = "v883"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

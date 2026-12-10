@@ -52,10 +52,7 @@ func (w *astWalker) handleMethodReference(node *sitter.Node) {
 			w.noteMethodReference(name, w.fqn(t), name)
 		}
 	case "super":
-		// The supertype's method, looked up above an override this type declares.
-		if t := w.enclosingType(); t != "" && w.metrics != nil {
-			w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: name, typ: w.fqn(t), method: name, ref: true, above: true})
-		}
+		w.noteSuperCall(name, name, true)
 	default:
 		w.noteMethodReference(writtenCall(nodeText(recv, w.src), name), w.receiverType(recv), name)
 	}
@@ -68,4 +65,14 @@ func (w *astWalker) noteMethodReference(written, typ, method string) {
 		return
 	}
 	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method, ref: true})
+}
+
+// noteSuperCall records a call or a reference on super: the method the enclosing
+// type's supertypes declare, looked up above an override the type declares itself.
+func (w *astWalker) noteSuperCall(written, method string, ref bool) {
+	t := w.enclosingType()
+	if w.metrics == nil || t == "" {
+		return
+	}
+	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: w.fqn(t), method: method, ref: ref, above: true})
 }

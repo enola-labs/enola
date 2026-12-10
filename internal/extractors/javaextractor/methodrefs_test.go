@@ -85,3 +85,44 @@ public class Worker extends Base {
 		t.Errorf("a reference to a library member made init perform I/O")
 	}
 }
+
+// `super.start()` in an override is a call to the method the override replaces, not
+// to itself and not to nothing.
+func TestJavaSuperCallIsACallAboveTheOverride(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/acme/Base.java": `package com.acme;
+
+public abstract class Base {
+    protected void start() {}
+}
+`,
+		"src/main/java/com/acme/Mid.java": `package com.acme;
+
+public abstract class Mid extends Base {
+}
+`,
+		"src/main/java/com/acme/Core.java": `package com.acme;
+
+public class Core extends Mid {
+    @Override
+    protected void start() {
+        super.start();
+        more();
+    }
+
+    private void more() {}
+}
+`,
+	})
+	start := javaSym(t, ff, "Core.start")
+	calls := javaCallTargets(start)
+	if !slices.Contains(calls, "src/main/java/com/acme.Base.start") {
+		t.Errorf("Core.start calls %v, want Base.start", calls)
+	}
+	if slices.Contains(calls, "src/main/java/com/acme.Core.start") {
+		t.Errorf("super.start() resolved to the override itself: %v", calls)
+	}
+	if slices.Contains(start.PropStrings(facts.PropInheritedCalls), "src/main/java/com/acme.Core.start") {
+		t.Errorf("super.start() is spelled through the subtype")
+	}
+}
