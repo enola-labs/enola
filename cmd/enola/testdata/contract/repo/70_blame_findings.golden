@@ -1,7 +1,7 @@
 $ enola blame --all --findings cycle .
 exit: 0
 --- stdout
-5da7afd  <TIME>  
+451a4e5  <TIME>  
     + Cyclic dependency detected (2 packages)
 
 1 event across 2 searched revisions.

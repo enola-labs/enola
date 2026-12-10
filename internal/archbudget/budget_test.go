@@ -57,7 +57,9 @@ var hubBudgets = map[string]int{
 	"internal/server": 21,
 	// 34: internal/clilog, so a command shows its answer instead of every step of the
 	// snapshot it answers from.
-	"pkg/command": 34,
+	// 35: internal/testselect, so `enola tests` selects with the same core as the MCP
+	// tool instead of a command-line copy of it.
+	"pkg/command": 35,
 	"pkg/check":   11,
 	// 5: internal/facts, so the default ignore globs for Dart codegen output are
 	// built from the extractor's own suffix list instead of a copy that had fallen

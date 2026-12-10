@@ -1,7 +1,7 @@
 $ enola show --focus pkg/c .
 exit: 0
 --- stdout
-# revision 2a05dba · <TIME>
+# revision dbf8e25 · <TIME>
 
 # Architecture diff
 

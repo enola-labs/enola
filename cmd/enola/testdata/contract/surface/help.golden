@@ -18,6 +18,7 @@ USAGE
   enola coverage [flags] [repo_path|config_path]
   enola impact [flags] <target> [repo_path|config_path]
   enola locate [flags] [<file:line>...] [repo_path|config_path]
+  enola tests --diff <file> [flags] [repo_path]
   enola touched [flags] [repo_path|config_path]
   enola flows [flags] [repo_path|config_path]
   enola doctor [repo_path]
@@ -123,6 +124,12 @@ COMMANDS
                       against a stored snapshot with no working tree. The locate tool,
                       without a session.
                       Run "enola locate --help" for the flags.
+  tests               Which tests a change has to run: every test whose references reach a
+                      changed symbol, at any distance and through interfaces, and every test
+                      of a package the change is in. What the graph cannot place widens the
+                      selection and says why, up to the whole suite for a changed file no
+                      rule recognises. Go only for now.
+                      Run "enola tests --help" for the flags.
   flows               Rank the ways into a program by what each reaches. An entry is a
                       served route's handler, a program's main, or a symbol a framework
                       invokes; its flow is every symbol the calls from it reach. --show

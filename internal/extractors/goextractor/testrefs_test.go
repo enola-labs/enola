@@ -274,3 +274,47 @@ func TestDoctor(t *testing.T) {
 		}
 	}
 }
+
+// TestExtractTestRefs_RecordsTheRepositoryPackagesItImports pins test_imports: the
+// packages of the repository's own modules a test file imports, sorted, and nothing
+// from the standard library. Test selection bounds a test by them. (v887)
+func TestExtractTestRefs_RecordsTheRepositoryPackagesItImports(t *testing.T) {
+	dir := setupGoProject(t, map[string]string{
+		"pkg/svc/svc.go": `package svc
+
+func NewThing() int { return 1 }
+`,
+		"pkg/util/util.go": `package util
+
+func Help() int { return 1 }
+`,
+		"pkg/svc/ext_test.go": `package svc_test
+
+import (
+	"testing"
+
+	"testmod/pkg/util"
+	"testmod/pkg/svc"
+)
+
+func TestExternal(t *testing.T) {
+	if svc.NewThing() != util.Help() {
+		t.Fatal("bad")
+	}
+}
+`,
+	})
+
+	ff, err := New().ExtractTestRefs(context.Background(), dir, []string{"pkg/svc/ext_test.go"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ff) != 1 {
+		t.Fatalf("want 1 test_ref, got %d", len(ff))
+	}
+	got := ff[0].PropStrings(facts.PropTestImports)
+	want := []string{"testmod/pkg/svc", "testmod/pkg/util"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("test_imports = %v, want %v", got, want)
+	}
+}

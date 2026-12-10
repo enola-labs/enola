@@ -164,6 +164,11 @@ const (
 // tell, which is not a verdict either way.
 const PropClientReachable = "client_reachable"
 
+// PropTestImports is the prop on a Go test_ref listing the packages its test file
+// imports from inside the repository's own modules, sorted. A test can only run code
+// linked into its test binary, so these imports bound which changes it can observe.
+const PropTestImports = "test_imports"
+
 // PropSpecDeclaration is true on an operation of a client spec whose generated client
 // the repo's code is seen calling. The calls are routes of their own, at the code
 // making them, so the operation is a declaration: it records what the client could

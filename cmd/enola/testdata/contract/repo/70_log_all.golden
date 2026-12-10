@@ -1,8 +1,8 @@
 $ enola log --all .
 exit: 0
 --- stdout
-5da7afd  <TIME>  initial: 22 facts, 6 findings
-2a05dba  <TIME>  1 new finding · +4 facts · +4 edges
+451a4e5  <TIME>  initial: 22 facts, 6 findings
+dbf8e25  <TIME>  1 new finding · +4 facts · +4 edges
 --- stderr
 
 This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

@@ -1,0 +1,495 @@
+// Package testselect answers which tests a change has to run, from the graph.
+//
+// A change is a set of changed symbols and changed files. Every test whose references
+// reach a changed symbol, at any distance and through interfaces, is selected; so is
+// every test of a package the change touches. What the graph cannot place widens the
+// selection instead of narrowing it: lines outside any declaration widen to the
+// packages that import the file's package, and a file no rule recognises widens to the
+// whole suite. Each widening is reported with its reason, so an empty or partial
+// selection is never silent.
+//
+// Only Go is selected for now. A change in another language widens to the whole
+// suite, as an unrecognised file does.
+package testselect
+
+import (
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/locate"
+)
+
+// Change is what a diff changed, as the graph names it.
+type Change struct {
+	// Symbols are the changed symbols the graph of the tree after the change holds.
+	Symbols []locate.Symbol
+	// Gone are symbols of the tree before the change that the tree after it does not
+	// declare: deleted or renamed. Tests naming them no longer compile.
+	Gone []locate.Symbol
+	// Files are every file the diff changed, with what the graph made of it.
+	Files []File
+	// OldUnknown says the tree before the change could not be read, so a deleted or
+	// renamed symbol cannot be named. Each changed package then widens to its importers,
+	// which is where a test naming such a symbol can be.
+	OldUnknown string
+}
+
+// File is one changed file.
+type File struct {
+	Path string
+	// Matched says the graph holds symbols for this file.
+	Matched bool
+	// Outside counts changed lines that fall in no declaration and can change what the
+	// package does: imports, build constraints, directives. Blank lines and comments
+	// are not counted.
+	Outside int
+}
+
+// Selection is the tests a change has to run.
+type Selection struct {
+	// Full says the whole suite has to run; Widened says why.
+	Full     bool      `json:"full"`
+	Packages []Package `json:"packages"`
+	Widened  []Widened `json:"widened,omitempty"`
+	// Truncated says the walk stopped at its node limit, so tests beyond it are missing.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// Package is one test package to run.
+type Package struct {
+	// Dir is the package's directory as the graph files it.
+	Dir string `json:"dir"`
+	// Whole says every test in the package runs, not only Tests' files: the change
+	// is in the package itself, or a widening reached it.
+	Whole bool   `json:"whole,omitempty"`
+	Tests []Test `json:"tests,omitempty"`
+	// Reason is why the whole package runs, when Whole.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Test is one test file and why it runs.
+type Test struct {
+	File string `json:"file"`
+	// Depth is the hops from a changed symbol to the test: 1 calls it directly.
+	Depth int `json:"depth"`
+	// Why is the path from the test to the changed symbol, test first.
+	Why []string `json:"why,omitempty"`
+	// ThroughInterface says the path crosses an interface: another implementation
+	// may be what the test runs.
+	ThroughInterface bool `json:"through_interface,omitempty"`
+}
+
+// Widened is a scope the selection grew to without a path through the graph.
+type Widened struct {
+	Scope  string `json:"scope"`
+	Reason string `json:"reason"`
+}
+
+// Options bound the walk. MaxNodes 0 walks the whole reach.
+type Options struct {
+	MaxNodes int
+	// Dispatch maps an implementing method to the interface methods it implements
+	// (impact.InterfaceDispatch), so a test calling through an interface is reached.
+	Dispatch map[string][]string
+}
+
+// FromDiff names what a unified diff changed. after indexes the graph of the tree with
+// the change applied; before, when not nil, indexes the symbols of the changed files as
+// they were, which is what names a deleted or renamed symbol. Without it, a deletion
+// is seen only where it falls inside a symbol that still exists.
+func FromDiff(diff string, after, before *locate.Index, declared func(name string) bool) (Change, error) {
+	var ch Change
+	res, err := after.Diff(diff, locate.SideNew)
+	if err != nil {
+		return ch, err
+	}
+	// locate counts every changed line outside a declaration; only the ones that can
+	// change what the package does widen the selection.
+	outside := substantiveOutside(diff, after, before)
+	seen := map[string]bool{}
+	for _, f := range res.Files {
+		ch.Files = append(ch.Files, File{Path: f.Path, Matched: f.File != "", Outside: outside[f.Path]})
+		for _, s := range f.Symbols {
+			if key := s.ID + "\x00" + s.Name; !seen[key] {
+				seen[key] = true
+				ch.Symbols = append(ch.Symbols, s.Symbol)
+			}
+		}
+	}
+	if before == nil {
+		return ch, nil
+	}
+	old, err := before.Diff(diff, locate.SideOld)
+	if err != nil {
+		return ch, err
+	}
+	for _, f := range old.Files {
+		for _, s := range f.Symbols {
+			if declared(s.Name) {
+				// Still declared: its new version is already a changed symbol, or the
+				// change to it was a pure deletion of lines, which the walk from its
+				// name covers below.
+				if key := s.ID + "\x00" + s.Name; !seen[key] {
+					seen[key] = true
+					ch.Symbols = append(ch.Symbols, s.Symbol)
+				}
+				continue
+			}
+			ch.Gone = append(ch.Gone, s.Symbol)
+		}
+	}
+	return ch, nil
+}
+
+// Select returns the tests change has to run, from the graph of the tree after it.
+func Select(store *facts.Store, change Change, opt Options) Selection {
+	g := store.Graph()
+	s := &selector{
+		store:  store,
+		pkgs:   map[string]*Package{},
+		widen:  map[string]Widened{},
+		goDirs: goPackageDirs(store),
+		keep:   map[string]bool{},
+	}
+
+	// Files first: what the graph cannot place widens.
+	for _, f := range change.Files {
+		switch {
+		case !isGoSource(f.Path):
+			s.full("changed " + f.Path + ": no rule says which tests read it")
+		case isGoTest(f.Path):
+			// A test file's symbols are not facts. Phase 2 narrows this to the file.
+			s.whole(path.Dir(f.Path), "a test file in it changed: "+f.Path)
+		case !f.Matched:
+			// A Go file reaches other code only through its package, whatever the
+			// graph holds of it (cgo files hold nothing).
+			s.importers(path.Dir(f.Path), "the graph holds no declarations for "+f.Path)
+		default:
+			dir := path.Dir(f.Path)
+			s.whole(dir, "the change is in this package")
+			if f.Outside > 0 {
+				s.importers(dir, "changed lines outside any declaration in "+f.Path)
+			}
+			if change.OldUnknown != "" {
+				s.importers(dir, "what "+f.Path+" declared before the change is unknown: "+change.OldUnknown)
+			}
+		}
+	}
+	for _, sym := range change.Symbols {
+		if !isGoSource(sym.File) {
+			s.full("changed " + sym.Name + " in " + sym.File + ": only Go tests are selected")
+		}
+	}
+
+	// The walk: every test that reaches a changed symbol, however far.
+	var seeds []string
+	for _, sym := range change.Symbols {
+		key := g.KeyOf(&facts.Fact{Name: sym.Name, Repo: sym.Repo})
+		seeds = append(seeds, g.RollupSeeds(key)...)
+	}
+	reach, truncated := g.ReverseReachPaths(seeds, opt.MaxNodes, opt.Dispatch)
+	s.sel.Truncated = truncated
+	for f := range store.OfKind(facts.KindTestRef) {
+		r, ok := reach[g.KeyOf(&f)]
+		if !ok || f.PropString("language") != "go" {
+			continue
+		}
+		why, through := pathOf(reach, g.KeyOf(&f))
+		s.test(path.Dir(f.File), Test{File: f.File, Depth: r.Depth, Why: why, ThroughInterface: through})
+	}
+
+	// Tests naming a symbol the change removed no longer compile.
+	if len(change.Gone) > 0 {
+		gone := map[string]bool{}
+		for _, sym := range change.Gone {
+			gone[sym.Name] = true
+		}
+		for f := range store.OfKind(facts.KindTestRef) {
+			for _, rel := range f.Relations {
+				if gone[rel.Target] {
+					s.keep[path.Dir(f.File)] = true
+					s.test(path.Dir(f.File), Test{File: f.File, Depth: 1, Why: []string{f.File, rel.Target + " (removed)"}})
+					break
+				}
+			}
+		}
+		for _, sym := range change.Gone {
+			s.whole(path.Dir(sym.File), "it declared "+sym.Name+", which the change removed")
+		}
+	}
+
+	// A Go test runs only code linked into its test binary: a package the walk
+	// reached whose binary cannot link any changed package is dropped. The walk
+	// over-reaches through method names an interface shares; this bounds it.
+	var changed []string
+	for _, sym := range change.Symbols {
+		changed = append(changed, path.Dir(sym.File))
+	}
+	for _, sym := range change.Gone {
+		changed = append(changed, path.Dir(sym.File))
+	}
+	if linked, ok := s.linking(changed); ok {
+		for dir, p := range s.pkgs {
+			if !p.Whole && !linked[dir] && !s.keep[dir] {
+				delete(s.pkgs, dir)
+			}
+		}
+	}
+	return s.result()
+}
+
+type selector struct {
+	store  *facts.Store
+	sel    Selection
+	pkgs   map[string]*Package
+	widen  map[string]Widened
+	goDirs map[string]string // directory -> Go package name
+	keep   map[string]bool   // directories whose tests run however they link
+
+	importedBy map[string][]string // import path -> importers, built on first use
+}
+
+func (s *selector) pkg(dir string) *Package {
+	p := s.pkgs[dir]
+	if p == nil {
+		p = &Package{Dir: dir}
+		s.pkgs[dir] = p
+	}
+	return p
+}
+
+func (s *selector) whole(dir, reason string) {
+	p := s.pkg(dir)
+	if !p.Whole {
+		p.Whole, p.Reason = true, reason
+	}
+}
+
+func (s *selector) test(dir string, t Test) {
+	p := s.pkg(dir)
+	for i, have := range p.Tests {
+		if have.File == t.File {
+			if t.Depth < have.Depth {
+				p.Tests[i] = t
+			}
+			return
+		}
+	}
+	p.Tests = append(p.Tests, t)
+}
+
+func (s *selector) full(reason string) {
+	s.sel.Full = true
+	s.widen["*\x00"+reason] = Widened{Scope: "all tests", Reason: reason}
+}
+
+// importers widens to every Go package whose test binary links dir's package, and
+// dir itself: what the graph cannot place in a declaration can only reach other
+// code through the package.
+func (s *selector) importers(dir, reason string) {
+	linked, ok := s.linking([]string{dir})
+	if !ok {
+		s.full(reason + ": no Go package is filed under " + dir)
+		return
+	}
+	s.whole(dir, reason)
+	for d := range linked {
+		s.whole(d, reason)
+	}
+	s.widen[dir+"\x00"+reason] = Widened{Scope: "packages importing " + dir, Reason: reason}
+}
+
+// linking returns the directories of the Go packages whose test binary links one
+// of the packages in dirs: the packages themselves, every package importing them
+// at any distance, and every package with a test file that imports one of those.
+// False when a directory holds no Go package the graph knows, so nothing bounds it.
+func (s *selector) linking(dirs []string) (map[string]bool, bool) {
+	if len(dirs) == 0 {
+		return nil, false
+	}
+	var seeds []string
+	names := map[string]bool{}
+	for _, d := range dirs {
+		name := s.goDirs[d]
+		if name == "" {
+			// A directory the configuration ignores holds no package fact, yet
+			// the import edges of other packages still name it.
+			if name = s.importPathOf(d); name == "" {
+				return nil, false
+			}
+		}
+		seeds = append(seeds, name)
+		names[name] = true
+	}
+	out := map[string]bool{}
+	for _, d := range dirs {
+		out[d] = true
+	}
+	byName := map[string]string{}
+	for d, name := range s.goDirs {
+		byName[name] = d
+	}
+	importers := s.goImporters()
+	for queue := seeds; len(queue) > 0; {
+		name := queue[0]
+		queue = queue[1:]
+		for _, from := range importers[name] {
+			if !names[from] {
+				names[from] = true
+				queue = append(queue, from)
+				if d, ok := byName[from]; ok {
+					out[d] = true
+				}
+			}
+		}
+	}
+	for f := range s.store.OfKind(facts.KindTestRef) {
+		for _, imp := range f.PropStrings(facts.PropTestImports) {
+			if names[imp] {
+				out[path.Dir(f.File)] = true
+				break
+			}
+		}
+	}
+	return out, true
+}
+
+func (s *selector) result() Selection {
+	out := s.sel
+	if out.Full {
+		// The whole suite runs; listing packages would only suggest otherwise.
+		out.Packages = nil
+	} else {
+		for _, p := range s.pkgs {
+			sort.Slice(p.Tests, func(i, j int) bool {
+				if p.Tests[i].Depth != p.Tests[j].Depth {
+					return p.Tests[i].Depth < p.Tests[j].Depth
+				}
+				return p.Tests[i].File < p.Tests[j].File
+			})
+			out.Packages = append(out.Packages, *p)
+		}
+		sort.Slice(out.Packages, func(i, j int) bool {
+			a, b := out.Packages[i], out.Packages[j]
+			if da, db := nearest(a), nearest(b); da != db {
+				return da < db
+			}
+			return a.Dir < b.Dir
+		})
+	}
+	keys := make([]string, 0, len(s.widen))
+	for k := range s.widen {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out.Widened = append(out.Widened, s.widen[k])
+	}
+	return out
+}
+
+// nearest orders packages: the change's own first, then by their closest test.
+func nearest(p Package) int {
+	if p.Whole {
+		return 0
+	}
+	d := 1 << 30
+	for _, t := range p.Tests {
+		if t.Depth < d {
+			d = t.Depth
+		}
+	}
+	return d
+}
+
+func pathOf(reach map[string]facts.Reached, key string) ([]string, bool) {
+	var why []string
+	through := false
+	for k := key; k != ""; {
+		why = append(why, k)
+		r := reach[k]
+		through = through || r.ThroughInterface
+		k = r.Via
+		if len(why) > len(reach) {
+			break // a cycle cannot happen in a BFS tree; this only guards the loop
+		}
+	}
+	return why, through
+}
+
+// importPathOf derives the import path of a directory holding no package fact
+// from the module root of the nearest package that has one: a package's import path
+// ends in its directory, and what precedes it is the module's path. Empty when no
+// known package lies under the same module root.
+func (s *selector) importPathOf(dir string) string {
+	best, bestRoot := "", -1
+	for d, name := range s.goDirs {
+		root, mod := d, name
+		for root != "." && path.Base(root) == path.Base(mod) && mod != path.Dir(mod) {
+			root, mod = path.Dir(root), path.Dir(mod)
+		}
+		rel, ok := under(dir, root)
+		if !ok || len(root) <= bestRoot {
+			continue
+		}
+		best, bestRoot = mod, len(root)
+		if rel != "" {
+			best = mod + "/" + rel
+		}
+	}
+	return best
+}
+
+// under reports whether dir is root or lies below it, and dir relative to root.
+func under(dir, root string) (string, bool) {
+	switch {
+	case root == ".":
+		return dir, true
+	case dir == root:
+		return "", true
+	case strings.HasPrefix(dir, root+"/"):
+		return dir[len(root)+1:], true
+	}
+	return "", false
+}
+
+// goImporters maps a Go import path to the packages importing it, from the Go
+// dependency facts ("<importer> -> <import path>"). Read by name, not through graph
+// keys, so a package the configuration ignores is still found by what imports it.
+func (s *selector) goImporters() map[string][]string {
+	if s.importedBy != nil {
+		return s.importedBy
+	}
+	s.importedBy = map[string][]string{}
+	for f := range s.store.OfKind(facts.KindDependency) {
+		if f.PropString("language") != "go" {
+			continue
+		}
+		from, _, ok := strings.Cut(f.Name, " -> ")
+		if !ok {
+			continue
+		}
+		for _, rel := range f.Relations {
+			if rel.Kind == facts.RelImports {
+				s.importedBy[rel.Target] = append(s.importedBy[rel.Target], from)
+			}
+		}
+	}
+	return s.importedBy
+}
+
+func goPackageDirs(store *facts.Store) map[string]string {
+	dirs := map[string]string{}
+	for m := range store.OfKind(facts.KindModule) {
+		if facts.IsGoPackage(m) {
+			dirs[facts.ModulePath(m)] = m.Name
+		}
+	}
+	return dirs
+}
+
+func isGoSource(p string) bool { return strings.HasSuffix(p, ".go") }
+
+func isGoTest(p string) bool { return strings.HasSuffix(p, "_test.go") }

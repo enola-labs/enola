@@ -201,6 +201,13 @@ var helpPages = map[string]helpPage{
 		},
 		seeAlso: []string{"endpoint", "flows", "plan"},
 	},
+	"tests": {
+		examples: []cli.Example{
+			{Comment: "The tests a change has to run, from its diff (git diff main... > change.diff)", Command: "enola tests --diff change.diff"},
+			{Comment: "The same as JSON, for a CI step", Command: "enola tests --diff change.diff --json"},
+		},
+		seeAlso: []string{"impact", "locate", "touched"},
+	},
 	"flows": {
 		examples: []cli.Example{
 			{Comment: "The ten largest flows", Command: "enola flows"},

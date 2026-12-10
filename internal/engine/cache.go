@@ -4676,7 +4676,9 @@ import (
 // path in it (an asset helper), a src under a server mount prefix (/static/) matches
 // the one file its trailing directories name, and a handler name a page's own scripts
 // do not declare is the one script, among those any page loads, that declares it.
-const cacheVersion = "v886"
+// v887: Go: a test_ref lists the packages of the repository's own modules its test
+// file imports (test_imports), so test selection can bound a test by its binary.
+const cacheVersion = "v887"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

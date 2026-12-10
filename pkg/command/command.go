@@ -132,7 +132,7 @@ var osExit = os.Exit
 // `upgrade` is deliberately absent. It is dispatched by cmd/enola itself, which ships
 // release path — so cmd/enola dispatches it itself, before calling Dispatch.
 func Subcommands() []string {
-	return []string{"check", "cluster", "constraints", "plan", "coverage", "endpoint", "impact", "locate", "touched", "flows", "doctor", "providers", "dashboard", "baseline", "log", "show", "diff", "blame", "gc", "history", "install", "uninstall", "hook", "serve"}
+	return []string{"check", "cluster", "constraints", "plan", "coverage", "endpoint", "impact", "locate", "tests", "touched", "flows", "doctor", "providers", "dashboard", "baseline", "log", "show", "diff", "blame", "gc", "history", "install", "uninstall", "hook", "serve"}
 }
 
 // Dispatch runs the subcommand named by args[0], if it is one of Subcommands().
@@ -203,6 +203,8 @@ func (r *Runner) Dispatch(ctx context.Context, args []string) bool {
 		r.Impact(ctx, args[1:]) // exits with its own code
 	case "locate":
 		r.Locate(ctx, args[1:]) // exits with its own code
+	case "tests":
+		r.Tests(ctx, args[1:]) // exits with its own code
 	case "touched":
 		r.Touched(ctx, args[1:]) // exits with its own code
 	case "flows":

@@ -8,6 +8,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/clilog"
@@ -226,11 +229,33 @@ func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map
 	if len(rels) == 0 {
 		return nil
 	}
+	props := map[string]any{"language": "go"}
+	if imps := repoTestImports(f, mods); len(imps) > 0 {
+		props[facts.PropTestImports] = imps
+	}
 	return []facts.Fact{{
 		Kind:      facts.KindTestRef,
 		Name:      relFile,
 		File:      relFile,
-		Props:     map[string]any{"language": "go"},
+		Props:     props,
 		Relations: rels,
 	}}
+}
+
+// repoTestImports lists, sorted, the import paths of a test file that one of the
+// repository's own modules owns. Test selection bounds a test by them: a Go test
+// can only run code linked into its binary.
+func repoTestImports(f *ast.File, mods goModules) []string {
+	var out []string
+	for _, imp := range f.Imports {
+		ip, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		if _, ok := mods.resolve(ip); ok {
+			out = append(out, ip)
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
 }
