@@ -114,8 +114,8 @@ func welcomeLines(o WelcomeOptions) []line {
 	}
 	return append(lines,
 		line{},
-		line{{text: "★ ", style: sgrYellow}, {text: "Star us on GitHub   "}, {text: "github.com/enola-labs/enola", style: sgrDim, link: welcomeRepo}},
-		line{{text: "» ", style: sgrYellow}, {text: "Join the newsletter "}, {text: "enola.tech", style: sgrDim, link: welcomeHomepage}},
+		line{{text: "★ ", style: sgrYellow}, {text: "Star us on GitHub  "}, {text: "github.com/enola-labs/enola", style: sgrDim, link: welcomeRepo}},
+		line{{text: "» ", style: sgrYellow}, {text: "Visit us           "}, {text: "enola.tech", style: sgrDim, link: welcomeHomepage}},
 	)
 }
 
