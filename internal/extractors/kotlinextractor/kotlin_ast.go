@@ -808,6 +808,7 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	}
 	if strings.Contains(modifierText, "annotation") {
 		f.SetProp("annotation_class", true)
+		markSpringEntryMeta(&f, annotations)
 	}
 
 	for _, st := range supertypeNames(supertypes) {

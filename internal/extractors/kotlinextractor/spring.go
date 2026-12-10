@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -30,6 +31,7 @@ var springStereotypes = []struct{ annotation, role string }{
 	{"Repository", "repository"},
 	{"Configuration", "configuration"},
 	{"SpringBootApplication", "configuration"},
+	{"SpringBootConfiguration", "configuration"},
 	{"AutoConfiguration", "configuration"},
 	{"RestControllerAdvice", "controller_advice"},
 	{"ControllerAdvice", "controller_advice"},
@@ -97,6 +99,14 @@ var springMappingVerbs = map[string]string{
 
 // springBeanHostCalls are the method annotations the container reads on any bean.
 var springBeanHostCalls = []string{"EventListener", "TransactionalEventListener", "Scheduled"}
+
+// markSpringEntryMeta marks an annotation class whose own annotations include an
+// entry annotation: Spring reads it as that annotation (jvmsrc.ResolveSpringEntryMeta).
+func markSpringEntryMeta(f *facts.Fact, annotations []string) {
+	if slices.ContainsFunc(springBeanHostCalls, func(a string) bool { return containsAnnotation(annotations, a) }) {
+		f.SetProp(jvmsrc.PropSpringEntryMeta, true)
+	}
+}
 
 // ktAnnotation is one annotation with its arguments' value nodes: positional in
 // order, named by name.
@@ -319,8 +329,13 @@ func (w *astWalker) springMethod(f *facts.Fact, modifiers *sitter.Node, annotati
 		f.SetProp("di_provider", true)
 	case s.handlerHost && containsAnnotation(annotations, "ExceptionHandler"):
 		f.SetProp("framework_registered", true)
-	case s.beanHost && slices.ContainsFunc(springBeanHostCalls, func(a string) bool { return containsAnnotation(annotations, a) }):
-		f.SetProp("framework_registered", true)
+	case slices.ContainsFunc(springBeanHostCalls, func(a string) bool { return containsAnnotation(annotations, a) }):
+		if s.beanHost {
+			f.SetProp("framework_registered", true)
+		} else {
+			// A bean may inherit it: decided once the subclasses are known.
+			f.SetProp(jvmsrc.PropSpringEntryUnscoped, true)
+		}
 	}
 	if !s.controller {
 		return

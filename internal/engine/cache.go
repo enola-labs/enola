@@ -4648,7 +4648,13 @@ import (
 // type member for implicit `.member()` calls too.
 // v878: Swift: in a loose project or a subdivided app target, the repository
 // types a file names couple its directory to theirs, as its annotations do.
-const cacheVersion = "v878"
+// v879: Java/Kotlin: an annotation type annotated with a Spring entry annotation
+// (@EventListener, @TransactionalEventListener, @Scheduled), directly or through
+// another such type, marks the methods it annotates on a scanned bean
+// framework_registered, as the entry annotation itself does. A bean's scope takes
+// in its supertypes at any depth (an entry method on an abstract base a component
+// extends), and @SpringBootConfiguration is a configuration stereotype.
+const cacheVersion = "v879"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

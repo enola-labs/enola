@@ -775,6 +775,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	}
 	if kindOf(node) == "annotation_type_declaration" {
 		f.SetProp("annotation_class", true)
+		markSpringEntryMeta(&f, annotations)
 	}
 
 	// Inheritance: `extends` superclass + `implements`/`extends` interfaces.

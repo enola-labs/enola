@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -199,6 +200,149 @@ class Jobs {
 	for _, suffix := range []string{".OrderController.helper", ".Jobs.plain", ".NotAController.nope"} {
 		if f := kotlinSymbol(ff, suffix); f == nil || f.PropBool("framework_registered") {
 			t.Errorf("%s: want a plain method", suffix)
+		}
+	}
+}
+
+// An annotation class annotated with an entry annotation stands for it, as Spring
+// reads it, and so does one annotated with such a class. A same-named annotation
+// of another package that carries nothing marks nothing.
+func TestSpringEntryMetaAnnotationIsRegistered(t *testing.T) {
+	ff := extractKotlinRepo(t, map[string]string{
+		"src/main/kotlin/app/boot/AfterStart.kt": `package app.boot
+
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
+
+@Target(AnnotationTarget.FUNCTION)
+@EventListener(ApplicationReadyEvent::class)
+annotation class AfterStart(val order: Int = 0)
+
+@AfterStart(order = 9)
+annotation class Late
+
+@org.springframework.scheduling.annotation.Scheduled(fixedRate = 1000)
+annotation class Every
+`,
+		"src/main/kotlin/app/other/AfterStart.kt": `package app.other
+
+annotation class AfterStart
+`,
+		"src/main/kotlin/app/queue/Consumer.kt": `package app.queue
+
+import org.springframework.stereotype.Service
+import app.boot.AfterStart
+import app.boot.Late
+import app.boot.Every
+
+@Service
+class Consumer {
+    @AfterStart(order = 1) fun start() {}
+    @Late fun later() {}
+    @Every fun poll() {}
+    fun plain() {}
+}
+`,
+		"src/main/kotlin/app/queue/Unrelated.kt": `package app.queue
+
+import org.springframework.stereotype.Service
+import app.other.AfterStart
+
+@Service
+class Unrelated {
+    @AfterStart fun start() {}
+}
+`,
+		"src/main/kotlin/app/util/Loose.kt": `package app.util
+
+import app.boot.AfterStart
+
+class Loose {
+    @AfterStart fun notScanned() {}
+}
+`,
+	})
+	for _, suffix := range []string{".Consumer.start", ".Consumer.later", ".Consumer.poll"} {
+		if f := kotlinSymbol(ff, suffix); f == nil || !f.PropBool("framework_registered") {
+			t.Errorf("%s: want framework_registered", suffix)
+		}
+	}
+	for _, suffix := range []string{".Consumer.plain", ".Unrelated.start", ".Loose.notScanned"} {
+		if f := kotlinSymbol(ff, suffix); f == nil || f.PropBool("framework_registered") {
+			t.Errorf("%s: want no framework_registered (found %v)", suffix, f != nil)
+		}
+	}
+}
+
+// Spring reads the entry annotations of the methods a bean inherits, so a listener
+// on an abstract base runs on the bean that extends it, at any depth. A base no
+// bean extends is not scanned, and the walker's interim mark never leaves the
+// extractor.
+func TestSpringInheritedEntryMethodOfBeanIsRegistered(t *testing.T) {
+	ff := extractKotlinRepo(t, map[string]string{
+		"src/main/kotlin/app/boot/AfterStart.kt": `package app.boot
+
+import org.springframework.context.event.EventListener
+
+@EventListener
+annotation class AfterStart
+`,
+		"src/main/kotlin/app/queue/BaseConsumer.kt": `package app.queue
+
+import org.springframework.context.event.EventListener
+import org.springframework.scheduling.annotation.Scheduled
+import app.boot.AfterStart
+
+abstract class BaseConsumer<N> {
+    @AfterStart fun start() {}
+    @EventListener fun onChange(e: Any) {}
+    @Scheduled(fixedRate = 1000) fun poll() {}
+    fun plain() {}
+}
+
+abstract class PartitionedConsumer<N> : BaseConsumer<N>()
+`,
+		"src/main/kotlin/app/queue/CoreConsumer.kt": `package app.queue
+
+import org.springframework.stereotype.Service
+
+@Service
+class CoreConsumer : PartitionedConsumer<String>()
+`,
+		"src/main/kotlin/app/util/Orphan.kt": `package app.util
+
+import org.springframework.context.event.EventListener
+import app.boot.AfterStart
+
+abstract class Orphan {
+    @EventListener fun onChange(e: Any) {}
+    @AfterStart fun start() {}
+}
+`,
+		"src/main/kotlin/app/App.kt": `package app
+
+import org.springframework.boot.SpringBootConfiguration
+import org.springframework.context.event.EventListener
+
+@SpringBootConfiguration
+class App {
+    @EventListener fun ready(e: Any) {}
+}
+`,
+	})
+	for _, suffix := range []string{".BaseConsumer.start", ".BaseConsumer.onChange", ".BaseConsumer.poll", ".App.ready"} {
+		if f := kotlinSymbol(ff, suffix); f == nil || !f.PropBool("framework_registered") {
+			t.Errorf("%s: want framework_registered", suffix)
+		}
+	}
+	for _, suffix := range []string{".BaseConsumer.plain", ".Orphan.onChange", ".Orphan.start"} {
+		if f := kotlinSymbol(ff, suffix); f == nil || f.PropBool("framework_registered") {
+			t.Errorf("%s: want no framework_registered (found %v)", suffix, f != nil)
+		}
+	}
+	for _, f := range ff {
+		if _, ok := f.Props[jvmsrc.PropSpringEntryUnscoped]; ok {
+			t.Errorf("%s still carries %s", f.Name, jvmsrc.PropSpringEntryUnscoped)
 		}
 	}
 }

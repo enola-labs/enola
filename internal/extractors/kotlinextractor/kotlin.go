@@ -164,6 +164,7 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	resolveOperatorUses(allFacts) // operators.go
 	resolveCapitalCalls(allFacts)
 	resolveValueRefs(allFacts)
+	jvmsrc.ResolveSpringEntryMeta(allFacts) // after the annotation uses are names edges
 	// Classes named by their fully qualified name (namedclasses.go).
 	allFacts = append(allFacts, resolveNamedClasses(repoPath, files, packageDirs, allFacts)...)
 

@@ -3,6 +3,7 @@ package javaextractor
 import (
 	"testing"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -224,6 +225,182 @@ public class Loose {
 	for _, n := range []string{"app/jobs.Jobs.plain", "app/util.Loose.notScanned", "app/util.Loose.neverFires"} {
 		if got := propOf(t, ff, n, "framework_registered"); got != nil {
 			t.Errorf("%s framework_registered = %v, want none", n, got)
+		}
+	}
+}
+
+// An annotation type annotated with an entry annotation stands for it, as Spring
+// reads it, and so does one annotated with such a type. A same-named annotation
+// of another package that carries nothing marks nothing.
+func TestSpring_EntryMetaAnnotationIsRegistered(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"app/boot/AfterStart.java": `package app.boot;
+
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+
+@EventListener(ApplicationReadyEvent.class)
+public @interface AfterStart {
+    int order();
+}
+`,
+		"app/boot/Late.java": `package app.boot;
+
+@AfterStart(order = 9)
+public @interface Late {}
+`,
+		"app/boot/Every.java": `package app.boot;
+
+import org.springframework.scheduling.annotation.Scheduled;
+
+@Scheduled(fixedRate = 1000)
+public @interface Every {}
+`,
+		"app/other/AfterStart.java": `package app.other;
+
+public @interface AfterStart {}
+`,
+		"app/queue/Consumer.java": `package app.queue;
+
+import org.springframework.stereotype.Service;
+import app.boot.AfterStart;
+import app.boot.Late;
+import app.boot.Every;
+
+@Service
+public class Consumer {
+    @AfterStart(order = 1)
+    public void start() {}
+
+    @Late
+    public void later() {}
+
+    @Every
+    public void poll() {}
+
+    public void plain() {}
+}
+`,
+		"app/queue/Unrelated.java": `package app.queue;
+
+import org.springframework.stereotype.Service;
+import app.other.AfterStart;
+
+@Service
+public class Unrelated {
+    @AfterStart
+    public void start() {}
+}
+`,
+		"app/util/Loose.java": `package app.util;
+
+import app.boot.AfterStart;
+
+public class Loose {
+    @AfterStart(order = 1)
+    public void notScanned() {}
+}
+`,
+	})
+	for _, n := range []string{"app/queue.Consumer.start", "app/queue.Consumer.later", "app/queue.Consumer.poll"} {
+		if got := propOf(t, ff, n, "framework_registered"); got != true {
+			t.Errorf("%s framework_registered = %v, want true", n, got)
+		}
+	}
+	for _, n := range []string{"app/queue.Consumer.plain", "app/queue.Unrelated.start", "app/util.Loose.notScanned"} {
+		if got := propOf(t, ff, n, "framework_registered"); got != nil {
+			t.Errorf("%s framework_registered = %v, want none", n, got)
+		}
+	}
+	if got := propOf(t, ff, "app/boot.Late", propSpringEntryMeta); got != true {
+		t.Errorf("Late %s = %v, want true", propSpringEntryMeta, got)
+	}
+	if got := propOf(t, ff, "app/other.AfterStart", propSpringEntryMeta); got != nil {
+		t.Errorf("other AfterStart %s = %v, want none", propSpringEntryMeta, got)
+	}
+}
+
+// Spring reads the entry annotations of the methods a bean inherits, so a listener
+// on an abstract base runs on the bean that extends it, at any depth. A base no
+// bean extends is not scanned, and the walker's interim mark never leaves the
+// extractor.
+func TestSpring_InheritedEntryMethodOfBeanIsRegistered(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"app/boot/AfterStart.java": `package app.boot;
+
+import org.springframework.context.event.EventListener;
+
+@EventListener
+public @interface AfterStart {}
+`,
+		"app/queue/BaseConsumer.java": `package app.queue;
+
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
+import app.boot.AfterStart;
+
+public abstract class BaseConsumer<N> {
+    @AfterStart
+    public void start() {}
+
+    @EventListener
+    public void onChange(Object e) {}
+
+    @Scheduled(fixedRate = 1000)
+    public void poll() {}
+
+    public void plain() {}
+}
+`,
+		"app/queue/PartitionedConsumer.java": `package app.queue;
+
+public abstract class PartitionedConsumer<N> extends BaseConsumer<N> {}
+`,
+		"app/queue/CoreConsumer.java": `package app.queue;
+
+import org.springframework.stereotype.Service;
+
+@Service
+public class CoreConsumer extends PartitionedConsumer<String> {}
+`,
+		"app/util/Orphan.java": `package app.util;
+
+import org.springframework.context.event.EventListener;
+import app.boot.AfterStart;
+
+public abstract class Orphan {
+    @EventListener
+    public void onChange(Object e) {}
+
+    @AfterStart
+    public void start() {}
+}
+`,
+		"app/App.java": `package app;
+
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.context.event.EventListener;
+
+@SpringBootConfiguration
+public class App {
+    @EventListener
+    public void ready(Object e) {}
+}
+`,
+	})
+	for _, n := range []string{"app/queue.BaseConsumer.start", "app/queue.BaseConsumer.onChange", "app/queue.BaseConsumer.poll", "app.App.ready"} {
+		if got := propOf(t, ff, n, "framework_registered"); got != true {
+			t.Errorf("%s framework_registered = %v, want true", n, got)
+		}
+	}
+	for _, n := range []string{"app/queue.BaseConsumer.plain", "app/util.Orphan.onChange", "app/util.Orphan.start"} {
+		if got := propOf(t, ff, n, "framework_registered"); got != nil {
+			t.Errorf("%s framework_registered = %v, want none", n, got)
+		}
+	}
+	for _, f := range ff {
+		if _, ok := f.Props[jvmsrc.PropSpringEntryUnscoped]; ok {
+			t.Errorf("%s still carries %s", f.Name, jvmsrc.PropSpringEntryUnscoped)
 		}
 	}
 }

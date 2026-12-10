@@ -3,6 +3,7 @@ package javaextractor
 import (
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -143,8 +144,8 @@ func classifyComponent(f *facts.Fact, name string, annotations []javaAnnotation,
 	case hasAnnotation(annotations, "Repository"):
 		f.SetProp("framework", "spring")
 		f.SetProp("component", "repository")
-	case hasAnnotation(annotations, "Configuration", "SpringBootApplication", "AutoConfiguration"):
-		// @SpringBootApplication and @AutoConfiguration are meta-annotated
+	case hasAnnotation(annotations, "Configuration", "SpringBootApplication", "SpringBootConfiguration", "AutoConfiguration"):
+		// @SpringBootApplication, @SpringBootConfiguration and @AutoConfiguration are meta-annotated
 		// @Configuration: the class is the container's, not the application's.
 		f.SetProp("framework", "spring")
 		f.SetProp("component", "configuration")
@@ -375,5 +376,8 @@ func springCalledMethod(f *facts.Fact, rs *routeScope, annotations []javaAnnotat
 		f.SetProp("framework_registered", true)
 	case rs.isAspect && hasAnnotation(annotations, springAdviceAnnotations...):
 		f.SetProp("framework_registered", true)
+	case !rs.springBeanHost && hasAnnotation(annotations, springBeanHostCalls...):
+		// A bean may inherit it: decided once the subclasses are known.
+		f.SetProp(jvmsrc.PropSpringEntryUnscoped, true)
 	}
 }
