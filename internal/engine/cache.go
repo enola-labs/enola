@@ -4661,7 +4661,14 @@ import (
 // v881: Java/Kotlin: a Spring @ExceptionHandler and an @Aspect's advice carry
 // framework_callback beside framework_registered: a step of the flow they run in,
 // not an entry. Kotlin reads @Aspect advice as Java does.
-const cacheVersion = "v881"
+// v882: Java: a method reference (`this::m`, `field::m`, `Type::m`, `super::m`) is a
+// calls edge from the declaration it is written in, resolved as the invocation on
+// the same receiver; `Type::new` instantiates the type. A reference to a library's
+// member is not read for I/O.
+// v883: Java: `super.m()` is a calls edge to the method the supertypes declare,
+// looked up above the enclosing type's own override; it was no edge.
+// v884: Kotlin: `super.m()` is a calls edge the same way.
+const cacheVersion = "v884"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

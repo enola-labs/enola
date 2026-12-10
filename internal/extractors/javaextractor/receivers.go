@@ -43,6 +43,11 @@ type typedCall struct {
 	written string // as the in-loop metric records it: `userRepository.findByEmail`
 	typ     string // the receiver type's fully-qualified name
 	method  string
+	// ref marks a method reference (`repo::save`, methodrefs.go): an edge when the
+	// repository declares the method, and nothing read from a library's member.
+	ref bool
+	// above looks the method up from the type's supertypes, not the type: `super::m`.
+	above bool
 }
 
 // collectFieldTypes maps the fields a class body declares to their types.
@@ -243,7 +248,7 @@ func (w *astWalker) noteTypedCall(written, typ, method string) {
 	if w.metrics == nil || typ == "" {
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written, typ, method})
+	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method})
 }
 
 // resolveTypedCalls turns the walker's notes into calls edges, for the receivers
@@ -311,7 +316,7 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string) {
 	for i := range all {
 		calls, _ := all[i].PropAny(propTypedCalls).([]typedCall)
 		for _, c := range calls {
-			if _, known := typeIndex[c.typ]; !known && javaLibraryCall(c.typ, c.method) == javaCallIO {
+			if _, known := typeIndex[c.typ]; !known && !c.ref && javaLibraryCall(c.typ, c.method) == javaCallIO {
 				makesIO[i] = true
 				break
 			}
@@ -337,6 +342,9 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string) {
 		pureCalls := make(map[string]bool)
 		for _, c := range calls {
 			typ, known := typeIndex[c.typ]
+			if !known && c.ref {
+				continue
+			}
 			if !known {
 				// A library's type: the call is what that library's member is
 				// (ioprim.go).
@@ -349,18 +357,26 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string) {
 				continue
 			}
 			target := declaring(typ, c.method)
+			if c.above {
+				target = ""
+				for _, sup := range supers[typ] {
+					if target = declaring(sup, c.method); target != "" {
+						break
+					}
+				}
+			}
 			switch {
 			case target != "" && target != f.Name:
 				if !have[target] {
 					have[target] = true
 					f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: target})
 				}
-				if spelled := typ + "." + c.method; target != spelled {
+				if spelled := typ + "." + c.method; target != spelled && !c.above {
 					// Inherited: keep the type it was called on (PropInheritedCalls).
 					f.AddInheritedCalls(spelled)
 				}
 				rename[c.written] = target
-			case target == "" && ioType[typ]:
+			case target == "" && ioType[typ] && !c.ref:
 				ioCalls[c.written] = true
 			}
 		}

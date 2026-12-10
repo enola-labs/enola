@@ -62,6 +62,20 @@ unreferenced function. Lombok-generated members are recognised for the same reas
 otherwise every `@Builder` and `@RequiredArgsConstructor` class looks like it has no
 constructor.
 
+## Method references, a call written as a value
+
+`.msgPackProcessor(this::processMsgs)`, `devices.forEach(store::save)` and
+`map(Device::new)` hand a method on instead of calling it. A stream runs it there and
+then; a builder keeps it for later. Either way the declaration the reference is written
+in uses the method, so the reference is a `calls` edge, resolved as the invocation on the
+same receiver would be: `this::m` and `super::m` through the class hierarchy, `field::m`
+and `local::m` through the declared type, `Type::m` on the type. `Type::new` is an
+`instantiates` edge; `Type[]::new` makes an array and is none. A reference to a library's
+member is not read for I/O: `log::info` passed on is not a call where it is written.
+
+What the reference later runs through, a field of a functional interface called by a
+consumer loop, is not followed: the walk from the loop stops at the interface method.
+
 ## Registration files, a caller that is not code
 
 | File | Lists |

@@ -733,6 +733,81 @@ func TestAnalyze_AnInheritedCallKeepsTheTypeItWasSpelledThrough(t *testing.T) {
 	}
 }
 
+// An entry a framework calls on an abstract base runs on each concrete subclass that
+// inherits it, so its call to a step the subclasses override runs their overrides. A
+// subclass that overrides the entry itself is not one of them; past
+// maxImplementations subclasses, and on a concrete base, the entry runs as declared.
+func TestAnalyze_AnEntryOnAnAbstractBaseRunsInItsSubclasses(t *testing.T) {
+	abstractType := func(f facts.Fact) facts.Fact { f.Props["abstract"] = true; return f }
+	entry := func() facts.Fact {
+		f := method("lib.Base.run", "lib/base.py", "lib.Base.step")
+		f.Props["framework_registered"] = true
+		return f
+	}
+	base := func(ff []facts.Fact) []facts.Fact {
+		ff[0] = abstractType(ff[0])
+		ff[1] = entry()
+		return ff
+	}
+	step := method("lib.Base.step", "lib/base.py", "lib.Base.log")
+
+	t.Run("abstract", func(t *testing.T) {
+		ff := base(template(step, method("lib.Base.log", "lib/base.py"),
+			typ("app.Own", "app/own.py", facts.SymbolClass, "lib.Base"),
+			method("app.Own.run", "app/own.py", "app.Own.mine"),
+			method("app.Own.step", "app/own.py", "app.Own.never"),
+			method("app.Own.never", "app/own.py"),
+			method("app.Own.mine", "app/own.py")))
+		a := analyze(ff...)
+		var flow *Flow
+		for i := range a.Flows {
+			if a.Flows[i].Name == "lib.Base.run" {
+				flow = &a.Flows[i]
+			}
+		}
+		if flow == nil {
+			t.Fatalf("flows = %v", names(a))
+		}
+		for _, want := range []string{"app.Repo.save", "app.Audit.log"} {
+			if got, _ := a.Through(want); len(got) != 1 {
+				t.Errorf("each subclass's override runs: through %s = %v", want, got)
+			}
+		}
+		for _, not := range []string{"lib.Base.log", "app.Own.never"} {
+			if got, _ := a.Through(not); got != nil {
+				t.Errorf("through %s = %v", not, got)
+			}
+		}
+		a.Describe(len(a.Flows))
+		if got := stageNames(*flow); !slices.ContainsFunc(got, func(s string) bool { return strings.TrimSpace(s) == "app.Concrete.step" }) {
+			t.Errorf("stages = %v, want Concrete's step among them", got)
+		}
+	})
+
+	t.Run("too many subclasses", func(t *testing.T) {
+		ff := base(template(step, method("lib.Base.log", "lib/base.py")))
+		for _, n := range []string{"A", "B"} {
+			ff = append(ff, typ("app."+n, "app/"+n+".py", facts.SymbolClass, "lib.Base"))
+		}
+		a := analyze(ff...)
+		if got, _ := a.Through("lib.Base.log"); len(got) != 1 {
+			t.Errorf("past the cap the entry runs as declared: through Base.log = %v", got)
+		}
+	})
+
+	t.Run("concrete base", func(t *testing.T) {
+		ff := template(step, method("lib.Base.log", "lib/base.py"))
+		ff[1] = entry()
+		a := analyze(ff...)
+		if got, _ := a.Through("lib.Base.log"); len(got) != 1 {
+			t.Errorf("a concrete base runs as declared: through Base.log = %v", got)
+		}
+		if got, _ := a.Through("app.Repo.save"); got != nil {
+			t.Errorf("through Repo.save = %v", got)
+		}
+	})
+}
+
 // Called on no particular object, a concrete base method runs as declared: the walk
 // does not guess a subclass.
 func TestAnalyze_WithNoSelfTypeAConcreteBaseMethodRunsAsDeclared(t *testing.T) {

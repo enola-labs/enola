@@ -1569,10 +1569,15 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 						// `super.<self>()` — an override delegating to its supertype. Note
 						// it so an arity-matched bare `<self>(…)` call elsewhere in the body
 						// is read as delegation to a same-named overload (invisible parent
-						// method), not self-recursion. (No call edge: the receiver type is
-						// the supertype, resolved elsewhere.)
+						// method), not self-recursion.
 						if w.metrics != nil && name == w.selfShort {
 							w.metrics.sawSuperSelf = true
+						}
+						// The call is to the method the supertypes declare, looked up
+						// above this type's own override (resolveTypedCalls).
+						if w.metrics != nil && len(w.typeStack) > 0 {
+							w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{
+								written: "super." + name, typ: w.dir + "." + w.enclosingType(), method: name, above: true})
 						}
 					case w.loopDepth > 0 && isNav && !kotlinCheapMethods[name]:
 						// Method call on a non-this receiver inside a loop (dao.insert,

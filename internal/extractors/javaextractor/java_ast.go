@@ -1337,6 +1337,8 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		if t := w.targetForType(node.ChildByFieldName("type")); t != "" {
 			w.relate(w.currentOwner(), facts.RelInstantiates, t)
 		}
+	case "method_reference":
+		w.handleMethodReference(node)
 	case "method_invocation":
 		w.handleInvocation(node)
 		// A Stream/Collection iterator with a lambda (items.forEach(x -> …)) is a
@@ -1423,6 +1425,10 @@ func (w *astWalker) handleInvocation(node *sitter.Node) {
 	// A receiver whose type is declared: receivers.go.
 	recvText := nodeText(obj, w.src)
 	recvType := w.receiverType(obj)
+	if kindOf(obj) == "super" {
+		// `super.start()`: the supertype's method, looked up above this type's own.
+		w.noteSuperCall(writtenCall(recvText, name), name, false)
+	}
 	w.noteTypedCall(writtenCall(recvText, name), recvType, name)
 	if field := w.untypedField(obj); recvType == "" && field != "" {
 		// A field a superclass may declare, in another file: the inherited-calls
