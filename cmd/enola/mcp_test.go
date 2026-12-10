@@ -40,6 +40,33 @@ func TestMCPSubcommand_Serves(t *testing.T) {
 	}
 }
 
+// A bare `enola`, no arguments at all, started the way every MCP client starts it,
+// with pipes and no terminal, still serves. The welcome screen is for a terminal only.
+func TestBareEnola_OverPipes_Serves(t *testing.T) {
+	bin := enolaBinary(t)
+	home := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.Command(bin)
+	cmd.Dir = t.TempDir()
+	cmd.Env = sandboxEnv(home)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	client := mcp.NewClient(&mcp.Implementation{Name: "enola-bare-test", Version: "0"}, nil)
+	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatalf("a bare enola over pipes must answer the MCP handshake: %v\nserver stderr:\n%s", err, stderr.String())
+	}
+	defer func() { _ = cs.Close() }()
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if len(tools.Tools) == 0 {
+		t.Fatal("a bare enola over pipes served no tools")
+	}
+}
+
 func TestCheckMCPArgs(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

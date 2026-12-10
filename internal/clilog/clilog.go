@@ -331,6 +331,9 @@ func (s *quietState) line() string {
 	return text
 }
 
+// Width is the width of the terminal out writes to, as terminalWidth reads it.
+func Width(out io.Writer) int { return terminalWidth(out) }
+
 // terminalWidth is the width of the terminal out writes to, from the terminal
 // itself, else $COLUMNS, else 80.
 func terminalWidth(out io.Writer) int {

@@ -10,8 +10,10 @@ import (
 func mcpHelp(bin, footer string) string {
 	return "Usage: " + bin + " mcp [--no-dashboard] [repo_path|config_path]\n\n" +
 		"Serve enola's tools to an MCP client over stdio. This is what an agent's\n" +
-		"MCP config should run. A bare `" + bin + "` starts the same server, so\n" +
-		"configs that run it keep working.\n\n" +
+		"MCP config should run. A bare `" + bin + "` serves the same way when its\n" +
+		"input is not a terminal, which is how every MCP client starts it, so\n" +
+		"configs that run it keep working. At a terminal a bare `" + bin + "` shows a\n" +
+		"welcome instead; `" + bin + " mcp`, or ENOLA_MCP=1, serves there too.\n\n" +
 		"Options:\n" +
 		"  --no-dashboard  do not start the localhost dashboard alongside the server\n" +
 		footer

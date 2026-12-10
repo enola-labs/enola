@@ -558,7 +558,7 @@ Next
 
 ## Command-line reference
 
-Run `enola --help` for the full text, and `enola help <command>` for one command's page: its flags, exit codes and examples. With no flags, enola starts the MCP server on stdio.
+Run `enola --help` for the full text, and `enola help <command>` for one command's page: its flags, exit codes and examples. With no arguments, enola starts the MCP server on stdio, which is how every MCP client runs it: with pipes, not a terminal. Typed at a terminal, a bare `enola` shows a short welcome with the first commands to run instead. `enola mcp` starts the stdio server in either case, and so does a bare `enola` with `ENOLA_MCP=1` (or `ENOLA_NO_PROMPTS=1`) set.
 
 Every path argument follows the same rule: **a directory is a repository, a file is a config.** Anything that is neither is rejected rather than silently ignored.
 

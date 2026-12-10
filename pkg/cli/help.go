@@ -308,7 +308,8 @@ func mcpConfigSection(bin Binary) Section {
 
     claude mcp add-json enola '{"command":"%s","args":["mcp"],"alwaysLoad":true}'
 
-  A config that runs a bare "%s" keeps working: it starts the same server.
+  A config that runs a bare "%s" keeps working: without a terminal on its
+  input, which is how every MCP client starts it, it serves the same way.
 `, bin.Name, bin.Name, bin.Name, bin.Name),
 	}
 }
