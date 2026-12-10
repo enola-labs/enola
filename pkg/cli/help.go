@@ -156,8 +156,8 @@ func DefaultHelp(bin Binary) HelpSpec {
 		ConfigDoc: "Path to the config file (default: mcp-arch.yaml). Set `repos:` in it to\n  name a multi-repo cluster; entries resolve relative to the config file, so\n  a checked-in cluster config means the same thing wherever it is run from.",
 		Examples: []Example{
 			{Comment: "Start the dashboard and open it (Ctrl-C to stop)", Command: bin.Name + " dashboard --open"},
-			{Comment: "Start MCP server with default config", Command: bin.Name},
-			{Comment: "Start MCP server with custom config", Command: bin.Name + " my-config.yaml"},
+			{Comment: "Start the MCP server over stdio (what an MCP client runs)", Command: bin.Name + " mcp"},
+			{Comment: "Start it with a custom config", Command: bin.Name + " mcp my-config.yaml"},
 			{Comment: "Generate a snapshot and exit", Command: bin.Name + " --generate"},
 			{Comment: "Index a whole cluster from one config (see CONFIG_PATH)", Command: bin.Name + " --generate cluster.yaml"},
 			{Comment: "Re-read one repository of that cluster into the existing union", Command: bin.Name + " --generate --refresh ../service-a cluster.yaml"},
@@ -288,7 +288,7 @@ func mcpConfigSection(bin Binary) Section {
       "mcpServers": {
         "enola": {
           "command": "%s",
-          "args": ["mcp-arch.yaml"]
+          "args": ["mcp", "mcp-arch.yaml"]
         }
       }
     }
@@ -298,15 +298,19 @@ func mcpConfigSection(bin Binary) Section {
     {
       "mcpServers": {
         "enola": {
-          "command": "%s"
+          "command": "%s",
+          "args": ["mcp"]
         }
       }
     }
 
   Claude Code, with its tools loaded at session start rather than deferred:
 
-    claude mcp add-json enola '{"command":"%s","alwaysLoad":true}'
-`, bin.Name, bin.Name, bin.Name),
+    claude mcp add-json enola '{"command":"%s","args":["mcp"],"alwaysLoad":true}'
+
+  A config that runs a bare "%s" keeps working: without a terminal on its
+  input, which is how every MCP client starts it, it serves the same way.
+`, bin.Name, bin.Name, bin.Name, bin.Name),
 	}
 }
 

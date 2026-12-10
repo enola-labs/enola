@@ -353,6 +353,14 @@ var helpPages = map[string]helpPage{
 		},
 		seeAlso: []string{"install", "doctor"},
 	},
+	"mcp": {
+		examples: []cli.Example{
+			{Comment: "Serve this repository's tools to an MCP client over stdio", Command: "enola mcp"},
+			{Comment: "Serve another repository, or a cluster config", Command: "enola mcp /path/to/repo"},
+			{Comment: "Serve without the localhost dashboard", Command: "enola mcp --no-dashboard"},
+		},
+		seeAlso: []string{"install", "serve"},
+	},
 	"upgrade": {
 		examples: []cli.Example{
 			{Comment: "Replace this binary with the latest release", Command: "enola upgrade"},

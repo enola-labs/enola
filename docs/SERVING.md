@@ -2,7 +2,7 @@
 
 `enola serve` exposes the MCP tools over Streamable HTTP, for a service that calls
 enola as a tool: an internal developer portal, a company knowledge tool, a review bot.
-The stdio server an agent starts (`enola` with no command) is unchanged, and nothing in
+The stdio server an agent starts (`enola mcp`, or `enola` with no command) is unchanged, and nothing in
 a repository or a config file can turn serving on. It is a separate command, run on
 purpose by whoever operates it.
 

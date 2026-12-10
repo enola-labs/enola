@@ -188,7 +188,7 @@ func TestHelpSpellingsAgree(t *testing.T) {
 // Every command has a page, and every page a See also line points at exists, so the
 // links between pages lead somewhere.
 func TestHelpPagesAreComplete(t *testing.T) {
-	for _, c := range append(Subcommands(), "upgrade") {
+	for _, c := range append(Subcommands(), "upgrade", "mcp") {
 		if len(helpPages[c].examples) == 0 {
 			t.Errorf("%s has no examples", c)
 		}

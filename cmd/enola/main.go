@@ -57,7 +57,7 @@ func main() {
 	// in place is cmd/enola's own business: it knows the release path it shipped from. It
 	// is still declared to the Runner (below) so a typo like `enola upgrad` is recognised
 	// as a near-miss rather than as an unknown word.
-	cmds := command.New(binary(), "upgrade")
+	cmds := command.New(binary(), "upgrade", "mcp")
 	// `help <cmd>` and `--help <cmd>` become `<cmd> --help` before anything dispatches,
 	// so they reach the same page as that spelling, upgrade's included.
 	args, err := cmds.HelpArgs(args)
@@ -93,6 +93,8 @@ func main() {
 		}
 		os.Exit(0)
 	}
+
+	args = mcpOrWelcome(cmds, args)
 	cmds.Dispatch(ctx, args) // returns only when this was not a subcommand
 
 	generateMode := false
@@ -562,8 +564,11 @@ func binary() cli.Binary {
 
 func helpSpec() cli.HelpSpec {
 	spec := cli.DefaultHelp(binary())
-	spec.Usage = append(spec.Usage, "enola upgrade")
+	spec.Usage = append(spec.Usage, "enola mcp [--no-dashboard] [repo_path|config_path]", "enola upgrade")
 	spec.Commands = append(spec.Commands, cli.FlagDoc{
+		Flag: "mcp",
+		Desc: "Serve the tools to an MCP client over stdio. A bare \"enola\" does\nthe same unless a person is at a terminal, where it shows a short\nwelcome instead. ENOLA_MCP=1 makes a bare \"enola\" serve there too.",
+	}, cli.FlagDoc{
 		Flag: "upgrade",
 		Desc: "Download and install the latest enola release, replacing the\nrunning binary in place.",
 	})
