@@ -286,6 +286,8 @@ func TestCLIContract_Surface(t *testing.T) {
 		{"help_providers", []string{"providers", "--help"}},
 		{"help_hook", []string{"hook", "--help"}},
 		{"help_upgrade", []string{"upgrade", "--help"}},
+		{"help_mcp", []string{"mcp", "--help"}},
+		{"mcp_one_shot_flag", []string{"mcp", "--generate"}},
 		{"help_baseline_pin", []string{"baseline", "pin", "--help"}},
 		{"help_word", []string{"help"}},
 		{"help_word_flows", []string{"help", "flows"}},

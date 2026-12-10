@@ -57,7 +57,7 @@ func main() {
 	// in place is cmd/enola's own business: it knows the release path it shipped from. It
 	// is still declared to the Runner (below) so a typo like `enola upgrad` is recognised
 	// as a near-miss rather than as an unknown word.
-	cmds := command.New(binary(), "upgrade")
+	cmds := command.New(binary(), "upgrade", "mcp")
 	// `help <cmd>` and `--help <cmd>` become `<cmd> --help` before anything dispatches,
 	// so they reach the same page as that spelling, upgrade's included.
 	args, err := cmds.HelpArgs(args)
@@ -92,6 +92,20 @@ func main() {
 			clilog.Fatalf("upgrade failed: %v", err)
 		}
 		os.Exit(0)
+	}
+
+	// `mcp` is the stdio MCP server, asked for by name: what a bare `enola` does when
+	// an MCP client starts it. The word comes off here and the run goes on to the
+	// server below, positional repository or config included.
+	if len(args) > 0 && args[0] == "mcp" {
+		if command.HelpRequested(args[1:]) {
+			fmt.Fprint(os.Stderr, mcpHelp(binary().Name, cmds.HelpFooter("mcp")))
+			os.Exit(2)
+		}
+		args = args[1:]
+		if err := checkMCPArgs(binary().Name, args); err != nil {
+			clilog.Fatalf("%v", err)
+		}
 	}
 	cmds.Dispatch(ctx, args) // returns only when this was not a subcommand
 
@@ -562,8 +576,11 @@ func binary() cli.Binary {
 
 func helpSpec() cli.HelpSpec {
 	spec := cli.DefaultHelp(binary())
-	spec.Usage = append(spec.Usage, "enola upgrade")
+	spec.Usage = append(spec.Usage, "enola mcp [--no-dashboard] [repo_path|config_path]", "enola upgrade")
 	spec.Commands = append(spec.Commands, cli.FlagDoc{
+		Flag: "mcp",
+		Desc: "Serve the tools to an MCP client over stdio. The same server a bare\n\"enola\" starts, asked for by name.",
+	}, cli.FlagDoc{
 		Flag: "upgrade",
 		Desc: "Download and install the latest enola release, replacing the\nrunning binary in place.",
 	})

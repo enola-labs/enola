@@ -1,0 +1,9 @@
+$ enola mcp --generate
+exit: 1
+--- stdout
+--- stderr
+enola mcp takes only --no-dashboard and [repo_path|config_path], not --generate
+
+Run it without mcp: enola --generate
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

@@ -1,0 +1,24 @@
+$ enola mcp --help
+exit: 2
+--- stdout
+--- stderr
+Usage: enola mcp [--no-dashboard] [repo_path|config_path]
+
+Serve enola's tools to an MCP client over stdio. This is what an agent's
+MCP config should run. A bare `enola` starts the same server, so
+configs that run it keep working.
+
+Options:
+  --no-dashboard  do not start the localhost dashboard alongside the server
+
+Examples:
+  # Serve this repository's tools to an MCP client over stdio
+  enola mcp
+
+  # Serve another repository, or a cluster config
+  enola mcp /path/to/repo
+
+  # Serve without the localhost dashboard
+  enola mcp --no-dashboard
+
+See also: enola help install, enola help serve
