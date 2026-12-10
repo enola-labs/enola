@@ -11,7 +11,8 @@
 package dashboard
 
 import (
-	_ "embed"
+	"context"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -36,6 +37,9 @@ import (
 
 //go:embed page.html.tmpl
 var pageTemplate string
+
+//go:embed assets
+var dashboardAssets embed.FS
 
 var baseTmpl = template.Must(template.New("dashboard").Parse(pageTemplate))
 
@@ -72,7 +76,7 @@ type Options struct {
 	HistoryDir string
 }
 
-// defaultTitle is the product name shown when Options.Title is empty.
+// defaultTitle is the product name shown in the page title and logo.
 const defaultTitle = "enola"
 
 // Engine is the slice of the engine the dashboard depends on. Narrowing to an
@@ -114,6 +118,69 @@ type Server struct {
 	// frontDoor is set once this server claims the stable port. Read from every
 	// request handler and written by the claim goroutine, hence atomic.
 	frontDoor atomic.Bool
+
+	// done is closed by Close to stop the stable-port retry loop; the http
+	// servers are tracked so Close can shut them down.
+	done      chan struct{}
+	closeOnce sync.Once
+	srvMu     sync.Mutex
+	servers   []*http.Server
+}
+
+// newHTTPServer returns a server with timeouts so a stalled or hostile client
+// cannot hold a connection (or the goroutine behind it) open indefinitely.
+func (s *Server) newHTTPServer() *http.Server {
+	return &http.Server{
+		Handler:           s.mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
+}
+
+// track registers srv for Close. It reports false once Close has run, in which
+// case the caller must not serve.
+func (s *Server) track(srv *http.Server) bool {
+	s.srvMu.Lock()
+	defer s.srvMu.Unlock()
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	s.servers = append(s.servers, srv)
+	return true
+}
+
+// Close stops the retry loop and gracefully shuts down every listener.
+func (s *Server) Close() error {
+	s.closeOnce.Do(func() { close(s.done) })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	s.srvMu.Lock()
+	servers := append([]*http.Server(nil), s.servers...)
+	s.srvMu.Unlock()
+	var first error
+	for _, srv := range servers {
+		if err := srv.Shutdown(ctx); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// assetHandler serves the embedded assets with a revalidation-friendly cache
+// policy. Embedded files carry no mtime, so FileServer sends no validators;
+// a short max-age avoids re-downloading fonts and images on every refresh
+// while still picking up a new binary's assets quickly.
+func assetHandler() http.Handler {
+	fs := http.FileServerFS(dashboardAssets)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		fs.ServeHTTP(w, r)
+	})
 }
 
 // Start binds a free ephemeral port on 127.0.0.1, serves the dashboard from a
@@ -134,13 +201,20 @@ func Start(eng Engine, opts Options) (*Server, error) {
 		eng:  eng,
 		opts: opts,
 		tmpl: tmpl,
+		done: make(chan struct{}),
 	}
 
 	s.mux = http.NewServeMux()
+	s.mux.Handle("/assets/", assetHandler())
 	s.mux.HandleFunc("/", s.handleIndex)
 
+	srv := s.newHTTPServer()
+	if !s.track(srv) {
+		_ = ln.Close()
+		return nil, fmt.Errorf("dashboard closed")
+	}
 	go func() {
-		if err := http.Serve(ln, s.mux); err != nil {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("dashboard: serve stopped: %v", err)
 		}
 	}()
@@ -204,10 +278,22 @@ const stableRetryInterval = 5 * time.Second
 func (s *Server) claimStablePort(port int) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	for {
+		select {
+		case <-s.done:
+			return
+		default:
+		}
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {
-			time.Sleep(stableRetryInterval)
+			if !s.wait(stableRetryInterval) {
+				return
+			}
 			continue
+		}
+		srv := s.newHTTPServer()
+		if !s.track(srv) {
+			_ = ln.Close()
+			return
 		}
 
 		s.frontDoor.Store(true)
@@ -218,13 +304,30 @@ func (s *Server) claimStablePort(port int) {
 
 		// Serve blocks until the listener breaks; then this server is no longer
 		// the front door and the loop goes back to competing for the port.
-		err = http.Serve(ln, s.mux)
+		err = srv.Serve(ln)
 		s.frontDoor.Store(false)
 		if s.opts.Tracker != nil {
 			s.opts.Tracker.SetFrontDoor(false)
 		}
+		if err == http.ErrServerClosed {
+			return
+		}
 		log.Printf("dashboard: shared URL listener stopped: %v", err)
-		time.Sleep(stableRetryInterval)
+		if !s.wait(stableRetryInterval) {
+			return
+		}
+	}
+}
+
+// wait sleeps for d and reports false if the server was closed meanwhile.
+func (s *Server) wait(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-s.done:
+		return false
+	case <-t.C:
+		return true
 	}
 }
 
