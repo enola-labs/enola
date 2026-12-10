@@ -415,7 +415,7 @@ One rule matters here: **the credit is persisted alongside the count**, not repr
 
 ## The tools
 
-enola is a stdio [MCP](https://modelcontextprotocol.io/) server. It exposes **twenty-four tools** and no MCP resources — everything flows through tool calls. The tools defined in [`internal/server`](internal/server/), one `tools_*.go` file per family, are listed below, each leading with the question it answers.
+enola is a stdio [MCP](https://modelcontextprotocol.io/) server. It exposes **twenty-five tools** and no MCP resources — everything flows through tool calls. The tools defined in [`internal/server`](internal/server/), one `tools_*.go` file per family, are listed below, each leading with the question it answers.
 
 > Most read tools share a **token-cost ladder** via `output_mode`: `summary` (smallest, aggregated counts) → `compact` (markdown, grouped) → `full` (raw JSON, can be large). Start with `summary` and escalate only when you need node-level detail. Most also accept `max_tokens` to hard-cap a response.
 
@@ -497,6 +497,18 @@ Converts between places in source and fact ids, for anything that remembers fact
 | `stamps` | `[{id, body_hash, name, symbol_kind}]`. Each comes back `current` (same id, same body), `rewritten`, `moved` (a new id with the same declared name and body, after a file or package move), `gone` (with same-name symbols as candidates), or `present` (no body version to compare). |
 
 `enola locate` is the same lookup on the command line. `--at <revision>` answers against a recorded revision instead of the working tree, and `--facts` against a stored snapshot (an output directory or its `facts.jsonl`) with no working tree at all.
+
+### `select_tests`: "which tests does this change have to run?"
+
+Turns a change into the Go tests it has to run, as `go test` commands, each package with why it runs. The change is the working tree against its "before": by default the commit the pinned baseline was taken at, since an agent pins one as it starts; or a git ref's merge-base, a unified diff, or symbol names treated as changed. The loaded snapshot must be of the working tree. The selection is the safe lane: every test whose references reach a changed symbol, at any distance and through interfaces, bounded by what each test binary links; the changed package's own tests; and a widening, with its reason, for whatever the graph cannot place (lines outside declarations, files no rule recognises). Test files, testdata, `//go:embed` and module files have rules of their own. `enola tests` is the same selection on the command line.
+
+| Parameter | Description |
+|-----------|-------------|
+| `baseline` | The change since the pinned baseline's commit, uncommitted work included. The default. |
+| `base` | The change since the current branch left this git ref (their merge-base). |
+| `diff` | A unified diff that produced the working tree. |
+| `symbols` | Symbol names to treat as changed, instead of a change. |
+| `output_mode` | `summary` (default: commands, then why each package runs) → `compact` (adds the nearest test files and their path to the change) → `full` (JSON). |
 
 ### `traverse` — "walk the graph from here"
 

@@ -54,7 +54,8 @@ var hubBudgets = map[string]int{
 	"internal/engine": 17,
 	// 21: internal/explainers/importclosure, so query_insights asks the explainer's own
 	// graph builder whether it had input, instead of a copy of its edge rules.
-	"internal/server": 21,
+	// 22: internal/testselect, so select_tests runs the selection `enola tests` runs.
+	"internal/server": 22,
 	// 34: internal/clilog, so a command shows its answer instead of every step of the
 	// snapshot it answers from.
 	// 35: internal/testselect, so `enola tests` selects with the same core as the MCP

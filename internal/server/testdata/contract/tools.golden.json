@@ -744,6 +744,39 @@
     }
   },
   {
+    "name": "select_tests",
+    "description": "Go tests a change must run, as go test commands, and why. Change: since pinned baseline (default), base, diff or symbols.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "description": "git ref",
+          "type": "string"
+        },
+        "baseline": {
+          "type": "boolean"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "output_mode": {
+          "description": "summary|compact|full",
+          "type": "string"
+        },
+        "symbols": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
     "name": "set_baseline",
     "description": "Pin the current snapshot as the baseline diff_snapshot compares against. Call it once at the START of a task, after generate_snapshot. It survives later generate_snapshot runs, so it holds across edit rounds, unlike 'previous', which holds only the run before.",
     "input_schema": {

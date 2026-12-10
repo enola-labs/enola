@@ -262,6 +262,9 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 
 // file applies the rules that place one changed file.
 func (s *selector) file(f File, oldUnknown string, opt Options) {
+	if strings.HasPrefix(f.Path, ".enola/") || strings.Contains(f.Path, "/.enola/") {
+		return // enola's own output, which a repository need not ignore in git
+	}
 	switch base := path.Base(f.Path); {
 	case base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum":
 		s.full("changed " + f.Path + ": module requirements reach every package")
@@ -816,3 +819,24 @@ func goPackageDirs(store *facts.Store) map[string]string {
 func isGoSource(p string) bool { return strings.HasSuffix(p, ".go") }
 
 func isGoTest(p string) bool { return strings.HasSuffix(p, "_test.go") }
+
+// Commands are the go test invocations that run sel: the packages that run whole
+// together, each package with a -run pattern on its own.
+func Commands(sel Selection) []string {
+	var whole, out []string
+	for _, p := range sel.Packages {
+		dir := "./" + p.Dir
+		if p.Dir == "." {
+			dir = "."
+		}
+		if p.Run == "" {
+			whole = append(whole, dir)
+			continue
+		}
+		out = append(out, "go test "+dir+" -run '"+p.Run+"'")
+	}
+	if len(whole) > 0 {
+		out = append([]string{"go test " + strings.Join(whole, " ")}, out...)
+	}
+	return out
+}

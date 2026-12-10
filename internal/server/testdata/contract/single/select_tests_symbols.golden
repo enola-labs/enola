@@ -1,0 +1,23 @@
+{
+  "full": false,
+  "packages": [
+    {
+      "dir": "pkg/a",
+      "whole": true,
+      "tests": [
+        {
+          "file": "pkg/a/a_ext_test.go",
+          "depth": 1,
+          "why": [
+            "pkg/a/a_ext_test.go",
+            "example.com/gosample/pkg/a.Gamma"
+          ],
+          "funcs": [
+            "TestGammaFromExternalPackage"
+          ]
+        }
+      ],
+      "reason": "the change is in this package"
+    }
+  ]
+}

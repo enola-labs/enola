@@ -10,6 +10,7 @@ Available tools:
   show_symbol             Return the source code implementation of a named symbol.
   touched                 Which symbols a run of commits changed, ranked by how many changed each.
   locate                  Map file:line or a diff to symbol ids and body versions, and check whether remembered symbols changed or moved.
+  select_tests            Which Go tests a change has to run, as go test commands, and why each one.
   traverse                Walk the dependency/call graph from a starting node.
   find_path               Find the shortest path between two nodes in the architectural graph.
   impact_analysis         Compute the blast radius of changing a target node.

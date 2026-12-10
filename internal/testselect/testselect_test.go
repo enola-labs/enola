@@ -224,6 +224,12 @@ func TestSelectFileRules(t *testing.T) {
 			t.Fatalf("got %+v", got)
 		}
 	})
+	t.Run("enola's own output selects nothing", func(t *testing.T) {
+		got := sel(Options{}, File{Path: ".enola/baseline/facts.jsonl"}, File{Path: "sub/.enola/receipt.json"})
+		if got.Full || len(got.Packages) != 0 || len(got.Widened) != 0 {
+			t.Fatalf("got %+v", got)
+		}
+	})
 	t.Run("module files run everything", func(t *testing.T) {
 		got := sel(Options{}, File{Path: "go.sum"})
 		if !got.Full || !strings.Contains(got.Widened[0].Reason, "module requirements") {
@@ -311,7 +317,14 @@ func TestFromDiffOutsideLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ch.Files[0].Outside != 1 {
-		t.Errorf("an import is a change outside declarations: %+v", ch.Files)
+		t.Errorf("a blank import is a change outside declarations: %+v", ch.Files)
+	}
+	ch, err = FromDiff(diff("@@ -1,2 +1,3 @@\n package a\n+import \"strings\"\n \n"), after, locate.NewIndex(nil), declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.Files[0].Outside != 0 {
+		t.Errorf("a named import is local to its file: %+v", ch.Files)
 	}
 	ch, err = FromDiff(diff("@@ -1,2 +1,3 @@\n package a\n+//go:build linux\n \n"), after, locate.NewIndex(nil), declared)
 	if err != nil {

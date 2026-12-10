@@ -97,7 +97,7 @@ func DefaultHelp(bin Binary) HelpSpec {
 			bin.Name + " coverage [flags] [repo_path|config_path]",
 			bin.Name + " impact [flags] <target> [repo_path|config_path]",
 			bin.Name + " locate [flags] [<file:line>...] [repo_path|config_path]",
-			bin.Name + " tests --diff <file> [flags] [repo_path]",
+			bin.Name + " tests [--base <ref> | --baseline | --diff <file>] [flags] [repo_path]",
 			bin.Name + " touched [flags] [repo_path|config_path]",
 			bin.Name + " flows [flags] [repo_path|config_path]",
 			bin.Name + " doctor [repo_path]",

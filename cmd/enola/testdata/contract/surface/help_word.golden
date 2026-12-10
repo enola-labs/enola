@@ -18,7 +18,7 @@ USAGE
   enola coverage [flags] [repo_path|config_path]
   enola impact [flags] <target> [repo_path|config_path]
   enola locate [flags] [<file:line>...] [repo_path|config_path]
-  enola tests --diff <file> [flags] [repo_path]
+  enola tests [--base <ref> | --baseline | --diff <file>] [flags] [repo_path]
   enola touched [flags] [repo_path|config_path]
   enola flows [flags] [repo_path|config_path]
   enola doctor [repo_path]

@@ -47,7 +47,7 @@ Most of this you ask your coding agent in plain words, once enola is [connected]
 
 | When you… | Ask or run | You get |
 | --- | --- | --- |
-| are about to change shared code | "What breaks if I change `X`?" | Every place that depends on it, directly or through other packages, and the endpoints it affects. [Impact](docs/CLI.md#the-twenty-four-tools) |
+| are about to change shared code | "What breaks if I change `X`?" | Every place that depends on it, directly or through other packages, and the endpoints it affects. [Impact](docs/CLI.md#the-twenty-five-tools) |
 | review a pull request | "Review this branch against main" | What the change did to the structure, and up to five places a reviewer should look, each with the reason. `--reviewers` adds who owns what it touched. [Review skill](docs/SKILLS.md#review) |
 | need to test a change | "What should be tested for this change?" | The tests that reach it, nearest first, the entry points to exercise, and the changed code no test reaches. [Test-plan skill](docs/SKILLS.md#test-plan) |
 | want the architecture to hold | "Set up architecture rules for this repository" | Rules the code already almost follows, proposed for you to accept, then checked on every change, by your agent and in CI. [Intent skill](docs/SKILLS.md#intent), [Grade a change](#grade-a-change) |

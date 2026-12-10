@@ -203,8 +203,10 @@ var helpPages = map[string]helpPage{
 	},
 	"tests": {
 		examples: []cli.Example{
-			{Comment: "The tests a change has to run, from its diff (git diff main... > change.diff)", Command: "enola tests --diff change.diff"},
-			{Comment: "The same as JSON, for a CI step", Command: "enola tests --diff change.diff --json"},
+			{Comment: "The tests this branch has to run, since it left the default branch", Command: "enola tests"},
+			{Comment: "Since it left another branch, as JSON for a CI step", Command: "enola tests --base release --json"},
+			{Comment: "Since the pinned baseline, as an agent session sees its own change", Command: "enola tests --baseline"},
+			{Comment: "From a diff that produced the working tree", Command: "enola tests --diff change.diff"},
 		},
 		seeAlso: []string{"impact", "locate", "touched"},
 	},

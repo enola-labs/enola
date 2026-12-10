@@ -83,7 +83,7 @@ var ServedTools = []string{
 	"constraints_for", "coverage_report", "diff_snapshot", "endpoint_impact", "explore",
 	"find_orphans", "find_path", "generate_snapshot", "governing_intent", "impact_analysis",
 	"locate", "package_metrics", "plan_check", "query_facts", "query_insights",
-	"set_baseline", "show_symbol", "snapshot_receipt", "touched", "traverse",
+	"select_tests", "set_baseline", "show_symbol", "snapshot_receipt", "touched", "traverse",
 }
 
 // UnservedTools are registered tools deliberately kept off HTTP. Empty today; a tool

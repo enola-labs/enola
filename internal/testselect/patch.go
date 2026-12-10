@@ -219,7 +219,7 @@ func substantiveOutside(diff string, after, before *locate.Index) map[string]int
 		}
 		for _, h := range f.hunks {
 			walkHunk(h, func(op byte, oldLine, newLine int, text string) {
-				if trivialLine(text) {
+				if trivialLine(text) || fileLocalLine(text) {
 					return
 				}
 				if op == '+' && !inside(after, f.newPath, newLine) {
@@ -232,6 +232,28 @@ func substantiveOutside(diff string, after, before *locate.Index) map[string]int
 		}
 	}
 	return out
+}
+
+// importLine matches a line of an import declaration or block: `import "p"`,
+// `import name "p"`, `import (`, or `name "p"` / `"p"` inside the block.
+var importLine = regexp.MustCompile(`^(import\s*\(|(import\s+)?([A-Za-z_][A-Za-z0-9_]*\s+|\.\s+)?"[^"]*")\s*(//.*)?$`)
+
+// fileLocalLine is a line outside any declaration whose effect stays inside its own
+// package, which runs whole for any change in it: the package clause, an import that
+// binds a name (Go scopes imports to their file; a broken one fails to compile there),
+// and a closing parenthesis. A blank import runs its package's init in every binary
+// that links this one, and a dot import's names reach the file's declarations, so
+// those are not local.
+func fileLocalLine(text string) bool {
+	t := strings.TrimSpace(text)
+	switch {
+	case t == ")", strings.HasPrefix(t, "package "):
+		return true
+	case importLine.MatchString(t):
+		rest := strings.TrimSpace(strings.TrimPrefix(t, "import"))
+		return !strings.HasPrefix(rest, "_ ") && !strings.HasPrefix(rest, ". ")
+	}
+	return false
 }
 
 // trivialLine is a line that cannot change what Go code does: blank, or a comment that

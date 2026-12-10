@@ -73,3 +73,24 @@ func TestOldVersionsRefusesADiffOfAnotherTree(t *testing.T) {
 		t.Fatal("a diff whose new side is not the working tree must be refused")
 	}
 }
+
+func TestFileLocalLine(t *testing.T) {
+	for line, want := range map[string]bool{
+		"package svc":                     true,
+		"import \"fmt\"":                  true,
+		"import (":                        true,
+		"\t\"strings\"":                   true,
+		"\tfx \"github.com/x/fx\" // why": true,
+		")":                               true,
+		"\t_ \"github.com/x/driver\"":     false, // init runs in every binary linking this
+		"import _ \"embed\"":              false,
+		"\t. \"github.com/x/dsl\"":        false,
+		"var x = 1":                       false,
+		"//go:build linux":                false,
+		"\"just a string\",":              false,
+	} {
+		if got := fileLocalLine(line); got != want {
+			t.Errorf("fileLocalLine(%q) = %v, want %v", line, got, want)
+		}
+	}
+}

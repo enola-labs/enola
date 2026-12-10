@@ -6,18 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/engine"
-	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/impact"
-	"github.com/enola-labs/enola/internal/locate"
 	"github.com/enola-labs/enola/internal/testselect"
-	"github.com/enola-labs/enola/pkg/bootstrap"
 	"github.com/enola-labs/enola/pkg/check"
 )
 
@@ -35,21 +29,28 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 	fs.SetOutput(stderr)
 	var (
 		diffPath = fs.String("diff", "", "a unified diff of the working tree's change, or - for stdin")
+		baseRef  = fs.String("base", "", "the change since the current branch left this git ref (their merge-base), uncommitted work included")
+		baseline = fs.Bool("baseline", false, "the change since the commit the pinned baseline was taken at, uncommitted work included")
 		maxNodes = fs.Int("max-nodes", 0, "stop the walk after this many nodes and say so (0: no limit)")
 		asJSON   = fs.Bool("json", false, "emit the selection as JSON")
 	)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr,
-			"Usage: "+r.name()+" tests --diff <file> [flags] [repo_path]\n\n"+
-				"Which tests a change has to run. Every test whose references reach a changed\n"+
-				"symbol is selected, at any distance and through interfaces, and so is every\n"+
+			"Usage: "+r.name()+" tests [--base <ref> | --baseline | --diff <file>] [flags] [repo_path]\n\n"+
+				"Which tests a change has to run, ending with the go test commands. Every test\n"+
+				"function whose references reach a changed symbol is selected, at any distance\n"+
+				"and through interfaces, when its test binary links the change, and so is every\n"+
 				"test of a package the change is in. What the graph cannot place widens the\n"+
 				"selection and says why: lines outside any declaration widen to the packages\n"+
-				"importing the file's package, and a changed file no rule recognises to the\n"+
-				"whole suite. Only Go tests are selected for now.\n\n"+
-				"The diff is read as the change that produced the working tree: the graph is of\n"+
-				"the tree with the change, and the files as they were are rebuilt by applying\n"+
-				"the diff in reverse, which names deleted and renamed symbols.\n\n"+
+				"linking the file's package, and a changed file no rule recognises to the whole\n"+
+				"suite. Only Go tests are selected for now.\n\n"+
+				"The change is the working tree against its \"before\": with no flag, where the\n"+
+				"current branch left the default branch (origin's HEAD, else main or master);\n"+
+				"--base REF names another; --baseline the commit the pinned baseline was taken\n"+
+				"at; --diff a unified diff that produced the working tree. Uncommitted and\n"+
+				"untracked files count. The graph is of the working tree, and the files as they\n"+
+				"were are rebuilt by applying the change in reverse, which names deleted and\n"+
+				"renamed symbols.\n\n"+
 				"Exit codes:\n"+
 				"  0  the selection ran\n"+
 				"  2  the command could not run\n\nFlags:\n")
@@ -59,8 +60,14 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 	if err := fs.Parse(flagsFirst(fs, args)); err != nil {
 		return usageError
 	}
-	if *diffPath == "" {
-		fs.Usage()
+	given := 0
+	for _, set := range []bool{*diffPath != "", *baseRef != "", *baseline} {
+		if set {
+			given++
+		}
+	}
+	if given > 1 {
+		say("--diff, --base and --baseline name the change three ways: give one")
 		return usageError
 	}
 	if *maxNodes < 0 {
@@ -76,18 +83,6 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 	if len(rest) == 1 {
 		repoArg = rest[0]
 	}
-	var diff []byte
-	var err error
-	if *diffPath == "-" {
-		diff, err = io.ReadAll(stdin)
-	} else {
-		diff, err = os.ReadFile(*diffPath)
-	}
-	if err != nil {
-		say("reading the diff: %v", err)
-		return usageError
-	}
-
 	tgt, _, ok := r.readOnlyTarget("", repoArg, say)
 	if !ok {
 		return usageError
@@ -97,6 +92,38 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 		return usageError
 	}
 	say("%s", tgt.configNote)
+
+	var diff []byte
+	var err error
+	switch {
+	case *diffPath == "-":
+		diff, err = io.ReadAll(stdin)
+	case *diffPath != "":
+		diff, err = os.ReadFile(*diffPath)
+	case *baseline:
+		var commit, note string
+		if commit, note, err = testselect.BaselineCommit(engine.ResolveBaselineDir(tgt.engine.GraphDir(tgt.repoPaths), "pinned")); err == nil {
+			say("the change since %s, where the pinned baseline was taken", short(commit))
+			if note != "" {
+				say("%s", note)
+			}
+			var text string
+			text, err = testselect.ChangeSince(tgt.repoPaths[0], commit)
+			diff = []byte(text)
+		}
+	default:
+		var mb, ref string
+		if mb, ref, err = testselect.MergeBase(tgt.repoPaths[0], *baseRef); err == nil {
+			say("the change since %s, where this branch left %s", short(mb), ref)
+			var text string
+			text, err = testselect.ChangeSince(tgt.repoPaths[0], mb)
+			diff = []byte(text)
+		}
+	}
+	if err != nil {
+		say("%v", err)
+		return usageError
+	}
 	if err := r.loadGraph(ctx, tgt, "", say); err != nil {
 		say("%v", err)
 		return usageError
@@ -104,39 +131,27 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 	store := tgt.engine.Store()
 	repoPath := tgt.repoPaths[0]
 
-	before, oldFiles, oldUnknown := r.testsBefore(ctx, tgt.engine, repoPath, string(diff))
-	if oldUnknown != "" {
-		say("the files as they were are unknown (%s); the changed packages widen to their importers", oldUnknown)
-	}
-	declared := map[string]bool{}
-	for f := range store.OfKind(facts.KindSymbol) {
-		declared[f.Name] = true
-	}
-	change, err := testselect.FromDiff(string(diff), locate.NewIndex(store.FactsRef()), before, func(n string) bool { return declared[n] })
+	label, err := engine.RepoLabel(repoPath)
 	if err != nil {
 		say("%v", err)
 		return usageError
 	}
-	change.OldUnknown = oldUnknown
-	readRepo := func(p string) ([]byte, bool) {
-		b, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(p)))
-		return b, err == nil
-	}
-	scoped := testselect.TestFuncsChanged(string(diff), readRepo, func(p string) ([]byte, bool) {
-		b, ok := oldFiles[p]
-		return b, ok
+	sel, notes, err := testselect.Run(ctx, store, testselect.Request{
+		RepoPath:  repoPath,
+		RepoLabel: label,
+		Diff:      string(diff),
+		Extract:   tgt.engine.ExtractFiles,
+		Dispatch:  impact.InterfaceDispatch(store, store.Graph()),
+		Ignore:    tgt.engine.Config().TestSelection.Ignore,
+		MaxNodes:  *maxNodes,
 	})
-	for i, f := range change.Files {
-		if funcs, ok := scoped[f.Path]; ok {
-			change.Files[i].TestFuncs, change.Files[i].TestScoped = funcs, true
-		}
+	for _, n := range notes {
+		say("%s", n)
 	}
-	sel := testselect.Select(store, change, testselect.Options{
-		MaxNodes: *maxNodes,
-		Dispatch: impact.InterfaceDispatch(store, store.Graph()),
-		Ignore:   tgt.engine.Config().TestSelection.Ignore,
-		Namer:    testselect.NewNamer(goFiles(repoPath), readRepo),
-	})
+	if err != nil {
+		say("%v", err)
+		return usageError
+	}
 
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
@@ -151,148 +166,46 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 	return 0
 }
 
-// testsBefore indexes the symbols of the files the diff changed, as they were before it.
-// It rebuilds them by applying the diff in reverse to the working tree, writes them into a
-// scratch tree with the go.mod each one belongs to, and extracts only those. The empty
-// index and a reason come back when that cannot be done. The old versions come back
-// too, keyed by repository-relative path.
-func (r *Runner) testsBefore(ctx context.Context, eng *bootstrap.Engine, repoPath, diff string) (*locate.Index, map[string][]byte, string) {
-	old, err := testselect.OldVersions(diff, func(p string) ([]byte, bool) {
-		b, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(p)))
-		return b, err == nil
-	})
-	if err != nil {
-		return nil, nil, err.Error()
-	}
-	if len(old) == 0 {
-		return locate.NewIndex(nil), old, ""
-	}
-	tmp, err := os.MkdirTemp("", "enola-tests-before-")
-	if err != nil {
-		return nil, old, err.Error()
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	write := func(rel string, content []byte) error {
-		dst := filepath.Join(tmp, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(dst, content, 0o644)
-	}
-	files := make([]string, 0, len(old))
-	for rel := range old {
-		files = append(files, rel)
-	}
-	sort.Strings(files)
-	// A Go file is named by its module's path, so the go.mod it belongs to goes along.
-	// Each directory is asked once, however many changed files sit under it, and each
-	// go.mod is copied once.
-	mods, probed := map[string]bool{}, map[string]string{}
-	for _, rel := range files {
-		if err := write(rel, old[rel]); err != nil {
-			return nil, old, err.Error()
-		}
-		if mod := nearestGoMod(repoPath, filepath.Dir(rel), probed); mod != "" {
-			if _, changed := old[mod]; !changed {
-				mods[mod] = true
-			}
-		}
-	}
-	for mod := range mods {
-		b, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(mod)))
-		if err != nil {
-			return nil, old, err.Error()
-		}
-		if err := write(mod, b); err != nil {
-			return nil, old, err.Error()
-		}
-	}
-	label, err := engine.RepoLabel(repoPath)
-	if err != nil {
-		return nil, old, err.Error()
-	}
-	ff, err := eng.ExtractFiles(ctx, tmp, label, files)
-	if err != nil {
-		return nil, old, err.Error()
-	}
-	return locate.NewIndex(ff), old, ""
-}
-
-// goFiles lists the repository's Go files, repository-relative and sorted, from the
-// tree rather than the graph: a test file that calls nothing of the repository's has
-// no test_ref and may still read a file, and the configuration may ignore a package.
-// Directories the go command skips (testdata, vendor, dot and underscore names) are
-// skipped too.
-func goFiles(repoPath string) []string {
-	var out []string
-	_ = filepath.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if p != repoPath && (name == "testdata" || name == "vendor" || name == "node_modules" ||
-				strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(name, ".go") {
-			if rel, err := filepath.Rel(repoPath, p); err == nil {
-				out = append(out, filepath.ToSlash(rel))
-			}
-		}
-		return nil
-	})
-	sort.Strings(out)
-	return out
-}
-
-// nearestGoMod is the go.mod governing dir, repository-relative with forward slashes, or
-// "" when there is none. probed remembers each directory's answer across calls.
-func nearestGoMod(repoPath, dir string, probed map[string]string) string {
-	if mod, ok := probed[dir]; ok {
-		return mod
-	}
-	mod := filepath.ToSlash(filepath.Join(dir, "go.mod"))
-	if _, err := os.Stat(filepath.Join(repoPath, filepath.FromSlash(mod))); err != nil {
-		mod = ""
-		if parent := filepath.Dir(dir); parent != dir {
-			mod = nearestGoMod(repoPath, parent, probed)
-		}
-	}
-	probed[dir] = mod
-	return mod
-}
-
 func renderSelection(sel testselect.Selection) string {
 	var b strings.Builder
 	switch {
 	case sel.Full:
-		b.WriteString("Run the whole suite.\n")
+		b.WriteString("Run the whole suite.\n\n  go test ./...\n")
 	case len(sel.Packages) == 0:
 		b.WriteString("No test reaches this change.\n")
 	default:
 		fmt.Fprintf(&b, "Run %d test package(s), nearest first:\n\n", len(sel.Packages))
 		for _, p := range sel.Packages {
 			if p.Whole {
-				fmt.Fprintf(&b, "  %s (all tests: %s)\n", p.Dir, p.Reason)
-			} else if p.Run != "" {
-				fmt.Fprintf(&b, "  %s  -run '%s'\n", p.Dir, p.Run)
+				fmt.Fprintf(&b, "  %s, all tests: %s\n", p.Dir, p.Reason)
 			} else {
 				fmt.Fprintf(&b, "  %s\n", p.Dir)
 			}
-			for _, t := range p.Tests {
-				via := ""
-				if t.ThroughInterface {
-					via = ", through an interface"
+			// The nearest files, with why; --json has every one.
+			const files, funcs = 5, 5
+			for i, t := range p.Tests {
+				if i == files {
+					fmt.Fprintf(&b, "    and %d more test files\n", len(p.Tests)-files)
+					break
 				}
 				only := ""
-				if len(t.Funcs) > 0 {
-					only = " (" + strings.Join(t.Funcs, ", ") + ")"
+				if len(t.Funcs) > 0 && !p.Whole {
+					names := t.Funcs
+					more := ""
+					if len(names) > funcs {
+						names, more = names[:funcs], fmt.Sprintf(" and %d more", len(t.Funcs)-funcs)
+					}
+					only = " (" + strings.Join(names, ", ") + more + ")"
 				}
-				fmt.Fprintf(&b, "    %s%s  depth %d%s\n", t.File, only, t.Depth, via)
+				fmt.Fprintf(&b, "    %s%s\n", t.File, only)
+				if why := whyLine(t); why != "" {
+					fmt.Fprintf(&b, "      %s\n", why)
+				}
 			}
+		}
+		b.WriteString("\nCommands:\n\n")
+		for _, c := range testselect.Commands(sel) {
+			fmt.Fprintf(&b, "  %s\n", c)
 		}
 	}
 	if len(sel.Widened) > 0 {
@@ -305,4 +218,24 @@ func renderSelection(sel testselect.Selection) string {
 		b.WriteString("\nThe walk stopped at --max-nodes: tests beyond it are missing.\n")
 	}
 	return b.String()
+}
+
+// whyLine says how a test reaches the change: the changed symbol at the end of its
+// path and how far it is.
+func whyLine(t testselect.Test) string {
+	if len(t.Why) == 0 {
+		return ""
+	}
+	last := t.Why[len(t.Why)-1]
+	if len(t.Why) == 1 {
+		return last
+	}
+	via := ""
+	if t.ThroughInterface {
+		via = ", through an interface"
+	}
+	if t.Depth <= 1 {
+		return "calls " + last + via
+	}
+	return fmt.Sprintf("reaches %s in %d steps%s", last, t.Depth, via)
 }
