@@ -110,6 +110,9 @@ type typedCall struct {
 	// type the receiver itself: inside `fun ProfileViewModel.sync()`, `bundle.load()`
 	// is a call on ProfileViewModel's bundle, whose type another file declares.
 	via string
+	// above looks the method up from the type's supertypes, not the type:
+	// `super.start()` in an override reaches the method it overrides.
+	above bool
 }
 
 // typeCandidate returns the canonical name a simple type name would have as a
@@ -311,7 +314,7 @@ func (w *astWalker) noteTypedCall(written, typ, method string) {
 	if w.metrics == nil || typ == "" {
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written, typ, method, ""})
+	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method})
 }
 
 // recordMemberTypes writes the innermost type scope's declared member types onto the
@@ -367,7 +370,7 @@ func (w *astWalker) noteExtensionMemberCall(recv *sitter.Node, method string) {
 	if _, local := w.localTypes[name]; local {
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{name + "." + method, w.extReceiver, method, name})
+	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: name + "." + method, typ: w.extReceiver, method: method, via: name})
 }
 
 // noteInvokedValue notes a bare call on a value of declared type, `loadOrders(id)`
@@ -391,7 +394,7 @@ func (w *astWalker) noteInvokedValue(name string) {
 		}
 	}
 	if w.inExtension && w.extReceiver != "" {
-		w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{name, w.extReceiver, name, ""})
+		w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: name, typ: w.extReceiver, method: name})
 	}
 }
 
@@ -532,6 +535,14 @@ func resolveTypedCalls(all []facts.Fact) {
 				continue
 			}
 			target := target(c.typ, c.method)
+			if c.above {
+				target = ""
+				for _, sup := range supers[c.typ] {
+					if target = declaring(sup, c.method); target != "" {
+						break
+					}
+				}
+			}
 			if target == "" || target == f.Name {
 				continue
 			}
@@ -545,7 +556,7 @@ func resolveTypedCalls(all []facts.Fact) {
 					return r.Kind == facts.RelCalls && r.Target == c.written
 				})
 			}
-			if own := c.typ + "." + c.method; target != own && target != c.typ+".Companion."+c.method {
+			if own := c.typ + "." + c.method; target != own && target != c.typ+".Companion."+c.method && !c.above {
 				// Inherited: keep the type it was called on (PropInheritedCalls).
 				f.AddInheritedCalls(own)
 			}

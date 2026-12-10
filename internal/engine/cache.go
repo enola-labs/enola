@@ -4667,7 +4667,8 @@ import (
 // member is not read for I/O.
 // v883: Java: `super.m()` is a calls edge to the method the supertypes declare,
 // looked up above the enclosing type's own override; it was no edge.
-const cacheVersion = "v883"
+// v884: Kotlin: `super.m()` is a calls edge the same way.
+const cacheVersion = "v884"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
