@@ -39,6 +39,7 @@ func (e *TSExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	a.compose(repoPath, rc, templates)
 	a.facts = bindTailwind(a.facts, tailwindTokens(repoPath, files, plugin.DiskReader(ctx)), repoPath, files, tsFiles, sources)
 	a.facts = append(a.facts, e.viteHTMLFacts(ctx, repoPath, files, aliasRoots, rc)...)
+	a.facts = append(a.facts, pageHandlerFacts(ctx, repoPath, files, knownFiles, a.facts)...)
 	bindNamespaceLookups(a.facts, rc.stars)
 	a.facts = mergeFileRefs(a.facts)
 	a.facts = append(a.facts, a.coverageFacts(repoPath)...)

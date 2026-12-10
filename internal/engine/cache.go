@@ -4668,7 +4668,11 @@ import (
 // v883: Java: `super.m()` is a calls edge to the method the supertypes declare,
 // looked up above the enclosing type's own override; it was no edge.
 // v884: Kotlin: `super.m()` is a calls edge the same way.
-const cacheVersion = "v884"
+// v885: TypeScript/JS: a page (.html, .htm or a server-side template such as
+// .html.tmpl, .erb, .jinja) that loads a classic <script src> calls the globals that
+// script declares from its inline event handler attributes (onclick="f()"): a
+// file_ref of the page names each. The TypeScript extractor now owns those templates.
+const cacheVersion = "v885"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

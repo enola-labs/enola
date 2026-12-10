@@ -1749,10 +1749,11 @@ func isMinifiedSource(content []byte) bool {
 // OwnsFile includes .html, because an Angular component's references live in its
 // template and a template edit must re-run this extractor. The contract permits a
 // superset — over-inclusion only reduces cache reuse — and a .html file in a
-// non-Angular repository is read by nothing, so the only cost is a cache key that
-// notices a page changing.
+// non-Angular repository is read only for its inline event handlers.
+// It includes server-side templates too: a page's onclick="f()" calls a global of a
+// classic script it loads (see pagehandlers.go).
 func (e *TSExtractor) OwnsFile(relFile string) bool {
-	return isTypeScriptFile(relFile) || isAngularTemplateFile(relFile)
+	return isTypeScriptFile(relFile) || isAngularTemplateFile(relFile) || isMarkupPage(relFile)
 }
 
 // isAngularTemplateFile reports whether a path is a candidate component template.
