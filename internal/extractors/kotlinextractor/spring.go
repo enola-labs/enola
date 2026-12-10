@@ -88,6 +88,7 @@ type springScope struct {
 	handlerHost bool   // a controller or an advice: @ExceptionHandler is read
 	beanHost    bool   // any stereotype: @Bean, @EventListener, @Scheduled are read
 	listener    bool   // a class-level @KafkaListener/@RabbitListener: its handlers are called
+	aspect      bool   // an @Aspect: Spring AOP runs its advice
 	basePath    string // the class-level @RequestMapping path
 	baseUnknown bool   // the base path names a constant this file does not declare
 }
@@ -112,6 +113,10 @@ var springBeanHostCalls = []string{
 var springListenerClasses = []string{"KafkaListener", "RabbitListener"}
 
 var springListenerHandlers = []string{"KafkaHandler", "RabbitHandler"}
+
+// springAdviceAnnotations are the AspectJ advice and pointcut annotations Spring
+// AOP reads off an @Aspect class.
+var springAdviceAnnotations = []string{"Pointcut", "Before", "After", "AfterReturning", "AfterThrowing", "Around"}
 
 func containsAnyAnnotation(annotations []string, names []string) bool {
 	return slices.ContainsFunc(names, func(a string) bool { return containsAnnotation(annotations, a) })
@@ -318,9 +323,12 @@ func (w *astWalker) setSpringScopeFrom(f *facts.Fact, annotations []ktAnnotation
 	// A class-level listener delivers to its handlers on a bean that inherits them
 	// too, so it is read on any class.
 	listener := slices.ContainsFunc(annotations, func(a ktAnnotation) bool { return slices.Contains(springListenerClasses, a.name) })
+	// AspectJ's annotation, read whether or not a stereotype makes the class a bean
+	// (an aspect may be registered with @Bean), as the Java extractor reads it.
+	aspect := slices.ContainsFunc(annotations, func(a ktAnnotation) bool { return a.name == "Aspect" })
 	role := f.PropString("component")
 	if role == "" || f.PropString("framework") != "spring" {
-		w.springStack[len(w.springStack)-1] = springScope{listener: listener}
+		w.springStack[len(w.springStack)-1] = springScope{listener: listener, aspect: aspect}
 		return
 	}
 	s := springScope{
@@ -328,6 +336,7 @@ func (w *astWalker) setSpringScopeFrom(f *facts.Fact, annotations []ktAnnotation
 		handlerHost: role == "controller" || role == "controller_advice",
 		beanHost:    true,
 		listener:    listener,
+		aspect:      aspect,
 	}
 	for _, a := range annotations {
 		if a.name == "RequestMapping" {
@@ -352,8 +361,11 @@ func (w *astWalker) springMethod(f *facts.Fact, modifiers *sitter.Node, annotati
 	switch {
 	case s.beanHost && containsAnnotation(annotations, "Bean"):
 		f.SetProp("di_provider", true)
-	case s.handlerHost && containsAnnotation(annotations, "ExceptionHandler"):
+	case s.handlerHost && containsAnnotation(annotations, "ExceptionHandler"),
+		s.aspect && containsAnyAnnotation(annotations, springAdviceAnnotations):
+		// Runs inside a request or a call another entry began.
 		f.SetProp("framework_registered", true)
+		f.SetProp(facts.PropFrameworkCallback, true)
 	case containsAnyAnnotation(annotations, springBeanHostCalls) ||
 		(s.listener && containsAnyAnnotation(annotations, springListenerHandlers)):
 		if s.beanHost {

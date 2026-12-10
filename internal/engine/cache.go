@@ -4658,7 +4658,10 @@ import (
 // @EventListener: @KafkaListener, @RabbitListener, @JmsListener and @SqsListener on
 // a method, and @KafkaHandler/@RabbitHandler under a class-level @KafkaListener or
 // @RabbitListener, on a bean or a supertype of one.
-const cacheVersion = "v880"
+// v881: Java/Kotlin: a Spring @ExceptionHandler and an @Aspect's advice carry
+// framework_callback beside framework_registered: a step of the flow they run in,
+// not an entry. Kotlin reads @Aspect advice as Java does.
+const cacheVersion = "v881"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

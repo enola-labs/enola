@@ -441,3 +441,68 @@ class Loose {
 		}
 	}
 }
+
+// An exception handler and an advice run inside a request or call another entry
+// began: registered, so no dead code, and callbacks, so no flow of their own. An
+// event listener is a way in, and @Before outside an @Aspect is JUnit's.
+func TestSpringCallbacksAreMarked(t *testing.T) {
+	ff := extractKotlinRepo(t, map[string]string{
+		"src/main/kotlin/app/web/Errors.kt": `package app.web
+
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+
+@RestControllerAdvice
+class Errors {
+    @ExceptionHandler(IllegalStateException::class) fun handle() = "bad"
+}
+`,
+		"src/main/kotlin/app/log/WebLogAspect.kt": `package app.log
+
+import org.aspectj.lang.annotation.Around
+import org.aspectj.lang.annotation.Aspect
+import org.aspectj.lang.annotation.Pointcut
+import org.springframework.stereotype.Component
+
+@Aspect
+@Component
+class WebLogAspect {
+    @Pointcut("execution(public * app.web.*.*(..))") fun webLog() {}
+    @Around("webLog()") fun doAround(jp: ProceedingJoinPoint): Any? = jp.proceed()
+    fun helper() {}
+}
+`,
+		"src/main/kotlin/app/jobs/Jobs.kt": `package app.jobs
+
+import org.springframework.stereotype.Component
+import org.springframework.context.event.EventListener
+
+@Component
+class Jobs {
+    @EventListener fun onReady() {}
+}
+`,
+		"src/test/kotlin/app/util/NotAnAspect.kt": `package app.util
+
+import org.junit.Before
+
+class NotAnAspect {
+    @Before fun setUp() {}
+}
+`,
+	})
+	for _, suffix := range []string{".Errors.handle", ".WebLogAspect.webLog", ".WebLogAspect.doAround"} {
+		f := kotlinSymbol(ff, suffix)
+		if f == nil || !f.PropBool("framework_registered") || !f.PropBool(facts.PropFrameworkCallback) {
+			t.Errorf("%s: want framework_registered and %s", suffix, facts.PropFrameworkCallback)
+		}
+	}
+	if f := kotlinSymbol(ff, ".Jobs.onReady"); f == nil || !f.PropBool("framework_registered") || f.PropBool(facts.PropFrameworkCallback) {
+		t.Errorf(".Jobs.onReady: want framework_registered and no %s", facts.PropFrameworkCallback)
+	}
+	for _, suffix := range []string{".WebLogAspect.helper", ".NotAnAspect.setUp"} {
+		if f := kotlinSymbol(ff, suffix); f != nil && f.PropBool("framework_registered") {
+			t.Errorf("%s: want no framework_registered", suffix)
+		}
+	}
+}

@@ -128,6 +128,10 @@ public class Loose {
 		if got := propOf(t, ff, n, "framework_registered"); got != true {
 			t.Errorf("%s framework_registered = %v, want true", n, got)
 		}
+		// It runs inside a request a route entered: a step of that flow.
+		if got := propOf(t, ff, n, facts.PropFrameworkCallback); got != true {
+			t.Errorf("%s %s = %v, want true", n, facts.PropFrameworkCallback, got)
+		}
 	}
 	if got := propOf(t, ff, "app/util.Loose.never", "framework_registered"); got != nil {
 		t.Errorf("@ExceptionHandler outside an advice or controller = %v, want none", got)
@@ -170,6 +174,9 @@ public class NotAnAspect {
 	for _, n := range []string{"webLog", "doBefore", "doAfterReturning", "doAround"} {
 		if got := propOf(t, ff, "app/log.WebLogAspect."+n, "framework_registered"); got != true {
 			t.Errorf("%s framework_registered = %v, want true", n, got)
+		}
+		if got := propOf(t, ff, "app/log.WebLogAspect."+n, facts.PropFrameworkCallback); got != true {
+			t.Errorf("%s %s = %v, want true", n, facts.PropFrameworkCallback, got)
 		}
 	}
 	if got := propOf(t, ff, "app/log.WebLogAspect.helper", "framework_registered"); got != nil {
@@ -220,6 +227,10 @@ public class Loose {
 	for _, n := range []string{"app/jobs.Jobs.onReady", "app/jobs.Jobs.onCommit", "app/jobs.Jobs.tick"} {
 		if got := propOf(t, ff, n, "framework_registered"); got != true {
 			t.Errorf("%s framework_registered = %v, want true", n, got)
+		}
+		// A way into the program, not a step of another entry's flow.
+		if got := propOf(t, ff, n, facts.PropFrameworkCallback); got != nil {
+			t.Errorf("%s %s = %v, want none", n, facts.PropFrameworkCallback, got)
 		}
 	}
 	for _, n := range []string{"app/jobs.Jobs.plain", "app/util.Loose.notScanned", "app/util.Loose.neverFires"} {

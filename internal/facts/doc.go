@@ -226,6 +226,14 @@ func CopyDoc(dst *Fact, src Fact) {
 // model rather than in either.
 const PropFrameworkRoot = "root"
 
+// PropFrameworkCallback marks a symbol a framework calls inside a request or call
+// some other entry already began: an exception handler the dispatcher hands a
+// failed request to, an advice woven around a bean's method. Nothing in the code
+// calls it, so it is no dead code, and it is no way into the program either, so the
+// flows take it for a step of the flow it runs in, as they do a root of the
+// callback mechanism. It rides beside framework_registered and does not replace it.
+const PropFrameworkCallback = "framework_callback"
+
 // PropToolConfig names the tool that loads a symbol's file by the file's name and
 // takes the symbol as its configuration: the default export of vite.config.ts. No
 // code names it, and it is no way into the program, so it is not a framework root:

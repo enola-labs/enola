@@ -388,10 +388,11 @@ func springCalledMethod(f *facts.Fact, rs *routeScope, annotations []javaAnnotat
 	switch {
 	case rs.springBeanHost && hasAnnotation(annotations, "Bean"):
 		f.SetProp("di_provider", true)
-	case rs.springHandlerHost && hasAnnotation(annotations, "ExceptionHandler"):
+	case rs.springHandlerHost && hasAnnotation(annotations, "ExceptionHandler"),
+		rs.isAspect && hasAnnotation(annotations, springAdviceAnnotations...):
+		// Runs inside a request or a call another entry began.
 		f.SetProp("framework_registered", true)
-	case rs.isAspect && hasAnnotation(annotations, springAdviceAnnotations...):
-		f.SetProp("framework_registered", true)
+		f.SetProp(facts.PropFrameworkCallback, true)
 	case entry && rs.springBeanHost:
 		f.SetProp("framework_registered", true)
 	case entry:

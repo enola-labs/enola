@@ -592,7 +592,7 @@ func entryMechanism(f facts.Fact) string {
 		return MechanismCommand
 	case f.PropString("tool") != "":
 		return MechanismTool
-	case root == mechanismCallback:
+	case root == mechanismCallback || f.PropBool(facts.PropFrameworkCallback):
 		// A callback runs inside a request some route already entered. It is a
 		// step of that flow, not a way into the program.
 		return ""
