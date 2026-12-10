@@ -13,6 +13,7 @@
 package testselect
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"sort"
@@ -61,6 +62,30 @@ type Selection struct {
 	Widened  []Widened `json:"widened,omitempty"`
 	// Truncated says the walk stopped at its node limit, so tests beyond it are missing.
 	Truncated bool `json:"truncated,omitempty"`
+	// Coverage grades each changed symbol by how near its nearest test is: where the
+	// change is tested directly, and where only from afar or not at all.
+	Coverage []Graded `json:"coverage,omitempty"`
+	// Commands are the go test invocations that run the selection, for CI to execute.
+	Commands []string `json:"commands"`
+}
+
+// Grades of a changed symbol's nearest test.
+const (
+	GradeDirect = "direct" // a test calls it
+	GradeNear   = "near"   // two or three steps away
+	GradeFar    = "far"    // further: only an integration-like path reaches it
+	GradeNone   = "none"   // no test reaches it
+)
+
+// Graded is one changed symbol and its nearest test.
+type Graded struct {
+	Symbol string `json:"symbol"`
+	File   string `json:"file"`
+	Line   int    `json:"line,omitempty"`
+	Grade  string `json:"grade"`
+	// Steps is the distance to Test; 0 with grade none.
+	Steps int    `json:"steps,omitempty"`
+	Test  string `json:"test,omitempty"`
 }
 
 // Package is one test package to run.
@@ -215,6 +240,8 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 		})
 	}
 
+	s.sel.Coverage = grade(g, change.Symbols, opt.Dispatch, store)
+
 	// Tests naming a symbol the change removed no longer compile.
 	if len(change.Gone) > 0 {
 		gone := map[string]bool{}
@@ -257,7 +284,9 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 			s.whole(dir, reason)
 		}
 	}
-	return s.result()
+	sel := s.result()
+	sel.Commands = append([]string{}, Commands(sel)...)
+	return sel
 }
 
 // file applies the rules that place one changed file.
@@ -820,9 +849,13 @@ func isGoSource(p string) bool { return strings.HasSuffix(p, ".go") }
 
 func isGoTest(p string) bool { return strings.HasSuffix(p, "_test.go") }
 
-// Commands are the go test invocations that run sel: the packages that run whole
-// together, each package with a -run pattern on its own.
+// Commands are the go test invocations that run sel: the whole suite on a full run,
+// otherwise the packages that run whole together, each package with a -run pattern on
+// its own.
 func Commands(sel Selection) []string {
+	if sel.Full {
+		return []string{"go test ./..."}
+	}
 	var whole, out []string
 	for _, p := range sel.Packages {
 		dir := "./" + p.Dir
@@ -839,4 +872,98 @@ func Commands(sel Selection) []string {
 		out = append([]string{"go test " + strings.Join(whole, " ")}, out...)
 	}
 	return out
+}
+
+// grade finds, for each changed Go symbol, its nearest Go test.
+func grade(g *facts.Graph, syms []locate.Symbol, dispatch map[string][]string, store *facts.Store) []Graded {
+	tests := map[string]string{} // graph key -> test file
+	for f := range store.OfKind(facts.KindTestRef) {
+		if f.PropString("language") == "go" {
+			tests[g.KeyOf(&f)] = f.File
+		}
+	}
+	var out []Graded
+	seen := map[string]bool{}
+	for _, sym := range syms {
+		// Functions and methods: a test reaches them by calling them. Constants,
+		// variables and types it reaches by naming them, which test references do not
+		// record, so grading those would call them untested when they are not.
+		if !isGoSource(sym.File) || seen[sym.Name] || (sym.SymbolKind != "function" && sym.SymbolKind != "method") {
+			continue
+		}
+		seen[sym.Name] = true
+		r := Graded{Symbol: sym.Name, File: sym.File, Line: sym.Line, Grade: GradeNone}
+		key := g.KeyOf(&facts.Fact{Name: sym.Name, Repo: sym.Repo})
+		if hit, steps, ok := g.NearestReverse(g.RollupSeeds(key), dispatch, func(k string) bool { _, t := tests[k]; return t }); ok {
+			r.Steps, r.Test = steps, tests[hit]
+			switch {
+			case steps <= 1:
+				r.Grade = GradeDirect
+			case steps <= 3:
+				r.Grade = GradeNear
+			default:
+				r.Grade = GradeFar
+			}
+		}
+		out = append(out, r)
+	}
+	// Untested first, then the furthest tested: what most needs a test leads.
+	rank := map[string]int{GradeNone: 0, GradeFar: 1, GradeNear: 2, GradeDirect: 3}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if rank[a.Grade] != rank[b.Grade] {
+			return rank[a.Grade] < rank[b.Grade]
+		}
+		if a.Steps != b.Steps {
+			return a.Steps > b.Steps
+		}
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		return a.Line < b.Line
+	})
+	return out
+}
+
+// CoverageText says how near the change is tested: a count per grade, then the
+// symbols no test reaches and, with far, those only a distant test reaches, at most
+// limit of them. Empty when nothing was graded.
+func CoverageText(cov []Graded, far bool, limit int) []string {
+	if len(cov) == 0 {
+		return nil
+	}
+	count := map[string]int{}
+	for _, g := range cov {
+		count[g.Grade]++
+	}
+	out := []string{fmt.Sprintf("%d changed symbol(s): %d tested directly, %d near, %d only from far, %d by no test",
+		len(cov), count[GradeDirect], count[GradeNear], count[GradeFar], count[GradeNone])}
+	listed := 0
+	for _, g := range cov {
+		if g.Grade != GradeNone && (g.Grade != GradeFar || !far) {
+			continue
+		}
+		if listed == limit {
+			out = append(out, fmt.Sprintf("and %d more", count[GradeNone]+boolCount(far, count[GradeFar])-limit))
+			break
+		}
+		listed++
+		at := g.File
+		if g.Line > 0 {
+			at = fmt.Sprintf("%s:%d", g.File, g.Line)
+		}
+		if g.Grade == GradeNone {
+			out = append(out, fmt.Sprintf("untested: %s (%s): a test calling it would be the first", g.Symbol, at))
+		} else {
+			out = append(out, fmt.Sprintf("far: %s (%s): nearest test %s, %d steps away", g.Symbol, at, g.Test, g.Steps))
+		}
+	}
+	return out
+}
+
+func boolCount(b bool, n int) int {
+	if b {
+		return n
+	}
+	return 0
 }

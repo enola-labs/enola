@@ -19,5 +19,18 @@
       ],
       "reason": "the change is in this package"
     }
+  ],
+  "coverage": [
+    {
+      "symbol": "example.com/gosample/pkg/a.Gamma",
+      "file": "pkg/a/a.go",
+      "line": 43,
+      "grade": "direct",
+      "steps": 1,
+      "test": "pkg/a/a_ext_test.go"
+    }
+  ],
+  "commands": [
+    "go test ./pkg/a"
   ]
 }

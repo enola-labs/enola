@@ -1,6 +1,7 @@
 package testselect
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +55,7 @@ func fixture() *facts.Store {
 		sym("a.F", "a/a.go", 5, 9),
 		sym("a.I.M", "a/a.go", 11, 11),
 		sym("a.T.M", "a/a.go", 13, 15),
+		sym("a.Lonely", "a/a.go", 17, 18),
 		sym("b.G", "b/b.go", 3, 6, "a.F"),
 		sym("c.K", "c/c.go", 3, 6, "b.G"),
 		sym("d.Use", "d/d.go", 3, 6, "a.I.M"),
@@ -82,7 +84,7 @@ func fixture() *facts.Store {
 func symbol(store *facts.Store, name string) locate.Symbol {
 	for f := range store.OfKind(facts.KindSymbol) {
 		if f.Name == "ex.com/m/"+name {
-			return locate.Symbol{Name: f.Name, File: f.File, Line: f.Line, EndLine: f.EndLine}
+			return locate.Symbol{Name: f.Name, File: f.File, Line: f.Line, EndLine: f.EndLine, SymbolKind: f.PropString("symbol_kind")}
 		}
 	}
 	panic("no symbol " + name)
@@ -351,5 +353,25 @@ func TestFromDiffNamesRemovedSymbols(t *testing.T) {
 	}
 	if len(ch.Gone) != 1 || ch.Gone[0].Name != "ex.com/m/a.Removed" {
 		t.Fatalf("gone = %+v", ch.Gone)
+	}
+}
+
+func TestSelectGradesEachChangedSymbol(t *testing.T) {
+	store := fixture()
+	sel := Select(store, Change{Symbols: []locate.Symbol{symbol(store, "a.F"), symbol(store, "a.I.M"), symbol(store, "a.Lonely"), symbol(store, "c.K")}}, Options{})
+	got := map[string]string{}
+	for _, g := range sel.Coverage {
+		got[strings.TrimPrefix(g.Symbol, "ex.com/m/")] = fmt.Sprintf("%s %d %s", g.Grade, g.Steps, g.Test)
+	}
+	want := map[string]string{
+		"a.F":      "direct 1 a/a_test.go",
+		"a.I.M":    "near 2 d/d_test.go",
+		"a.Lonely": "none 0 ",
+		"c.K":      "direct 1 c/c_test.go",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: got %q, want %q", k, got[k], v)
+		}
 	}
 }

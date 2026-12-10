@@ -78,3 +78,46 @@ func (g *Graph) ReverseReachPaths(seeds []string, maxNodes int, dispatch map[str
 	}
 	return reach, truncated
 }
+
+// NearestReverse walks the graph in reverse from seeds, as ReverseReachPaths does,
+// and stops at the first node match accepts: the nearest, since the walk goes depth
+// by depth. It returns that node's key and depth, or false when nothing reachable
+// matches. Seeds themselves are not matched. match runs under the graph's read lock,
+// so it must not call back into the graph.
+func (g *Graph) NearestReverse(seeds []string, dispatch map[string][]string, match func(key string) bool) (string, int, bool) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	depth := make(map[uint32]int)
+	var queue []uint32
+	for _, s := range seeds {
+		for _, id := range g.lookupAll(s) {
+			if _, ok := depth[id]; !ok {
+				depth[id] = 0
+				queue = append(queue, id)
+			}
+		}
+	}
+	for qi := 0; qi < len(queue); qi++ {
+		id := queue[qi]
+		if depth[id] > 0 && match(g.keyOf(id)) {
+			return g.keyOf(id), depth[id], true
+		}
+		next := func(tid uint32) {
+			if _, ok := depth[tid]; !ok {
+				depth[tid] = depth[id] + 1
+				queue = append(queue, tid)
+			}
+		}
+		tgts, _ := g.adjOf(id, true)
+		for _, tid := range tgts {
+			next(tid)
+		}
+		for _, other := range g.dispatchOf(dispatch, id) {
+			if tid, ok := g.lookup(other); ok {
+				next(tid)
+			}
+		}
+	}
+	return "", 0, false
+}

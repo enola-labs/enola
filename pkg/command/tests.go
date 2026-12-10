@@ -208,6 +208,12 @@ func renderSelection(sel testselect.Selection) string {
 			fmt.Fprintf(&b, "  %s\n", c)
 		}
 	}
+	if lines := testselect.CoverageText(sel.Coverage, true, 15); len(lines) > 0 {
+		b.WriteString("\nHow near the change is tested:\n")
+		for _, l := range lines {
+			fmt.Fprintf(&b, "  %s\n", l)
+		}
+	}
 	if len(sel.Widened) > 0 {
 		b.WriteString("\nWidened:\n")
 		for _, w := range sel.Widened {
