@@ -51,7 +51,7 @@ func pageClassicScripts(src []byte, relFile string, scripts *scriptFileIndex) []
 		if strings.EqualFold(strings.TrimSpace(extractAttr(block.Attrs, "type")), "module") {
 			continue
 		}
-		spec := extractAttr(block.Attrs, "src")
+		spec := scriptSrc(block.Attrs)
 		if spec == "" {
 			continue
 		}
@@ -60,6 +60,47 @@ func pageClassicScripts(src []byte, relFile string, scripts *scriptFileIndex) []
 		}
 	}
 	return out
+}
+
+// srcLiteral matches a quoted script path inside template code, such as the argument
+// of an asset helper: asset('js/app.js'), @helpers.assets("/common/js/app.js").
+var srcLiteral = regexp.MustCompile(`["']([^"'\s{}<>%()]+\.m?js)(?:\?[^"']*)?["']`)
+
+// scriptSrc returns the path a <script> tag's src names. A src written as template
+// code (an asset helper or a digest lookup) names its file through a string literal;
+// when the tag holds exactly one quoted .js path, that is the src. Template code
+// after the path's "?" (a cache-busting version) leaves the path as it is.
+func scriptSrc(tag string) string {
+	v := extractAttr(tag, "src")
+	if v != "" && !hasTemplateCode(v) {
+		return v
+	}
+	i := strings.Index(strings.ToLower(tag), "src=")
+	if i < 0 {
+		return ""
+	}
+	ms := srcLiteral.FindAllStringSubmatch(tag[i+len("src="):], 2)
+	if len(ms) != 1 {
+		return ""
+	}
+	return ms[0][1]
+}
+
+// hasTemplateCode reports whether a src holds template code before any query string:
+// a marker from templateMarkers, or an @ that opens Twirl or Razor code.
+func hasTemplateCode(v string) bool {
+	if i := strings.IndexAny(v, "?#"); i >= 0 {
+		v = v[:i]
+	}
+	if strings.HasPrefix(strings.TrimSpace(v), "@") {
+		return true
+	}
+	for _, m := range templateMarkers {
+		if strings.Contains(v, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // scriptFileIndex finds the repository file a <script src> names.
@@ -89,8 +130,11 @@ var templateMarkers = []string{"{{", "{%", "<%", "<?", "${", "@{"}
 //     not declare, so it is tried against the page's directory and each directory
 //     above it, nearest first: a server usually serves the page and its assets from
 //     one tree.
-//   - Failing that, the one repository file whose path ends in the src is taken; with
-//     two or more candidates nothing is.
+//   - Failing that, the one repository file whose path ends in the src is taken. A
+//     server can mount the tree under a prefix of its own (/static/), so the src's
+//     leading directories are dropped one at a time while two segments remain,
+//     until a suffix matches. A suffix two or more files share stops the search:
+//     nothing is guessed.
 //
 // A remote URL, or a src holding template code, names no file here.
 func (x *scriptFileIndex) resolve(page, spec string) string {
@@ -126,16 +170,28 @@ func (x *scriptFileIndex) resolve(page, spec string) string {
 	for strings.HasPrefix(tail, "/../") {
 		tail = tail[3:]
 	}
-	var found string
-	for _, f := range x.bySuffix[path.Base(tail)] {
-		if f == tail[1:] || strings.HasSuffix("/"+f, tail) {
-			if found != "" {
-				return ""
+	cands := x.bySuffix[path.Base(tail)]
+	for {
+		var found []string
+		for _, f := range cands {
+			if f == tail[1:] || strings.HasSuffix("/"+f, tail) {
+				found = append(found, f)
 			}
-			found = f
 		}
+		switch {
+		case len(found) == 1:
+			return found[0]
+		case len(found) > 1:
+			return ""
+		}
+		// Drop the leading directory, keeping the file and the one above it.
+		rest := tail[1:]
+		i := strings.IndexByte(rest, '/')
+		if i < 0 || strings.Count(rest, "/") < 2 {
+			return ""
+		}
+		tail = rest[i:]
 	}
-	return found
 }
 
 // markupPages returns the pages among a repository's files, outside test trees.
@@ -261,10 +317,11 @@ func inlineDeclared(src []byte) map[string]bool {
 }
 
 // pageHandlerFacts reads every page in the repository and emits, for one that calls
-// a global of a classic script it loads from an event handler attribute, a file_ref
-// whose calls name those globals. A name resolves to the top-level declaration of the
-// last loaded script that declares it, as the browser's global scope does; a name no
-// loaded script declares, or one the page declares itself, is not resolved.
+// a global of a classic script from an event handler attribute, a file_ref whose
+// calls name those globals. A name resolves to the top-level declaration of the last
+// script the page loads that declares it, as the browser's global scope does; failing
+// that, to the one script some page loads that declares it. A name the page declares
+// itself is not resolved.
 func pageHandlerFacts(ctx context.Context, repoPath string, files []string, knownFiles map[string]bool, all []facts.Fact) []facts.Fact {
 	pages := markupPages(files)
 	if len(pages) == 0 {
@@ -282,14 +339,15 @@ func pageHandlerFacts(ctx context.Context, repoPath string, files []string, know
 			return nil
 		}
 		loads := pageClassicScripts(src, relFile, scripts)
-		if len(loads) == 0 {
-			return nil
-		}
 		names := handlerNames(src)
-		if len(names) == 0 {
+		if len(loads) == 0 && len(names) == 0 {
 			return nil
 		}
-		return &pageRead{loads: loads, names: names, own: inlineDeclared(src)}
+		r := &pageRead{loads: loads, names: names}
+		if len(names) > 0 {
+			r.own = inlineDeclared(src)
+		}
+		return r
 	})
 
 	needed := map[string]bool{}
@@ -321,9 +379,20 @@ func pageHandlerFacts(ctx context.Context, repoPath string, files []string, know
 		globals[f.File][short] = f.Name
 	}
 
+	// A partial or a layout's child page calls the globals of scripts its layout
+	// loads, and no tag in the page says which. A name such a page cannot resolve
+	// through its own scripts is the declaration of the one script, among those some
+	// page of the repository loads, that declares it; two or more is no answer.
+	loadedAnywhere := map[string][]string{}
+	for _, decls := range globals {
+		for short, name := range decls {
+			loadedAnywhere[short] = append(loadedAnywhere[short], name)
+		}
+	}
+
 	var out []facts.Fact
 	for i, r := range reads {
-		if r == nil {
+		if r == nil || len(r.names) == 0 {
 			continue
 		}
 		bound := map[string]string{}
@@ -339,6 +408,8 @@ func pageHandlerFacts(ctx context.Context, repoPath string, files []string, know
 			}
 			if name, ok := bound[n]; ok {
 				targets = append(targets, name)
+			} else if c := loadedAnywhere[n]; len(c) == 1 {
+				targets = append(targets, c[0])
 			}
 		}
 		if len(targets) == 0 {

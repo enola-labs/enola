@@ -145,3 +145,54 @@ func TestHandlerGlobalsSkipMembersAndStrings(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptSrcWrittenAsTemplateCodeNamesItsLiteralPath(t *testing.T) {
+	for _, tc := range []struct{ tag, want string }{
+		{`<script src="@helpers.assets("/common/js/gitbucket.js")" type="text/javascript">`, "/common/js/gitbucket.js"},
+		{`<script src="{{ asset('bundles/app/js/app.js') }}">`, "bundles/app/js/app.js"},
+		{`<script src="<%= digest_path("admin/main.js") %>">`, "admin/main.js"},
+		{`<script src="/static/assets/utils.js?v={{ khoj_version }}">`, "/static/assets/utils.js?v={{ khoj_version }}"},
+		{`<script src="plain.js">`, "plain.js"},
+		// No literal, or two: nothing.
+		{`<script src="{{ url }}">`, ""},
+		{`<script src="{{ pick('a.js', 'b.js') }}">`, ""},
+	} {
+		if got := scriptSrc(tc.tag); got != tc.want {
+			t.Errorf("scriptSrc(%q) = %q, want %q", tc.tag, got, tc.want)
+		}
+	}
+}
+
+func TestScriptSrcUnderAServerMountPrefixDropsLeadingDirectories(t *testing.T) {
+	idx := newScriptFileIndex(map[string]bool{
+		"src/app/web/assets/utils.js": true,
+		"src/app/web/assets/chat.js":  true,
+		"desktop/assets/chat.js":      true,
+	})
+	for _, tc := range []struct{ src, want string }{
+		{"/static/assets/utils.js", "src/app/web/assets/utils.js"},
+		// Two files end in assets/chat.js: nothing is guessed.
+		{"/static/assets/chat.js", ""},
+		// A bare file name is never matched by dropping its directory.
+		{"/static/utils.js", ""},
+	} {
+		if got := idx.resolve("src/app/web/templates/page.html", tc.src); got != tc.want {
+			t.Errorf("resolve(%q) = %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
+
+func TestEventHandlerInAPartialCallsTheOneLoadedScriptThatDeclaresIt(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"webapp/assets/common/js/site.js":  `function onLoadedImages(img) {}` + "\n" + `function init() {}`,
+		"webapp/assets/common/js/other.js": `function init() {}`,
+		"webapp/assets/unloaded.js":        `function stray() {}`,
+		"twirl/main.scala.html": `<html><script src="@helpers.assets("/common/js/site.js")"></script>
+<script src="@helpers.assets("/common/js/other.js")"></script>@content</html>`,
+		"twirl/diff.scala.html": `<img onload="onLoadedImages(this)"><a onclick="init(); stray()">x</a>`,
+	}, false)
+	// init is declared by two loaded scripts, and stray by a script no page loads.
+	if got, want := pageCalls(ff, "twirl/diff.scala.html"), []string{"webapp/assets/common/js.onLoadedImages"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("partial calls = %v, want %v", got, want)
+	}
+}
