@@ -4654,7 +4654,11 @@ import (
 // framework_registered, as the entry annotation itself does. A bean's scope takes
 // in its supertypes at any depth (an entry method on an abstract base a component
 // extends), and @SpringBootConfiguration is a configuration stereotype.
-const cacheVersion = "v879"
+// v880: Java/Kotlin: Spring message listeners are entry annotations like
+// @EventListener: @KafkaListener, @RabbitListener, @JmsListener and @SqsListener on
+// a method, and @KafkaHandler/@RabbitHandler under a class-level @KafkaListener or
+// @RabbitListener, on a bean or a supertype of one.
+const cacheVersion = "v880"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

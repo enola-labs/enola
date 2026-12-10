@@ -355,29 +355,46 @@ func requestMappingVerbs(a *javaAnnotation) []string {
 var springAdviceAnnotations = []string{"Pointcut", "Before", "After", "AfterReturning", "AfterThrowing", "Around"}
 
 // springBeanHostCalls are the method annotations Spring reads on any bean it scans:
-// it calls the method when an event is published or a schedule fires.
-var springBeanHostCalls = []string{"EventListener", "TransactionalEventListener", "Scheduled"}
+// it calls the method when an event is published, a schedule fires or a message
+// arrives on the queue or topic the listener names.
+var springBeanHostCalls = []string{
+	"EventListener", "TransactionalEventListener", "Scheduled",
+	"KafkaListener", "RabbitListener", "JmsListener", "SqsListener",
+}
+
+// springListenerClasses are the listener annotations that may stand on a class
+// instead, which then delivers each message to the method springListenerHandlers
+// marks for its payload type.
+var springListenerClasses = []string{"KafkaListener", "RabbitListener"}
+
+var springListenerHandlers = []string{"KafkaHandler", "RabbitHandler"}
 
 // springCalledMethod marks a method Spring calls and the application does not,
 // given the scope of its class: a @Bean factory on a class Spring scans, an
-// @ExceptionHandler on an advice or a controller, an event listener or a scheduled
-// method on a class Spring scans, an advice or pointcut on an @Aspect. Each annotation counts only on the class whose own annotation makes
-// Spring read it: a @Before on a plain class is JUnit's, not an advice.
+// @ExceptionHandler on an advice or a controller, an advice or pointcut on an
+// @Aspect, and an event listener, a scheduled method or a message listener on a
+// class Spring scans. Each annotation counts only on the class whose own annotation
+// makes Spring read it: a @Before on a plain class is JUnit's, not an advice.
+//
+// An entry method on a class Spring does not scan may still run on a bean that
+// inherits it, which only the repository-wide pass can tell
+// (jvmsrc.ResolveSpringEntryMeta).
 func springCalledMethod(f *facts.Fact, rs *routeScope, annotations []javaAnnotation) {
 	if rs == nil {
 		return
 	}
+	entry := hasAnnotation(annotations, springBeanHostCalls...) ||
+		(rs.listenerHost && hasAnnotation(annotations, springListenerHandlers...))
 	switch {
 	case rs.springBeanHost && hasAnnotation(annotations, "Bean"):
 		f.SetProp("di_provider", true)
 	case rs.springHandlerHost && hasAnnotation(annotations, "ExceptionHandler"):
 		f.SetProp("framework_registered", true)
-	case rs.springBeanHost && hasAnnotation(annotations, springBeanHostCalls...):
-		f.SetProp("framework_registered", true)
 	case rs.isAspect && hasAnnotation(annotations, springAdviceAnnotations...):
 		f.SetProp("framework_registered", true)
-	case !rs.springBeanHost && hasAnnotation(annotations, springBeanHostCalls...):
-		// A bean may inherit it: decided once the subclasses are known.
+	case entry && rs.springBeanHost:
+		f.SetProp("framework_registered", true)
+	case entry:
 		f.SetProp(jvmsrc.PropSpringEntryUnscoped, true)
 	}
 }

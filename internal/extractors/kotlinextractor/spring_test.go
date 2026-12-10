@@ -346,3 +346,98 @@ class App {
 		}
 	}
 }
+
+// A message listener on a bean is called when a message arrives, as an event
+// listener is when an event is published: on the method, or on the class, which
+// delivers to its handler methods. A handler without a class-level listener, and a
+// listener on a class no bean is or extends, are called by nothing.
+func TestSpringMessageListenersOfBeanAreRegistered(t *testing.T) {
+	ff := extractKotlinRepo(t, map[string]string{
+		"src/main/kotlin/app/mq/Receivers.kt": `package app.mq
+
+import org.springframework.stereotype.Component
+import org.springframework.kafka.annotation.KafkaListener
+import org.springframework.amqp.rabbit.annotation.RabbitListener
+import org.springframework.jms.annotation.JmsListener
+import io.awspring.cloud.sqs.annotation.SqsListener
+
+@Component
+class Receivers {
+    @KafkaListener(topics = ["orders"]) fun onOrder(msg: String) {}
+    @RabbitListener(queues = ["cancel"]) fun onCancel(id: Long) {}
+    @JmsListener(destination = "mail") fun onMail(m: String) {}
+    @SqsListener("events") fun onEvent(e: String) {}
+    fun plain() {}
+}
+`,
+		"src/main/kotlin/app/mq/CancelReceiver.kt": `package app.mq
+
+import org.springframework.stereotype.Component
+import org.springframework.amqp.rabbit.annotation.RabbitHandler
+import org.springframework.amqp.rabbit.annotation.RabbitListener
+
+@Component
+@RabbitListener(queues = ["order.cancel"])
+class CancelReceiver {
+    @RabbitHandler fun handle(orderId: Long) {}
+    fun helper() {}
+}
+`,
+		"src/main/kotlin/app/mq/KafkaBase.kt": `package app.mq
+
+import org.springframework.kafka.annotation.KafkaHandler
+import org.springframework.kafka.annotation.KafkaListener
+
+@KafkaListener(topics = ["multi"])
+abstract class KafkaBase {
+    @KafkaHandler fun onString(s: String) {}
+}
+`,
+		"src/main/kotlin/app/mq/KafkaImpl.kt": `package app.mq
+
+import org.springframework.stereotype.Service
+
+@Service
+class KafkaImpl : KafkaBase()
+`,
+		"src/main/kotlin/app/mq/AuditTopic.kt": `package app.mq
+
+import org.springframework.kafka.annotation.KafkaListener
+
+@KafkaListener(topics = ["audit"])
+annotation class AuditTopic
+`,
+		"src/main/kotlin/app/mq/Audit.kt": `package app.mq
+
+import org.springframework.stereotype.Service
+import org.springframework.amqp.rabbit.annotation.RabbitHandler
+
+@Service
+class Audit {
+    @AuditTopic fun onAudit(s: String) {}
+    @RabbitHandler fun noClassListener(id: Long) {}
+}
+`,
+		"src/main/kotlin/app/util/Loose.kt": `package app.util
+
+import org.springframework.kafka.annotation.KafkaListener
+
+class Loose {
+    @KafkaListener(topics = ["x"]) fun notScanned(s: String) {}
+}
+`,
+	})
+	for _, suffix := range []string{
+		".Receivers.onOrder", ".Receivers.onCancel", ".Receivers.onMail", ".Receivers.onEvent",
+		".CancelReceiver.handle", ".KafkaBase.onString", ".Audit.onAudit",
+	} {
+		if f := kotlinSymbol(ff, suffix); f == nil || !f.PropBool("framework_registered") {
+			t.Errorf("%s: want framework_registered", suffix)
+		}
+	}
+	for _, suffix := range []string{".Receivers.plain", ".CancelReceiver.helper", ".Audit.noClassListener", ".Loose.notScanned"} {
+		if f := kotlinSymbol(ff, suffix); f == nil || f.PropBool("framework_registered") {
+			t.Errorf("%s: want no framework_registered (found %v)", suffix, f != nil)
+		}
+	}
+}

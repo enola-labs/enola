@@ -66,6 +66,7 @@ var versionCoverage = map[int][]string{
 	877: {"TestSwiftStaticFactoryCallInstantiatesTheType"},
 	878: {"TestSwiftNamedTypeCouplesLooseDirectories"},
 	879: {"TestSpring_EntryMetaAnnotationIsRegistered", "TestSpringEntryMetaAnnotationIsRegistered", "TestSpring_InheritedEntryMethodOfBeanIsRegistered", "TestSpringInheritedEntryMethodOfBeanIsRegistered"},
+	880: {"TestSpring_MessageListenersOfBeanAreRegistered", "TestSpringMessageListenersOfBeanAreRegistered"},
 	866: {"TestCppUnittestBesideTheCodeSeesItsTestingHeaders"},
 	865: {"TestBareAngleIncludeResolvesThroughDeclaredIncludeDirectory", "TestKbuildIncludeDirectoryServesItsDirectory", "TestArchitectureIncludeDirectorySeesItsIncluder", "TestIncludeFollowsTheRootsTheIncludersOtherIncludesUse", "TestFunctionDeclaredThroughFunctionTypedefIsInSight", "TestIncludedSourceFileIsInSight", "TestConfiguredIncludeReachesTheDirectoryEveryCandidateReaches", "TestHeaderSeesWhatEveryIncluderReaches", "TestHeaderCallsWhatItDeclaresAndAnotherDirectoryDefines", "TestConfiguredIncludeFollowsTheTranslationUnitsArchitecture", "TestHeaderCallsWhatItsIncluderDefines", "TestNamespacedCallSeesTheDefinitionItsHeaderDeclares", "TestLinkedTargetExportsItsIncludeDirectories", "TestBareIncludeOnlyOneFileAnswersDeclaresWhatItsTreeDefines", "TestFunctionDeclaredThroughDeclarationMacroIsInSight", "TestConfiguredIncludeFollowsTheArchitectureTheUnitPathNames", "TestConditionalIncludeDirectoriesAreAlternatives", "TestOwnExternDeclarationPutsTheDefinitionInSight"},
 	844: {"TestSwiftCallShapesBindToWhatTheNameIs"},
