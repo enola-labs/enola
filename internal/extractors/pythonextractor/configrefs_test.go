@@ -155,3 +155,102 @@ func TestPythonConfigurationAffectsCacheKey(t *testing.T) {
 		t.Error("key dependency must not claim configuration ownership or unrelated source")
 	}
 }
+
+func TestContractWorkflowStepsDependOnTheContractsTheyRun(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{
+		"pkg/handler.py",
+		"nodes/check/contract.yaml",
+		"nodes/notify/contract.yaml",
+		"nodes/flow/contract.yaml",
+		"nodes/twin_a/contract.yaml",
+		"nodes/twin_b/contract.yaml",
+		"deploy/values.yaml",
+	}
+	writePy(t, repo, files[0], "class Handler: pass\n")
+	writePy(t, repo, files[1], "name: check\nnode_type: EFFECT\nhandler_routing:\n  default_handler: pkg.handler:Handler\n")
+	writePy(t, repo, files[2], "name: notify\nnode_type: EFFECT\n")
+	writePy(t, repo, files[3], `name: flow
+node_type: ORCHESTRATOR
+step_config:
+  node: notify
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - node_id: a
+          step_config: {node: check}
+        - node_id: b
+          step_config: {node: check}
+        - node_id: c
+          step_config: {node: flow}
+        - node_id: d
+          step_config: {node: twin}
+        - node_id: e
+          step_config: {node: elsewhere}
+`)
+	writePy(t, repo, files[4], "name: twin\nnode_type: EFFECT\n")
+	writePy(t, repo, files[5], "name: twin\nnode_type: EFFECT\n")
+	writePy(t, repo, files[6], `name: values
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: check}
+`)
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := make(map[string]facts.Fact)
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.PropAny("reference_source") == "configuration" {
+			refs[f.File] = f
+		}
+	}
+	// One edge per contract run (check twice is one edge); a contract never depends
+	// on itself, a name two contracts declare and a name none declares link nowhere,
+	// and `node:` outside the workflow's steps names nothing.
+	flow := refs["nodes/flow/contract.yaml"]
+	if got := relsByKind(flow, facts.RelDependsOn); !slices.Equal(got, []string{"nodes/check/contract.yaml"}) {
+		t.Errorf("flow depends on %v, want only the check contract", got)
+	}
+	// The check contract keeps its handler reference; the notify contract names no
+	// code and nothing runs it, so it has no file_ref.
+	if !targets(refs["nodes/check/contract.yaml"])["pkg/handler.Handler"] {
+		t.Errorf("check contract lost its handler: %+v", refs["nodes/check/contract.yaml"].Relations)
+	}
+	for _, file := range []string{"nodes/notify/contract.yaml", "deploy/values.yaml", "nodes/twin_a/contract.yaml"} {
+		if f, ok := refs[file]; ok {
+			t.Errorf("%s: unexpected file_ref %+v", file, f.Relations)
+		}
+	}
+}
+
+func TestContractRunByAWorkflowIsANodeWithoutCode(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"a/contract.yaml", "b/contract.yaml"}
+	writePy(t, repo, files[0], "name: first\nnode_type: EFFECT\n")
+	writePy(t, repo, files[1], `name: second
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: first}
+`)
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef {
+			got[f.Name] = relsByKind(f, facts.RelDependsOn)
+		}
+	}
+	want := map[string][]string{"a/contract.yaml": nil, "b/contract.yaml": {"a/contract.yaml"}}
+	if len(got) != 2 || len(got["a/contract.yaml"]) != 0 || !slices.Equal(got["b/contract.yaml"], want["b/contract.yaml"]) {
+		t.Errorf("file_refs = %v, want %v", got, want)
+	}
+}
