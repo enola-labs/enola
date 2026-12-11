@@ -80,6 +80,7 @@ var versionCoverage = map[int][]string{
 	895: {"TestCSharpHierarchicalLinqAddsNoScalingDepth", "TestCSharpIndependentLinqStillMultiplies"},
 	896: {"TestUniFFIExportCarriesItsBindingName", "TestUniFFIImportedCallIsRecordedByItsName", "TestKotlinCallToAUniFFIFunctionBindsToTheRustExport"},
 	897: {"TestTailwind_V4EntryStylesheetMarksTheProject"},
+	898: {"TestPagerFillingADeclaredResponseIsABatchLoop"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},

@@ -4706,7 +4706,9 @@ import (
 // the uniffi binder binds it to the Rust function.
 // v897: TypeScript: a package whose stylesheet imports tailwindcss (v4's entry) is a
 // Tailwind project, though the tailwindcss dependency is hoisted to the workspace root.
-const cacheVersion = "v897"
+// v898: Go: a pager that fetches each page into a response it declares in the round
+// and passes by address (`var resp T; if err := call(&resp)`) is a batch loop.
+const cacheVersion = "v898"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

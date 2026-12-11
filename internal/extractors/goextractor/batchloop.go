@@ -84,6 +84,12 @@ func goBatchLoop(x *ast.ForStmt) (pageVars []string, ok, walk bool) {
 			}
 		}
 	}
+	// A round may fetch into a response it declares and passes by address
+	// (`var resp page; if err := c.call(ctx, &resp); err != nil {…}`): the call
+	// binds it as an assignment from the call would.
+	for name := range filledByAddress(x.Body) {
+		bound[name] = true
+	}
 	// A write loop that updates or deletes a limited batch a round and stops
 	// when a round touches fewer rows than the limit is batching too.
 	if condition && !walk && len(affected) > 0 && endsOnEmpty(x.Body, affected, false) {
@@ -119,6 +125,65 @@ func goBatchLoop(x *ast.ForStmt) (pageVars []string, ok, walk bool) {
 		pageVars = append(pageVars, name)
 	}
 	return pageVars, !walk, walk
+}
+
+// filledByAddress returns the locals a loop body declares (`var resp T`) and then
+// passes by address to a call at its top level: a call statement, an assignment
+// from a call, or the init of an if (`if err := fetch(&resp); err != nil`).
+func filledByAddress(body *ast.BlockStmt) map[string]bool {
+	declared := map[string]bool{}
+	for _, st := range body.List {
+		ds, ok := st.(*ast.DeclStmt)
+		if !ok {
+			continue
+		}
+		gd, ok := ds.Decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Values) == 0 {
+				for _, n := range vs.Names {
+					declared[n.Name] = true
+				}
+			}
+		}
+	}
+	if len(declared) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	note := func(e ast.Expr) {
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			return
+		}
+		for _, a := range call.Args {
+			if u, ok := a.(*ast.UnaryExpr); ok && u.Op == token.AND {
+				if id, ok := u.X.(*ast.Ident); ok && declared[id.Name] {
+					out[id.Name] = true
+				}
+			}
+		}
+	}
+	stmt := func(st ast.Stmt) {
+		switch s := st.(type) {
+		case *ast.ExprStmt:
+			note(s.X)
+		case *ast.AssignStmt:
+			if len(s.Rhs) == 1 {
+				note(s.Rhs[0])
+			}
+		}
+	}
+	for _, st := range body.List {
+		if ifs, ok := st.(*ast.IfStmt); ok && ifs.Init != nil {
+			stmt(ifs.Init)
+			continue
+		}
+		stmt(st)
+	}
+	return out
 }
 
 // endsOnEmpty reports a loop body that leaves the loop when a round came back
