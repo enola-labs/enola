@@ -35,11 +35,27 @@ func settleIONamedCalls(all []facts.Fact, modules map[string]bool) {
 		}
 		calls, _ := f.Props[propIONamedCalls].([]string)
 		delete(f.Props, propIONamedCalls)
+		kinds := map[string]bool{}
+		for _, k := range propStringList(f.Props[propIOKind]) {
+			kinds[k] = true
+		}
+		marked := false
 		for _, target := range calls {
-			if tsIsORMTarget(target) || tsInRepoTarget(target, modules) {
-				f.SetProp("io_direct", true)
-				break
+			switch {
+			case tsIsORMTarget(target):
+				kinds[ioKindDB] = true
+			case tsInRepoTarget(target, modules):
+				// Named like a query, declared here: its body may be a request helper
+				// (`static deleteMany(ids) { return ajax(...) }`), so its kind is not known.
+				kinds[ioKindUnknown] = true
+			default:
+				continue
 			}
+			marked = true
+		}
+		if marked {
+			f.SetProp("io_direct", true)
+			f.SetProp(propIOKind, sortedKinds(kinds))
 		}
 	}
 }
@@ -72,4 +88,21 @@ func tsInRepoTarget(target string, modules map[string]bool) bool {
 		i += 1 + next
 	}
 	return false
+}
+
+// propStringList reads a list prop as the walker writes it ([]string) or as decoded ([]any).
+func propStringList(v any) []string {
+	switch l := v.(type) {
+	case []string:
+		return l
+	case []any:
+		out := make([]string, 0, len(l))
+		for _, x := range l {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }

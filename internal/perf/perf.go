@@ -60,6 +60,7 @@ const (
 	propIOCalls             = "io_calls"           // extractor: the calls in this body that are I/O entry points
 	propPureCalls           = "pure_calls"         // extractor: the calls in this body into a library it describes that perform no I/O
 	propPerformsIO          = "performs_io"        // extractor: method transitively performs network/file I/O
+	propIOKinds             = "io_kinds"           // ioclosure: the kinds of I/O a function reaches, where known
 	propIOMembers           = "io_members"         // ioclosure: an interface's members that reach I/O through an implementer
 	propScalingLoopDepth    = "scaling_loop_depth" // extractor: loop nesting counting only unbounded loops
 	propAssociation         = "association"        // Rails association name on a dependency fact
@@ -125,6 +126,7 @@ type funcInfo struct {
 	LoopParams    map[int]bool
 	Recursive     bool                // extractor flagged a direct self-call
 	PerformsIO    bool                // extractor flagged transitive network/file I/O
+	IOKinds       []string            // ioclosure: what that I/O is (db, file, net), where the extractor tells
 	IODirect      bool                // extractor flagged the body's own I/O call
 	IOCalls       []string            // extractor: the calls in this body that are I/O entry points
 	PureCalls     []string            // extractor: the library calls in this body that perform no I/O
@@ -842,6 +844,7 @@ func collect(store *facts.Store) (funcs []funcInfo, routeHandlers, assoc map[str
 			LoopParams:          intSetProp(f.Props, propLoopsOverParamIndex),
 			Recursive:           boolProp(f.Props, propRecursiveSelf),
 			PerformsIO:          boolProp(f.Props, propPerformsIO),
+			IOKinds:             stringSliceProp(f.Props, propIOKinds),
 			IODirect:            boolProp(f.Props, propIODirect),
 			IOCalls:             stringSliceProp(f.Props, propIOCalls),
 			PureCalls:           stringSliceProp(f.Props, propPureCalls),
@@ -1574,6 +1577,25 @@ func callInLoopWhy(expensive []string) string {
 		strings.Join(expensive, ", "))
 }
 
+// callInLoopNetworkWhy is the message for a call-in-loop whose calls reach only the network.
+func callInLoopNetworkWhy(expensive []string) string {
+	return fmt.Sprintf("Calls %s inside a loop: one network request per item, and enola found no database call behind it. "+
+		"If the call returns the same result for every item, make it once before the loop. "+
+		"A request to a different destination per item (a webhook subscriber, a calendar, a mailbox) has nothing to batch; "+
+		"batch only where the service offers a batch call, or send the requests concurrently.",
+		strings.Join(expensive, ", "))
+}
+
+// reachesOnlyNetwork reports a callee whose I/O the extractor classified, and found to
+// be the network and nothing else.
+func reachesOnlyNetwork(callee string, byName, byDotted map[string]funcInfo) bool {
+	f, ok := byName[callee]
+	if !ok {
+		f, ok = byDotted[callee]
+	}
+	return ok && len(f.IOKinds) == 1 && f.IOKinds[0] == "net"
+}
+
 // containsKeyword reports whether kw appears in method as a whole word — bounded by
 // a word boundary (string edge, separator, or camelCase hump) on each side. This is
 // stricter than strings.Contains: it lets the CamelCase verb "Insert" match
@@ -2148,6 +2170,14 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 		// token, an association of that name. Read one call at a time those were
 		// right 24 times in 58, and they carried the same 0.9 as a fact.
 		confirmedIO := false
+		// networkOnly: every reported call is confirmed I/O that reaches the network and
+		// nothing else the extractor could see: no database, no file, nothing of
+		// unknown kind. A request per element to a webhook subscriber, a calendar or a
+		// payment API goes to a different place or carries different data each time;
+		// unlike a query per row it has no batched form unless the service offers one.
+		// Read against 21 hand-labelled TypeScript findings, every correct one was a
+		// database round trip and 9 of the 13 others reached only the network.
+		networkOnly := true
 		// The deepest scaling loop any of the reported calls sits in, and whether
 		// every one of those depths came from the extractor.
 		callNesting, callNestingKnown := 0, true
@@ -2345,6 +2375,9 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 			if basisIsFact(basis) {
 				confirmedIO = true
 			}
+			if networkOnly && (basis != basisResolvedIO || !reachesOnlyNetwork(callee, byName, byDotted)) {
+				networkOnly = false
+			}
 			expensive = append(expensive, callee)
 			evidence = append(evidence, "call_in_loop="+callee)
 			d, known := f.callDepth(callee)
@@ -2371,7 +2404,8 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 			// match by name (a curated method, a receiver token, a generic verb) stays
 			// medium. Cold-path findings drop to low in the post-process below.
 			sev := "medium"
-			if routeHandlers[f.Name] || confirmedIO {
+			perIO := confirmedIO && !networkOnly
+			if routeHandlers[f.Name] || perIO {
 				sev = "high"
 			}
 			// The exponent is the nesting of the loops AROUND THE CALL. A
@@ -2402,10 +2436,13 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 			finding := Finding{
 				Symbol: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Package: f.Package,
 				Kind: "call-in-loop", Severity: sev,
-				Confidence: confidenceFor("call-in-loop", confirmedIO, depth, f.loopDiscounted()),
+				Confidence: confidenceFor("call-in-loop", perIO, depth, f.loopDiscounted()),
 				Why:        callInLoopWhy(expensive),
 				Evidence:   evidence,
 				Calls:      calls,
+			}
+			if confirmedIO && networkOnly {
+				finding.Why = callInLoopNetworkWhy(expensive)
 			}
 			if depth == 1 {
 				finding.BigO = bigOForDepth(1)

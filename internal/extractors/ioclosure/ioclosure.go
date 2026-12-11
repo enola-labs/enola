@@ -14,6 +14,24 @@ import (
 	"github.com/enola-labs/enola/internal/facts"
 )
 
+// What kind of I/O a function does. An extractor that can tell writes io_kind beside
+// io_direct, the kinds of its body's own seeds; the closure writes io_kinds, the union
+// over everything a function reaches. A seed with no kind is KindUnknown, and a symbol
+// whose set holds nothing but KindUnknown gets no io_kinds at all, so a language that
+// writes no kinds keeps exactly the facts it had.
+//
+// It is there so a reader can tell a database round trip per element, which batches,
+// from a request per element to a different destination, which does not.
+const (
+	PropIOKind  = "io_kind"
+	PropIOKinds = "io_kinds"
+
+	KindDB      = "db"
+	KindNet     = "net"
+	KindFile    = "file"
+	KindUnknown = "unknown"
+)
+
 const (
 	propIODirect   = "io_direct"
 	propPerformsIO = "performs_io"
@@ -97,6 +115,7 @@ func PropagateWith(all []facts.Fact, opts Options) {
 	virtual := make(map[string]bool)
 
 	io := make(map[string]bool)
+	kinds := make(map[string]kindSet)    // what the I/O a name reaches is
 	callers := make(map[string][]string) // callee → the names whose answer depends on it
 	implementers := make(map[string][]string)
 	var apart []int
@@ -111,6 +130,7 @@ func PropagateWith(all []facts.Fact, opts Options) {
 		}
 		if b, _ := f.PropAny(propIODirect).(bool); b {
 			io[f.Name] = true
+			kinds[f.Name] = kinds[f.Name].with(directKinds(*f))
 		}
 		seen := make(map[string]bool)
 		if once, ok := f.PropAny(propCallsOnce).([]string); ok {
@@ -177,11 +197,13 @@ func PropagateWith(all []facts.Fact, opts Options) {
 		}
 	}
 
-	// Backwards from the direct I/O: each name is visited once.
+	// Backwards from the direct I/O. A name is visited again only when the kinds it
+	// reaches grew, which is at most once per kind.
 	work := make([]string, 0, len(io))
 	for name := range io {
 		work = append(work, name)
 	}
+	slices.Sort(work)
 	for len(work) > 0 {
 		name := work[len(work)-1]
 		work = work[:len(work)-1]
@@ -189,8 +211,13 @@ func PropagateWith(all []facts.Fact, opts Options) {
 			continue
 		}
 		for _, c := range callers[name] {
-			if !io[c] && (opts.Opaque == nil || !opts.Opaque(c)) {
+			if opts.Opaque != nil && opts.Opaque(c) {
+				continue
+			}
+			grown := kinds[c].with(kinds[name])
+			if !io[c] || grown != kinds[c] {
 				io[c] = true
+				kinds[c] = grown
 				work = append(work, c)
 			}
 		}
@@ -209,8 +236,12 @@ func PropagateWith(all []facts.Fact, opts Options) {
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
+		delete(f.Props, PropIOKind)
 		if io[f.Name] {
 			f.SetProp(propPerformsIO, true)
+			if l := kinds[f.Name].list(); l != nil {
+				f.SetProp(PropIOKinds, l)
+			}
 		}
 		if members := ioMembers[f.Name]; len(members) > 0 {
 			slices.Sort(members)
@@ -218,20 +249,28 @@ func PropagateWith(all []facts.Fact, opts Options) {
 		}
 	}
 	for _, i := range apart {
-		if f := &all[i]; reachesIO(*f, io, opts.Opaque) {
+		f := &all[i]
+		reached, ks := reachesIO(*f, io, kinds, opts.Opaque)
+		delete(f.Props, PropIOKind)
+		if reached {
 			f.SetProp(propPerformsIO, true)
+			if l := ks.list(); l != nil {
+				f.SetProp(PropIOKinds, l)
+			}
 		}
 	}
 }
 
 // reachesIO reports whether a fact held apart is direct I/O or calls a name that
 // performs it.
-func reachesIO(f facts.Fact, io map[string]bool, opaque func(string) bool) bool {
+func reachesIO(f facts.Fact, io map[string]bool, kinds map[string]kindSet, opaque func(string) bool) (bool, kindSet) {
+	var ks kindSet
+	reached := false
 	if b, _ := f.PropAny(propIODirect).(bool); b {
-		return true
+		reached, ks = true, directKinds(f)
 	}
 	if opaque != nil && opaque(f.Name) {
-		return false
+		return reached, ks
 	}
 	once, _ := f.PropAny(propCallsOnce).([]string)
 	values, _ := f.PropAny(propValueRefs).([]string)
@@ -239,10 +278,63 @@ func reachesIO(f facts.Fact, io map[string]bool, opaque func(string) bool) bool 
 		if r.Kind == facts.RelCalls && r.Target != f.Name && io[r.Target] &&
 			!slices.Contains(once, r.Target) && !slices.Contains(values, r.Target) &&
 			(opaque == nil || !opaque(r.Target)) {
-			return true
+			reached, ks = true, ks.with(kinds[r.Target])
 		}
 	}
-	return false
+	return reached, ks
+}
+
+// kindSet is a set of I/O kinds as bits, so a comparison says whether it grew.
+type kindSet uint8
+
+var kindBits = []struct {
+	name string
+	bit  kindSet
+}{{KindDB, 1}, {KindFile, 2}, {KindNet, 4}, {KindUnknown, 8}}
+
+func (k kindSet) with(o kindSet) kindSet { return k | o }
+
+// list is the set's names, sorted, or nil when it says nothing a reader could use:
+// empty, or only KindUnknown.
+func (k kindSet) list() []string {
+	if k&^8 == 0 {
+		return nil
+	}
+	var out []string
+	for _, b := range kindBits {
+		if k&b.bit != 0 {
+			out = append(out, b.name)
+		}
+	}
+	return out
+}
+
+// directKinds is the kind set of a function's own I/O seeds, KindUnknown when its
+// extractor wrote none.
+func directKinds(f facts.Fact) kindSet {
+	var ks kindSet
+	var names []string
+	switch l := f.PropAny(PropIOKind).(type) {
+	case []string:
+		names = l
+	case []any:
+		for _, x := range l {
+			if s, ok := x.(string); ok {
+				names = append(names, s)
+			}
+		}
+	}
+	for _, n := range names {
+		for _, b := range kindBits {
+			if b.name == n {
+				ks |= b.bit
+			}
+		}
+	}
+	if ks == 0 {
+		ks = 8
+	}
+	return ks
 }
 
 // splitMember splits a method's name into its owning type, the separator the
