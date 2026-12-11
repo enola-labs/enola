@@ -138,7 +138,7 @@ func renderSelectTests(sel testselect.Selection, notes []string, compact bool) s
 	var b strings.Builder
 	switch {
 	case sel.Full:
-		b.WriteString("Run the whole suite: go test ./...\n")
+		b.WriteString("Run the whole suite: " + strings.Join(testselect.Commands(sel), "; ") + "\n")
 	case len(sel.Packages) == 0:
 		b.WriteString("No test reaches this change.\n")
 	default:

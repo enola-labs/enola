@@ -65,6 +65,9 @@ type Selection struct {
 	// Coverage grades each changed symbol by how near its nearest test is: where the
 	// change is tested directly, and where only from afar or not at all.
 	Coverage []Graded `json:"coverage,omitempty"`
+	// Modules are the directories of the repository's Go modules, when it has more
+	// than the one at its root: a full run tests each from inside it.
+	Modules []string `json:"modules,omitempty"`
 	// Commands are the go test invocations that run the selection, for CI to execute.
 	Commands []string `json:"commands"`
 }
@@ -92,6 +95,9 @@ type Graded struct {
 type Package struct {
 	// Dir is the package's directory as the graph files it.
 	Dir string `json:"dir"`
+	// Module is the directory of the Go module the package belongs to, when it is not
+	// the one at the repository root. Its tests run from there.
+	Module string `json:"module,omitempty"`
 	// Whole says every test in the package runs, not only Tests' files: the change
 	// is in the package itself, or a widening reached it.
 	Whole bool   `json:"whole,omitempty"`
@@ -909,27 +915,63 @@ func isGoTest(p string) bool { return strings.HasSuffix(p, "_test.go") }
 
 // Commands are the go test invocations that run sel: the whole suite on a full run,
 // otherwise the packages that run whole together, each package with a -run pattern on
-// its own.
+// its own. A package of a nested module runs from inside it (go -C), since the go
+// command tests only the packages of the module it runs in.
 func Commands(sel Selection) []string {
 	if sel.Full {
-		return []string{"go test ./..."}
+		if len(sel.Modules) == 0 {
+			return []string{"go test ./..."}
+		}
+		out := make([]string, 0, len(sel.Modules))
+		for _, m := range sel.Modules {
+			out = append(out, goTest(m)+" ./...")
+		}
+		return out
 	}
-	var whole, out []string
+	var mods []string
+	byMod := map[string][]Package{}
 	for _, p := range sel.Packages {
-		dir := "./" + p.Dir
-		if p.Dir == "." {
-			dir = "."
+		if _, ok := byMod[p.Module]; !ok {
+			mods = append(mods, p.Module)
 		}
-		if p.Run == "" {
-			whole = append(whole, dir)
-			continue
-		}
-		out = append(out, "go test "+dir+" -run '"+p.Run+"'")
+		byMod[p.Module] = append(byMod[p.Module], p)
 	}
-	if len(whole) > 0 {
-		out = append([]string{"go test " + strings.Join(whole, " ")}, out...)
+	sort.Strings(mods)
+	var out []string
+	for _, m := range mods {
+		var whole, run []string
+		for _, p := range byMod[m] {
+			dir := "./" + p.Dir
+			if m != "" {
+				dir = "./" + strings.TrimPrefix(p.Dir, m+"/")
+				if p.Dir == m {
+					dir = "."
+				}
+			}
+			if p.Dir == "." {
+				dir = "."
+			}
+			if p.Run == "" {
+				whole = append(whole, dir)
+				continue
+			}
+			run = append(run, goTest(m)+" "+dir+" -run '"+p.Run+"'")
+		}
+		if len(whole) > 0 {
+			out = append(out, goTest(m)+" "+strings.Join(whole, " "))
+		}
+		out = append(out, run...)
 	}
 	return out
+}
+
+// goTest is the go test invocation for the module in directory mod ("" or "." for the
+// one at the root).
+func goTest(mod string) string {
+	if mod == "" || mod == "." {
+		return "go test"
+	}
+	return "go -C " + mod + " test"
 }
 
 // grade finds, for each changed Go symbol, its nearest Go test.

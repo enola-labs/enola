@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -47,7 +48,10 @@ func Run(ctx context.Context, store *facts.Store, req Request) (Selection, []str
 				ch.Files = append(ch.Files, File{Path: sym.File, Matched: true})
 			}
 		}
-		return Select(store, ch, Options{MaxNodes: req.MaxNodes, Dispatch: req.Dispatch}), notes, nil
+		sel := Select(store, ch, Options{MaxNodes: req.MaxNodes, Dispatch: req.Dispatch})
+		_, modules := goTree(req.RepoPath)
+		placeModules(&sel, req.RepoPath, modules, ch.Files)
+		return sel, notes, nil
 	}
 	before, oldFiles, oldUnknown := filesBefore(ctx, req)
 	if oldUnknown != "" {
@@ -75,14 +79,101 @@ func Run(ctx context.Context, store *facts.Store, req Request) (Selection, []str
 			change.Files[i].TestFuncs, change.Files[i].TestScoped = funcs, true
 		}
 	}
+	files, modules := goTree(req.RepoPath)
 	sel := Select(store, change, Options{
 		MaxNodes: req.MaxNodes,
 		Dispatch: req.Dispatch,
 		Ignore:   req.Ignore,
 		Reads:    req.Reads,
-		Namer:    NewNamer(goFiles(req.RepoPath), readRepo),
+		Namer:    NewNamer(files, readRepo),
 	})
+	placeModules(&sel, req.RepoPath, modules, change.Files)
 	return sel, notes, nil
+}
+
+// placeModules records the Go module each selected package belongs to, and the modules
+// a full run tests, then rebuilds the commands: the go command tests a module's
+// packages only from inside it, and ./... at the root never reaches a nested module,
+// with or without a go.work. A full run tests the modules the repository builds
+// together, the root's and those its go.work uses, and every module the change
+// touched; a nested module that is only an example or a fixture, independent of the
+// root, is left out as the root's own ./... always left it out.
+func placeModules(sel *Selection, repoPath string, modules []string, changed []File) {
+	probed := map[string]string{}
+	moduleOf := func(dir string) string {
+		if mod := nearestGoMod(repoPath, filepath.FromSlash(dir), probed); mod != "" {
+			return path.Dir(mod)
+		}
+		return ""
+	}
+	for i, p := range sel.Packages {
+		if m := moduleOf(p.Dir); m != "." {
+			sel.Packages[i].Module = m
+		}
+	}
+	isModule := map[string]bool{}
+	for _, m := range modules {
+		isModule[m] = true
+	}
+	full := map[string]bool{}
+	if isModule["."] {
+		full["."] = true
+	}
+	for _, m := range workspaceModules(repoPath) {
+		if isModule[m] {
+			full[m] = true
+		}
+	}
+	for _, f := range changed {
+		if m := moduleOf(path.Dir(f.Path)); m != "" {
+			full[m] = true
+		}
+	}
+	sel.Modules = nil
+	if len(full) != 1 || !full["."] {
+		for m := range full {
+			sel.Modules = append(sel.Modules, m)
+		}
+		sort.Strings(sel.Modules)
+	}
+	sel.Commands = append([]string{}, Commands(*sel)...)
+}
+
+// workspaceModules are the module directories the go.work at the repository root
+// uses, cleaned and repository-relative; none without one.
+func workspaceModules(repoPath string) []string {
+	b, err := os.ReadFile(filepath.Join(repoPath, "go.work"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	add := func(s string) {
+		s = strings.Trim(strings.TrimSpace(s), "\"`")
+		if s == "" || filepath.IsAbs(s) {
+			return
+		}
+		if c := path.Clean(filepath.ToSlash(s)); c != ".." && !strings.HasPrefix(c, "../") {
+			out = append(out, c)
+		}
+	}
+	block := false
+	for _, line := range strings.Split(string(b), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		line = strings.TrimSpace(line)
+		switch {
+		case block && line == ")":
+			block = false
+		case block:
+			add(line)
+		case line == "use (":
+			block = true
+		case strings.HasPrefix(line, "use "):
+			add(strings.TrimPrefix(line, "use "))
+		}
+	}
+	return out
 }
 
 // filesBefore indexes the symbols of the files the diff changed, as they were before
@@ -165,12 +256,13 @@ func nearestGoMod(repoPath, dir string, probed map[string]string) string {
 	return mod
 }
 
-// goFiles lists the repository's Go files, repository-relative and sorted, from the
-// tree rather than the graph: a test file that calls nothing of the repository's has
-// no test_ref and may still read a file, and the configuration may ignore a package.
+// goTree lists the repository's Go files and the directories of its Go modules (those
+// holding a go.mod, "." for the root), repository-relative and sorted, from the tree
+// rather than the graph: a test file that calls nothing of the repository's has no
+// test_ref and may still read a file, and the configuration may ignore a package.
 // Directories the go command skips (testdata, vendor, dot and underscore names) are
 // skipped too.
-func goFiles(repoPath string) []string {
+func goTree(repoPath string) (files, modules []string) {
 	var out []string
 	_ = filepath.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -184,13 +276,19 @@ func goFiles(repoPath string) []string {
 			}
 			return nil
 		}
-		if strings.HasSuffix(name, ".go") {
-			if rel, err := filepath.Rel(repoPath, p); err == nil {
-				out = append(out, filepath.ToSlash(rel))
-			}
+		rel, err := filepath.Rel(repoPath, p)
+		if err != nil {
+			return nil
+		}
+		switch {
+		case strings.HasSuffix(name, ".go"):
+			out = append(out, filepath.ToSlash(rel))
+		case name == "go.mod":
+			modules = append(modules, filepath.ToSlash(filepath.Dir(rel)))
 		}
 		return nil
 	})
 	sort.Strings(out)
-	return out
+	sort.Strings(modules)
+	return out, modules
 }
