@@ -113,6 +113,14 @@ func (r *Report) Render() string {
 		kv(&b, "Pattern", "(none detected)")
 	}
 	countRow(&b, "cyclic dependencies", r.Cycles)
+	// One tangle of 13 directories is one cycle; the rows below say how large the
+	// cycles are and whether files loop behind them, which is what decides how bad.
+	if r.CycleMembers > 0 {
+		countRow(&b, "  "+r.CycleLevel+" in them", r.CycleMembers)
+	}
+	if r.CycleFilesMeasured > 0 {
+		countRow(&b, "  with a file cycle", r.FileCycles)
+	}
 	countRow(&b, "layer violations", r.LayerViolations)
 	if r.CrossRepoEdges > 0 {
 		countRow(&b, "cross-repo edges", r.CrossRepoEdges)

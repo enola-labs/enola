@@ -14,8 +14,8 @@ What this is
   enola recognised no common way of organising the folders. (likely)
 
 Structure: needs attention
-  1 circular dependency: modules that depend on each other in a loop, so none
-  of them can be changed or tested on its own.
+  1 circular dependency: a group of 2 packages that depend on each other in a
+  loop, so none of them can be changed or tested on its own.
 
 Start reading here
   example.com/gosample.main  (main.go:10)

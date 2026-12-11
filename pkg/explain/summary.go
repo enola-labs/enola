@@ -219,11 +219,7 @@ func declared(r *Report) bool {
 func health(r *Report) Health {
 	var items []plain.Item
 	if r.Cycles > 0 {
-		items = append(items, plain.Item{
-			Text: plain.Plural(r.Cycles, "circular dependency", "circular dependencies") +
-				": modules that depend on each other in a loop, so none of them can be changed or tested on its own.",
-			Certainty: plain.Certain,
-		})
+		items = append(items, plain.Item{Text: cycleSentence(r), Certainty: plain.Certain})
 	}
 	if r.LayerViolations > 0 {
 		c := plain.Likely

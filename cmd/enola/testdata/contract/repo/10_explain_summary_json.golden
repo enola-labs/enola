@@ -25,7 +25,7 @@ exit: 0
     "verdict": "needs attention",
     "items": [
       {
-        "text": "1 circular dependency: modules that depend on each other in a loop, so none of them can be changed or tested on its own.",
+        "text": "1 circular dependency: a group of 2 packages that depend on each other in a loop, so none of them can be changed or tested on its own.",
         "certainty": "certain"
       }
     ]
