@@ -245,3 +245,73 @@ func TestMineSuppressesGoImportPathNaming(t *testing.T) {
 		t.Error("the import-path naming candidate was not counted as tautological")
 	}
 }
+
+// A rule that ends in what the extractor decided a declaration is, or that links two
+// of the labels it gave a fact, describes the parser, not the code: "symbols with a
+// receiver are methods", "nestjs routes are server routes". A convention between
+// declarations, such as the fields of a DTO all carrying a decorator, stays.
+func TestMineSuppressesClassificationImplications(t *testing.T) {
+	var ff []facts.Fact
+	for i := 0; i < 12; i++ {
+		ff = append(ff, symbolPropFact(fmt.Sprintf("dto.Input.f%02d", i), "src/dto.ts", map[string]any{
+			"receiver":    "Input",
+			"symbol_kind": "variable",
+			"language":    "typescript",
+			"decorators":  "IsOptional",
+		}))
+		ff = append(ff, symbolPropFact(fmt.Sprintf("svc.f%02d", i), "src/svc.ts", map[string]any{
+			"symbol_kind":   "function",
+			"language":      "typescript",
+			"framework":     "react",
+			"web_component": "component",
+		}))
+	}
+	report := Mine(storeOf(ff), DefaultConfig())
+	var kept []string
+	for _, c := range report.Candidates {
+		if c.Family != FamilyPropImplication {
+			continue
+		}
+		kept = append(kept, c.Statement)
+		for _, p := range []string{"symbol_kind containing", "language containing", "web_component containing", "framework containing"} {
+			if strings.Contains(c.Statement, "also have "+p) || strings.Contains(c.Statement, "facts have "+p) {
+				t.Errorf("a classification rule survived: %s", c.Statement)
+			}
+		}
+	}
+	// One direction of the 12/12 pair survives; which one is the reversed-duplicate
+	// pass's choice.
+	found := false
+	for _, s := range kept {
+		found = found || s == "12/12 symbol facts whose receiver contains Input also have decorators containing IsOptional" ||
+			s == "12/12 symbol facts whose decorators contains IsOptional also have receiver containing Input"
+	}
+	if !found {
+		t.Errorf("the decorator convention was suppressed; kept %q", kept)
+	}
+	with := DefaultConfig()
+	with.IncludeTautologies = true
+	if n := len(Mine(storeOf(ff), with).Candidates); n <= len(kept) {
+		t.Errorf("--include-tautologies shows %d, want more than the %d kept", n, len(kept))
+	}
+}
+
+func TestTautologicalImplicationPairs(t *testing.T) {
+	for _, tc := range []struct {
+		a, c string
+		want bool
+	}{
+		{"receiver", "symbol_kind", true},
+		{"title", "language", true},
+		{"decorators", "takes_parameters", true},
+		{"framework", "role", true},
+		{"symbol_kind", "token_source", true},
+		{"superclass_module", "superclass", true},
+		{"receiver", "decorators", false},
+		{"superclass_module", "decorators", false},
+	} {
+		if got := tautologicalImplication(propPair{tc.a, "x"}, propPair{tc.c, "y"}); got != tc.want {
+			t.Errorf("%s => %s: %v, want %v", tc.a, tc.c, got, tc.want)
+		}
+	}
+}

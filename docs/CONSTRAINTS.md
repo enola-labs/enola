@@ -1979,7 +1979,14 @@ down to the declaration the rule can see, and a pattern that is only
 the module path is a tautology the miner no longer ranks. The same
 holds for Go, whose names are import paths: a pattern that is the
 module path, the package's own import path, or a leading part of
-either is satisfied by construction and counted as tautological. Every
+either is satisfied by construction and counted as tautological. So is
+a property rule that only restates how the extractor classified a
+fact: one that ends in `symbol_kind`, `language` or `takes_parameters`
+("symbols with a receiver are methods"), or one between two labels the
+extractor gives from the same evidence, such as a route's `framework`
+and `role`. Rules between declarations, such as the fields of one DTO
+all carrying `@IsOptional`, are kept. `--include-tautologies` prints
+them all. Every
 candidate the scaffolder leaves is listed with the reason it stays
 a constraint proposal. Nothing is written to the repository's plugin
 and no ESLint configuration is touched: the scaffold is a starting
