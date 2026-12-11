@@ -1409,17 +1409,35 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 				if bounded {
 					class = loopConstant
 				}
+				// A query over what belongs to an enclosing loop's element repeats
+				// without scaling, as a foreach over it does (hierarchy.go).
+				if fn := node.ChildByFieldName("function"); class.scales() && fn != nil &&
+					csReachedThroughElement(fn.ChildByFieldName("expression"), w.src, w.loopScopes) {
+					class = loopInfinite
+				}
 				// The receiver and the non-lambda arguments are evaluated once;
 				// only the lambda body runs per element.
 				w.walkChildrenExcept(node, lam)
 				w.noteTypeNames(lam.ChildByFieldName("type"))
-				if params := lam.ChildByFieldName("parameters"); params != nil && kindOf(params) == "parameter_list" {
+				scope := csLoopScope{amortizes: class.repeats()}
+				switch params := lam.ChildByFieldName("parameters"); {
+				case params == nil:
+				case kindOf(params) == "parameter_list":
 					w.noteParameters(params)
+					for i := uint(0); i < params.NamedChildCount(); i++ {
+						if name := params.NamedChild(i).ChildByFieldName("name"); name != nil {
+							scope.add(nodeText(name, w.src))
+						}
+					}
+				case kindOf(params) == "identifier", kindOf(params) == "implicit_parameter":
+					scope.add(nodeText(params, w.src))
 				}
 				w.enterLoop(class)
+				w.loopScopes = append(w.loopScopes, scope)
 				if b := lam.ChildByFieldName("body"); b != nil {
 					w.walkForCalls(b)
 				}
+				w.loopScopes = w.loopScopes[:len(w.loopScopes)-1]
 				w.exitLoop(class)
 				return
 			}

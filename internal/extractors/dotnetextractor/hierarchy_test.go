@@ -46,3 +46,32 @@ func TestCSharpIndependentLoopsStillMultiply(t *testing.T) {
 		}
 	}
 }
+
+// A LINQ query is a loop like a foreach: over what belongs to an enclosing element it
+// adds no factor of n, and its lambda's parameter is an element in turn.
+func TestCSharpHierarchicalLinqAddsNoScalingDepth(t *testing.T) {
+	cases := map[string]string{
+		"query over a derived local":   "foreach (var p in xs) { var opts = p.Options; var l = opts.Languages.Select(x => Find(x)).ToArray(); }",
+		"query over a member":          "foreach (var p in xs) { Use(p.Operations.Select(o => Map(o))); }",
+		"nested query in a query":      "Use(xs.Select(x => x.Kids.Select(k => Map(k))));",
+		"foreach over a lambda's kids": "Use(xs.Select(x => { foreach (var k in x.Kids) { Map(k); } return 1; }));",
+	}
+	for name, body := range cases {
+		if _, scaling := csScaling(t, body); scaling != 1 {
+			t.Errorf("%s: scaling_loop_depth = %v, want 1", name, scaling)
+		}
+	}
+}
+
+func TestCSharpIndependentLinqStillMultiplies(t *testing.T) {
+	cases := map[string]string{
+		"all pairs":               "foreach (var a in xs) { Use(xs.Select(b => Cmp(a, b))); }",
+		"two collections":         "Use(xs.Select(a => ys.Select(b => Cmp(a, b))));",
+		"filtered by the element": "Use(xs.Select(a => ys.Where(y => y.Owner == a.Id).Count()));",
+	}
+	for name, body := range cases {
+		if _, scaling := csScaling(t, body); scaling != 2 {
+			t.Errorf("%s: scaling_loop_depth = %v, want 2", name, scaling)
+		}
+	}
+}

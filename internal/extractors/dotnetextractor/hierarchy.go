@@ -19,8 +19,11 @@ import (
 // index, a lookup keyed by it). Mentioning the outer variable proves nothing:
 // `xs.Skip(i + 1)` is the all-pairs loop.
 //
-// Statement loops only. A LINQ lambda's parameter is not tracked, so a nest
-// written as `xs.Select(x => x.Kids.Select(…))` keeps counting.
+// A LINQ iterator is a loop like any other: a query whose receiver is reached
+// through an enclosing element (`options.Languages.Select(l => …)` inside a loop over
+// folders that `options` belongs to) repeats without scaling, and its lambda's
+// parameter is an element in turn, so `xs.Select(x => x.Kids.Select(…))` is one
+// level of n.
 
 // csLoopScope is one enclosing loop's contribution to that proof.
 type csLoopScope struct {

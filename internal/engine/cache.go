@@ -4699,7 +4699,9 @@ import (
 // v894: Java: a call on a type a package of the repository holds but no Java file
 // declares (a Scala object, a Kotlin class) lists its candidates in jvm_foreign_calls,
 // and the jvm-foreign binder binds the one the store declares.
-const cacheVersion = "v894"
+// v895: C#: a LINQ query over what belongs to an enclosing loop's element repeats
+// without scaling, and its lambda parameter is an element in turn (hierarchy.go).
+const cacheVersion = "v895"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
