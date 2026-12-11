@@ -71,6 +71,11 @@ func computeConfigHash(cfg *config.Config) string {
 	writeSortedSection("renderers", cfg.Renderers)
 	writeSortedSection("ignore", cfg.Ignore)
 	writeSortedSection("test_globs", cfg.TestGlobs)
+	// Written only when switched off, so a snapshot taken under the default keeps the
+	// hash it had before the setting existed.
+	if !cfg.GitignoreEnabled() {
+		sb.WriteString("respect_gitignore:false\n")
+	}
 	// Providers contribute facts, so the configured set — command and pinned
 	// version included — is part of what a snapshot was generated over.
 	provLines := make([]string, 0, len(cfg.Providers))

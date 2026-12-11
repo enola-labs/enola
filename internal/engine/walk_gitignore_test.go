@@ -1,0 +1,117 @@
+package engine
+
+import (
+	"context"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/enola-labs/enola/internal/config"
+)
+
+// gitRepoFixture writes files under a new git repository and commits the ones in
+// tracked; the rest stay untracked. Global and system git config are kept out, so
+// a developer's own excludes file cannot change the answer.
+func gitRepoFixture(t *testing.T, files map[string]string, tracked ...string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	root := t.TempDir()
+	writeTree(t, root, files)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	// -f: a tracked file may be one a pattern matches, which is the point of one case.
+	git(append([]string{"add", "-f"}, tracked...)...)
+	git("commit", "-q", "-m", "init")
+	return root
+}
+
+func walkWith(t *testing.T, root string, cfg *config.Config) ([]string, walkSkips) {
+	t.Helper()
+	eng, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	files, _, _, skips, err := eng.walkRepo(context.Background(), root)
+	if err != nil {
+		t.Fatalf("walkRepo: %v", err)
+	}
+	for i := range files {
+		files[i] = filepath.ToSlash(files[i])
+	}
+	slices.Sort(files)
+	return files, skips
+}
+
+// A gitignored data folder was indexed: enola read no .gitignore, so the only way to
+// keep it out was an ignore glob, and writing one dropped every built-in glob (see
+// config.mergeIgnore). Git's answer is used now, for directories and single files,
+// while a tracked file stays in even where a pattern matches it.
+func TestWalkRepo_LeavesOutWhatGitIgnores(t *testing.T) {
+	root := gitRepoFixture(t, map[string]string{
+		".gitignore":          "data/\n*.local.ts\nkept.ts\n",
+		"src/app.ts":          "export const a = 1\n",
+		"src/env.local.ts":    "export const b = 2\n",
+		"src/kept.ts":         "export const c = 3\n",
+		"data/seed/users.ts":  "export const d = 4\n",
+		"data/seed/orders.ts": "export const e = 5\n",
+	}, ".gitignore", "src/app.ts", "src/kept.ts")
+
+	files, skips := walkWith(t, root, config.Default())
+
+	want := []string{".gitignore", "src/app.ts", "src/kept.ts"}
+	if !slices.Equal(files, want) {
+		t.Errorf("files = %v, want %v (data/ and src/env.local.ts are gitignored; src/kept.ts is tracked)", files, want)
+	}
+	// The receipt names what git left out, and data/ once, as a directory: its files
+	// are never visited.
+	for _, want := range []string{"data/ (glob: " + gitIgnorePattern + ")", "src/env.local.ts (glob: " + gitIgnorePattern + ")"} {
+		if !slices.Contains(skips.sample, want) {
+			t.Errorf("skip sample %v lacks %q", skips.sample, want)
+		}
+	}
+	for _, s := range skips.sample {
+		if s == "data/seed/ (glob: "+gitIgnorePattern+")" || s == "data/seed/users.ts (glob: "+gitIgnorePattern+")" {
+			t.Errorf("%q recorded: data/ should have been pruned whole", s)
+		}
+	}
+}
+
+func TestWalkRepo_RespectGitignoreOff(t *testing.T) {
+	root := gitRepoFixture(t, map[string]string{
+		".gitignore":         "data/\n",
+		"src/app.ts":         "export const a = 1\n",
+		"data/seed/users.ts": "export const d = 4\n",
+	}, ".gitignore", "src/app.ts")
+
+	cfg := config.Default()
+	off := false
+	cfg.RespectGitignore = &off
+	files, _ := walkWith(t, root, cfg)
+
+	if !slices.Contains(files, "data/seed/users.ts") {
+		t.Errorf("files = %v: with respect_gitignore false the gitignored folder is indexed", files)
+	}
+}
+
+// Outside a git repository nothing changes: there is no git answer to apply.
+func TestWalkRepo_NoGitRepositoryLeavesWalkAlone(t *testing.T) {
+	files, _, _ := walkFixture(t, config.Default().Ignore, map[string]string{
+		".gitignore":         "data/\n",
+		"src/app.ts":         "export const a = 1\n",
+		"data/seed/users.ts": "export const d = 4\n",
+	})
+	if !slices.Contains(files, filepath.FromSlash("data/seed/users.ts")) {
+		t.Errorf("files = %v: a .gitignore outside a git repository is not read", files)
+	}
+}

@@ -70,6 +70,10 @@ It is worth reading. A config decides which extractors run and which paths are i
 
 Note that a list-valued setting **replaces** its default rather than extending it. That is why the bundled `mcp-arch.yaml` declares no `extractors:`, `explainers:` or `renderers:` - a copied list silently falls behind as new ones ship. Set `extractors:` only to deliberately narrow a run; enola warns when an extractor you excluded would have detected the repository.
 
+The exception is `ignore:`. Its entries are **added** to the built-in globs, so ignoring a directory of your own keeps `.next/`, `dist/`, `node_modules/` and the rest ignored. To index something a built-in glob leaves out, list that glob with a leading `!` (`"!**/build/**"`).
+
+In a git repository, what git ignores is left out too: untracked paths a `.gitignore`, `.git/info/exclude` or your global excludes file names, as `git status` leaves them out. A file git tracks is indexed even where a pattern matches it. The receipt lists them under the skipped paths as `(glob: (.gitignore))`. Set `respect_gitignore: false` to index them anyway.
+
 Two sets of paths are ignored whatever your `ignore:` list says: the output directory, and the files `enola install` owns inside a repository (`.claude/rules/enola.md`, `.pi/extensions/enola.js`, its skill directories and the rest). Neither is your architecture, and indexing them would change it.
 
 The install script installs **only the binary**, by design - it does not place a config file. Grab the bundled one from the repo whenever you want to customize (tune the `ignore` globs, pick a subset of extractors, change the output dir, …):

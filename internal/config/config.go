@@ -82,8 +82,17 @@ type Config struct {
 	// a disabled extractor would have detected the repository.
 	ExtractorsExplicit bool `yaml:"-"`
 
-	Ignore     []string     `yaml:"ignore"`
-	TestGlobs  []string     `yaml:"test_globs"`
+	// Ignore is the built-in list plus the file's own entries: Load merges the two,
+	// because a list that replaced the defaults dropped `.next/**`, `dist/**` and the
+	// rest the moment a config ignored one directory of its own. An entry written
+	// `!glob` removes that glob from the built-in list instead.
+	Ignore    []string `yaml:"ignore"`
+	TestGlobs []string `yaml:"test_globs"`
+	// RespectGitignore leaves out what git ignores in a repository (untracked files
+	// a .gitignore, .git/info/exclude or the global excludes file names). Nil means
+	// on. A tracked file is indexed even when a pattern matches it: git versions it.
+	RespectGitignore *bool `yaml:"respect_gitignore,omitempty"`
+
 	Extractors []string     `yaml:"extractors"`
 	Explainers []string     `yaml:"explainers"`
 	Renderers  []string     `yaml:"renderers"`
@@ -175,6 +184,37 @@ func (c *Config) AnalysisJobsFor(cores int) int {
 		return c.AnalysisJobs
 	}
 	return DefaultAnalysisJobs(cores)
+}
+
+// GitignoreEnabled reports whether what git ignores is left out of a snapshot (the default).
+func (c *Config) GitignoreEnabled() bool {
+	return c.RespectGitignore == nil || *c.RespectGitignore
+}
+
+// mergeIgnore is the built-in ignore list with a config file's own entries added, and
+// the built-in globs it names as `!glob` removed. Order is the built-in list's, then
+// the file's, so the first matching pattern a receipt reports stays a built-in one
+// where both match.
+func mergeIgnore(builtin, own []string) []string {
+	drop := map[string]bool{}
+	for _, g := range own {
+		if rest, ok := strings.CutPrefix(g, "!"); ok {
+			drop[rest] = true
+		}
+	}
+	out := make([]string, 0, len(builtin)+len(own))
+	for _, g := range builtin {
+		if !drop[g] {
+			out = append(out, g)
+		}
+	}
+	for _, g := range own {
+		if strings.HasPrefix(g, "!") || contains(out, g) {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 // IncrementalEnabled reports whether per-extractor caching is on (the default).
@@ -865,9 +905,16 @@ func Load(path string) (*Config, error) {
 	// the only way to tell "inherited the defaults" from "chose exactly these".
 	var probe struct {
 		Extractors *[]string `yaml:"extractors"`
+		Ignore     *[]string `yaml:"ignore"`
 	}
 	if err := yaml.Unmarshal(data, &probe); err == nil {
 		cfg.ExtractorsExplicit = probe.Extractors != nil
+		// The same unmarshalling replaced the built-in ignore list with the file's,
+		// so a config that ignored one directory of its own indexed .next/, dist/
+		// and every other build directory again. The two are merged instead.
+		if probe.Ignore != nil {
+			cfg.Ignore = mergeIgnore(Default().Ignore, *probe.Ignore)
+		}
 	}
 	// Recorded so Repos entries resolve against the config's own directory; see
 	// RepoPaths.

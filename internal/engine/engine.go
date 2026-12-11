@@ -792,6 +792,10 @@ func (e *Engine) walkRepo(ctx context.Context, repoPath string) (files, testFile
 	ignoreSet := pathglob.Compile(e.cfg.Ignore)
 	testGlobSet := pathglob.Compile(e.cfg.TestGlobs)
 	pkgs := newPyPackageExemption(repoPath, e.cfg.Ignore)
+	var gitIgn gitIgnored
+	if e.cfg.GitignoreEnabled() {
+		gitIgn = listGitIgnored(ctx, repoPath)
+	}
 	err = filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -826,6 +830,25 @@ func (e *Engine) walkRepo(ctx context.Context, repoPath string) (files, testFile
 		if d.IsDir() && path != repoPath && workspace.IsLinkedWorktree(path) {
 			log.Printf("[engine] skipping %s/: a linked git worktree, not this checkout's source", relPath)
 			return filepath.SkipDir
+		}
+
+		// What git ignores is left out as an ignore glob would leave it out, and counted
+		// the same way in the receipt. A directory is pruned, so a gitignored data or
+		// build folder is neither indexed nor offered to detection, as node_modules is not.
+		// Unlike an ignored test file, a gitignored one is not collected for reference
+		// extraction: nothing git ignores is this repository's code.
+		if path != repoPath && gitIgn.match(relPath, d.IsDir()) {
+			if d.IsDir() {
+				// Not counted for enola's own output directory, as below.
+				if relPath != e.cfg.Output.Dir {
+					skips.dirCount++
+					skips.record(relPath+"/", gitIgnorePattern)
+				}
+				return filepath.SkipDir
+			}
+			skips.count++
+			skips.record(relPath, gitIgnorePattern)
+			return nil
 		}
 
 		// Skip ignored paths
