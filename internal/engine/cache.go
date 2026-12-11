@@ -4690,7 +4690,10 @@ import (
 // v891: Python: a YAML node contract (top-level name and node_type) whose workflow
 // steps name other contracts (execution_graph nodes, step_config.node) depends_on
 // each contract it runs; a contract run that way has a file_ref even if it names no code.
-const cacheVersion = "v891"
+// v892: TypeScript: an Angular lazy loader is read for what it returns, so a block
+// body that preloads another module or logs through `x.y(...)` keeps its routes; the
+// export comes only from `.then(m => m.X)`.
+const cacheVersion = "v892"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
