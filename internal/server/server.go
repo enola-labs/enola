@@ -235,7 +235,10 @@ func newServer(eng *engine.Engine, cfg *config.Config, sc *ServeConfig) (*Server
 	// freshness one, and therefore measures the response the agent actually
 	// receives — banner included. Both are registered here rather than per tool, so
 	// they cover every tool on the server, including any added after New returns.
-	// Innermost: answers are shortened before anything is added to or measured of them.
+	// Innermost of all: a handler that panics becomes a failed call, which the rest
+	// then treat as any other.
+	s.mcp.AddReceivingMiddleware(recoverMiddleware)
+	// Next: answers are shortened before anything is added to or measured of them.
 	s.mcp.AddReceivingMiddleware(s.shortNamesMiddleware)
 	s.mcp.AddReceivingMiddleware(s.valueMiddleware)
 	s.mcp.AddReceivingMiddleware(s.freshnessMiddleware)
