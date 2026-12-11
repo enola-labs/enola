@@ -2973,6 +2973,25 @@ var languageFamily = map[string]uint16{
 	"metal": 1 << 10,
 }
 
+// LanguageFamily is the family bit of a language (languageFamily), or 0 when it has
+// none this rule knows.
+func LanguageFamily(lang string) uint16 { return languageFamily[lang] }
+
+// LanguageFamilyBits lists each family bit once, in ascending order.
+func LanguageFamilyBits() []uint16 {
+	var all uint16
+	for _, b := range languageFamily {
+		all |= b
+	}
+	var out []uint16
+	for b := uint16(1); b != 0; b <<= 1 {
+		if all&b != 0 {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // codeFamily is the language family of a module, symbol or dependency fact, or 0
 // when it has none this rule knows: such a fact is never kept from an edge.
 func codeFamily(f *Fact) uint16 {

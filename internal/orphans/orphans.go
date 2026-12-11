@@ -26,6 +26,7 @@ package orphans
 import (
 	"context"
 	"fmt"
+	"math/bits"
 	"path"
 	"slices"
 	"sort"
@@ -515,11 +516,50 @@ func pkgQualified(name string) string {
 	return name
 }
 
+// familyKey is the key a short form of a test reference is recorded under: the
+// name, scoped to the test's language family. NUL never occurs in a name.
+func familyKey(fam uint16, name string) string {
+	return "\x00" + string(rune('A'+bits.TrailingZeros16(fam))) + name
+}
+
+// unscoped is name without the family scope familyKey adds.
+func unscoped(name string) string {
+	if len(name) >= 2 && name[0] == 0 {
+		return name[2:]
+	}
+	return name
+}
+
+// familyCandidates adds to cands the family-scoped keys a symbol of lang matches:
+// its own family's, or every family's when lang has none (C and C++ are called
+// from Swift and Objective-C tests, Go only from Go).
+func familyCandidates(cands []string, lang string) []string {
+	fams := []uint16{facts.LanguageFamily(lang)}
+	if fams[0] == 0 {
+		fams = facts.LanguageFamilyBits()
+	}
+	out := make([]string, 0, len(cands)*(1+len(fams)))
+	out = append(out, cands...)
+	for _, c := range cands {
+		for _, f := range fams {
+			out = append(out, familyKey(f, c))
+		}
+	}
+	return out
+}
+
+var csharpFamily = facts.LanguageFamily("csharp")
+
+// isBareName reports a reference written without any qualifier.
+func isBareName(name string) bool {
+	return !strings.ContainsAny(name, "./:\\#")
+}
+
 // referencedByOther reports whether any source other than the symbol itself
 // references one of the symbol's short forms. Self-references (e.g. recursion)
 // do not count as use.
 func referencedByOther(sym symInput, refSources refIndex) bool {
-	for _, cand := range refCandidates(sym) {
+	for _, cand := range familyCandidates(refCandidates(sym), sym.Language) {
 		if refSources[cand].referenced(sym.Name) {
 			return true
 		}
@@ -530,7 +570,7 @@ func referencedByOther(sym symInput, refSources refIndex) bool {
 // referencedInProduction is referencedByOther counting production sources only:
 // a test file calling the symbol does not make it used.
 func referencedInProduction(sym symInput, refSources refIndex) bool {
-	for _, cand := range refCandidates(sym) {
+	for _, cand := range familyCandidates(refCandidates(sym), sym.Language) {
 		if refSources[cand].referencedInProduction(sym.Name) {
 			return true
 		}
@@ -1671,23 +1711,40 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	// this introduces no self-reference. They are recorded as TEST use, which keeps
 	// the symbol out of the dead classes but leaves it test-only when nothing else
 	// calls it.
+	//
+	// A short form (a bare name, the last segment, the package-qualified name) is
+	// recorded for the test's language family only, under familyKey: a TypeScript
+	// test's local `event` is no use of a PHP function `event`, as the graph keeps no
+	// edge between families either. A symbol looks its short forms up under its own
+	// family (familyCandidates); the full target stays unscoped.
 	for f := range store.OfKind(facts.KindTestRef) {
+		fam := facts.LanguageFamily(f.PropString("language"))
+		short := func(name string) {
+			if fam != 0 {
+				name = familyKey(fam, name)
+			}
+			refSources.addTest(name, f.Name)
+		}
 		for _, r := range f.Relations {
 			if r.Kind != facts.RelCalls && r.Kind != facts.RelNames {
 				continue
 			}
-			refSources.addTest(r.Target, f.Name)
+			if isBareName(r.Target) {
+				short(r.Target)
+			} else {
+				refSources.addTest(r.Target, f.Name)
+			}
 			if seg := lastSeg(r.Target); seg != r.Target {
-				refSources.addTest(seg, f.Name)
+				short(seg)
 			}
 			if q := pkgQualified(r.Target); q != r.Target {
-				refSources.addTest(q, f.Name)
+				short(q)
 			}
 			for _, recv := range constReceiverRefs(r.Target) {
-				refSources.addTest(recv, f.Name)
+				short(recv)
 			}
 			for _, m := range selfReceiverRefs(r.Target) {
-				refSources.addTest(m, f.Name)
+				short(m)
 			}
 		}
 	}
@@ -2176,7 +2233,7 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 			// route's handled_by names the method it binds, and nothing shortens it.
 			cands = append(cands, m.Name)
 		}
-		for _, cand := range cands {
+		for _, cand := range familyCandidates(cands, m.Language) {
 			// Production use of a member is production use of the type, and test use
 			// is test use: a type whose members only specs call is test-only too.
 			for _, side := range []struct {
@@ -2188,7 +2245,7 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 				{refSources.testSources(cand), refSources.addTest, true},
 			} {
 				publishedAPI := o.Exported && o.Published
-				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[cand] && !publishedAPI {
+				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[unscoped(cand)] && !publishedAPI {
 					continue
 				}
 				for _, src := range side.srcs {
@@ -2219,7 +2276,7 @@ func sharedMemberNames(order []string, byName map[string]*symInput, refSources r
 	shared := map[string]bool{}
 	for _, name := range order {
 		dot := strings.LastIndexByte(name, '.')
-		if dot <= 0 || shared[name[dot+1:]] || len(refSources.testSources(name[dot+1:])) == 0 {
+		if dot <= 0 || shared[name[dot+1:]] || len(refSources.testSources(name[dot+1:]))+len(refSources.testSources(familyKey(csharpFamily, name[dot+1:]))) == 0 {
 			continue
 		}
 		owner, bare := name[:dot], name[dot+1:]

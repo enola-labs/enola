@@ -283,3 +283,46 @@ func TestSharedPropertyNameIsNoTestUseOfAType(t *testing.T) {
 		t.Errorf("a class whose own property a test reads: class %q, want %s", o.Class, classTestOnly)
 	}
 }
+
+// A test's short reference stays in its language family: a TypeScript test's local
+// `event` is no test use of a PHP function `event`, which stays unreferenced, while a
+// PHP test calling a PHP helper still makes it test-only, and a Swift test still
+// reaches a C function, a language with no family.
+func TestTestReferenceShortNameStaysInItsFamily(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"event","file":"core/src/helpers.php","props":{"symbol_kind":"function","language":"php"},"relations":[{"kind":"declares","target":"core/src"}]}
+{"kind":"symbol","name":"resolve","file":"core/src/helpers.php","props":{"symbol_kind":"function","language":"php"},"relations":[{"kind":"declares","target":"core/src"}]}
+{"kind":"symbol","name":"lib.c_hash","file":"lib/hash.c","props":{"symbol_kind":"function","language":"c"},"relations":[{"kind":"declares","target":"lib"}]}
+{"kind":"test_ref","name":"js/tests/states/Deck.test.ts","file":"js/tests/states/Deck.test.ts","props":{"language":"typescript"},"relations":[{"kind":"calls","target":"js/tests/states.event"}]}
+{"kind":"test_ref","name":"tests/HelpersTest.php","file":"tests/HelpersTest.php","props":{"language":"php"},"relations":[{"kind":"calls","target":"resolve"}]}
+{"kind":"test_ref","name":"Tests/HashTests.swift","file":"Tests/HashTests.swift","props":{"language":"swift"},"relations":[{"kind":"calls","target":"c_hash"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+
+	if o := got["event"]; o.Class == classTestOnly {
+		t.Errorf("a PHP function a TypeScript test's local shares a name with: class %q, want not %s", o.Class, classTestOnly)
+	}
+	if o := got["resolve"]; o.Class != classTestOnly {
+		t.Errorf("a PHP helper a PHP test calls: class %q, want %s", o.Class, classTestOnly)
+	}
+	if o := got["lib.c_hash"]; o.Class != classTestOnly {
+		t.Errorf("a C function a Swift test calls: class %q, want %s", o.Class, classTestOnly)
+	}
+}
+
+// The shared-property rule holds for a test reference that names its language: a C#
+// test reading `args.Reason` is still no use of a type whose Reason is one of several.
+func TestSharedPropertyNameIsNoTestUseOfATypeFromAScopedTest(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"src/Omnibar.ChangedArgs","file":"src/Omnibar/ChangedArgs.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"}]}
+{"kind":"symbol","name":"src/Omnibar.ChangedArgs.Reason","file":"src/Omnibar/ChangedArgs.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"}]}
+{"kind":"symbol","name":"src/Omnibar.Bar.Raise","file":"src/Omnibar/Bar.cs","props":{"symbol_kind":"method","language":"csharp"},"relations":[{"kind":"declares","target":"src/Omnibar"},{"kind":"instantiates","target":"src/Omnibar.ChangedArgs"}]}
+{"kind":"symbol","name":"src/Data.SearchArgs","file":"src/Data/SearchArgs.cs","props":{"symbol_kind":"class","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"symbol","name":"src/Data.SearchArgs.Reason","file":"src/Data/SearchArgs.cs","props":{"symbol_kind":"variable","language":"csharp"},"relations":[{"kind":"declares","target":"src/Data"}]}
+{"kind":"test_ref","name":"tests/BarTests.cs","file":"tests/BarTests.cs","props":{"language":"csharp"},"relations":[{"kind":"calls","target":"args.Reason"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o := got["src/Data.SearchArgs"]; o.Class != classIsolated {
+		t.Errorf("a class nothing names: class %q, want %s", o.Class, classIsolated)
+	}
+}
