@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/impact"
 	"github.com/enola-labs/enola/internal/testselect"
@@ -136,8 +137,18 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 		say("%v", err)
 		return usageError
 	}
+	// test_selection names paths of one repository: it comes from that repository's own
+	// mcp-arch.yaml, or from a config file named as the argument, never from the one in
+	// the directory the command ran in.
+	ts := tgt.engine.Config().TestSelection
+	if repoArg == "" || isDirectory(repoArg) {
+		if ts, err = config.RepoTestSelection(repoPath); err != nil {
+			say("%v", err)
+			return usageError
+		}
+	}
 	var reads []testselect.Reads
-	for _, r := range tgt.engine.Config().TestSelection.Reads {
+	for _, r := range ts.Reads {
 		reads = append(reads, testselect.Reads(r))
 	}
 	sel, notes, err := testselect.Run(ctx, store, testselect.Request{
@@ -146,7 +157,7 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 		Diff:      string(diff),
 		Extract:   tgt.engine.ExtractFiles,
 		Dispatch:  impact.InterfaceDispatch(store, store.Graph()),
-		Ignore:    tgt.engine.Config().TestSelection.Ignore,
+		Ignore:    ts.Ignore,
 		Reads:     reads,
 		MaxNodes:  *maxNodes,
 	})

@@ -284,9 +284,13 @@ narrowing it:
   everything that links it;
 - a test file changed only inside test functions runs just those functions, with `-run`.
 
-Two settings in `mcp-arch.yaml` narrow it, for files no rule places. `reads` names the
-test packages that read them, and a change to one runs those packages instead of the
-whole suite. `ignore` says no test reads them at all:
+Two settings in the repository's own `mcp-arch.yaml` narrow it, for files no rule
+places. They name paths of that repository, so they are read from its root (or from a
+config file named on the command line) and never from the config of the directory
+enola started in: an MCP session, or `enola tests` run from elsewhere, does not carry
+one repository's settings into another. `reads` names the test packages that read
+them, and a change to one runs those packages instead of the whole suite. `ignore`
+says no test reads them at all:
 
 ```yaml
 test_selection:

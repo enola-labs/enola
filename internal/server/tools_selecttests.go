@@ -7,6 +7,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/impact"
 	"github.com/enola-labs/enola/internal/locate"
@@ -60,15 +61,21 @@ func (s *Server) registerSelectTestsTool() {
 			return errorResult(err.Error()), nil, nil
 		}
 
+		// The server's config is for the directory it started in; test_selection names
+		// paths of one repository, so it comes from the selected one's own config.
+		ts, err := config.RepoTestSelection(repo)
+		if err != nil {
+			return errorResult(err.Error()), nil, nil
+		}
 		var notes []string
 		r := testselect.Request{
 			RepoPath:  repo,
 			RepoLabel: label,
 			Extract:   extract,
 			Dispatch:  impact.InterfaceDispatch(store, store.Graph()),
-			Ignore:    s.eng.Config().TestSelection.Ignore,
+			Ignore:    ts.Ignore,
 		}
-		for _, rd := range s.eng.Config().TestSelection.Reads {
+		for _, rd := range ts.Reads {
 			r.Reads = append(r.Reads, testselect.Reads(rd))
 		}
 		switch {

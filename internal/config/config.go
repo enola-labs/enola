@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -123,7 +125,9 @@ type Config struct {
 	Dashboard DashboardConfig `yaml:"dashboard"`
 
 	// TestSelection tunes `enola tests`. Optional: the zero value selects with no
-	// file declared irrelevant to tests.
+	// file declared irrelevant to tests. Selection takes it from the selected
+	// repository's own mcp-arch.yaml (RepoTestSelection), or from a config file named
+	// on the command line, never from a config loaded for somewhere else.
 	TestSelection TestSelectionConfig `yaml:"test_selection,omitempty"`
 
 	// History records each snapshot as a revision in an append-only architecture
@@ -198,6 +202,30 @@ type DashboardConfig struct {
 type TestSelectionConfig struct {
 	Ignore []string             `yaml:"ignore,omitempty"`
 	Reads  []TestSelectionReads `yaml:"reads,omitempty"`
+}
+
+// RepoTestSelection reads test_selection from the mcp-arch.yaml at the root of repo, and
+// nothing else. Its reads and ignore name paths that mean something only in the
+// repository they were written for, so a config loaded for another repository, or for
+// the directory a server started in, must not narrow this one's selection. No file
+// there, or no test_selection in it, is the zero value: every file no rule places runs
+// the suite.
+func RepoTestSelection(repo string) (TestSelectionConfig, error) {
+	path := filepath.Join(repo, "mcp-arch.yaml")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return TestSelectionConfig{}, nil
+	}
+	if err != nil {
+		return TestSelectionConfig{}, fmt.Errorf("reading config %s: %w", path, err)
+	}
+	var only struct {
+		TestSelection TestSelectionConfig `yaml:"test_selection"`
+	}
+	if err := yaml.Unmarshal(data, &only); err != nil {
+		return TestSelectionConfig{}, fmt.Errorf("parsing config %s: %w", path, err)
+	}
+	return only.TestSelection, nil
 }
 
 // TestSelectionReads declares that the Go packages in Packages (directories relative to
