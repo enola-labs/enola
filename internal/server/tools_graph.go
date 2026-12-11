@@ -571,8 +571,11 @@ func writeImpactResolution(sb *strings.Builder, resp impactResponse) {
 			writeResolutionNote(sb, resp.Resolution)
 		}
 		fmt.Fprintf(sb, "> %s is a directory: this is the impact of the %d symbols declared beneath it (its own tests excluded).\n\n", resp.Target, n)
-	case n > 0:
+	case n > 0 && resp.Resolution != nil:
 		fmt.Fprintf(sb, "> %s is a file, not a node: this is the impact of the %d symbols it declares.\n\n", resp.Resolution.Matched, n)
+	case n > 0:
+		// A file_ref named exactly is a node: its file's symbols are walked with it,
+		// as the CLI reports it, with no note.
 	default:
 		writeResolutionNote(sb, resp.Resolution)
 	}
