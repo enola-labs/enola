@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/dircache"
+
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 	"github.com/enola-labs/enola/internal/workspace"
 	typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
@@ -798,13 +800,13 @@ func withPackageManifests(repoPath string, files []string) []string {
 		seen[filepath.ToSlash(f)] = true
 	}
 	out := slices.Clip(files)
-	_ = filepath.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if p != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || workspace.IsLinkedWorktree(p)) {
+			if p != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || dircache.IsLinkedWorktree(repoPath, p)) {
 				return filepath.SkipDir
 			}
 			return nil

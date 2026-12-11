@@ -833,7 +833,7 @@
   },
   {
     "name": "touched",
-    "description": "Symbols commits changed, ranked by count, from git history. Long ranges are slow.",
+    "description": "Symbols commits changed, ranked by count, from git history: newest 500 unless since or max_commits (0: all).",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -842,6 +842,12 @@
         },
         "exclude": {
           "type": "string"
+        },
+        "max_commits": {
+          "type": [
+            "null",
+            "integer"
+          ]
         },
         "max_symbols": {
           "description": "skip commits changing more",
@@ -852,7 +858,6 @@
           "type": "string"
         },
         "repo_path": {
-          "description": "default: the snapshot's",
           "type": "string"
         },
         "since": {
@@ -864,7 +869,6 @@
           "type": "string"
         },
         "top": {
-          "description": "default 30",
           "type": "integer"
         },
         "until": {

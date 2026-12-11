@@ -5,6 +5,8 @@ The result of `enola touched --json`. Consumers must accept unknown fields.
 | Field | Type | Meaning |
 |---|---|---|
 | `commits` | array of [commits](#commit) | The selected commits, oldest first |
+| `limited` | bool, optional | The walk stopped at `max_commits` and the history goes further back |
+| `max_commits` | int, optional | The limit the walk ran with: 500 when no `--since` or `--until` was given, absent for none |
 | `ranked_commits` | int | How many of them the ranking counts |
 | `symbols` | int | How many callables they changed, however few `ranking` returns |
 | `files_ignored` | int | How many of their changed files the ignore settings left out. See [What it reads](#what-it-reads) |

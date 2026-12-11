@@ -33,8 +33,10 @@ func main() {
 
 	// A terminated server must still tidy up after itself — remove its instance
 	// record and flush its counters — so cancel the server's context on a signal
-	// instead of dying mid-run. Run returns, and the deferred cleanup happens.
-	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// instead of dying mid-run. Run returns, and the deferred cleanup happens. SIGHUP is
+	// a closed terminal: without it a walk's copy of the repository stayed in the temp
+	// directory.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stopSignals()
 
 	// Memory instrumentation, removed from the argument list before anything else

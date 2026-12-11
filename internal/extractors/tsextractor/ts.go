@@ -14,13 +14,14 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/dircache"
+
 	"github.com/enola-labs/enola/internal/clientspec"
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
-	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/enola-labs/enola/pkg/plugin"
 
 	"github.com/enola-labs/enola/internal/factpath"
@@ -1510,13 +1511,13 @@ func detectNextJSRoot(repoPath, tsRoot string) bool {
 func collectPackageNames(repoPath string) (map[string]string, map[string]bool) {
 	out := map[string]string{}
 	published := map[string]bool{}
-	_ = filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable subtree: skip it rather than fail extraction
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || workspace.IsLinkedWorktree(path)) {
+			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || dircache.IsLinkedWorktree(repoPath, path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -1618,13 +1619,13 @@ type frameworkApp struct {
 // skips, and directories of examples (isExampleDir).
 func frameworkPackageDirs(repoPath string, apps ...frameworkApp) [][]string {
 	out := make([][]string, len(apps))
-	_ = filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || isExampleDir(name) || workspace.IsLinkedWorktree(path)) {
+			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || isExampleDir(name) || dircache.IsLinkedWorktree(repoPath, path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -2315,7 +2316,7 @@ func collectTSAliasRoots(repoPath string) []tsAliasRoot {
 // is always in out before a descendant's. It reads each directory once and opens
 // a config only where the listing names one.
 func walkTSAliasRoots(repoPath, dir string, out *[]tsAliasRoot) {
-	entries, err := os.ReadDir(dir)
+	entries, err := dircache.ReadDir(repoPath, dir)
 	if err != nil {
 		return
 	}
@@ -2326,7 +2327,7 @@ func walkTSAliasRoots(repoPath, dir string, out *[]tsAliasRoot) {
 		}
 	}
 	// A linked worktree nested in the repository is another checkout of it.
-	if dir != repoPath && names[".git"] && workspace.IsLinkedWorktree(dir) {
+	if dir != repoPath && names[".git"] && dircache.IsLinkedWorktree(repoPath, dir) {
 		return
 	}
 	var aliases map[string]tsAlias

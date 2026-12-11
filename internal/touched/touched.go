@@ -21,7 +21,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/enola-labs/enola/internal/dircache"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/locate"
 )
@@ -34,6 +36,13 @@ type Options struct {
 	Rev   string // the history to walk; HEAD when empty
 	Since string // git's --since
 	Until string // git's --until
+	// MaxCommits walks only the newest this many commits of Rev, before Subject and
+	// Exclude choose among them. 0 walks every commit. Callers default it to
+	// DefaultMaxCommits when no Since is given: a repository with sixteen thousand
+	// commits did not finish in fifteen minutes.
+	MaxCommits int
+	// Progress, when set, is called after each commit with how many are done.
+	Progress func(done, total int)
 	// Subject keeps the commits whose subject matches it.
 	Subject *regexp.Regexp
 	// FirstParent walks only the first-parent line, the history of a repository that squashes
@@ -85,9 +94,16 @@ type Ranked struct {
 	Commits   []string `json:"commits,omitempty"`
 }
 
+// DefaultMaxCommits is how many of the newest commits a walk with no date range reads.
+const DefaultMaxCommits = 500
+
 // Result is the walk, oldest commit first.
 type Result struct {
 	Commits []Commit `json:"commits"`
+	// Limited says the walk stopped at MaxCommits and Rev's history goes further back.
+	Limited bool `json:"limited,omitempty"`
+	// MaxCommits is the limit the walk ran with, 0 for none.
+	MaxCommits int `json:"max_commits,omitempty"`
 	// RankedCommits counts the commits the ranking is over.
 	RankedCommits int `json:"ranked_commits"`
 	// Symbols counts the ranking's rows, before anything limits how many are returned.
@@ -103,28 +119,35 @@ func callable(kind string) bool {
 
 // Run walks the selected commits, oldest first.
 func Run(ctx context.Context, repo string, o Options, extract Extract) (*Result, error) {
-	commits, err := selectCommits(ctx, repo, o)
+	commits, window, err := selectCommits(ctx, repo, o)
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Commits: commits}
+	res := &Result{Commits: commits, Limited: window.limited, MaxCommits: o.MaxCommits}
 	if len(commits) == 0 {
 		// The schema promises an array: an empty walk encodes as [], not null.
 		res.Commits = []Commit{}
 		return res, nil
 	}
 
-	scratch, err := os.MkdirTemp("", "enola-touched-")
+	removeStaleScratch(os.TempDir(), time.Now())
+	scratch, err := os.MkdirTemp("", scratchPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("creating a scratch directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
+	beat(scratch)
 	// Named after the repository, as a snapshot's tree is: an extractor can read the
 	// directory's name, and a temp name would differ on every run.
 	tree := filepath.Join(scratch, filepath.Base(repo))
 	if err := os.MkdirAll(tree, 0o755); err != nil {
 		return nil, fmt.Errorf("creating the scratch tree: %w", err)
 	}
+	// Extractors that walk the whole tree on each call to find its manifests and
+	// configs read each directory once per run instead of once per commit: on a
+	// TypeScript monorepo those walks were nine tenths of the time.
+	listings, unregister := dircache.Register(tree)
+	defer unregister()
 
 	at := ""
 	for i := range res.Commits {
@@ -132,16 +155,24 @@ func Run(ctx context.Context, repo string, o Options, extract Extract) (*Result,
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := syncTree(ctx, repo, tree, at, c.SHA, o.NoSymlinks); err != nil {
+		changed, err := syncTree(ctx, repo, tree, at, c.SHA, o.NoSymlinks)
+		if err != nil {
 			return nil, fmt.Errorf("commit %s: %w", c.SHA, err)
+		}
+		for _, p := range changed {
+			listings.InvalidatePath(tree, p)
 		}
 		at = c.SHA
 		if err := attribute(ctx, repo, tree, c, o, extract); err != nil {
 			return nil, fmt.Errorf("commit %s: %w", c.SHA, err)
 		}
 		res.FilesIgnored += c.FilesIgnored
+		beat(scratch)
+		if o.Progress != nil {
+			o.Progress(i+1, len(res.Commits))
+		}
 	}
-	moves, err := followMoves(ctx, repo, o, res.Commits)
+	moves, err := followMoves(ctx, repo, o, window.earliest, res.Commits)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +278,11 @@ func localName(name string) string {
 // followMoves says where the rest of the history takes each path a selected commit changed:
 // commit, then path, then the path it ends up at. Only paths that move are listed. It reads
 // every commit in the range, since a move is rarely in a commit the selection keeps.
-func followMoves(ctx context.Context, repo string, o Options, commits []Commit) (map[string]map[string]string, error) {
+//
+// after, when set, is the earliest commit date of a limited walk: a move before every
+// commit the walk read cannot apply to any of them, and reading the whole history for
+// moves cost what the limit saved.
+func followMoves(ctx context.Context, repo string, o Options, after string, commits []Commit) (map[string]map[string]string, error) {
 	rev := o.Rev
 	if rev == "" {
 		rev = "HEAD"
@@ -258,6 +293,9 @@ func followMoves(ctx context.Context, repo string, o Options, commits []Commit) 
 	}
 	if o.Until != "" {
 		limit = append(limit, "--until="+o.Until)
+	}
+	if after != "" {
+		limit = append(limit, "--since="+after)
 	}
 	order, moved := []string{"rev-list", "--topo-order"}, []string{"log", "--topo-order"}
 	if o.FirstParent {
@@ -394,7 +432,14 @@ func rank(res *Result, moves map[string]map[string]string) {
 	})
 }
 
-func selectCommits(ctx context.Context, repo string, o Options) ([]Commit, error) {
+// window is what selectCommits read: whether Rev's history went past MaxCommits, and the
+// earliest commit date among the commits read, when it did.
+type window struct {
+	limited  bool
+	earliest string
+}
+
+func selectCommits(ctx context.Context, repo string, o Options) ([]Commit, window, error) {
 	rev := o.Rev
 	if rev == "" {
 		rev = "HEAD"
@@ -409,15 +454,28 @@ func selectCommits(ctx context.Context, repo string, o Options) ([]Commit, error
 	if o.Until != "" {
 		args = append(args, "--until="+o.Until)
 	}
+	if o.MaxCommits > 0 {
+		// One more than the limit, to tell a history of exactly MaxCommits from a longer one.
+		args = append(args, "--max-count="+strconv.Itoa(o.MaxCommits+1))
+	}
 	out, err := git(ctx, repo, append(args, rev, "--")...)
 	if err != nil {
-		return nil, err
+		return nil, window{}, err
+	}
+	var w window
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if o.MaxCommits > 0 && len(lines) > o.MaxCommits {
+		lines, w.limited = lines[:o.MaxCommits], true
 	}
 	var commits []Commit
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	var earliest time.Time
+	for _, line := range lines {
 		p := strings.SplitN(line, "\x00", 3)
 		if len(p) != 3 {
 			continue
+		}
+		if t, err := time.Parse(time.RFC3339, p[1]); err == nil && (earliest.IsZero() || t.Before(earliest)) {
+			earliest = t
 		}
 		if (o.Subject == nil || o.Subject.MatchString(p[2])) && (o.Exclude == nil || !o.Exclude.MatchString(p[2])) {
 			commits = append(commits, Commit{SHA: p[0], Date: p[1], Subject: p[2]})
@@ -426,50 +484,58 @@ func selectCommits(ctx context.Context, repo string, o Options) ([]Commit, error
 	for i, j := 0, len(commits)-1; i < j; i, j = i+1, j-1 {
 		commits[i], commits[j] = commits[j], commits[i]
 	}
-	return commits, nil
+	if w.limited && !earliest.IsZero() {
+		w.earliest = earliest.Format(time.RFC3339)
+	}
+	return commits, w, nil
 }
 
 // syncTree brings the tree at dir from commit `from` to commit `to`. The first call unpacks
-// the whole tree; later ones write only what changed between the two.
-func syncTree(ctx context.Context, repo, dir, from, to string, noLinks bool) error {
+// the whole tree; later ones write only what changed between the two, and return the
+// paths they wrote or removed.
+func syncTree(ctx context.Context, repo, dir, from, to string, noLinks bool) ([]string, error) {
 	if from == "" {
 		archive := exec.CommandContext(ctx, "git", "-C", repo, "archive", "--format=tar", to)
 		extract := exec.CommandContext(ctx, "tar", "-x", "-C", dir)
 		pipe, err := archive.StdoutPipe()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		extract.Stdin = pipe
 		if err := extract.Start(); err != nil {
-			return fmt.Errorf("extracting the tree: %w", err)
+			return nil, fmt.Errorf("extracting the tree: %w", err)
 		}
 		if err := archive.Run(); err != nil {
 			_ = extract.Wait()
-			return fmt.Errorf("reading the tree: %w", err)
+			return nil, fmt.Errorf("reading the tree: %w", err)
 		}
 		if err := extract.Wait(); err != nil {
-			return err
+			return nil, err
 		}
 		if noLinks {
-			return removeSymlinks(dir)
+			return nil, removeSymlinks(dir)
 		}
-		return nil
+		return nil, nil
 	}
 
 	raw, err := git(ctx, repo, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", from, to)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	changes, err := parseRaw(raw)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	paths := make([]string, len(changes))
+	for i, c := range changes {
+		paths[i] = c.path
 	}
 	// Removals first: a file can be replaced by a directory of the same name.
 	var writes []change
 	for _, c := range changes {
 		if c.oid == zeroOID {
 			if err := os.Remove(filepath.Join(dir, filepath.FromSlash(c.path))); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+				return nil, err
 			}
 			continue
 		}
@@ -477,7 +543,7 @@ func syncTree(ctx context.Context, repo, dir, from, to string, noLinks bool) err
 			writes = append(writes, c)
 		}
 	}
-	return writeBlobs(ctx, repo, dir, writes, noLinks)
+	return paths, writeBlobs(ctx, repo, dir, writes, noLinks)
 }
 
 // removeSymlinks deletes every symbolic link under dir.
@@ -540,6 +606,12 @@ func writeBlobs(ctx context.Context, repo, dir string, changes []change, noLinks
 	}
 	r := bufio.NewReaderSize(stdout, 1<<16)
 	for _, c := range changes {
+		// A commit can change tens of thousands of files, and an interrupt should not
+		// wait for all of them to be written.
+		if err := ctx.Err(); err != nil {
+			_ = cmd.Wait()
+			return err
+		}
 		content, err := readBlob(r)
 		if err != nil {
 			_ = cmd.Wait()
