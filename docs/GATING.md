@@ -270,7 +270,11 @@ In CI, run the commands from the JSON instead of `go test ./...`:
 ```
 
 `commands` is `["go test ./..."]` when the whole suite has to run, and empty when no
-test reaches the change.
+test reaches the change. A package of a nested Go module runs from inside it
+(`go -C tools test ./p`), because the go command tests only the module it runs in. A
+whole-suite run covers the root module, the modules the root `go.work` uses, and any
+nested module the change touched; a nested module the root does not build with, such
+as an example, runs only when the change is in it.
 
 **The selection errs toward running more.** A Go test can only run code linked into its
 test binary, so enola walks from the changed code to every test that reaches it and keeps

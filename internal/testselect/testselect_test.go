@@ -411,3 +411,22 @@ func TestSelectGradesEachChangedSymbol(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandsRunEachModuleFromInsideIt(t *testing.T) {
+	sel := Selection{Packages: []Package{
+		{Dir: "a", Whole: true},
+		{Dir: "tools", Module: "tools", Whole: true},
+		{Dir: "tools/p", Module: "tools", Run: "^(TestP)$"},
+	}}
+	want := []string{"go test ./a", "go -C tools test .", "go -C tools test ./p -run '^(TestP)$'"}
+	if got := Commands(sel); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	full := Selection{Full: true, Modules: []string{".", "tools"}}
+	if got := Commands(full); !slices.Equal(got, []string{"go test ./...", "go -C tools test ./..."}) {
+		t.Errorf("full run %q", got)
+	}
+	if got := Commands(Selection{Full: true}); !slices.Equal(got, []string{"go test ./..."}) {
+		t.Errorf("one module %q", got)
+	}
+}

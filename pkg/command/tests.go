@@ -186,7 +186,10 @@ func renderSelection(sel testselect.Selection) string {
 	var b strings.Builder
 	switch {
 	case sel.Full:
-		b.WriteString("Run the whole suite.\n\n  go test ./...\n")
+		b.WriteString("Run the whole suite.\n\n")
+		for _, c := range testselect.Commands(sel) {
+			fmt.Fprintf(&b, "  %s\n", c)
+		}
 	case len(sel.Packages) == 0:
 		b.WriteString("No test reaches this change.\n")
 	default:
