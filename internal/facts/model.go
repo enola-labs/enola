@@ -297,6 +297,14 @@ const (
 	PropKotlinFacadeCalls = "kotlin_facade_calls"
 )
 
+// PropJVMForeignCalls on a Java symbol lists the calls it makes on a receiver whose
+// type sits in a package of the repository that no Java file declares the type in:
+// a Scala `object` or class, a Kotlin class. Each entry is the method's fact name
+// in every directory the package is declared in (`<dir>.<Type>.<method>`); the
+// Java extractor cannot see the other languages' facts, so the jvm-foreign binder
+// keeps a call edge to the one entry the store declares.
+const PropJVMForeignCalls = "jvm_foreign_calls"
+
 // PropMuxScope is the prop on a Go server route naming the mux it is registered on,
 // where the extractor can tell: MuxScopeDefault for net/http's process-wide
 // DefaultServeMux, or "local:<function>#<variable>@<line>" for a mux the

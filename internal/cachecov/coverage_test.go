@@ -76,6 +76,7 @@ var versionCoverage = map[int][]string{
 	891: {"TestContractWorkflowStepsDependOnTheContractsTheyRun", "TestContractRunByAWorkflowIsANodeWithoutCode"},
 	892: {"TestAngularBlockBodyLoaderReadsTheReturnedImport"},
 	893: {"TestJavaInheritedMemberTypeNamesTheType"},
+	894: {"TestJavaCallOnAnotherJVMLanguagesTypeListsItsCandidates", "TestJVMForeignCallBindsToTheDeclaredCandidate"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},

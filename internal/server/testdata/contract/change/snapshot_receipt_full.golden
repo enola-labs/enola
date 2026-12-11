@@ -53,6 +53,7 @@
     "mixin-owner",
     "inherited-calls",
     "kmp-swift",
+    "jvm-foreign",
     "swift-c",
     "swift-metal",
     "framework-roots",

@@ -4696,7 +4696,10 @@ import (
 // v893: Java: a member type inherited from a declared supertype resolves by its simple
 // name (`NoopListener` in a class implementing `Decoder`), before imports and the
 // package, so a static read or a declared type of it names it.
-const cacheVersion = "v893"
+// v894: Java: a call on a type a package of the repository holds but no Java file
+// declares (a Scala object, a Kotlin class) lists its candidates in jvm_foreign_calls,
+// and the jvm-foreign binder binds the one the store declares.
+const cacheVersion = "v894"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
