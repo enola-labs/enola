@@ -22,8 +22,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/dircache"
+
 	sitter "github.com/enola-labs/enola/internal/treesitter"
-	"github.com/enola-labs/enola/internal/workspace"
 
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -135,13 +136,13 @@ func angularMemberNames(kinds *tsutil.KindTable, member *sitter.Node, src []byte
 func angularProjectNames(repoPath string) map[string]string {
 	out := map[string]string{}
 
-	_ = filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || workspace.IsLinkedWorktree(path)) {
+			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || dircache.IsLinkedWorktree(repoPath, path)) {
 				return filepath.SkipDir
 			}
 			return nil

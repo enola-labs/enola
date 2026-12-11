@@ -8,7 +8,7 @@ import (
 
 // I/O that the name of the callee does not show.
 //
-// tsIsIOCall reads a call as written: `fetch(…)`, `axios.get(…)`, a binding
+// tsIOCallKind reads a call as written: `fetch(…)`, `axios.get(…)`, a binding
 // imported from a network module. Three shapes it could not see are read here,
 // each from something the source states.
 

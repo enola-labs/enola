@@ -206,6 +206,9 @@ func TestRepoLabel_PrefersTheRepositoryNameOverTheDirectory(t *testing.T) {
 		{"no remote falls back to the directory", "", "/src/my-app", "my-app"},
 		{"a remote with no path is not a name", "https://github.com", "/src/my-app", "my-app"},
 		{"windows path, no remote", "", `C:\src\my-app`, "my-app"},
+		{"a clone of . names the source directory", "/src/my-app/.", "/tmp/c", "my-app"},
+		{"a clone of . with its .git", "/src/my-app/.git/.", "/tmp/c", "my-app"},
+		{"a relative remote of dots is not a name", "../..", "/src/my-app", "my-app"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := RepoLabel(tt.remote, tt.path); got != tt.want {

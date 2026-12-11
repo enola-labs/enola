@@ -8,7 +8,61 @@ import (
 )
 
 func tautologicalImplication(antecedent, consequent propPair) bool {
-	return antecedent.prop == consequent.prop || antecedent.value == consequent.value
+	if antecedent.prop == consequent.prop || antecedent.value == consequent.value {
+		return true
+	}
+	if restatingProps[consequent.prop] {
+		return true
+	}
+	if isClassification(antecedent.prop) && isClassification(consequent.prop) {
+		return true
+	}
+	return sameSubject(antecedent.prop, consequent.prop)
+}
+
+// tautologicalProp reports whether an unconditional rule over prop restates how the
+// extractor classified the facts: "1429/1430 modules have language typescript" says
+// the repository is written in TypeScript.
+func tautologicalProp(prop string) bool { return restatingProps[prop] }
+
+// restatingProps are what an extractor decides a declaration is from its syntax.
+// A rule that ends in one says how the code is parsed, not how it is organised:
+// symbols with a receiver are methods, symbols with @ApiProperty are fields, a
+// markdown section is markdown. Of 542 property rules mined on one TypeScript
+// monorepo, 481 ended in one of these.
+var restatingProps = map[string]bool{
+	"symbol_kind":      true,
+	"language":         true,
+	"takes_parameters": true,
+}
+
+// classificationProps are labels an extractor gives a fact from the same evidence,
+// so one implies another by how it is labelled: a nestjs route has role server, a
+// Next.js app-router file has framework nextjs, a Tailwind token section has
+// token_source tailwind. A rule between two of them describes the extractor.
+var classificationProps = map[string]bool{
+	"framework":     true,
+	"role":          true,
+	"source":        true,
+	"router":        true,
+	"type":          true,
+	"method":        true,
+	"api":           true,
+	"web_component": true,
+	"root":          true,
+	"token_source":  true,
+	"token_section": true,
+}
+
+func isClassification(prop string) bool { return restatingProps[prop] || classificationProps[prop] }
+
+// sameSubject reports whether two props describe the same thing: superclass_module
+// is where the superclass is declared, so each implies the other.
+func sameSubject(a, b string) bool {
+	if a > b {
+		a, b = b, a
+	}
+	return a == "superclass" && b == "superclass_module"
 }
 
 // constructionSatisfiedPattern reports whether every name declared under cluster

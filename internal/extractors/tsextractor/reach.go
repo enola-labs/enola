@@ -8,8 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/dircache"
+
 	sitter "github.com/enola-labs/enola/internal/treesitter"
-	"github.com/enola-labs/enola/internal/workspace"
 
 	"github.com/enola-labs/enola/internal/extractors/callsite"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
@@ -761,13 +762,13 @@ func reachAppDirs(repoPath string, fw tsFrameworks) []string {
 	for _, d := range out {
 		seen[d] = true
 	}
-	_ = filepath.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if p != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || isExampleDir(name) || workspace.IsLinkedWorktree(p)) {
+			if p != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || isExampleDir(name) || dircache.IsLinkedWorktree(repoPath, p)) {
 				return filepath.SkipDir
 			}
 			return nil

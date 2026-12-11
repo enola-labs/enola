@@ -4684,7 +4684,10 @@ import (
 // test functions, helpers, methods, package-wide code, each with the calls it makes
 // and the helpers it names) and the package it declares (test_package). A test file
 // whose calls all go through helpers now has a test_ref.
-const cacheVersion = "v889"
+// v890: TS: io_direct bodies record what their I/O is (io_kind: db, net, file), every
+// seed in a body rather than the first, and the closure writes the union as io_kinds;
+// a call-in-loop whose callees reach only the network is reported at medium.
+const cacheVersion = "v890"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

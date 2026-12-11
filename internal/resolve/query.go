@@ -254,18 +254,32 @@ func scoreCandidate(f facts.Fact, sq scopedQuery) float64 {
 	return score
 }
 
-// scored is a fact with the score scoreCandidate gave it.
+// scored is a fact with the score scoreCandidate gave it, and how directly the term
+// names it (directness).
 type scored struct {
-	fact  facts.Fact
-	score float64
+	fact   facts.Fact
+	score  float64
+	direct float64
 }
 
-// before orders candidates best first. Score decides. Among equals the shorter name
-// wins, as the one the term covers more of, and name, kind, file, repo and line make
+// newScored scores f for sq.
+func newScored(f facts.Fact, sq scopedQuery) scored {
+	return scored{fact: f, score: scoreCandidate(f, sq), direct: directness(f.Name, sq.Term)}
+}
+
+// before orders candidates best first. Directness decides first: the match tier, and
+// within it the name that keeps the term's case as typed. The score only orders what
+// that leaves equal. A case bonus inside the score could not do this: the kind
+// tweaks between a function and a class swing as far as any bonus that stays
+// below the next tier, so `fooBar` typed exactly tied the class `FooBar`. Score
+// decides next. Among equals the shorter name wins, as the one the term covers more of, and name, kind, file, repo and line make
 // the order total. It must never fall back to the order facts sit in the store: that
 // order is extraction order in a graph just generated and file order in the same
 // graph read back from disk, so a tie left to it picks a different node on each.
 func (a scored) before(b scored) bool {
+	if a.direct != b.direct {
+		return a.direct > b.direct
+	}
 	if a.score != b.score {
 		return a.score > b.score
 	}
@@ -310,7 +324,7 @@ func keepBest(in []scored, limit int) []scored {
 func rankCandidates(results []facts.Fact, sq scopedQuery) []ScoredCandidate {
 	all := make([]scored, 0, len(results))
 	for _, r := range results {
-		all = append(all, scored{fact: r, score: scoreCandidate(r, sq)})
+		all = append(all, newScored(r, sq))
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].before(all[j]) })
 	ranked := make([]ScoredCandidate, 0, len(all))

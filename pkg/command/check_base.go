@@ -56,7 +56,11 @@ func (r *Runner) baseAtRef(ctx context.Context, cfgPath, repo, ref string) (*fac
 	if state := engine.GitState(repo, ""); state != nil {
 		remote = state.Remote
 	}
-	dir := filepath.Join(tmp, facts.RepoLabel(remote, repo))
+	absRepo, err := filepath.Abs(repo)
+	if err != nil {
+		return nil, "", err
+	}
+	dir := filepath.Join(tmp, facts.RepoLabel(remote, absRepo))
 	if err := exportCommit(repo, mb, dir); err != nil {
 		return nil, "", err
 	}

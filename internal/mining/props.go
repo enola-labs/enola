@@ -9,6 +9,11 @@ import (
 	"github.com/enola-labs/enola/internal/intent"
 )
 
+const (
+	propTitle    = "title"
+	propPerfRisk = "perf_risk"
+)
+
 type propPair struct {
 	prop  string
 	value string
@@ -55,6 +60,10 @@ func (s *scope) mineUnconditionalProps(kind string, ms []member, component inten
 		}
 		exceptions := exceptionsLacking(ms, holding, p)
 		if !s.admit(FamilyPropImplication, total, len(exceptions)) {
+			continue
+		}
+		if !s.cfg.IncludeTautologies && tautologicalProp(p.prop) {
+			s.suppressed[FamilyPropImplication].Tautological++
 			continue
 		}
 		statement := s.statement(fmt.Sprintf("%d/%d %s facts have %s containing %s", len(holding), total, kind, p.prop, p.value))
@@ -200,12 +209,14 @@ func exceptionClause(exceptions []Exception) string {
 
 // sortedStringProps are the props a rule can be mined over. The doc prop is not
 // one: it is a comment's words, and a word two symbols' comments share is not a
-// regularity of the code. Nor is body_hash: it is one symbol's fingerprint, and
+// regularity of the code. A markdown heading's title is the same. perf_risk is a
+// finding enola wrote onto the symbol, not something the code declares. Nor is body_hash: it is one symbol's fingerprint, and
 // mining over it yields a rule per symbol that says nothing. decl_hash and inner_hash are the same.
 func sortedStringProps(props map[string]any) []string {
 	var keys []string
 	for k, v := range props {
-		if k == facts.PropDoc || k == facts.PropBodyHash || k == facts.PropDeclHash || k == facts.PropInnerHash {
+		if k == facts.PropDoc || k == facts.PropBodyHash || k == facts.PropDeclHash || k == facts.PropInnerHash ||
+			k == propTitle || k == propPerfRisk {
 			continue
 		}
 		if sv, ok := v.(string); ok && sv != "" {

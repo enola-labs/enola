@@ -361,3 +361,48 @@ func TestTouchedCountsFilesTheIgnoreSettingsLeaveOut(t *testing.T) {
 		t.Errorf("nothing was ignored, yet the text says so:\n%s", text)
 	}
 }
+
+// With no date range the walk reads the newest commits up to its limit, and says so
+// when the history goes further back, with how to walk further. A date range the
+// user chose is walked whole unless they also set a limit.
+func TestTouchedWalksTheNewestCommitsAndSaysWhenItStopped(t *testing.T) {
+	dir := touchedRepo(t)
+	run := func(args ...string) (touched.Result, string) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := testRunner().runTouched(context.Background(), append(args, "--json", dir), &out, &errOut); code != 0 {
+			t.Fatalf("exit %d: %s", code, errOut.String())
+		}
+		var res touched.Result
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		return res, errOut.String()
+	}
+
+	res, stderr := run("--max-commits", "2")
+	if len(res.Commits) != 2 || !res.Limited || res.MaxCommits != 2 {
+		t.Errorf("%d commits, limited %v, max %d; want the newest 2, limited", len(res.Commits), res.Limited, res.MaxCommits)
+	}
+	if len(res.Commits) == 2 && (res.Commits[0].Subject != "fix: alpha and omega" || res.Commits[1].Subject != "fix: remove beta") {
+		t.Errorf("walked %q and %q, want the newest two", res.Commits[0].Subject, res.Commits[1].Subject)
+	}
+	if !strings.Contains(stderr, "only the newest 2 commits") || !strings.Contains(stderr, "--since") {
+		t.Errorf("the limit was not explained:\n%s", stderr)
+	}
+
+	if res, stderr = run("--max-commits", "5"); res.Limited || strings.Contains(stderr, "newest") {
+		t.Errorf("a history of exactly 5 commits was reported as cut short:\n%s", stderr)
+	}
+	if res, _ = run(); res.MaxCommits != touched.DefaultMaxCommits || res.Limited {
+		t.Errorf("default max %d limited %v, want %d and not limited", res.MaxCommits, res.Limited, touched.DefaultMaxCommits)
+	}
+	if res, _ = run("--since", "1970-01-01"); res.MaxCommits != 0 || len(res.Commits) != 5 {
+		t.Errorf("a date range walked %d commits with max %d, want all 5 and no limit", len(res.Commits), res.MaxCommits)
+	}
+
+	res, stderr = run("--max-commits", "1", "--subject", "^fix: alpha$")
+	if len(res.Commits) != 0 || !strings.Contains(stderr, "no commit matched among only the newest 1 commits") {
+		t.Errorf("%d commits; a subject no commit in the window matches was not explained:\n%s", len(res.Commits), stderr)
+	}
+}

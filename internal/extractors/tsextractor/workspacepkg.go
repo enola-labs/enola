@@ -22,10 +22,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/enola-labs/enola/internal/dircache"
+
 	"gopkg.in/yaml.v3"
 
 	"github.com/enola-labs/enola/internal/factpath"
-	"github.com/enola-labs/enola/internal/workspace"
 )
 
 // workspacePkg is one member of a workspace, as its package.json declares it.
@@ -71,13 +72,13 @@ type workspaceManifest struct {
 func collectWorkspaces(repoPath string) []workspaceRoot {
 	manifests := map[string]workspaceManifest{}
 	globsAt := map[string][]string{}
-	_ = filepath.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if p != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || workspace.IsLinkedWorktree(p)) {
+			if p != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || dircache.IsLinkedWorktree(repoPath, p)) {
 				return filepath.SkipDir
 			}
 			return nil

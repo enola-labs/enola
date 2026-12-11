@@ -163,9 +163,22 @@ func TestImpact_UnresolvedTargetIsNotAnEmptyAnswer(t *testing.T) {
 		t.Errorf("stderr must say why; got:\n%s", stderr)
 	}
 
+	// A miss is still one JSON document: a script reading stdout could not tell an
+	// empty stdout from a crash.
 	stdout, stderr, code = runImpactIn(t, repo, "--json", "NoSuchSymbolAnywhere")
-	if code != 2 || stdout != "" {
-		t.Errorf("unmatched target: exit = %d stdout = %q, want 2 and nothing on stdout", code, stdout)
+	if code != 2 {
+		t.Errorf("unmatched target: exit = %d, want 2", code)
+	}
+	var miss struct {
+		Resolution struct {
+			Query      string            `json:"query"`
+			Candidates []json.RawMessage `json:"candidates"`
+		} `json:"resolution"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &miss); err != nil || miss.Resolution.Query != "NoSuchSymbolAnywhere" ||
+		miss.Resolution.Candidates == nil || !strings.Contains(miss.Error, "no facts matching") {
+		t.Errorf("unmatched target: stdout must be a JSON document naming the miss; got %v\n%s", err, stdout)
 	}
 	if !strings.Contains(stderr, "no facts matching") {
 		t.Errorf("stderr must name the miss; got:\n%s", stderr)
@@ -305,5 +318,20 @@ func TestImpactTextSaysThatANameIsShared(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Declarations) != 2 || strings.Contains(out, "share this name") {
 		t.Errorf("json (%v): %s", err, out)
+	}
+}
+
+// A snapshot that cannot be read is still one JSON document on stdout with --json.
+func TestImpact_JSONWhenTheGraphCannotBeLoaded(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := testRunner().runImpact(context.Background(), []string{"--json", "--facts", filepath.Join(t.TempDir(), "missing"), "Alpha"}, &out, &errOut)
+	if code != 2 {
+		t.Errorf("exit %d, want 2", code)
+	}
+	var doc struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Error == "" {
+		t.Errorf("stdout must be a JSON document with the error; got %v\n%s\nstderr: %s", err, out.String(), errOut.String())
 	}
 }

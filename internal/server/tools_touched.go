@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -12,14 +13,15 @@ import (
 )
 
 type touchedArgs struct {
-	RepoPath   string `json:"repo_path,omitempty" jsonschema:"default: the snapshot's"`
+	RepoPath   string `json:"repo_path,omitempty"`
 	Repo       string `json:"repo,omitempty" jsonschema:"label, not repo_path"`
 	Since      string `json:"since,omitempty" jsonschema:"as git log --since"`
 	Until      string `json:"until,omitempty"`
 	Subject    string `json:"subject,omitempty" jsonschema:"regexp, e.g. (?i)\\bfix"`
 	Exclude    string `json:"exclude,omitempty"`
 	MaxSymbols int    `json:"max_symbols,omitempty" jsonschema:"skip commits changing more"`
-	Top        int    `json:"top,omitempty" jsonschema:"default 30"`
+	MaxCommits *int   `json:"max_commits,omitempty"`
+	Top        int    `json:"top,omitempty"`
 	Commits    bool   `json:"commits,omitempty"`
 }
 
@@ -43,7 +45,7 @@ const touchedNote = "A nested function with no row of its own counts for the enc
 func (s *Server) registerTouchedTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "touched",
-		Description: "Symbols commits changed, ranked by count, from git history. Long ranges are slow.",
+		Description: "Symbols commits changed, ranked by count, from git history: newest 500 unless since or max_commits (0: all).",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args touchedArgs) (*mcp.CallToolResult, any, error) {
 		repo := args.RepoPath
 		if repo == "" && args.Repo != "" {
@@ -60,6 +62,14 @@ func (s *Server) registerTouchedTool() {
 			return errorResult("no repository to walk: run generate_snapshot first, or pass repo_path"), nil, nil
 		}
 		opts := touched.Options{Since: args.Since, Until: args.Until, MaxSymbols: args.MaxSymbols, Ignored: s.eng.IgnoredFiles}
+		switch {
+		case args.MaxCommits != nil && *args.MaxCommits < 0:
+			return errorResult("max_commits: 0 walks every commit, and a negative limit means nothing"), nil, nil
+		case args.MaxCommits != nil:
+			opts.MaxCommits = *args.MaxCommits
+		case args.Since == "" && args.Until == "":
+			opts.MaxCommits = touched.DefaultMaxCommits
+		}
 		if args.Subject != "" {
 			re, err := regexp.Compile(args.Subject)
 			if err != nil {
@@ -122,14 +132,20 @@ func (s *Server) registerTouchedTool() {
 				list = append(list, row)
 			}
 		}
+		note := touchedNote
+		if res.Limited {
+			note = fmt.Sprintf("Only the newest %d commits were walked; the history goes further back. "+
+				"Pass since (e.g. 2.years) or max_commits=0 to walk further, which takes longer. ", res.MaxCommits) + note
+		}
 		return jsonResult(struct {
 			Commits       int              `json:"commits"`
+			Limited       bool             `json:"limited,omitempty"`
 			Note          string           `json:"note"`
 			RankedCommits int              `json:"ranked_commits"`
 			Symbols       int              `json:"symbols"`
 			FilesIgnored  int              `json:"files_ignored"`
 			Ranking       []touched.Ranked `json:"ranking,omitempty"`
 			CommitList    []touchedCommit  `json:"commit_list,omitempty"`
-		}{len(res.Commits), touchedNote, res.RankedCommits, res.Symbols, res.FilesIgnored, res.Ranking, list})
+		}{len(res.Commits), res.Limited, note, res.RankedCommits, res.Symbols, res.FilesIgnored, res.Ranking, list})
 	})
 }

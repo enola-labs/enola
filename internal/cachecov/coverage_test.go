@@ -72,6 +72,7 @@ var versionCoverage = map[int][]string{
 	883: {"TestJavaSuperCallIsACallAboveTheOverride"},
 	884: {"TestKotlinSuperCallIsACallAboveTheOverride"},
 	885: {"TestEventHandlerInATemplateCallsTheGlobalOfTheScriptItLoads", "TestEventHandlerResolvesOnlyToAScriptThePageLoadsAsClassic"},
+	890: {"TestTsIO_KindsPropagate", "TestTsIO_InRepoQueryNamedMethodIsUnknownKind", "TestCallInLoop_NetworkOnlyIsMedium", "TestCallInLoop_NotNetworkOnlyStaysHigh"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},

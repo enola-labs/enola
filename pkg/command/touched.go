@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
+	"time"
 
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
@@ -39,6 +41,7 @@ func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr i
 		firstParent = fs.Bool("first-parent", false, "walk only the first-parent line, not the branches merged into it")
 		maxSymbols  = fs.Int("max-symbols", 0, "leave a commit changing more callables than this out of the ranking (0 keeps every commit)")
 		grain       = fs.String("grain", "member", "member credits the innermost symbol, declaration credits a function in a returned object to the function returning it")
+		maxCommits  = fs.Int("max-commits", touched.DefaultMaxCommits, "walk only the newest this many commits (0 for all); with --since or --until and no --max-commits, every commit in the range is walked")
 		top         = fs.Int("top", 30, "how many ranked callables to report (0 for all)")
 		asJSON      = fs.Bool("json", false, "emit the result as JSON, with every selected commit")
 	)
@@ -46,7 +49,8 @@ func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr i
 		_, _ = fmt.Fprint(stderr,
 			"Usage: "+r.name()+" touched [flags] [repo_path|config_path]\n\n"+
 				"Which symbols a run of commits changed, and which callables changed most often.\n"+
-				"Merges are skipped and every commit reachable is walked. Each commit's new side\n"+
+				"Merges are skipped. With no --since or --until the newest "+strconv.Itoa(touched.DefaultMaxCommits)+" commits are walked;\n"+
+				"a date range, or --max-commits=0, walks further. Each commit's new side\n"+
 				"is mapped to symbols as locate --diff maps a diff, against the tree of that\n"+
 				"commit. Nothing is written to the repository and no snapshot is taken.\n\n"+
 				"Exit codes:\n"+
@@ -59,7 +63,7 @@ func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr i
 		return usageError
 	}
 	positional := fs.Args()
-	if len(positional) > 1 || *maxSymbols < 0 || *top < 0 || (*grain != "member" && *grain != "declaration") {
+	if len(positional) > 1 || *maxSymbols < 0 || *maxCommits < 0 || *top < 0 || (*grain != "member" && *grain != "declaration") {
 		fs.Usage()
 		return usageError
 	}
@@ -67,7 +71,8 @@ func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr i
 	if len(positional) == 1 {
 		repoArg = positional[0]
 	}
-	opts := touched.Options{Rev: *rev, Since: *since, Until: *until, FirstParent: *firstParent, MaxSymbols: *maxSymbols, Declarations: *grain == "declaration"}
+	opts := touched.Options{Rev: *rev, Since: *since, Until: *until, FirstParent: *firstParent, MaxSymbols: *maxSymbols, Declarations: *grain == "declaration",
+		MaxCommits: touchedMaxCommits(fs, *maxCommits, *since, *until)}
 	if *subject != "" {
 		re, err := regexp.Compile(*subject)
 		if err != nil {
@@ -103,12 +108,16 @@ func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr i
 		return usageError
 	}
 	opts.Ignored = tgt.engine.IgnoredFiles
+	opts.Progress = touchedProgress(stderr, r.name(), time.Now)
 	res, err := touched.Run(ctx, repoPath, opts, func(ctx context.Context, root string, files []string) ([]facts.Fact, error) {
 		return tgt.engine.ExtractFiles(ctx, root, label, files)
 	})
 	if err != nil {
 		say("%v", err)
 		return usageError
+	}
+	if res.Limited {
+		say("%s", touchedLimitNote(res, opts.Subject != nil || opts.Exclude != nil))
 	}
 	if *top > 0 && len(res.Ranking) > *top {
 		res.Ranking = res.Ranking[:*top]
@@ -132,4 +141,37 @@ func (r *Runner) runTouched(ctx context.Context, args []string, stdout, stderr i
 		_, _ = fmt.Fprintf(stdout, "%5d  %s  %s\n", e.Count, e.Name, e.File)
 	}
 	return 0
+}
+
+// touchedMaxCommits is the walk's limit: the flag when it was given, otherwise the
+// default when no date range was, and none for a date range the user chose.
+func touchedMaxCommits(fs *flag.FlagSet, value int, since, until string) int {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "max-commits" })
+	if given || (since == "" && until == "") {
+		return value
+	}
+	return 0
+}
+
+// touchedLimitNote says the walk stopped at its limit, and how to go further.
+func touchedLimitNote(res *touched.Result, filtered bool) string {
+	what := "the ranking covers"
+	if filtered && len(res.Commits) == 0 {
+		what = "no commit matched among"
+	}
+	return fmt.Sprintf("%s only the newest %d commits, and the history goes further back. "+
+		"--since (for example --since=2.years) or --max-commits=0 walks further, and takes longer.", what, res.MaxCommits)
+}
+
+// touchedProgress reports the walk on stderr every few seconds, so a long one is
+// visibly running and says how far it has to go.
+func touchedProgress(w io.Writer, name string, now func() time.Time) func(done, total int) {
+	last := now()
+	return func(done, total int) {
+		if t := now(); t.Sub(last) >= 3*time.Second || (done == total && t.Sub(last) >= time.Second) {
+			last = t
+			_, _ = fmt.Fprintf(w, "%s touched: %d/%d commits\n", name, done, total)
+		}
+	}
 }

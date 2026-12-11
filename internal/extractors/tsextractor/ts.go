@@ -14,13 +14,14 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/dircache"
+
 	"github.com/enola-labs/enola/internal/clientspec"
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
-	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/enola-labs/enola/pkg/plugin"
 
 	"github.com/enola-labs/enola/internal/factpath"
@@ -1510,13 +1511,13 @@ func detectNextJSRoot(repoPath, tsRoot string) bool {
 func collectPackageNames(repoPath string) (map[string]string, map[string]bool) {
 	out := map[string]string{}
 	published := map[string]bool{}
-	_ = filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable subtree: skip it rather than fail extraction
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || workspace.IsLinkedWorktree(path)) {
+			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || dircache.IsLinkedWorktree(repoPath, path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -1618,13 +1619,13 @@ type frameworkApp struct {
 // skips, and directories of examples (isExampleDir).
 func frameworkPackageDirs(repoPath string, apps ...frameworkApp) [][]string {
 	out := make([][]string, len(apps))
-	_ = filepath.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
+	_ = dircache.WalkDir(repoPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || isExampleDir(name) || workspace.IsLinkedWorktree(path)) {
+			if path != repoPath && (strings.HasPrefix(name, ".") || tsSkipDirs[name] || name == "testdata" || isExampleDir(name) || dircache.IsLinkedWorktree(repoPath, path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -2315,7 +2316,7 @@ func collectTSAliasRoots(repoPath string) []tsAliasRoot {
 // is always in out before a descendant's. It reads each directory once and opens
 // a config only where the listing names one.
 func walkTSAliasRoots(repoPath, dir string, out *[]tsAliasRoot) {
-	entries, err := os.ReadDir(dir)
+	entries, err := dircache.ReadDir(repoPath, dir)
 	if err != nil {
 		return
 	}
@@ -2326,7 +2327,7 @@ func walkTSAliasRoots(repoPath, dir string, out *[]tsAliasRoot) {
 		}
 	}
 	// A linked worktree nested in the repository is another checkout of it.
-	if dir != repoPath && names[".git"] && workspace.IsLinkedWorktree(dir) {
+	if dir != repoPath && names[".git"] && dircache.IsLinkedWorktree(repoPath, dir) {
 		return
 	}
 	var aliases map[string]tsAlias
@@ -3224,6 +3225,7 @@ type tsBodyMetrics struct {
 	loopsOverParam        map[int]bool
 	recursive             bool            // body directly calls the enclosing function
 	ioDirect              bool            // body directly invokes a network/file I/O primitive
+	ioKinds               map[string]bool // what that I/O is: ioKindDB, ioKindNet, ioKindFile, ioKindUnknown
 	ioCalls               []string        // the resolved calls that are themselves the round trip
 	ioNamedCalls          []string        // resolved calls that are I/O by method name alone, settled per repo
 	memberCalls           map[string]bool // `this.<field>.<method>` calls on a field this class does not type
@@ -3405,24 +3407,42 @@ func tsCalleeRoot(recv string) string {
 	return recv
 }
 
-// tsIsIOCall reports whether a call_expression directly performs network/file I/O:
-// a bare global primitive (fetch) or network-imported binding (request); or a member
-// call on a known I/O receiver (axios.get, fs.readFile) or a network-imported binding.
-// A call that is I/O by its method name alone is tsIsIONamedCall.
-func tsIsIOCall(kinds *tsutil.KindTable, call *sitter.Node, src []byte, ioBindings map[string]bool) bool {
+// tsIOCallKind reports whether a call_expression directly performs network/file I/O,
+// and what: a bare global primitive (fetch) or network-imported binding (request), or
+// a member call on a known I/O receiver (axios.get, fs.readFile) or a network-imported
+// binding. It is the file system for a call on fs, the network for every other
+// primitive and binding, and "" when the call is none. A call that is I/O by its method
+// name alone is tsIsIONamedCall.
+func tsIOCallKind(kinds *tsutil.KindTable, call *sitter.Node, src []byte, ioBindings map[string]bool) string {
 	fn := call.ChildByFieldName("function")
 	if fn == nil {
-		return false
+		return ""
 	}
 	if kindOf(kinds, fn) == "identifier" {
-		name := nodeText(fn, src)
-		return tsIOCallNames[name] || ioBindings[name]
+		if name := nodeText(fn, src); tsIOCallNames[name] || ioBindings[name] {
+			return ioKindNet
+		}
+		return ""
 	}
 	if recv, prop := tsMemberCall(kinds, call, src); prop != "" {
 		root := tsCalleeRoot(recv)
-		return tsIOReceivers[root] || ioBindings[root]
+		switch {
+		case root == "fs":
+			return ioKindFile
+		case tsIOReceivers[root] || ioBindings[root]:
+			return ioKindNet
+		}
 	}
-	return false
+	return ""
+}
+
+// tsIONamedKind is what an unresolved call that is I/O by its method name is: the
+// network for navigator.sendBeacon, and a database round trip for the ORM methods.
+func tsIONamedKind(kinds *tsutil.KindTable, call *sitter.Node, src []byte) string {
+	if _, prop := tsMemberCall(kinds, call, src); prop == "sendBeacon" {
+		return ioKindNet
+	}
+	return ioKindDB
 }
 
 // tsIsIONamedCall reports whether a member call is I/O by its method name alone
@@ -3841,20 +3861,31 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 // A call that is I/O by its method name alone seeds only when it did not resolve.
 // A resolved one is held for settleIONamedCalls (ionamed.go), which needs the whole
 // repository to tell svg.js's findOne from TypeORM's.
+//
+// Every seed in the body is read, not only the first: what KIND of I/O a function
+// does is the union of them, and a body that calls fetch and then a Prisma query is
+// not network-only.
 func (w *tsBodyWalker) noteIOCall(n *sitter.Node, target string) {
-	if w.metrics == nil || w.metrics.ioDirect {
+	if w.metrics == nil {
 		return
 	}
-	if tsIsIOCall(w.kinds, n, w.src, w.ioBindings) || tsPassesFetch(w.kinds, n, w.src, w.importMap) ||
-		(w.drizzle && tsIsDrizzleQuery(w.kinds, n, w.src)) {
-		w.metrics.ioDirect = true
+	if kind := tsIOCallKind(w.kinds, n, w.src, w.ioBindings); kind != "" {
+		w.metrics.markIO(kind)
+		return
+	}
+	if tsPassesFetch(w.kinds, n, w.src, w.importMap) {
+		w.metrics.markIO(ioKindNet)
+		return
+	}
+	if w.drizzle && tsIsDrizzleQuery(w.kinds, n, w.src) {
+		w.metrics.markIO(ioKindDB)
 		return
 	}
 	if !tsIsIONamedCall(w.kinds, n, w.src) {
 		return
 	}
 	if target == "" {
-		w.metrics.ioDirect = true
+		w.metrics.markIO(tsIONamedKind(w.kinds, n, w.src))
 	} else if !slices.Contains(w.metrics.ioNamedCalls, target) {
 		w.metrics.ioNamedCalls = append(w.metrics.ioNamedCalls, target)
 	}
@@ -3863,7 +3894,7 @@ func (w *tsBodyWalker) noteIOCall(n *sitter.Node, target string) {
 func (w *tsBodyWalker) recordResolvedCall(n *sitter.Node, target string) {
 	// A resolved target that is itself the round trip (iotargets.go).
 	if w.metrics != nil && tsIOTargets[target] {
-		w.metrics.ioDirect = true
+		w.metrics.markIO(ioKindNet)
 		if !slices.Contains(w.metrics.ioCalls, target) {
 			w.metrics.ioCalls = append(w.metrics.ioCalls, target)
 		}
@@ -3931,11 +3962,11 @@ func (w *tsBodyWalker) noteInstantiation(n *sitter.Node) {
 }
 
 func (w *tsBodyWalker) noteIOConstructor(n *sitter.Node) {
-	if w.metrics == nil || w.metrics.ioDirect {
+	if w.metrics == nil {
 		return
 	}
 	if ctor := n.ChildByFieldName("constructor"); ctor != nil && tsIOConstructors[nodeText(ctor, w.src)] {
-		w.metrics.ioDirect = true
+		w.metrics.markIO(ioKindNet)
 	}
 }
 
@@ -4204,12 +4235,14 @@ func applyTSMetrics(props map[string]any, m *tsBodyMetrics) {
 	}
 	if m.ioDirect {
 		props["io_direct"] = true
+		props[propIOKind] = sortedKinds(m.ioKinds)
 	}
 	if len(m.ioCalls) > 0 {
 		sort.Strings(m.ioCalls)
 		props["io_calls"] = m.ioCalls
 	}
-	if len(m.ioNamedCalls) > 0 && !m.ioDirect {
+	// Kept when the body is already io_direct too: a resolved ORM call adds its kind.
+	if len(m.ioNamedCalls) > 0 {
 		sort.Strings(m.ioNamedCalls)
 		props[propIONamedCalls] = m.ioNamedCalls
 	}

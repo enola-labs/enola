@@ -52,7 +52,17 @@ func NormalizeRemote(raw string) string {
 		}
 	}
 
-	s = strings.TrimSuffix(strings.TrimRight(s, "/"), ".git")
+	// A local path remote can end in "/.": `git clone .` records the source as
+	// "<dir>/.", and that "." is not the repository's name.
+	for {
+		t := strings.TrimRight(s, "/")
+		t = strings.TrimSuffix(t, "/.")
+		if t == s {
+			break
+		}
+		s = t
+	}
+	s = strings.TrimSuffix(s, ".git")
 	s = strings.TrimRight(s, "/")
 	return strings.ToLower(s)
 }
@@ -174,7 +184,12 @@ func repoNameFromRemote(remote string) string {
 		// No path at all — a host, or something that did not parse as a URL. Not a name.
 		return ""
 	}
-	return id[i+1:]
+	// "." and ".." name no repository: a relative path remote such as "../.." has only
+	// these, and a label of "." also names no directory to export the base into.
+	if name := id[i+1:]; name != "." && name != ".." {
+		return name
+	}
+	return ""
 }
 
 // NormalizeRepoLabel lowercases a repo label and strips '-' and '_', so "app-web",

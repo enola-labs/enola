@@ -34,6 +34,7 @@ Dependencies
 Architecture
   Pattern:             (none detected)
   cyclic dependencies         1
+    packages in them          2
   layer violations            0
 
 Impact analysis (hotspots)

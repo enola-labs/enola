@@ -146,3 +146,40 @@ func TestCheckBaseGradesACheckoutNamedUnlikeItsRemote(t *testing.T) {
 		t.Errorf("the merge-base was labelled unlike the checkout:\n%s", res.stdout)
 	}
 }
+
+// A clone made with `git clone .` records its source as "<dir>/.", and a remote whose
+// last segment is "." named the base export after the temporary directory while the
+// checkout was labelled ".": no fact matched, and the check declined.
+func TestCheckBaseGradesACloneOfDot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	bin := buildEnola(t)
+	root := t.TempDir()
+	src, repo, home := filepath.Join(root, "shop"), filepath.Join(root, "copy"), t.TempDir()
+	writeFiles(t, src, map[string]string{
+		"go.mod":            "module example.com/shop\n\ngo 1.22\n",
+		"web/w.go":          "package web\n\nimport \"example.com/shop/storage\"\n\nfunc Serve() int { return storage.Read() }\n",
+		"storage/s.go":      "package storage\n\nfunc Read() int { return 1 }\n",
+		"enola-intent.yaml": "layers:\n  - {name: web, paths: [\"web/**\"]}\n  - {name: storage, paths: [\"storage/**\"]}\n",
+		".gitignore":        ".enola/\n",
+	})
+	gitIn(t, src, "init", "-q", "-b", "main")
+	gitIn(t, src, "add", "-A")
+	gitIn(t, src, "commit", "-q", "-m", "base")
+	gitIn(t, src, "clone", "-q", ".", repo)
+	gitIn(t, repo, "checkout", "-q", "-b", "pr")
+	writeFiles(t, repo, map[string]string{
+		"storage/leak.go": "package storage\n\nimport \"example.com/shop/web\"\n\nfunc Leak() int { return web.Serve() }\n",
+	})
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "storage reaches up")
+
+	res := runEnola(t, bin, repo, home, "check", "--base", "main", "--fail-on=layers", ".")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1 for the layer the branch crossed\n%s", res.code, res.stdout+res.stderr)
+	}
+	if strings.Contains(res.stdout, "DECLINED") {
+		t.Errorf("the merge-base was labelled unlike the checkout:\n%s", res.stdout)
+	}
+}

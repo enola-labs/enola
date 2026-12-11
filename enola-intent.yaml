@@ -131,6 +131,10 @@ layers:
       # internal/workspace is core, and depends on nothing of enola's: it finds the git
       # repositories under a folder for the CLI, the subcommands and the MCP server.
       - "internal/workspace/**"
+      # internal/dircache is core, and depends only on internal/workspace: the directory
+      # listings touched lends the TypeScript extractor's whole-tree walks while it
+      # replays a history.
+      - "internal/dircache/**"
       # internal/clilog is core, and depends on nothing of enola's: what a command-line
       # run shows on stderr, and the Warnf every layer logs a warning through.
       - "internal/clilog/**"

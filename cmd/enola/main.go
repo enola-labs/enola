@@ -33,8 +33,15 @@ func main() {
 
 	// A terminated server must still tidy up after itself — remove its instance
 	// record and flush its counters — so cancel the server's context on a signal
-	// instead of dying mid-run. Run returns, and the deferred cleanup happens.
-	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// instead of dying mid-run. Run returns, and the deferred cleanup happens. SIGHUP is
+	// a closed terminal: without it a walk's copy of the repository stayed in the temp
+	// directory. It is caught only when it is not already ignored: Notify would undo
+	// nohup, and `nohup enola serve` would stop at logout.
+	stopOn := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		stopOn = append(stopOn, syscall.SIGHUP)
+	}
+	ctx, stopSignals := signal.NotifyContext(context.Background(), stopOn...)
 	defer stopSignals()
 
 	// Memory instrumentation, removed from the argument list before anything else
@@ -577,7 +584,7 @@ func helpSpec() cli.HelpSpec {
 
 // runExplain indexes the configured repository (or repositories) and prints a
 // human-readable statistical summary to stdout, or with summary the
-// plain-language one, as JSON when asJSON is set.
+// plain-language one, either as JSON when asJSON is set.
 func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, summary, asJSON bool) {
 	repoPaths, err := cfg.RepoPaths()
 	if err != nil {
@@ -603,7 +610,17 @@ func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 
 	report := explain.Compute(eng)
 	if !summary {
-		fmt.Print(report.Render())
+		if !asJSON {
+			fmt.Print(report.Render())
+			return
+		}
+		// --json used to be honoured only with --summary, and the full report came out as
+		// text to a caller that had asked for JSON.
+		out, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			clilog.Fatalf("failed to encode the report: %v", err)
+		}
+		fmt.Println(string(out))
 		return
 	}
 	s := explain.Summarize(eng, report)

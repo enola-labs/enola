@@ -149,11 +149,20 @@ type Report struct {
 	Architectures  []ArchitectureStatement `json:"architectures,omitempty"`
 	// DeclaredLayers is how many layers the repository declares, and
 	// LayerFiles the files that declare them, so a reader can be told where.
-	DeclaredLayers  int      `json:"declared_layers,omitempty"`
-	LayerFiles      []string `json:"layer_files,omitempty"`
-	Cycles          int      `json:"cyclic_dependencies"`
-	LayerViolations int      `json:"layer_violations"`
-	CrossRepoEdges  int      `json:"cross_repo_edges"`
+	DeclaredLayers int      `json:"declared_layers,omitempty"`
+	LayerFiles     []string `json:"layer_files,omitempty"`
+	Cycles         int      `json:"cyclic_dependencies"`
+	// CycleMembers is how many modules the cycles span together, CycleLevel what one
+	// is (directories, packages), and FileCycles how many of the cycles have files
+	// importing each other in a loop behind them, out of CycleFilesMeasured where that
+	// was checked. One tangle of 13 directories is one cycle; a summary that said
+	// "13" or left out that no file loops read as thirteen problems of the worst kind.
+	CycleMembers       int    `json:"cycle_members,omitempty"`
+	CycleLevel         string `json:"cycle_level,omitempty"`
+	FileCycles         int    `json:"file_cycles,omitempty"`
+	CycleFilesMeasured int    `json:"cycle_files_measured,omitempty"`
+	LayerViolations    int    `json:"layer_violations"`
+	CrossRepoEdges     int    `json:"cross_repo_edges"`
 
 	Modules           int       `json:"modules"`
 	HighCriticality   int       `json:"high_criticality"`
@@ -354,6 +363,7 @@ func Compute(eng Source) *Report {
 			switch {
 			case strings.HasPrefix(in.Title, "Cyclic dependency"):
 				r.Cycles++
+				r.addCycle(in.Title)
 			case strings.HasPrefix(in.Title, "Layer violation"):
 				r.LayerViolations++
 			case strings.HasPrefix(in.Title, "Architecture pattern:"):
