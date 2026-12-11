@@ -579,7 +579,7 @@ func helpSpec() cli.HelpSpec {
 
 // runExplain indexes the configured repository (or repositories) and prints a
 // human-readable statistical summary to stdout, or with summary the
-// plain-language one, as JSON when asJSON is set.
+// plain-language one, either as JSON when asJSON is set.
 func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, summary, asJSON bool) {
 	repoPaths, err := cfg.RepoPaths()
 	if err != nil {
@@ -605,7 +605,17 @@ func runExplain(ctx context.Context, eng *bootstrap.Engine, cfg *config.Config, 
 
 	report := explain.Compute(eng)
 	if !summary {
-		fmt.Print(report.Render())
+		if !asJSON {
+			fmt.Print(report.Render())
+			return
+		}
+		// --json used to be honoured only with --summary, and the full report came out as
+		// text to a caller that had asked for JSON.
+		out, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			clilog.Fatalf("failed to encode the report: %v", err)
+		}
+		fmt.Println(string(out))
 		return
 	}
 	s := explain.Summarize(eng, report)

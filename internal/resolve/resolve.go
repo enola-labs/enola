@@ -353,7 +353,7 @@ func (r Resolver) gatherCandidates(store *facts.Store, sq scopedQuery, term stri
 					return
 				}
 			}
-			c := scored{fact: *f, score: scoreCandidate(*f, sq)}
+			c := newScored(*f, sq)
 			if bar != nil && !c.before(*bar) {
 				return
 			}

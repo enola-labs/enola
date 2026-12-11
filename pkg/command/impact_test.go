@@ -163,9 +163,22 @@ func TestImpact_UnresolvedTargetIsNotAnEmptyAnswer(t *testing.T) {
 		t.Errorf("stderr must say why; got:\n%s", stderr)
 	}
 
+	// A miss is still one JSON document: a script reading stdout could not tell an
+	// empty stdout from a crash.
 	stdout, stderr, code = runImpactIn(t, repo, "--json", "NoSuchSymbolAnywhere")
-	if code != 2 || stdout != "" {
-		t.Errorf("unmatched target: exit = %d stdout = %q, want 2 and nothing on stdout", code, stdout)
+	if code != 2 {
+		t.Errorf("unmatched target: exit = %d, want 2", code)
+	}
+	var miss struct {
+		Resolution struct {
+			Query      string            `json:"query"`
+			Candidates []json.RawMessage `json:"candidates"`
+		} `json:"resolution"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &miss); err != nil || miss.Resolution.Query != "NoSuchSymbolAnywhere" ||
+		miss.Resolution.Candidates == nil || !strings.Contains(miss.Error, "no facts matching") {
+		t.Errorf("unmatched target: stdout must be a JSON document naming the miss; got %v\n%s", err, stdout)
 	}
 	if !strings.Contains(stderr, "no facts matching") {
 		t.Errorf("stderr must name the miss; got:\n%s", stderr)

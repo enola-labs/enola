@@ -1,0 +1,119 @@
+$ enola --explain --json .
+exit: 0
+--- stdout
+{
+  "repo_path": "<TMP>/go_sample",
+  "generated_at": "<TIME>",
+  "duration": "<DURATION>",
+  "extractors": [
+    "go",
+    "manifests"
+  ],
+  "languages": [
+    "go"
+  ],
+  "total_facts": 22,
+  "kind_counts": [
+    {
+      "label": "module",
+      "count": 3
+    },
+    {
+      "label": "symbol",
+      "count": 9
+    },
+    {
+      "label": "dependency",
+      "count": 4
+    }
+  ],
+  "relation_counts": [
+    {
+      "label": "declares",
+      "count": 9
+    },
+    {
+      "label": "imports",
+      "count": 4
+    },
+    {
+      "label": "calls",
+      "count": 10
+    }
+  ],
+  "symbol_kinds": [
+    {
+      "label": "function",
+      "count": 9
+    }
+  ],
+  "dep_sources": [
+    {
+      "label": "internal",
+      "count": 4
+    }
+  ],
+  "routes": 0,
+  "routes_served": 0,
+  "routes_outbound": 0,
+  "storage": 0,
+  "storage_distinct": 0,
+  "storage_references": 0,
+  "cyclic_dependencies": 1,
+  "cycle_members": 2,
+  "cycle_level": "packages",
+  "layer_violations": 0,
+  "cross_repo_edges": 0,
+  "modules": 3,
+  "high_criticality": 0,
+  "medium_criticality": 0,
+  "hotspots": [
+    {
+      "module": "example.com/gosample/pkg/a",
+      "fan_in": 2,
+      "fan_out": 1,
+      "criticality": "low",
+      "blast_radius": 2
+    },
+    {
+      "module": "example.com/gosample/pkg/b",
+      "fan_in": 2,
+      "fan_out": 1,
+      "criticality": "low",
+      "blast_radius": 2
+    },
+    {
+      "module": "example.com/gosample",
+      "fan_in": 0,
+      "fan_out": 2,
+      "criticality": "low",
+      "blast_radius": 0
+    }
+  ],
+  "dead_code": {
+    "Total": 2,
+    "Candidates": 8,
+    "High": 2,
+    "Medium": 0,
+    "Low": 0,
+    "Isolated": 0,
+    "Unreferenced": 2,
+    "Exported": 2
+  },
+  "performance": {
+    "FunctionsAnalyzed": 9,
+    "Total": 0,
+    "High": 0,
+    "Medium": 0,
+    "Low": 0,
+    "ByKind": null,
+    "ByComplexity": null,
+    "ByDepth": null,
+    "Top": null
+  }
+}
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+Analyzing go_sample …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

@@ -295,3 +295,42 @@ func TestExpandFilePrefix_LabelOrder(t *testing.T) {
 		}
 	}
 }
+
+// A function and a class whose names differ only in case: the one spelled as typed
+// wins outright. The kind tweaks favour the class by exactly what the case bonus
+// gave the function, which tied them, and which of the two won came down to
+// floating point.
+func TestNodeName_CaseAsTypedBeatsTheKindTweaks(t *testing.T) {
+	ff := []facts.Fact{
+		{Kind: facts.KindSymbol, Name: "src.fooBar", Repo: "app", File: "src/a.ts", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		{Kind: facts.KindSymbol, Name: "src.FooBar", Repo: "app", File: "src/a.ts", Props: map[string]any{"symbol_kind": facts.SymbolClass}},
+		{Kind: facts.KindSymbol, Name: "src.FooBar.run", Repo: "app", File: "src/a.ts", Props: map[string]any{"symbol_kind": facts.SymbolMethod}},
+	}
+	for input, want := range map[string]string{"fooBar": "src.fooBar", "FooBar": "src.FooBar"} {
+		for name, store := range map[string]*facts.Store{"as written": storeWith(ff...), "reversed": reversed(ff)} {
+			got, res, err := Resolver{Store: store}.NodeName(input)
+			if err != nil || got != want {
+				t.Errorf("%s: NodeName(%q) = %q, %v; want %q", name, input, got, err, want)
+				continue
+			}
+			if res == nil || res.Confidence < 0.9 {
+				t.Errorf("%s: NodeName(%q) should be decisive, got %+v", name, input, res)
+			}
+		}
+	}
+}
+
+// With scores exactly tied, the old order put `src.FooBar` first by name for the
+// term fooBar, pickConfidence then saw a top candidate less direct than the
+// runner-up, and resolution refused to pick at all.
+func TestRankOrdersByDirectnessBeforeScore(t *testing.T) {
+	asTyped := scored{fact: facts.Fact{Name: "src.fooBar"}, score: 1.15, direct: directness("src.fooBar", "fooBar")}
+	folded := scored{fact: facts.Fact{Name: "src.FooBar"}, score: 1.15, direct: directness("src.FooBar", "fooBar")}
+	if !asTyped.before(folded) || folded.before(asTyped) {
+		t.Error("the name spelled as typed does not come first on a tied score")
+	}
+	ranked := []ScoredCandidate{{Name: asTyped.fact.Name, Score: 1.15}, {Name: folded.fact.Name, Score: 1.15}, {Name: "src.FooBar.run", Score: -0.15}}
+	if c := pickConfidence(ranked, "fooBar"); c < AutoPickConfidence {
+		t.Errorf("confidence %.2f for the name spelled as typed, want an auto-pick", c)
+	}
+}

@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -115,6 +116,11 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 	})
 	if err != nil {
 		say("%v", err)
+		// A script asking for JSON reads stdout, and an empty stdout gave it nothing to
+		// parse: it could not tell a target that matched nothing from a crash.
+		if *asJSON {
+			writeImpactJSONError(stdout, query, err)
+		}
 		return usageError
 	}
 
@@ -350,4 +356,20 @@ func topTally(tally map[string]int, limit int) []string {
 		keys = keys[:limit]
 	}
 	return keys
+}
+
+// writeImpactJSONError is the --json answer when nothing could be traversed: the
+// query, the candidates (none) and why.
+func writeImpactJSONError(w io.Writer, query string, err error) {
+	doc, _ := json.MarshalIndent(struct {
+		Resolution struct {
+			Query      string   `json:"query"`
+			Candidates []string `json:"candidates"`
+		} `json:"resolution"`
+		Error string `json:"error"`
+	}{Resolution: struct {
+		Query      string   `json:"query"`
+		Candidates []string `json:"candidates"`
+	}{Query: query, Candidates: []string{}}, Error: err.Error()}, "", "  ")
+	_, _ = w.Write(append(doc, '\n'))
 }

@@ -470,7 +470,7 @@ Code health
     airflow-core/src/airflow/api_fastapi/core_a… complexity 52
 ```
 
-No artifacts are written; `.enola/` is not touched. For a persistent snapshot with agent-readable output, use `--generate` or the MCP server.
+No artifacts are written; `.enola/` is not touched. `--json` prints the same report as JSON. For a persistent snapshot with agent-readable output, use `--generate` or the MCP server.
 
 For per-module blast-radius queries with configurable depth, run `enola impact <target>` (see the [command table](#command-line-reference)), or see the `impact_analysis` tool reference in **[ARCHITECTURE.md → The tools](../ARCHITECTURE.md#the-tools)**.
 
