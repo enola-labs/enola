@@ -131,3 +131,37 @@ func rustLoopSource(node *sitter.Node) (pattern, value *sitter.Node) {
 	}
 	return nil, nil
 }
+
+// rustPopsElement reports a value taken off a work list, one element a call:
+// `stack.pop()`, `queue.pop_front().unwrap()`, `todo.pop().expect("…")`.
+func rustPopsElement(n *sitter.Node, src []byte) bool {
+	for n != nil {
+		switch kindOf(n) {
+		case "try_expression", "parenthesized_expression":
+			if n.NamedChildCount() == 0 {
+				return false
+			}
+			n = n.NamedChild(0)
+			continue
+		case "call_expression":
+			fn := n.ChildByFieldName("function")
+			if fn == nil || kindOf(fn) != "field_expression" {
+				return false
+			}
+			field := fn.ChildByFieldName("field")
+			if field == nil {
+				return false
+			}
+			switch nodeText(field, src) {
+			case "unwrap", "expect", "unwrap_unchecked":
+				n = fn.ChildByFieldName("value")
+				continue
+			case "pop", "pop_front", "pop_back":
+				args := n.ChildByFieldName("arguments")
+				return args == nil || args.NamedChildCount() == 0
+			}
+		}
+		return false
+	}
+	return false
+}

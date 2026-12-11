@@ -1548,7 +1548,10 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 	case "let_declaration":
 		// A local bound from the current element is still the current element:
 		// `let frames = trace.frames();` puts `frames` one step from `trace`.
-		if len(w.loopScopes) > 0 && rustReachedThroughElement(node.ChildByFieldName("value"), w.src, w.loopScopes) {
+		// So is one popped off a work list: `let child = children.pop().unwrap();`
+		// takes a round's element as `while let Some(child) = children.pop()` does.
+		if len(w.loopScopes) > 0 && (rustReachedThroughElement(node.ChildByFieldName("value"), w.src, w.loopScopes) ||
+			rustPopsElement(node.ChildByFieldName("value"), w.src)) {
 			rustBindPattern(node.ChildByFieldName("pattern"), w.src, &w.loopScopes[len(w.loopScopes)-1])
 		}
 		// The name is bound after its value is walked: `let x = x.next()` calls

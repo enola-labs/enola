@@ -4708,7 +4708,10 @@ import (
 // Tailwind project, though the tailwindcss dependency is hoisted to the workspace root.
 // v898: Go: a pager that fetches each page into a response it declares in the round
 // and passes by address (`var resp T; if err := call(&resp)`) is a batch loop.
-const cacheVersion = "v898"
+// v899: Rust: a local popped off a work list in a loop (`let child =
+// children.pop().unwrap()`) is the loop's element, so a loop over what belongs to it
+// is hierarchical (hierarchy.go).
+const cacheVersion = "v899"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

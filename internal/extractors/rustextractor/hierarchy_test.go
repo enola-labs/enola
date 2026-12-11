@@ -50,3 +50,22 @@ func TestRustIndependentLoopsStillMultiply(t *testing.T) {
 		}
 	}
 }
+
+// A loop that pops its element off a work list in its body takes one element a
+// round, as `while let Some(x) = list.pop()` does: a loop over what belongs to that
+// element adds no factor of n. A local popped from another list is not reached
+// through it.
+func TestRustPoppedWorkListElementIsTheElement(t *testing.T) {
+	for name, body := range map[string]string{
+		"pop then unwrap":  "let mut i = 0; while i < xs.len() { let node = todo.pop().unwrap(); let mut kids = node.lock().unwrap(); while let Some(k) = kids.children.pop() { touch(k); } i += 1; }",
+		"pop_front expect": "while !q.is_empty() { let node = q.pop_front().expect(\"x\"); for k in &node.kids { touch(k); } }",
+	} {
+		loop, scaling := rustScaling(t, body)
+		if loop < 2 || scaling != 1 {
+			t.Errorf("%s: loop_depth %d scaling %d, want >=2 and 1", name, loop, scaling)
+		}
+	}
+	if _, scaling := rustScaling(t, "while i < xs.len() { let node = todo.pop().unwrap(); for y in ys { touch(node, y); } i += 1; }"); scaling != 2 {
+		t.Errorf("unrelated inner loop: scaling %d, want 2", scaling)
+	}
+}

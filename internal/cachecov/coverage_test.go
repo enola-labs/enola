@@ -81,6 +81,7 @@ var versionCoverage = map[int][]string{
 	896: {"TestUniFFIExportCarriesItsBindingName", "TestUniFFIImportedCallIsRecordedByItsName", "TestKotlinCallToAUniFFIFunctionBindsToTheRustExport"},
 	897: {"TestTailwind_V4EntryStylesheetMarksTheProject"},
 	898: {"TestPagerFillingADeclaredResponseIsABatchLoop"},
+	899: {"TestRustPoppedWorkListElementIsTheElement"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},
