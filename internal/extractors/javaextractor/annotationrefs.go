@@ -62,7 +62,7 @@ func (w *astWalker) relateAnnotation(n *sitter.Node, owner int) {
 	if nameNode == nil {
 		return
 	}
-	w.relateCandidates(owner, typeCandidates(nodeText(nameNode, w.src), w.pkg, w.typeStack, w.importMap, w.wildcards))
+	w.relateCandidates(owner, typeCandidates(nodeText(nameNode, w.src), w.pkg, w.typeStack, w.superStack, w.importMap, w.wildcards))
 }
 
 // relateCandidates records one type use by owner as its candidate FQNs, once.
@@ -83,7 +83,13 @@ func (w *astWalker) relateCandidates(owner int, cands []string) {
 // search, since it shadows the package and the on-demand imports. A qualified name
 // is a package-qualified FQN when it starts lower case, and otherwise a member type
 // reached through a type resolved the same way.
-func typeCandidates(name, pkg string, enclosing []string, imports map[string]string, wildcards []string) []string {
+//
+// supers, parallel to enclosing, holds the supertypes each enclosing type declares,
+// as written. A member type a class inherits is in scope by its simple name (JLS
+// 8.5), so `NoopListener` inside a class implementing `Decoder` may be
+// `Decoder.NoopListener`; at each level it is tried after the type's own members
+// and before anything further out.
+func typeCandidates(name, pkg string, enclosing []string, supers [][]string, imports map[string]string, wildcards []string) []string {
 	name = strings.Join(strings.Fields(name), "")
 	if name == "" {
 		return nil
@@ -98,6 +104,13 @@ func typeCandidates(name, pkg string, enclosing []string, imports map[string]str
 	var out []string
 	for k := len(enclosing); k > 0; k-- {
 		out = append(out, qualifyIn(pkg, strings.Join(enclosing[:k], ".")+"."+head)+rest)
+		if k-1 < len(supers) {
+			for _, st := range supers[k-1] {
+				for _, c := range typeCandidates(st, pkg, enclosing[:k-1], supers[:k-1], imports, wildcards) {
+					out = append(out, c+"."+head+rest)
+				}
+			}
+		}
 	}
 	if fqn, ok := imports[head]; ok {
 		return append(out, fqn+rest)

@@ -4693,7 +4693,10 @@ import (
 // v892: TypeScript: an Angular lazy loader is read for what it returns, so a block
 // body that preloads another module or logs through `x.y(...)` keeps its routes; the
 // export comes only from `.then(m => m.X)`.
-const cacheVersion = "v892"
+// v893: Java: a member type inherited from a declared supertype resolves by its simple
+// name (`NoopListener` in a class implementing `Decoder`), before imports and the
+// package, so a static read or a declared type of it names it.
+const cacheVersion = "v893"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

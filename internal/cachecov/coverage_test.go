@@ -75,6 +75,7 @@ var versionCoverage = map[int][]string{
 	890: {"TestTsIO_KindsPropagate", "TestTsIO_InRepoQueryNamedMethodIsUnknownKind", "TestCallInLoop_NetworkOnlyIsMedium", "TestCallInLoop_NotNetworkOnlyStaysHigh"},
 	891: {"TestContractWorkflowStepsDependOnTheContractsTheyRun", "TestContractRunByAWorkflowIsANodeWithoutCode"},
 	892: {"TestAngularBlockBodyLoaderReadsTheReturnedImport"},
+	893: {"TestJavaInheritedMemberTypeNamesTheType"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},

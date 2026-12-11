@@ -32,7 +32,7 @@ func (w *astWalker) relateTypeName(name string, owner int) {
 	if w.isTypeParam(head) {
 		return
 	}
-	w.relateCandidates(owner, typeCandidates(name, w.pkg, w.typeStack, w.importMap, w.wildcards))
+	w.relateCandidates(owner, typeCandidates(name, w.pkg, w.typeStack, w.superStack, w.importMap, w.wildcards))
 }
 
 // relateTypeUses records every type a type node names, its type arguments, bounds
