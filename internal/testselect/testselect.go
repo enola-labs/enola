@@ -135,9 +135,20 @@ type Options struct {
 	// Ignore lists globs of files no test reads (test_selection.ignore): an ignored
 	// file the rules do not place runs only the packages whose Go files name it.
 	Ignore []string
+	// Reads declares which test packages read which files (test_selection.reads): a
+	// changed file the rules do not place runs the packages declared to read it
+	// instead of the whole suite.
+	Reads []Reads
 	// Namer, when set, finds the Go files that name a changed file in a path literal;
 	// their packages run. It never stands in for a full run.
 	Namer *Namer
+}
+
+// Reads says the Go packages in Packages (directories relative to the repository root)
+// read the files matching Files.
+type Reads struct {
+	Files    []string
+	Packages []string
 }
 
 // FromDiff names what a unified diff changed. after indexes the graph of the tree with
@@ -197,6 +208,7 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 		widen:  map[string]Widened{},
 		goDirs: goPackageDirs(store),
 		keep:   map[string]bool{},
+		placed: map[string]bool{},
 
 		walkWholes: map[string]string{},
 	}
@@ -206,7 +218,9 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 		s.file(f, change.OldUnknown, opt)
 	}
 	for _, sym := range change.Symbols {
-		if !isGoSource(sym.File) {
+		// A symbol in a file a rule placed, such as embedded JavaScript, is covered by
+		// what placed the file: the whole suite runs no other tests for it.
+		if !isGoSource(sym.File) && !s.placed[sym.File] {
 			s.full("changed " + sym.Name + " in " + sym.File + ": only Go tests are selected")
 		}
 	}
@@ -295,7 +309,8 @@ func (s *selector) file(f File, oldUnknown string, opt Options) {
 		return // enola's own output, which a repository need not ignore in git
 	}
 	switch base := path.Base(f.Path); {
-	case base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum":
+	case (base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum") && !inTestdata(f.Path):
+		// A fixture module under testdata is data to the package that owns it.
 		s.full("changed " + f.Path + ": module requirements reach every package")
 		return
 	case isGoSource(f.Path) && !inTestdata(f.Path):
@@ -320,14 +335,54 @@ func (s *selector) file(f File, oldUnknown string, opt Options) {
 			s.whole(path.Dir(g), g+" names "+f.Path)
 		}
 	}
+	if s.declaredReaders(f.Path, opt.Reads) {
+		placed = true
+	}
 	if placed {
+		s.placed[f.Path] = true
 		return
 	}
 	if _, ok := pathglob.Match(f.Path, opt.Ignore); ok {
+		s.placed[f.Path] = true
 		s.widen["-\x00"+f.Path] = Widened{Scope: "no other tests", Reason: "changed " + f.Path + ": test_selection.ignore says no test reads it"}
 		return
 	}
 	s.full("changed " + f.Path + ": no rule says which tests read it")
+}
+
+// declaredReaders runs the packages test_selection.reads declares to read file, and
+// reports whether any entry matched. A declared package that is not a Go package in the
+// tree places nothing: the declaration is out of date, so the file runs the suite.
+func (s *selector) declaredReaders(file string, reads []Reads) bool {
+	placed := false
+	for _, r := range reads {
+		if _, ok := pathglob.Match(file, r.Files); !ok {
+			continue
+		}
+		for _, dir := range r.Packages {
+			dir = path.Clean(strings.TrimPrefix(dir, "./"))
+			if !s.isGoDir(dir) {
+				s.full("changed " + file + ": test_selection.reads names " + dir + ", which is not a Go package here")
+				return true
+			}
+			s.whole(dir, "test_selection.reads says it reads "+file)
+			placed = true
+		}
+	}
+	return placed
+}
+
+// isGoDir reports whether dir holds a Go package, its tests included.
+func (s *selector) isGoDir(dir string) bool {
+	if _, ok := s.goDirs[dir]; ok {
+		return true
+	}
+	for f := range s.store.OfKind(facts.KindTestRef) {
+		if path.Dir(f.File) == dir && f.PropString("language") == "go" {
+			return true
+		}
+	}
+	return false
 }
 
 // goFile places a changed Go source file outside testdata.
@@ -564,6 +619,9 @@ type selector struct {
 	widen  map[string]Widened
 	goDirs map[string]string // directory -> Go package name
 	keep   map[string]bool   // directories whose tests run however they link
+	// placed holds the non-Go files a rule placed: their packages run, or the
+	// repository declared no test reads them.
+	placed map[string]bool
 
 	importedBy map[string][]string // import path -> importers, built on first use
 	refsByDir  map[string][]facts.Fact

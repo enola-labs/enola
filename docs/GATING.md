@@ -284,16 +284,23 @@ narrowing it:
   everything that links it;
 - a test file changed only inside test functions runs just those functions, with `-run`.
 
-`test_selection.ignore` in `mcp-arch.yaml` is the only way to narrow it, for files you
-know no test reads:
+Two settings in `mcp-arch.yaml` narrow it, for files no rule places. `reads` names the
+test packages that read them, and a change to one runs those packages instead of the
+whole suite. `ignore` says no test reads them at all:
 
 ```yaml
 test_selection:
-  ignore: ["docs/**", "CHANGELOG.md"]
+  reads:
+    - files: ["**/*.md"]
+      packages: ["internal/docslint"] # walks the tree for Markdown
+  ignore: ["CHANGELOG.md"]
 ```
 
-Only ignore what no test reads. A test that walks the repository for Markdown files is
-reached by every Markdown change, and enola cannot see that from the code.
+A test that walks the repository for Markdown files is reached by every Markdown
+change, and enola cannot see that from the code, so declare it in `reads` rather than
+ignoring Markdown. Packages are directories from the repository root. A `reads` entry
+naming a directory with no Go package is out of date, and a file it matches runs the
+whole suite until it is fixed.
 
 **What it misses.** A test that reaches code through a function passed as a value, through
 reflection, or by starting a subprocess is not in the graph, so a change seen only that way

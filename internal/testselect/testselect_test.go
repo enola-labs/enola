@@ -226,6 +226,22 @@ func TestSelectFileRules(t *testing.T) {
 			t.Fatalf("got %+v", got)
 		}
 	})
+	t.Run("a symbol in a placed file needs no full run", func(t *testing.T) {
+		embedded := Select(store, Change{
+			Files:   []File{{Path: "e/cases/one.json"}},
+			Symbols: []locate.Symbol{{Name: "e/cases.render", File: "e/cases/one.json", Line: 1}},
+		}, Options{})
+		if embedded.Full || pkgOf(embedded, "e") == nil {
+			t.Fatalf("the embedding package covers it: %+v", embedded)
+		}
+		loose := Select(store, Change{
+			Files:   []File{{Path: "web/app.js"}},
+			Symbols: []locate.Symbol{{Name: "web.render", File: "web/app.js", Line: 1}},
+		}, Options{Reads: []Reads{{Files: []string{"other/**"}, Packages: []string{"c"}}}})
+		if !loose.Full {
+			t.Fatalf("a symbol in a file no rule places runs everything: %+v", loose)
+		}
+	})
 	t.Run("enola's own output selects nothing", func(t *testing.T) {
 		got := sel(Options{}, File{Path: ".enola/baseline/facts.jsonl"}, File{Path: "sub/.enola/receipt.json"})
 		if got.Full || len(got.Packages) != 0 || len(got.Widened) != 0 {
@@ -237,6 +253,9 @@ func TestSelectFileRules(t *testing.T) {
 		if !got.Full || !strings.Contains(got.Widened[0].Reason, "module requirements") {
 			t.Fatalf("got %+v", got)
 		}
+		if got := sel(Options{}, File{Path: "c/testdata/repo/go.mod"}); got.Full || pkgOf(got, "c") == nil {
+			t.Fatalf("a fixture module is its owner's testdata: %+v", got)
+		}
 	})
 	t.Run("ignored files select nothing", func(t *testing.T) {
 		got := sel(Options{Ignore: []string{"docs/**", "*.md"}}, File{Path: "docs/guide/x.md"}, File{Path: "README.md"})
@@ -245,6 +264,23 @@ func TestSelectFileRules(t *testing.T) {
 		}
 		if got := sel(Options{}, File{Path: "README.md"}); !got.Full {
 			t.Errorf("without the ignore list an unplaced file runs everything")
+		}
+	})
+	t.Run("declared readers run instead of the suite", func(t *testing.T) {
+		reads := []Reads{{Files: []string{"**/*.md"}, Packages: []string{"./c", "b"}}}
+		got := sel(Options{Reads: reads}, File{Path: "docs/guide/x.md"})
+		if got.Full || len(got.Packages) != 2 || !pkgOf(got, "b").Whole || !pkgOf(got, "c").Whole {
+			t.Fatalf("got %+v", got)
+		}
+		if !strings.Contains(pkgOf(got, "c").Reason, "test_selection.reads") {
+			t.Errorf("the reason names the declaration: %q", pkgOf(got, "c").Reason)
+		}
+		if got := sel(Options{Reads: reads}, File{Path: "notes.txt"}); !got.Full {
+			t.Errorf("a file no entry matches still runs everything")
+		}
+		stale := []Reads{{Files: []string{"*.md"}, Packages: []string{"gone"}}}
+		if got := sel(Options{Reads: stale}, File{Path: "README.md"}); !got.Full || !strings.Contains(got.Widened[0].Reason, "not a Go package") {
+			t.Errorf("a declaration naming no package runs everything: %+v", got)
 		}
 	})
 	t.Run("a test confined to its functions runs them", func(t *testing.T) {

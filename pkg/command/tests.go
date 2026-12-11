@@ -136,6 +136,10 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 		say("%v", err)
 		return usageError
 	}
+	var reads []testselect.Reads
+	for _, r := range tgt.engine.Config().TestSelection.Reads {
+		reads = append(reads, testselect.Reads(r))
+	}
 	sel, notes, err := testselect.Run(ctx, store, testselect.Request{
 		RepoPath:  repoPath,
 		RepoLabel: label,
@@ -143,6 +147,7 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 		Extract:   tgt.engine.ExtractFiles,
 		Dispatch:  impact.InterfaceDispatch(store, store.Graph()),
 		Ignore:    tgt.engine.Config().TestSelection.Ignore,
+		Reads:     reads,
 		MaxNodes:  *maxNodes,
 	})
 	for _, n := range notes {
