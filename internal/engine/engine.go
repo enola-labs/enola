@@ -821,7 +821,10 @@ func (e *Engine) walkRepo(ctx context.Context, repoPath string) (files, testFile
 		// Every visited FILE, named before the ignore check decides anything. This is
 		// the set plugin.FileListDetector answers from; see walkRepo's own comment for
 		// why it is taken here and not two lines lower.
-		if !d.IsDir() {
+		// A file git ignores is not offered either, as a directory git ignores is pruned
+		// before it is: an untracked build output or a local project file is not a marker
+		// of what this repository is written in.
+		if !d.IsDir() && !gitIgn.match(relPath, false) {
 			allNames = append(allNames, relPath)
 		}
 
@@ -834,7 +837,8 @@ func (e *Engine) walkRepo(ctx context.Context, repoPath string) (files, testFile
 
 		// What git ignores is left out as an ignore glob would leave it out, and counted
 		// the same way in the receipt. A directory is pruned, so a gitignored data or
-		// build folder is neither indexed nor offered to detection, as node_modules is not.
+		// build folder is neither indexed nor offered to detection, as node_modules is not;
+		// a gitignored file was kept out of allNames above.
 		// Unlike an ignored test file, a gitignored one is not collected for reference
 		// extraction: nothing git ignores is this repository's code.
 		if path != repoPath && gitIgn.match(relPath, d.IsDir()) {

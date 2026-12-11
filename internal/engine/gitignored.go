@@ -35,9 +35,18 @@ func listGitIgnored(ctx context.Context, repoPath string) gitIgnored {
 	if !isGitWorkTree(repoPath) {
 		return g
 	}
+	// A directory its enclosing repository ignores whole, such as a vendored checkout
+	// under an ignored vendor/, is indexed because it was asked for. git cannot list
+	// inside it (it fails, or answers "./"), and leaving all of it out would index
+	// nothing; so nothing is left out, and nothing is logged on every snapshot.
+	if ignoredByEnclosingRepo(repoPath) {
+		return g
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "-c", "core.quotepath=off",
+	// precomposeunicode off: on macOS git otherwise prints a decomposed (NFD) file name
+	// composed, and the walk, which reads names as stored, would never match it.
+	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "-c", "core.quotepath=off", "-c", "core.precomposeunicode=false",
 		"ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -76,4 +85,14 @@ func (g gitIgnored) match(relPath string, isDir bool) bool {
 func isGitWorkTree(repoPath string) bool {
 	out, err := exec.Command("git", "-C", repoPath, "rev-parse", "--is-inside-work-tree").Output()
 	return err == nil && strings.TrimSpace(string(out)) == "true"
+}
+
+// ignoredByEnclosingRepo reports whether repoPath is a subdirectory its repository's
+// ignore rules leave out.
+func ignoredByEnclosingRepo(repoPath string) bool {
+	prefix, err := exec.Command("git", "-C", repoPath, "rev-parse", "--show-prefix").Output()
+	if err != nil || strings.TrimSpace(string(prefix)) == "" {
+		return false
+	}
+	return exec.Command("git", "-C", repoPath, "check-ignore", "-q", ".").Run() == nil
 }

@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -23,7 +24,9 @@ func (r *Runner) Impact(ctx context.Context, args []string) {
 
 func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	usageError := check.StatusUsageError.ExitCode()
+	lastSaid := ""
 	say := func(format string, args ...any) {
+		lastSaid = fmt.Sprintf(format, args...)
 		_, _ = fmt.Fprintf(stderr, r.name()+" impact: "+format+"\n", args...)
 	}
 
@@ -100,11 +103,17 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 
 	tgt, factsDir, ok := r.readOnlyTarget(*factsPath, repoArg, say)
 	if !ok {
+		if *asJSON {
+			writeImpactJSONError(stdout, query, errors.New(lastSaid))
+		}
 		return usageError
 	}
 	say("%s", tgt.configNote)
 	if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
 		say("%v", err)
+		if *asJSON {
+			writeImpactJSONError(stdout, query, err)
+		}
 		return usageError
 	}
 

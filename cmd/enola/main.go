@@ -35,8 +35,13 @@ func main() {
 	// record and flush its counters — so cancel the server's context on a signal
 	// instead of dying mid-run. Run returns, and the deferred cleanup happens. SIGHUP is
 	// a closed terminal: without it a walk's copy of the repository stayed in the temp
-	// directory.
-	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	// directory. It is caught only when it is not already ignored: Notify would undo
+	// nohup, and `nohup enola serve` would stop at logout.
+	stopOn := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		stopOn = append(stopOn, syscall.SIGHUP)
+	}
+	ctx, stopSignals := signal.NotifyContext(context.Background(), stopOn...)
 	defer stopSignals()
 
 	// Memory instrumentation, removed from the argument list before anything else

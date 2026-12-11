@@ -320,3 +320,18 @@ func TestImpactTextSaysThatANameIsShared(t *testing.T) {
 		t.Errorf("json (%v): %s", err, out)
 	}
 }
+
+// A snapshot that cannot be read is still one JSON document on stdout with --json.
+func TestImpact_JSONWhenTheGraphCannotBeLoaded(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := testRunner().runImpact(context.Background(), []string{"--json", "--facts", filepath.Join(t.TempDir(), "missing"), "Alpha"}, &out, &errOut)
+	if code != 2 {
+		t.Errorf("exit %d, want 2", code)
+	}
+	var doc struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Error == "" {
+		t.Errorf("stdout must be a JSON document with the error; got %v\n%s\nstderr: %s", err, out.String(), errOut.String())
+	}
+}

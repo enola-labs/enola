@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/config"
@@ -113,5 +114,71 @@ func TestWalkRepo_NoGitRepositoryLeavesWalkAlone(t *testing.T) {
 	})
 	if !slices.Contains(files, filepath.FromSlash("data/seed/users.ts")) {
 		t.Errorf("files = %v: a .gitignore outside a git repository is not read", files)
+	}
+}
+
+// A gitignored file is not offered to detection: an untracked local project file says
+// nothing about what the repository is written in.
+func TestWalkRepo_GitignoredFileIsNotADetectionMarker(t *testing.T) {
+	root := gitRepoFixture(t, map[string]string{
+		".gitignore":      "*.csproj\n",
+		"src/app.ts":      "export const a = 1\n",
+		"local.csproj":    "<Project/>\n",
+		"tracked.csproj2": "x\n",
+	}, ".gitignore", "src/app.ts", "tracked.csproj2")
+	eng, err := New(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, allNames, _, err := eng.walkRepo(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(allNames, "local.csproj") {
+		t.Errorf("a gitignored file was offered to detection: %v", allNames)
+	}
+	if !slices.Contains(allNames, "tracked.csproj2") {
+		t.Errorf("a tracked file is missing from detection: %v", allNames)
+	}
+}
+
+// A directory its enclosing repository ignores whole is indexed as asked, with nothing
+// left out and no warning: git cannot list inside it.
+func TestWalkRepo_DirectoryTheEnclosingRepoIgnores(t *testing.T) {
+	root := gitRepoFixture(t, map[string]string{
+		".gitignore":          "vendor/\n",
+		"vendor/lib/a.ts":     "export const a = 1\n",
+		"vendor/lib/b.ts":     "export const b = 1\n",
+		"vendor/lib/.keep":    "",
+		"src/app.ts":          "export const c = 1\n",
+		"vendor/lib/sub/c.ts": "export const d = 1\n",
+	}, ".gitignore", "src/app.ts")
+	lib := filepath.Join(root, "vendor", "lib")
+	if !ignoredByEnclosingRepo(lib) {
+		t.Fatal("vendor/lib is not reported as ignored by its enclosing repository")
+	}
+	files, skips := walkWith(t, lib, config.Default())
+	if want := []string{".keep", "a.ts", "b.ts", "sub/c.ts"}; !slices.Equal(files, want) || skips.count != 0 {
+		t.Errorf("files %v, %d skipped; want %v and none skipped", files, skips.count, want)
+	}
+	if ignoredByEnclosingRepo(root) || ignoredByEnclosingRepo(filepath.Join(root, "src")) {
+		t.Error("the repository root or a tracked directory was reported as ignored")
+	}
+}
+
+// On macOS a decomposed (NFD) file name is printed composed by git unless told not to,
+// and the walk, reading names as stored, then never matched it.
+func TestWalkRepo_LeavesOutAGitignoredDecomposedName(t *testing.T) {
+	nfd := "ü.ts" // ü, decomposed
+	root := gitRepoFixture(t, map[string]string{
+		".gitignore": "local/\n*.gen.ts\n" + nfd + "\n",
+		"src/app.ts": "export const a = 1\n",
+		"src/" + nfd: "export const b = 1\n",
+	}, ".gitignore", "src/app.ts")
+	files, _ := walkWith(t, root, config.Default())
+	for _, f := range files {
+		if strings.HasSuffix(f, ".ts") && f != "src/app.ts" {
+			t.Errorf("the gitignored %q was indexed: %v", f, files)
+		}
 	}
 }
