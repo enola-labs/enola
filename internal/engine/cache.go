@@ -4687,7 +4687,10 @@ import (
 // v890: TS: io_direct bodies record what their I/O is (io_kind: db, net, file), every
 // seed in a body rather than the first, and the closure writes the union as io_kinds;
 // a call-in-loop whose callees reach only the network is reported at medium.
-const cacheVersion = "v890"
+// v891: Python: a YAML node contract (top-level name and node_type) whose workflow
+// steps name other contracts (execution_graph nodes, step_config.node) depends_on
+// each contract it runs; a contract run that way has a file_ref even if it names no code.
+const cacheVersion = "v891"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
