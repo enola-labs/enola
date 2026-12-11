@@ -80,3 +80,38 @@ func TestPerformanceRankShiftReadsDecodedLists(t *testing.T) {
 		t.Errorf("new %v, incidental %v; want it incidental", titles(d.FindingsNew), titles(d.FindingsNewIncidental))
 	}
 }
+
+func nestedLoop(name string) facts.Insight {
+	return facts.Insight{Source: performanceExplainerName, Title: "Performance risk (nested-loop, depth 3): " + name, Confidence: 0.8,
+		Evidence: []facts.Evidence{{Symbol: name, File: name + ".ts", Detail: "loops nested 3 deep"}}}
+}
+
+func looped(name string, depth, scaling int, targets ...string) facts.Fact {
+	f := caller(name, targets...)
+	f.Props["loop_depth"] = depth
+	f.Props["scaling_loop_depth"] = scaling
+	return f
+}
+
+// A nested-loop finding that enters the window on a function whose loops nest as deeply
+// as before is a re-ranking; one whose nesting the change deepened is new.
+func TestPerformanceNestedLoopRankShift(t *testing.T) {
+	base := []facts.Fact{looped("f", 3, 3, "h"), sym("h", "h.ts", 1)}
+	same := []facts.Fact{looped("f", 3, 3), sym("h", "h.ts", 1)} // edited, loops untouched
+	d := Compute(snap(base, nil), snap(same, []facts.Insight{nestedLoop("f")}))
+	if len(d.FindingsNew) != 0 || len(d.FindingsNewIncidental) != 1 {
+		t.Errorf("unchanged nesting: new %v, incidental %v; want it incidental", titles(d.FindingsNew), titles(d.FindingsNewIncidental))
+	}
+	deeper := []facts.Fact{looped("f", 3, 3), sym("h", "h.ts", 1)}
+	d = Compute(snap([]facts.Fact{looped("f", 2, 2, "h"), sym("h", "h.ts", 1)}, nil), snap(deeper, []facts.Insight{nestedLoop("f")}))
+	if len(d.FindingsNew) != 1 {
+		t.Errorf("deeper nesting: new %v, incidental %v; want it new", titles(d.FindingsNew), titles(d.FindingsNewIncidental))
+	}
+	// Decoded from JSON the depths are float64 on one side, as a pinned baseline reads.
+	jsonBase := []facts.Fact{looped("f", 3, 3, "h"), sym("h", "h.ts", 1)}
+	jsonBase[0].Props["loop_depth"], jsonBase[0].Props["scaling_loop_depth"] = float64(3), float64(3)
+	d = Compute(snap(jsonBase, nil), snap(same, []facts.Insight{nestedLoop("f")}))
+	if len(d.FindingsNewIncidental) != 1 {
+		t.Errorf("decoded depths: new %v, incidental %v; want it incidental", titles(d.FindingsNew), titles(d.FindingsNewIncidental))
+	}
+}

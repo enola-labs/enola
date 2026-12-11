@@ -28,6 +28,8 @@ const (
 	perfRiskProp             = "perf_risk"
 	callsInLoopProp          = "calls_in_loop"
 	callsInScalingLoopProp   = "calls_in_scaling_loop"
+	loopDepthProp            = "loop_depth"
+	scalingLoopDepthProp     = "scaling_loop_depth"
 )
 
 // rankJudge tells a finding that entered or left a capped, ranked list because its own
@@ -65,6 +67,9 @@ func (j *rankJudge) onlyReRanked(in facts.Insight) bool {
 	case deadCodeExplainerName:
 		return j.deadOnBothSides(in.Evidence[0].Symbol)
 	case performanceExplainerName:
+		if strings.Contains(in.Title, "(nested-loop,") {
+			return j.sameNesting(in.Evidence[0].Symbol)
+		}
 		return j.sameLoopCalls(in.Evidence[0].Symbol, in.Title)
 	}
 	return false
@@ -108,6 +113,49 @@ func (j *rankJudge) sameLoopCalls(name, title string) bool {
 		}
 	}
 	return true
+}
+
+// sameNesting reports a nested-loop subject whose loops nest as deeply as they did
+// before the change. A nested-loop finding is about the loops in one function's own
+// body, so when their depth is unchanged the change did not make it: it moved into the
+// capped window as call-in-loop findings above it were removed or demoted. Replayed on
+// a large pull request of a TypeScript monorepo, six such functions were reported as
+// new once network-only call-in-loop findings dropped to medium and freed their places.
+//
+// Unlike a call-in-loop risk, a nested-loop one is not marked on the symbol below high
+// severity, so the depths are compared instead of perf_risk. A compounded finding is
+// not judged here: it continues into callees, and a callee the change edited can make it.
+func (j *rankJudge) sameNesting(name string) bool {
+	before, ok := symbolFact(j.base.Facts, name)
+	if !ok {
+		return false
+	}
+	after, ok := symbolFact(j.cur.Facts, name)
+	if !ok {
+		return false
+	}
+	for _, p := range []string{loopDepthProp, scalingLoopDepthProp} {
+		b, hasB := propInt(before.Props[p])
+		a, hasA := propInt(after.Props[p])
+		if hasA != hasB || a != b {
+			return false
+		}
+	}
+	_, has := propInt(after.Props[loopDepthProp])
+	return has
+}
+
+// propInt reads an integer prop as an extractor writes it or as JSON reads it back.
+func propInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case float64:
+		return int(n), true
+	}
+	return 0, false
 }
 
 // symbolFact is the one symbol named name. Namesakes (one name in several repositories,
