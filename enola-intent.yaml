@@ -83,6 +83,8 @@ layers:
       - "internal/locate/**"
       # Which symbols a run of commits changed, on top of locate.
       - "internal/touched/**"
+      # Which tests a change has to run, on top of locate and the reverse walk.
+      - "internal/testselect/**"
       - "internal/renderers/**"
       - "internal/diff/**"
       - "internal/conformance/**"

@@ -32,6 +32,7 @@ func OSSTools() []ToolEntry {
 		{Name: "show_symbol", Description: "Return the source code implementation of a named symbol."},
 		{Name: "touched", Description: "Which symbols a run of commits changed, ranked by how many changed each."},
 		{Name: "locate", Description: "Map file:line or a diff to symbol ids and body versions, and check whether remembered symbols changed or moved."},
+		{Name: "select_tests", Description: "Which Go tests a change has to run, as go test commands, and why each one."},
 		{Name: "traverse", Description: "Walk the dependency/call graph from a starting node."},
 		{Name: "find_path", Description: "Find the shortest path between two nodes in the architectural graph."},
 		{Name: "impact_analysis", Description: "Compute the blast radius of changing a target node."},

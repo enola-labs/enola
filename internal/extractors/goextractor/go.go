@@ -407,6 +407,15 @@ func (e *GoExtractor) extractPackage(fset *token.FileSet, pkgDir string, pp *par
 	if doc := packageDoc(pp); doc != "" {
 		facts.SetDoc(&moduleFact, doc)
 	}
+	var prodFiles []*ast.File
+	for _, rel := range pp.relFiles {
+		if f := pp.fileMap[rel]; f != nil && !strings.HasSuffix(rel, "_test.go") {
+			prodFiles = append(prodFiles, f)
+		}
+	}
+	if pats := embedPatterns(prodFiles...); len(pats) > 0 {
+		moduleFact.SetProp(facts.PropEmbeds, pats)
+	}
 	result = append(result, moduleFact)
 
 	return result

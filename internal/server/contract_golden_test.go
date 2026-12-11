@@ -186,6 +186,9 @@ func TestContract_SingleRepo(t *testing.T) {
 		{"locate_diff", "locate", map[string]any{"diff": "--- a/pkg/a/a.go\n+++ b/pkg/a/a.go\n@@ -8,1 +8,1 @@\n-\tx()\n+\ty()\n"}},
 		{"locate_stamps", "locate", map[string]any{"stamps": []map[string]any{{"id": "00000000000000000000000000000000", "name": "pkg/a.Alpha"}}}},
 		{"locate_nothing", "locate", map[string]any{}},
+		{"select_tests_symbols", "select_tests", map[string]any{"symbols": []string{"example.com/gosample/pkg/a.Gamma"}, "output_mode": "full"}},
+		{"select_tests_symbols_text", "select_tests", map[string]any{"symbols": []string{"example.com/gosample/pkg/a.Gamma"}, "output_mode": "compact"}},
+		{"select_tests_two_inputs", "select_tests", map[string]any{"diff": "x", "base": "main"}},
 		{"touched_bad_subject", "touched", map[string]any{"repo_path": ".", "subject": "("}},
 
 		{"explore_module", "explore", map[string]any{"focus": "pkg/a"}},
@@ -413,7 +416,9 @@ func TestContract_EveryToolIsPinned(t *testing.T) {
 // it has no filesystem path to name; touched's own text was cut first.
 // Raised from 30,650 for locate's names, which resolves a memory store's identifiers in
 // one call instead of one query_facts each; the parameter carries no text of its own.
-const toolCatalogueBudget = 30_720
+// Raised from 30,720 for select_tests, the one tool that turns a change into the tests
+// to run; its description and parameters were cut to the minimum first.
+const toolCatalogueBudget = 31_150
 
 func TestToolCatalogue_SizeBudget(t *testing.T) {
 	s := startInMemory(t)

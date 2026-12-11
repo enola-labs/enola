@@ -1,6 +1,7 @@
 package goextractor
 
 import (
+	"bytes"
 	"context"
 	"go/ast"
 	"go/parser"
@@ -8,6 +9,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/clilog"
@@ -112,11 +116,39 @@ func refsFromGoTestDir(repoPath, dir string, tests, prods []string, mods goModul
 	}
 	returns := collectReturnTypes(all, mods.importPathOf(dir), mods, nil, nil)
 
+	// The helper functions of each package of the directory (svc and svc_test are two):
+	// a test reaches what a helper in any of its package's test files calls.
+	helpers := map[string]map[string]bool{}
+	for _, p := range testAST {
+		pkg := p.f.Name.Name
+		if helpers[pkg] == nil {
+			helpers[pkg] = map[string]bool{}
+		}
+		for _, d := range p.f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && testCaseKind(fd) == facts.TestCaseHelper {
+				helpers[pkg][fd.Name.Name] = true
+			}
+		}
+	}
+
 	var out []facts.Fact
 	for _, p := range testAST {
-		out = append(out, refsFromGoTestFile(p.f, p.rel, mods, returns)...)
+		out = append(out, refsFromGoTestFile(p.f, p.rel, mods, returns, helpers[p.f.Name.Name])...)
 	}
 	return out
+}
+
+// testCaseKind classifies a test file's function for test selection.
+func testCaseKind(fd *ast.FuncDecl) byte {
+	switch name := fd.Name.Name; {
+	case fd.Recv != nil:
+		return facts.TestCaseMethod
+	case name == "init" || name == "TestMain":
+		return facts.TestCasePackage
+	case facts.IsGoTestFunc(name):
+		return facts.TestCaseTest
+	}
+	return facts.TestCaseHelper
 }
 
 // parseGoTest reads and parses one test file, keeping its clean declarations when it
@@ -127,7 +159,11 @@ func parseGoTest(repoPath, relFile string) *ast.File {
 		clilog.Warnf("[go-extractor] error reading test file %s: %v", relFile, err)
 		return nil
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), relFile, src, parser.SkipObjectResolution)
+	mode := parser.SkipObjectResolution
+	if bytes.Contains(src, []byte("//go:embed")) {
+		mode |= parser.ParseComments // the directives are comments
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), relFile, src, mode)
 	if err != nil {
 		if f = keepCleanDecls(f); f == nil {
 			clilog.Warnf("[go-extractor] error parsing test file %s: %v", relFile, err)
@@ -154,7 +190,10 @@ func parseGoTest(repoPath, relFile string) *ast.File {
 //
 // returns holds the return types the package's functions declare, so a call through a
 // function's result resolves.
-func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map[string][]string) []facts.Fact {
+//
+// helpers names the helper functions of the file's package, across the directory's
+// test files; each declaration records which it names, for test selection.
+func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map[string][]string, helpers map[string]bool) []facts.Fact {
 	base := resolveCtx{
 		returnTypes: returns,
 		pkgDir:      mods.importPathOf(factpath.Dir(relFile)),
@@ -170,23 +209,49 @@ func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map
 		imports: buildFileImports(f, mods, nil),
 	}
 
-	seen := make(map[string]bool)
+	index := make(map[string]int)
 	var rels []facts.Relation
+	// cur is the declaration being read: each call target and helper it names is
+	// recorded on it as well as on the file.
+	var cur *facts.TestCase
+	var cases []*facts.TestCase
+	inCase := map[*facts.TestCase]map[int]bool{}
 	add := func(target string) {
-		if target == "" || seen[target] {
+		if target == "" {
 			return
 		}
-		seen[target] = true
-		rels = append(rels, facts.Relation{Kind: facts.RelCalls, Target: target})
+		i, ok := index[target]
+		if !ok {
+			i = len(rels)
+			index[target] = i
+			rels = append(rels, facts.Relation{Kind: facts.RelCalls, Target: target})
+		}
+		if cur != nil && !inCase[cur][i] {
+			inCase[cur][i] = true
+			cur.Rels = append(cur.Rels, i)
+		}
+	}
+	begin := func(kind byte, name string) {
+		cur = &facts.TestCase{Kind: kind, Name: name}
+		cases = append(cases, cur)
+		inCase[cur] = map[int]bool{}
 	}
 	collectCalls := func(n ast.Node, ctx resolveCtx) {
+		named := map[string]bool{}
 		ast.Inspect(n, func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr); ok {
+			switch node := node.(type) {
+			case *ast.CallExpr:
 				// callTarget, as the production pass resolves calls: a plain chain
 				// resolves as it always did, and one through a call's result
 				// (`testRunner().Doctor(...)`) resolves to a method of the type
 				// the called function returns.
-				add(callTarget(call.Fun, ctx))
+				add(callTarget(node.Fun, ctx))
+			case *ast.Ident:
+				// A helper named, called or passed as a value (t.Run(name, helper)).
+				if helpers[node.Name] && !named[node.Name] && cur != nil {
+					named[node.Name] = true
+					cur.Refs = append(cur.Refs, node.Name)
+				}
 			}
 			return true
 		})
@@ -207,6 +272,10 @@ func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map
 				}
 			}
 			ctx.localTypes = collectLocalTypes(d.Body, ctx)
+			// A method is named alone: it counts for the whole package, so which
+			// type it belongs to does not matter, and a generic receiver's
+			// spelling would not fit the encoding.
+			begin(testCaseKind(d), d.Name.Name)
 			collectCalls(d.Body, ctx)
 		case *ast.GenDecl:
 			// File-scope initializers (`var _ = Register(handler)`) reference
@@ -216,6 +285,9 @@ func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map
 				if !ok {
 					continue
 				}
+				if len(vs.Values) > 0 {
+					begin(facts.TestCasePackage, vs.Names[0].Name)
+				}
 				for _, v := range vs.Values {
 					collectCalls(v, base)
 				}
@@ -223,14 +295,53 @@ func refsFromGoTestFile(f *ast.File, relFile string, mods goModules, returns map
 		}
 	}
 
-	if len(rels) == 0 {
+	var encoded []string
+	refs := false
+	for _, c := range cases {
+		sort.Strings(c.Refs)
+		refs = refs || len(c.Refs) > 0
+		// Every test function is listed, so the file's tests can be named to -run;
+		// other declarations only when they reach something.
+		if c.Kind == facts.TestCaseTest || len(c.Rels) > 0 || len(c.Refs) > 0 {
+			encoded = append(encoded, c.String())
+		}
+	}
+	if len(rels) == 0 && !refs {
 		return nil
+	}
+	props := map[string]any{"language": "go", facts.PropTestPackage: f.Name.Name}
+	if len(encoded) > 0 {
+		props[facts.PropTestCases] = encoded
+	}
+	if imps := repoTestImports(f, mods); len(imps) > 0 {
+		props[facts.PropTestImports] = imps
+	}
+	if pats := embedPatterns(f); len(pats) > 0 {
+		props[facts.PropEmbeds] = pats
 	}
 	return []facts.Fact{{
 		Kind:      facts.KindTestRef,
 		Name:      relFile,
 		File:      relFile,
-		Props:     map[string]any{"language": "go"},
+		Props:     props,
 		Relations: rels,
 	}}
+}
+
+// repoTestImports lists, sorted, the import paths of a test file that one of the
+// repository's own modules owns. Test selection bounds a test by them: a Go test
+// can only run code linked into its binary.
+func repoTestImports(f *ast.File, mods goModules) []string {
+	var out []string
+	for _, imp := range f.Imports {
+		ip, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		if _, ok := mods.resolve(ip); ok {
+			out = append(out, ip)
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
 }

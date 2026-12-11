@@ -244,3 +244,60 @@ enforced: --fail-on=layers (`enola check --help` lists all 22).
 ```
 
 The `--target` you declare is a claim about intent, and this is the gate holding you to it. Nothing here is a judgement about `telemetry` - the code may be perfectly good. It is a report that the change did something its own description didn't cover.
+
+## Which tests to run
+
+The same change that `enola check` grades also says which tests it can break. For Go,
+`enola tests` reads the change against a base and prints the `go test` commands that
+cover it, why each package runs, and how near each changed function is tested:
+
+```sh
+enola tests --base origin/main        # a branch against its base
+enola tests --baseline                # everything since the pinned baseline
+enola tests --diff change.diff        # a unified diff
+enola tests --base origin/main --json # the same, for a script
+```
+
+In CI, run the commands from the JSON instead of `go test ./...`:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0 # the merge base has to be in the clone
+- run: |
+    enola tests --base "origin/${{ github.base_ref }}" --json > selection.json
+    jq -r '.commands[]' selection.json | while read -r cmd; do sh -c "$cmd" || exit 1; done
+```
+
+`commands` is `["go test ./..."]` when the whole suite has to run, and empty when no
+test reaches the change.
+
+**The selection errs toward running more.** A Go test can only run code linked into its
+test binary, so enola walks from the changed code to every test that reaches it and keeps
+only the packages that link it. Anything it cannot place widens the run instead of
+narrowing it:
+
+- the package that changed always runs whole, and a change outside a declaration (a
+  package-level var, a blank import) runs every package that imports it;
+- go.mod, go.sum, go.work, and any file no rule recognises run the whole suite;
+- testdata runs its owner package; an embedded file runs the package that embeds it and
+  everything that links it;
+- a test file changed only inside test functions runs just those functions, with `-run`.
+
+`test_selection.ignore` in `mcp-arch.yaml` is the only way to narrow it, for files you
+know no test reads:
+
+```yaml
+test_selection:
+  ignore: ["docs/**", "CHANGELOG.md"]
+```
+
+Only ignore what no test reads. A test that walks the repository for Markdown files is
+reached by every Markdown change, and enola cannot see that from the code.
+
+**What it misses.** A test that reaches code through a function passed as a value, through
+reflection, or by starting a subprocess is not in the graph, so a change seen only that way
+runs no test on its account. The own-package and importer rules cover most such cases; the
+coverage lines ("only from far", "by no test") point at the rest. Measured against
+mutation testing on three Go repositories, the selection caught every mutant while
+running 24% to 46% of the suite's time.

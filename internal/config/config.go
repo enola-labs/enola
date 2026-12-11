@@ -122,6 +122,10 @@ type Config struct {
 	// server. Optional: the zero value keeps the built-in defaults.
 	Dashboard DashboardConfig `yaml:"dashboard"`
 
+	// TestSelection tunes `enola tests`. Optional: the zero value selects with no
+	// file declared irrelevant to tests.
+	TestSelection TestSelectionConfig `yaml:"test_selection,omitempty"`
+
 	// History records each snapshot as a revision in an append-only architecture
 	// history, so a repository has a timeline rather than only a current state and one
 	// baseline. Optional; the zero value keeps the built-in defaults.
@@ -183,6 +187,14 @@ func (c *Config) IncrementalEnabled() bool {
 // environment variable overrides it.
 type DashboardConfig struct {
 	Port int `yaml:"port"`
+}
+
+// TestSelectionConfig tunes test selection. Ignore lists globs of files no test reads,
+// such as documentation: a change to one selects nothing. Without it, a changed file no
+// rule places runs the whole suite. The default is empty, because a test can embed or
+// read any file, Markdown included.
+type TestSelectionConfig struct {
+	Ignore []string `yaml:"ignore,omitempty"`
 }
 
 // HistoryConfig controls the architecture history — the append-only record of the

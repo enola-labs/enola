@@ -325,6 +325,7 @@ func (s *Server) registerTools() {
 	s.registerShowSymbolTool()
 	s.registerLocateTool()
 	s.registerTouchedTool()
+	s.registerSelectTestsTool()
 	s.registerExploreTool()
 	s.registerTraverseTool()
 	s.registerFindPathTool()

@@ -1,5 +1,5 @@
 {
-  "cache_version": "v886",
+  "cache_version": "v889",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -71,7 +71,7 @@
     },
     "go_sample": {
       "input": "e4409935c976c11197aa2c03a6bc49e20cec888fc6c351d9858193906737b096",
-      "facts": "240c9c6d703921577dbf043ec0296afa564c9f71c834e43acab9a9c013ea9c67"
+      "facts": "6c78dc9a4037ad410ea4a6e25cf4529a8280ead03844170a04b24bce97f48223"
     },
     "graphql_multirepo": {
       "input": "17c7207ed8ca9f86d4b56202a96236af52e325d082685538ace5c52dc26e2c4a",

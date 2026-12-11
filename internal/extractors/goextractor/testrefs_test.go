@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -97,6 +98,7 @@ func NewThing() int { return 1 }
 		"pkg/svc/ext_test.go": `package svc_test
 
 import (
+	"strings"
 	"testing"
 
 	"testmod/pkg/svc"
@@ -272,5 +274,123 @@ func TestDoctor(t *testing.T) {
 		if !got[want] {
 			t.Errorf("missing target %s; got %v", want, got)
 		}
+	}
+}
+
+// TestExtractTestRefs_RecordsTheRepositoryPackagesItImports pins test_imports: the
+// packages of the repository's own modules a test file imports, sorted, and nothing
+// from the standard library. Test selection bounds a test by them. (v887)
+func TestExtractTestRefs_RecordsTheRepositoryPackagesItImports(t *testing.T) {
+	dir := setupGoProject(t, map[string]string{
+		"pkg/svc/svc.go": `package svc
+
+func NewThing() int { return 1 }
+`,
+		"pkg/util/util.go": `package util
+
+func Help() int { return 1 }
+`,
+		"pkg/svc/ext_test.go": `package svc_test
+
+import (
+	"strings"
+	"testing"
+
+	"testmod/pkg/util"
+	"testmod/pkg/svc"
+)
+
+func TestExternal(t *testing.T) {
+	if svc.NewThing() != util.Help() {
+		t.Fatal("bad")
+	}
+}
+`,
+	})
+
+	ff, err := New().ExtractTestRefs(context.Background(), dir, []string{"pkg/svc/ext_test.go"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ff) != 1 {
+		t.Fatalf("want 1 test_ref, got %d", len(ff))
+	}
+	got := ff[0].PropStrings(facts.PropTestImports)
+	want := []string{"testmod/pkg/svc", "testmod/pkg/util"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("test_imports = %v, want %v", got, want)
+	}
+}
+
+// TestExtractTestRefs_RecordsTestCases pins test_cases: each test function with the
+// calls it makes and the same-package helpers it names (called or passed as a value,
+// in any test file of the directory), and the declarations that run for every test
+// (TestMain, var initializers) or that any test may call (methods). (v889)
+func TestExtractTestRefs_RecordsTestCases(t *testing.T) {
+	dir := setupGoProject(t, map[string]string{
+		"pkg/svc/svc.go":          "package svc\n\nfunc A() int { return 1 }\nfunc B() int { return 2 }\nfunc C() int { return 3 }\nfunc D() int { return 4 }\n",
+		"pkg/svc/helpers_test.go": "package svc\n\nfunc setup() int { return B() }\n",
+		"pkg/svc/svc_test.go": `package svc
+
+import "testing"
+
+var table = []int{C()}
+
+type fake struct{}
+
+func (fake) Get() int { return D() }
+
+func TestMain(m *testing.M) { m.Run() }
+
+func TestA(t *testing.T) { _ = A() }
+
+func TestSetup(t *testing.T) { t.Run("x", func(t *testing.T) { _ = setup() }) }
+
+func TestValue(t *testing.T) { f := setup; _ = f }
+
+func TestNothing(t *testing.T) {}
+`,
+	})
+	ff, err := New().ExtractTestRefs(context.Background(), dir, []string{"pkg/svc/helpers_test.go", "pkg/svc/svc_test.go"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ff = dirNamed(t, dir, ff)
+	byFile := map[string]facts.Fact{}
+	for _, f := range ff {
+		byFile[f.File] = f
+	}
+	tr := byFile["pkg/svc/svc_test.go"]
+	if got := tr.PropString(facts.PropTestPackage); got != "svc" {
+		t.Errorf("test_package = %q", got)
+	}
+	target := func(c facts.TestCase) []string {
+		var out []string
+		for _, i := range c.Rels {
+			out = append(out, tr.Relations[i].Target)
+		}
+		return out
+	}
+	got := map[string]string{}
+	for _, c := range facts.TestCases(tr) {
+		got[string(c.Kind)+" "+c.Name] = strings.Join(target(c), ",") + " | " + strings.Join(c.Refs, ",")
+	}
+	want := map[string]string{
+		"p table":       "pkg/svc.C | ",
+		"m Get":         "pkg/svc.D | ",
+		"p TestMain":    "m.Run | ",
+		"t TestA":       "pkg/svc.A | ",
+		"t TestSetup":   "testing.T.Run,pkg/svc.setup | setup", // relations as before: every call target
+		"t TestValue":   " | setup",
+		"t TestNothing": " | ",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: got %q, want %q (all: %v)", k, got[k], v, got)
+		}
+	}
+	h := facts.TestCases(byFile["pkg/svc/helpers_test.go"])
+	if len(h) != 1 || h[0].Kind != facts.TestCaseHelper || h[0].Name != "setup" {
+		t.Errorf("helpers_test.go cases = %+v", h)
 	}
 }

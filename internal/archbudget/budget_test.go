@@ -54,10 +54,13 @@ var hubBudgets = map[string]int{
 	"internal/engine": 17,
 	// 21: internal/explainers/importclosure, so query_insights asks the explainer's own
 	// graph builder whether it had input, instead of a copy of its edge rules.
-	"internal/server": 21,
+	// 22: internal/testselect, so select_tests runs the selection `enola tests` runs.
+	"internal/server": 22,
 	// 34: internal/clilog, so a command shows its answer instead of every step of the
 	// snapshot it answers from.
-	"pkg/command": 34,
+	// 35: internal/testselect, so `enola tests` selects with the same core as the MCP
+	// tool instead of a command-line copy of it.
+	"pkg/command": 35,
 	"pkg/check":   11,
 	// 5: internal/facts, so the default ignore globs for Dart codegen output are
 	// built from the extractor's own suffix list instead of a copy that had fallen

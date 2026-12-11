@@ -13,19 +13,32 @@ file names suggest.
 The output is a plan for a person or an agent to carry out. This skill does not run
 tests or judge them.
 
-## 1. Name the changed code
+## 1. Name the changed code and the tests to run
 
-- For a diff (a branch, a PR, uncommitted work):
+For Go, start with `select_tests` (CLI: `enola tests`). It reads the change against the
+pinned baseline by default, or `base` (a git ref) or `diff` (unified diff text), and
+answers three things at once:
 
-  ```sh
-  git diff "$(git merge-base HEAD origin/main)"...HEAD > /tmp/change.diff
-  enola locate --diff /tmp/change.diff
-  ```
+- which test packages to run, with a `go test` command for each, and a `-run` pattern
+  where only some test functions changed;
+- when to run the whole suite instead (go.mod, a file no rule recognises, a widened
+  change), with the reason under "Widened";
+- how near each changed function is tested: directly, near (2 to 3 calls), only from far
+  away, or by no test.
 
-  or `locate` with the diff text. Every changed function and type comes back with its
-  file and line span.
-- For a planned change: the symbols or files the user names. `plan_check` with the
-  paths gives their blast radius before any edit.
+Its selection is safe by design: anything it cannot place runs more, never less. Use its
+packages as step 3's list and its "untested" lines as the uncovered code.
+
+For other languages, or to name the changed symbols yourself:
+
+```sh
+git diff "$(git merge-base HEAD origin/main)"...HEAD > /tmp/change.diff
+enola locate --diff /tmp/change.diff
+```
+
+or `locate` with the diff text. Every changed function and type comes back with its file
+and line span. For a planned change, take the symbols or files the user names;
+`plan_check` with the paths gives their blast radius before any edit.
 
 Make sure the snapshot matches the code you are planning for (`generate_snapshot` after
 the change is in the working tree).
@@ -52,13 +65,17 @@ the change is in the working tree).
 
 ## 3. Existing tests that reach the change
 
-`impact_analysis(target=<symbol>, max_depth=6, output_mode='compact')` lists test files
-as `test_ref` dependents, by depth. A test at depth 1 calls the symbol directly; at depth
-4 it reaches it through three other functions, and a failure there says less about this
-symbol. List the tests to run, nearest first, grouped by symbol.
+For Go, use the packages and the coverage lines `select_tests` gave in step 1. A symbol
+graded "far" is reached only through several other functions, so a failure there says
+little about it; one graded "untested" has no test that reaches it.
 
-A changed symbol with no `test_ref` within that depth is **untested by any reference
-enola can see**. That is the most useful line in the plan. Call it out with the symbol,
+For other languages, `impact_analysis(target=<symbol>, max_depth=6,
+output_mode='compact')` lists test files as `test_ref` dependents, by depth. A test at
+depth 1 calls the symbol directly; at depth 4 it reaches it through three other
+functions. List the tests to run, nearest first, grouped by symbol. A changed symbol with
+no `test_ref` within that depth is untested by any reference enola can see.
+
+Untested changed code is the most useful line in the plan. Call it out with the symbol,
 file and line, and propose what a test for it would call.
 
 Tests reach code by name. A test that drives the code through an interface, a router, a

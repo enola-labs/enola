@@ -307,7 +307,14 @@
       "file": "pkg/a/a_ext_test.go",
       "repo": "go_sample",
       "props": {
-        "language": "go"
+        "language": "go",
+        "test_cases": [
+          "t TestGammaFromExternalPackage 0,1 -"
+        ],
+        "test_imports": [
+          "example.com/gosample/pkg/a"
+        ],
+        "test_package": "a_test"
       },
       "relations": [
         {
@@ -350,7 +357,11 @@
       "file": "pkg/a/a_test.go",
       "repo": "go_sample",
       "props": {
-        "language": "go"
+        "language": "go",
+        "test_cases": [
+          "t TestHelperDoubles 0,1 -"
+        ],
+        "test_package": "a"
       },
       "relations": [
         {

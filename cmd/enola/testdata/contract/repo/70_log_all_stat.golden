@@ -1,8 +1,8 @@
 $ enola log --all --stat .
 exit: 0
 --- stdout
-5da7afd  <TIME>  initial: 22 facts, 6 findings
-2a05dba  <TIME>  1 new finding · +4 facts · +4 edges
+1232ad5  <TIME>  initial: 22 facts, 6 findings
+284d32a  <TIME>  1 new finding · +4 facts · +4 edges
          dependency   +1
          module       +1
          symbol       +2
