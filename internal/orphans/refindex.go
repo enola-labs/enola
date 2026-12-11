@@ -141,6 +141,14 @@ func (r refIndex) sources(name string) []string {
 	return nil
 }
 
+// testFoldOrNil is testFold, or nil for a name nothing references.
+func (s *refSummary) testFoldOrNil() []string {
+	if s == nil {
+		return nil
+	}
+	return s.testFold
+}
+
 // testSources is sources for test sources; see refSummary.testFold.
 func (r refIndex) testSources(name string) []string {
 	if s := r[name]; s != nil {

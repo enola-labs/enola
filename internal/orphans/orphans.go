@@ -522,30 +522,45 @@ func familyKey(fam uint16, name string) string {
 	return "\x00" + string(rune('A'+bits.TrailingZeros16(fam))) + name
 }
 
-// unscoped is name without the family scope familyKey adds.
-func unscoped(name string) string {
-	if len(name) >= 2 && name[0] == 0 {
-		return name[2:]
-	}
-	return name
-}
+// allFamilies is every family bit, the families a symbol of a language with none
+// is looked up under.
+var allFamilies = facts.LanguageFamilyBits()
 
-// familyCandidates adds to cands the family-scoped keys a symbol of lang matches:
-// its own family's, or every family's when lang has none (C and C++ are called
-// from Swift and Objective-C tests, Go only from Go).
-func familyCandidates(cands []string, lang string) []string {
-	fams := []uint16{facts.LanguageFamily(lang)}
-	if fams[0] == 0 {
-		fams = facts.LanguageFamilyBits()
-	}
-	out := make([]string, 0, len(cands)*(1+len(fams)))
-	out = append(out, cands...)
+// eachCandidate calls fn with the summary of every key a symbol of lang matches
+// for cands: each name as it is, then under its own family's familyKey, or every
+// family's when lang has none (C and C++ are called from Swift and Objective-C
+// tests, Go only from Go). fn gets the unscoped name; it stops the walk by
+// returning true, and eachCandidate reports whether it did.
+//
+// The scoped keys are built in one buffer and never become strings: a map index
+// through string(bytes) allocates nothing, and this runs for every symbol, eleven
+// times per name for a C repository.
+func (r refIndex) eachCandidate(cands []string, lang string, fn func(cand string, s *refSummary) bool) bool {
 	for _, c := range cands {
-		for _, f := range fams {
-			out = append(out, familyKey(f, c))
+		if fn(c, r[c]) {
+			return true
 		}
 	}
-	return out
+	own := [1]uint16{facts.LanguageFamily(lang)}
+	fams := own[:]
+	if own[0] == 0 {
+		fams = allFamilies
+	}
+	var buf [96]byte
+	for _, c := range cands {
+		for _, f := range fams {
+			if fn(c, r[string(scopedKey(buf[:0], f, c))]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scopedKey appends familyKey(fam, name) to buf.
+func scopedKey(buf []byte, fam uint16, name string) []byte {
+	buf = append(buf, 0, byte('A'+bits.TrailingZeros16(fam)))
+	return append(buf, name...)
 }
 
 var csharpFamily = facts.LanguageFamily("csharp")
@@ -559,23 +574,17 @@ func isBareName(name string) bool {
 // references one of the symbol's short forms. Self-references (e.g. recursion)
 // do not count as use.
 func referencedByOther(sym symInput, refSources refIndex) bool {
-	for _, cand := range familyCandidates(refCandidates(sym), sym.Language) {
-		if refSources[cand].referenced(sym.Name) {
-			return true
-		}
-	}
-	return false
+	return refSources.eachCandidate(refCandidates(sym), sym.Language, func(_ string, s *refSummary) bool {
+		return s.referenced(sym.Name)
+	})
 }
 
 // referencedInProduction is referencedByOther counting production sources only:
 // a test file calling the symbol does not make it used.
 func referencedInProduction(sym symInput, refSources refIndex) bool {
-	for _, cand := range familyCandidates(refCandidates(sym), sym.Language) {
-		if refSources[cand].referencedInProduction(sym.Name) {
-			return true
-		}
-	}
-	return false
+	return refSources.eachCandidate(refCandidates(sym), sym.Language, func(_ string, s *refSummary) bool {
+		return s.referencedInProduction(sym.Name)
+	})
 }
 
 // isDataMemberKind reports whether a kind is a data member (struct/union field,
@@ -1716,7 +1725,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	// recorded for the test's language family only, under familyKey: a TypeScript
 	// test's local `event` is no use of a PHP function `event`, as the graph keeps no
 	// edge between families either. A symbol looks its short forms up under its own
-	// family (familyCandidates); the full target stays unscoped.
+	// family (eachCandidate); the full target stays unscoped.
 	for f := range store.OfKind(facts.KindTestRef) {
 		fam := facts.LanguageFamily(f.PropString("language"))
 		short := func(name string) {
@@ -2233,7 +2242,10 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 			// route's handled_by names the method it binds, and nothing shortens it.
 			cands = append(cands, m.Name)
 		}
-		for _, cand := range familyCandidates(cands, m.Language) {
+		refSources.eachCandidate(cands, m.Language, func(cand string, s *refSummary) bool {
+			if s == nil {
+				return false
+			}
 			// Production use of a member is production use of the type, and test use
 			// is test use: a type whose members only specs call is test-only too.
 			for _, side := range []struct {
@@ -2241,11 +2253,11 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 				add  func(name, source string)
 				test bool
 			}{
-				{refSources.sources(cand), refSources.add, false},
-				{refSources.testSources(cand), refSources.addTest, true},
+				{s.fold, refSources.add, false},
+				{s.testFold, refSources.addTest, true},
 			} {
 				publishedAPI := o.Exported && o.Published
-				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[unscoped(cand)] && !publishedAPI {
+				if side.test && m.Language == "csharp" && isDataMemberKind(m.Kind) && shared[cand] && !publishedAPI {
 					continue
 				}
 				for _, src := range side.srcs {
@@ -2262,7 +2274,8 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 					}
 				}
 			}
-		}
+			return false
+		})
 	}
 }
 
@@ -2274,9 +2287,10 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 func sharedMemberNames(order []string, byName map[string]*symInput, refSources refIndex) map[string]bool {
 	ownerWith := map[string]string{}
 	shared := map[string]bool{}
+	var buf [96]byte
 	for _, name := range order {
 		dot := strings.LastIndexByte(name, '.')
-		if dot <= 0 || shared[name[dot+1:]] || len(refSources.testSources(name[dot+1:]))+len(refSources.testSources(familyKey(csharpFamily, name[dot+1:]))) == 0 {
+		if dot <= 0 || shared[name[dot+1:]] || len(refSources.testSources(name[dot+1:]))+len(refSources[string(scopedKey(buf[:0], csharpFamily, name[dot+1:]))].testFoldOrNil()) == 0 {
 			continue
 		}
 		owner, bare := name[:dot], name[dot+1:]
