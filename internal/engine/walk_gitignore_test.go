@@ -182,3 +182,37 @@ func TestWalkRepo_LeavesOutAGitignoredDecomposedName(t *testing.T) {
 		}
 	}
 }
+
+// Only the repository's own .gitignore files count. .git/info/exclude and the user's
+// core.excludesFile differ from machine to machine, and honouring them indexed
+// different files from the same commit on two machines.
+func TestWalkRepo_IgnoresPerMachineExcludes(t *testing.T) {
+	root := gitRepoFixture(t, map[string]string{
+		".gitignore":      "*.log\n",
+		"src/app.ts":      "export const a = 1\n",
+		"src/local.ts":    "export const b = 1\n",
+		"src/mine.ts":     "export const c = 1\n",
+		"scratch/note.ts": "export const d = 1\n",
+		"src/out.log":     "x\n",
+	}, ".gitignore", "src/app.ts")
+	writeTree(t, root, map[string]string{".git/info/exclude": "src/local.ts\n"})
+	global := filepath.Join(t.TempDir(), "excludes")
+	writeTree(t, filepath.Dir(global), map[string]string{"excludes": "mine.ts\nscratch/\n"})
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	writeTree(t, filepath.Dir(cfg), map[string]string{"gitconfig": "[core]\n\texcludesFile = " + global + "\n"})
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+
+	files, _ := walkWith(t, root, config.Default())
+	for _, want := range []string{"scratch/note.ts", "src/local.ts", "src/mine.ts"} {
+		if !slices.Contains(files, want) {
+			t.Errorf("%s, left out only by a per-machine exclude, is missing: %v", want, files)
+		}
+	}
+	if slices.Contains(files, "src/out.log") {
+		t.Errorf("src/out.log, which .gitignore names, was indexed: %v", files)
+	}
+	scratch := filepath.Join(root, "scratch")
+	if ignoredByEnclosingRepo(scratch) {
+		t.Error("a directory only the global excludes file names was reported as ignored by the repository")
+	}
+}

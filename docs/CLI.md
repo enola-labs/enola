@@ -72,7 +72,7 @@ Note that a list-valued setting **replaces** its default rather than extending i
 
 The exception is `ignore:`. Its entries are **added** to the built-in globs, so ignoring a directory of your own keeps `.next/`, `dist/`, `node_modules/` and the rest ignored. To index something a built-in glob leaves out, list that glob with a leading `!` (`"!**/build/**"`).
 
-In a git repository, what git ignores is left out too: untracked paths a `.gitignore`, `.git/info/exclude` or your global excludes file names, as `git status` leaves them out. A file git tracks is indexed even where a pattern matches it. The receipt lists them under the skipped paths as `(glob: (.gitignore))`. Set `respect_gitignore: false` to index them anyway.
+In a git repository, what git ignores is left out too: untracked paths the repository's own `.gitignore` files name, nested ones included. `.git/info/exclude` and your global excludes file are not applied: they differ from machine to machine, and the same commit would index differently on each. A file git tracks is indexed even where a pattern matches it. The receipt lists them under the skipped paths as `(glob: (.gitignore))`. Set `respect_gitignore: false` to index them anyway.
 
 Two sets of paths are ignored whatever your `ignore:` list says: the output directory, and the files `enola install` owns inside a repository (`.claude/rules/enola.md`, `.pi/extensions/enola.js`, its skill directories and the rest). Neither is your architecture, and indexing them would change it.
 

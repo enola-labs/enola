@@ -18,10 +18,12 @@ const gitIgnorePattern = "(.gitignore)"
 // repository-relative and forward-slash. A directory git ignores whole is listed once,
 // with a trailing slash, and the walk prunes it there.
 //
-// It asks git rather than reading .gitignore files: git also applies
-// .git/info/exclude, core.excludesFile, nested .gitignore files and negations, and
-// any reimplementation would disagree with it somewhere. Only UNTRACKED paths are
-// listed: a tracked file a pattern matches is still versioned, and is still source.
+// It asks git rather than reading .gitignore files itself, so nested .gitignore files
+// and negations match exactly as git matches them. Only the repository's own
+// .gitignore files count: .git/info/exclude and the user's core.excludesFile are
+// per machine, and two machines would index different files from the same commit.
+// Only UNTRACKED paths are listed: a tracked file a pattern matches is still
+// versioned, and is still source.
 //
 // Outside a git repository, without git on PATH, or on any error, the set is empty
 // and the snapshot is what it was before this existed. That is logged, never fatal.
@@ -47,7 +49,7 @@ func listGitIgnored(ctx context.Context, repoPath string) gitIgnored {
 	// precomposeunicode off: on macOS git otherwise prints a decomposed (NFD) file name
 	// composed, and the walk, which reads names as stored, would never match it.
 	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "-c", "core.quotepath=off", "-c", "core.precomposeunicode=false",
-		"ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+		"ls-files", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--directory", "-z")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -88,11 +90,28 @@ func isGitWorkTree(repoPath string) bool {
 }
 
 // ignoredByEnclosingRepo reports whether repoPath is a subdirectory its repository's
-// ignore rules leave out.
+// .gitignore files leave out, asked from the top of the work tree under the same rules
+// as listGitIgnored.
 func ignoredByEnclosingRepo(repoPath string) bool {
-	prefix, err := exec.Command("git", "-C", repoPath, "rev-parse", "--show-prefix").Output()
-	if err != nil || strings.TrimSpace(string(prefix)) == "" {
+	out, err := exec.Command("git", "-C", repoPath, "rev-parse", "--show-toplevel", "--show-prefix").Output()
+	if err != nil {
 		return false
 	}
-	return exec.Command("git", "-C", repoPath, "check-ignore", "-q", ".").Run() == nil
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != 2 || lines[1] == "" {
+		return false
+	}
+	top, prefix := lines[0], lines[1] // prefix ends in "/"
+	listed, err := exec.Command("git", "-C", top, "-c", "core.quotepath=off", "-c", "core.precomposeunicode=false",
+		"ls-files", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--directory", "-z",
+		"--", strings.TrimSuffix(prefix, "/")).Output()
+	if err != nil {
+		return false
+	}
+	for _, p := range bytes.Split(listed, []byte{0}) {
+		if s := string(p); s != "" && strings.HasSuffix(s, "/") && strings.HasPrefix(prefix, s) {
+			return true
+		}
+	}
+	return false
 }

@@ -89,8 +89,8 @@ type Config struct {
 	Ignore    []string `yaml:"ignore"`
 	TestGlobs []string `yaml:"test_globs"`
 	// RespectGitignore leaves out what git ignores in a repository (untracked files
-	// a .gitignore, .git/info/exclude or the global excludes file names). Nil means
-	// on. A tracked file is indexed even when a pattern matches it: git versions it.
+	// the repository's own .gitignore files name; per-machine excludes are not
+	// applied). Nil means on. A tracked file is indexed even when a pattern matches it: git versions it.
 	RespectGitignore *bool `yaml:"respect_gitignore,omitempty"`
 
 	Extractors []string     `yaml:"extractors"`
