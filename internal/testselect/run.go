@@ -26,9 +26,10 @@ type Request struct {
 	Symbols []locate.Symbol
 	// Extract rebuilds the facts of the changed files as they were.
 	Extract Extract
-	// Dispatch, Ignore and MaxNodes are Options'.
+	// Dispatch, Ignore, Reads and MaxNodes are Options'.
 	Dispatch map[string][]string
 	Ignore   []string
+	Reads    []Reads
 	MaxNodes int
 }
 
@@ -78,6 +79,7 @@ func Run(ctx context.Context, store *facts.Store, req Request) (Selection, []str
 		MaxNodes: req.MaxNodes,
 		Dispatch: req.Dispatch,
 		Ignore:   req.Ignore,
+		Reads:    req.Reads,
 		Namer:    NewNamer(goFiles(req.RepoPath), readRepo),
 	})
 	return sel, notes, nil

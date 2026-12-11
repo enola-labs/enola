@@ -68,6 +68,9 @@ func (s *Server) registerSelectTestsTool() {
 			Dispatch:  impact.InterfaceDispatch(store, store.Graph()),
 			Ignore:    s.eng.Config().TestSelection.Ignore,
 		}
+		for _, rd := range s.eng.Config().TestSelection.Reads {
+			r.Reads = append(r.Reads, testselect.Reads(rd))
+		}
 		switch {
 		case args.Diff != "":
 			r.Diff = args.Diff

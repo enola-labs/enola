@@ -190,11 +190,21 @@ type DashboardConfig struct {
 }
 
 // TestSelectionConfig tunes test selection. Ignore lists globs of files no test reads,
-// such as documentation: a change to one selects nothing. Without it, a changed file no
-// rule places runs the whole suite. The default is empty, because a test can embed or
-// read any file, Markdown included.
+// such as documentation: a change to one selects nothing. Reads names the test packages
+// that read files no rule places, such as a test that walks the tree for Markdown: a
+// change to one runs those packages. Without either, a changed file no rule places runs
+// the whole suite. The default is empty, because a test can embed or read any file,
+// Markdown included.
 type TestSelectionConfig struct {
-	Ignore []string `yaml:"ignore,omitempty"`
+	Ignore []string             `yaml:"ignore,omitempty"`
+	Reads  []TestSelectionReads `yaml:"reads,omitempty"`
+}
+
+// TestSelectionReads declares that the Go packages in Packages (directories relative to
+// the repository root) read the files matching Files.
+type TestSelectionReads struct {
+	Files    []string `yaml:"files"`
+	Packages []string `yaml:"packages"`
 }
 
 // HistoryConfig controls the architecture history — the append-only record of the

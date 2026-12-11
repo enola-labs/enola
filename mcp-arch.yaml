@@ -356,3 +356,19 @@ output:
   dir: ".enola"
   max_context_tokens: 4000
 # incremental: true   # reuse each extractor's cached facts when its files are unchanged (default: true)
+# Which tests read files no test-selection rule places (`enola tests`). Each entry was
+# found by making every Markdown file unreadable and running the suite: without it, a
+# Markdown change runs every package.
+test_selection:
+  reads:
+    # The docs lint, and the extractor table check through its corpus, walk every page.
+    - files: ["**/*.md"]
+      packages: ["internal/docslint", "pkg/bootstrap"]
+    - files: ["docs/**/*.md"]
+      packages: ["internal/intent"]
+    - files: ["ARCHITECTURE.md"]
+      packages: ["internal/config"]
+    - files: ["docs/extraction/**", "examples/custom-client/**"]
+      packages: ["internal/engine"]
+    - files: ["docs/schema/facts.md"]
+      packages: ["internal/facts"]
