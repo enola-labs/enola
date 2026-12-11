@@ -257,6 +257,11 @@ type Finding struct {
 	// changes Severity.
 	Traffic      string `json:"traffic,omitempty"`
 	trafficOrder int
+	// BatchWith is set on a call-in-loop finding whose call has a batch version
+	// declared beside it, as "callee -> sibling". Within a severity and traffic,
+	// such findings sort first: the fix may already exist. It never changes Severity.
+	BatchWith []string `json:"batch_with,omitempty"`
+	batch     bool
 }
 
 // CallEvidence is one call a call-in-loop finding names, and why it is there.
@@ -1577,6 +1582,17 @@ func callInLoopWhy(expensive []string) string {
 		strings.Join(expensive, ", "))
 }
 
+// batchWithWhy names the batch versions declared beside the calls in the loop.
+func batchWithWhy(pairs []string) string {
+	var parts []string
+	for _, p := range pairs {
+		callee, sib, _ := strings.Cut(p, " -> ")
+		parts = append(parts, fmt.Sprintf("%s is declared beside %s", methodSegment(sib), methodSegment(callee)))
+	}
+	return "A batch version may already exist: " + strings.Join(parts, "; ") +
+		". If it takes all the items, call it once before the loop."
+}
+
 // callInLoopNetworkWhy is the message for a call-in-loop whose calls reach only the network.
 func callInLoopNetworkWhy(expensive []string) string {
 	return fmt.Sprintf("Calls %s inside a loop: one network request per item, and enola found no database call behind it. "+
@@ -2178,6 +2194,9 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 		// Read against 21 hand-labelled TypeScript findings, every correct one was a
 		// database round trip and 9 of the 13 others reached only the network.
 		networkOnly := true
+		// batchWith pairs a call in the loop with its batch version declared beside it
+		// (see batchSibling): "callee -> sibling".
+		var batchWith []string
 		// The deepest scaling loop any of the reported calls sits in, and whether
 		// every one of those depths came from the extractor.
 		callNesting, callNestingKnown := 0, true
@@ -2380,6 +2399,10 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 			}
 			expensive = append(expensive, callee)
 			evidence = append(evidence, "call_in_loop="+callee)
+			if sib := batchSibling(callee, f.Name, byName); sib != "" {
+				batchWith = append(batchWith, callee+" -> "+sib)
+				evidence = append(evidence, "batch_sibling="+sib)
+			}
 			d, known := f.callDepth(callee)
 			if d > callNesting {
 				callNesting = d
@@ -2443,6 +2466,11 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 			}
 			if confirmedIO && networkOnly {
 				finding.Why = callInLoopNetworkWhy(expensive)
+			}
+			if len(batchWith) > 0 {
+				finding.BatchWith = batchWith
+				finding.batch = true
+				finding.Why += " " + batchWithWhy(batchWith)
 			}
 			if depth == 1 {
 				finding.BigO = bigOForDepth(1)
@@ -2649,6 +2677,9 @@ func sortFindings(f []Finding) {
 		}
 		if f[i].trafficOrder != f[j].trafficOrder {
 			return f[i].trafficOrder > f[j].trafficOrder
+		}
+		if f[i].batch != f[j].batch {
+			return f[i].batch
 		}
 		if f[i].RiskScore != f[j].RiskScore {
 			return f[i].RiskScore > f[j].RiskScore
