@@ -4704,7 +4704,9 @@ import (
 // v896: Rust: a #[uniffi::export] function carries its UniFFI binding name; Kotlin: a
 // call to a function imported from a `uniffi.` package is listed in uniffi_calls, and
 // the uniffi binder binds it to the Rust function.
-const cacheVersion = "v896"
+// v897: TypeScript: a package whose stylesheet imports tailwindcss (v4's entry) is a
+// Tailwind project, though the tailwindcss dependency is hoisted to the workspace root.
+const cacheVersion = "v897"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -426,3 +426,23 @@ export default { content: ["./src/**/*.tsx"], theme: { extend: { colors: { ...ba
 		}
 	}
 }
+
+// A v4 project whose Tailwind dependency is hoisted to the workspace root is still
+// a Tailwind project: its entry stylesheet imports tailwindcss. A sibling package
+// with neither that stylesheet nor the dependency is not one.
+func TestTailwind_V4EntryStylesheetMarksTheProject(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"package.json":                  `{"private": true, "devDependencies": {"tailwindcss": "4", "@tailwindcss/postcss": "4"}}`,
+		"packages/preset/package.json":  `{"name": "@acme/preset"}`,
+		"packages/preset/src/theme.css": "@theme {\n  --color-ui-bg-highlight: #eef;\n}\n",
+		"packages/admin/package.json":   `{"name": "admin", "dependencies": {"@acme/preset": "1"}}`,
+		"packages/admin/src/index.css":  "@import \"tailwindcss\";\n@import \"@acme/preset/src/theme.css\";\n",
+		"packages/admin/src/Drop.tsx":   `export const Drop = () => <div className="bg-ui-bg-highlight" />`,
+		"packages/other/package.json":   `{"name": "other"}`,
+		"packages/other/src/Panel.tsx":  `export const Panel = () => <div className="bg-ui-bg-highlight" />`,
+	}, false)
+	_, users := tokenUsers(ff)
+	if got := strings.Join(users["ui-bg-highlight"], ","); got != "packages/admin/src/Drop.tsx" {
+		t.Errorf("ui-bg-highlight used by %q, want the admin component alone", got)
+	}
+}
