@@ -361,6 +361,7 @@ type rustItemAttrs struct {
 	cfgTest             bool
 	test                bool
 	runtimeEntrypoint   bool
+	uniffiExport        bool
 	registersNested     bool
 	executableTokenTree []*sitter.Node
 }
@@ -376,6 +377,7 @@ func (a *rustItemAttrs) add(item *sitter.Node, src []byte) {
 	a.paths = append(a.paths, rustPathAttributeValues(attr, src)...)
 	a.test = a.test || isTestAttribute(attr.path)
 	a.runtimeEntrypoint = a.runtimeEntrypoint || rustRuntimeEntrypoint(attr, src)
+	a.uniffiExport = a.uniffiExport || attr.path == "uniffi::export"
 	a.registersNested = a.registersNested || attr.path == "starlark_module"
 	if attr.path == "instrument" || attr.path == "tracing::instrument" || attr.path == "error" {
 		if attr.args != nil {
@@ -906,6 +908,11 @@ func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
 	if attrs.runtimeEntrypoint || w.registeredNestedDepth > 0 {
 		f.SetProp("framework_registered", true)
 	}
+	if attrs.uniffiExport && len(w.typeStack) == 0 {
+		if ns := uniffiNamespace(w.crateDir, w.crates); ns != "" {
+			f.SetProp(facts.PropUniFFIName, "uniffi."+ns+"."+lowerCamel(name))
+		}
+	}
 	if w.compileTimeDepth > 0 {
 		f.SetProp("compile_time_context", true)
 	}
@@ -1015,6 +1022,7 @@ var rustRuntimeEntrypointAttrs = map[string]struct{}{
 	"no_mangle":            {},
 	"export_name":          {},
 	"wasm_bindgen":         {},
+	"uniffi::export":       {},
 	"tauri::command":       {},
 	"ctor::ctor":           {},
 	"divan::bench":         {},

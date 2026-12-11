@@ -78,6 +78,7 @@ var versionCoverage = map[int][]string{
 	893: {"TestJavaInheritedMemberTypeNamesTheType"},
 	894: {"TestJavaCallOnAnotherJVMLanguagesTypeListsItsCandidates", "TestJVMForeignCallBindsToTheDeclaredCandidate"},
 	895: {"TestCSharpHierarchicalLinqAddsNoScalingDepth", "TestCSharpIndependentLinqStillMultiplies"},
+	896: {"TestUniFFIExportCarriesItsBindingName", "TestUniFFIImportedCallIsRecordedByItsName", "TestKotlinCallToAUniFFIFunctionBindsToTheRustExport"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},

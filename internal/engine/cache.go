@@ -4701,7 +4701,10 @@ import (
 // and the jvm-foreign binder binds the one the store declares.
 // v895: C#: a LINQ query over what belongs to an enclosing loop's element repeats
 // without scaling, and its lambda parameter is an element in turn (hierarchy.go).
-const cacheVersion = "v895"
+// v896: Rust: a #[uniffi::export] function carries its UniFFI binding name; Kotlin: a
+// call to a function imported from a `uniffi.` package is listed in uniffi_calls, and
+// the uniffi binder binds it to the Rust function.
+const cacheVersion = "v896"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

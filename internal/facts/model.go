@@ -305,6 +305,15 @@ const (
 // keeps a call edge to the one entry the store declares.
 const PropJVMForeignCalls = "jvm_foreign_calls"
 
+// PropUniFFIName on a Rust function exported with `#[uniffi::export]` is the name
+// UniFFI's generated Kotlin binding gives it: `uniffi.<lib crate>.<lowerCamelName>`.
+// PropUniFFICalls on a Kotlin symbol lists the calls it makes to functions imported
+// from a `uniffi.` package, by that same name. The uniffi binder joins the two.
+const (
+	PropUniFFIName  = "uniffi_name"
+	PropUniFFICalls = "uniffi_calls"
+)
+
 // PropMuxScope is the prop on a Go server route naming the mux it is registered on,
 // where the extractor can tell: MuxScopeDefault for net/http's process-wide
 // DefaultServeMux, or "local:<function>#<variable>@<line>" for a mux the

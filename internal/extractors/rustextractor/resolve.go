@@ -512,3 +512,34 @@ func dropUndeclaredPreludeNames(allFacts []facts.Fact) {
 		f.Relations = kept
 	}
 }
+
+// uniffiNamespace is the package UniFFI generates a crate's bindings into: the
+// crate's library name, which `[lib] name` sets apart from the package name and
+// which buildCrateIndex lists after it for the same directory.
+func uniffiNamespace(crateDir string, crates []crateInfo) string {
+	ns := ""
+	for _, c := range crates {
+		if c.dir == crateDir {
+			ns = c.name
+		}
+	}
+	return ns
+}
+
+// lowerCamel is the name UniFFI's Kotlin and Swift bindings give a snake_case
+// Rust function: read_audio_metadata becomes readAudioMetadata.
+func lowerCamel(name string) string {
+	parts := strings.Split(strings.TrimPrefix(name, "r#"), "_")
+	var b strings.Builder
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString(p)
+			continue
+		}
+		b.WriteString(strings.ToUpper(p[:1]) + p[1:])
+	}
+	return b.String()
+}

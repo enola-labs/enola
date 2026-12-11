@@ -1539,6 +1539,11 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 					case !isNav:
 						// Bare lowercase call: a same-class method, a same-package
 						// function, or an imported top-level function.
+						if q := w.extImports[name]; strings.HasPrefix(q, "uniffi.") && w.importMap[name] == "" && !w.currentMethods()[name] {
+							// A function UniFFI generated from a Rust export: the uniffi
+							// binder joins it to the Rust function.
+							w.out[owner].AddPropStrings(facts.PropUniFFICalls, q)
+						}
 						if target := w.resolveCall(name); target != "" {
 							w.relate(owner, facts.RelCalls, target)
 							w.recordCallMetrics(target, argCount)

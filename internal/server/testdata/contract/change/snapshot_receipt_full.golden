@@ -54,6 +54,7 @@
     "inherited-calls",
     "kmp-swift",
     "jvm-foreign",
+    "uniffi",
     "swift-c",
     "swift-metal",
     "framework-roots",
