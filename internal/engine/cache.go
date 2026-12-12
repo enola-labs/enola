@@ -4726,7 +4726,15 @@ import (
 // only tests use it and it says it serves them (a mock/fake/stub/fixture name, a test
 // framework import, or a workspace package every consumer lists in devDependencies
 // alone), or another such file uses it, so its symbols are not test-only findings.
-const cacheVersion = "v903"
+// v904: PHP: a Composer package others install (`"type": "library"`, or a package a
+// root manifest lists under `replace`) marks the modules under its autoload
+// directories published, so its exported API is no test-only finding.
+// v905: JVM: a build module that ships as an artifact (an sbt build that sets up
+// publishing, a Maven repository that deploys, a Gradle module applying a publish
+// plugin) marks its packages published, except internal and impl ones. Java: a
+// member declared private carries `private`, and a test's own type parameters and
+// variables are not references to production names.
+const cacheVersion = "v905"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

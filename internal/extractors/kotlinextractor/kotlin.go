@@ -197,6 +197,9 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	// Top-level functions a Kotlin Multiplatform framework exports to Swift.
 	stampKMPExports(repoPath, allFacts)
 
+	// Modules whose build ships them as an artifact others depend on.
+	jvmsrc.MarkPublished(repoPath, files, allFacts)
+
 	return allFacts, nil
 }
 

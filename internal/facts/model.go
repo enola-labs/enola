@@ -423,6 +423,12 @@ const (
 // and the absence of a program do; an absent prop means not published.
 const PropPublished = "published"
 
+// PropPrivate marks a symbol its language makes visible only inside the type that
+// declares it (Java's `private`). No other file can name it, so a reference from one
+// is another symbol of the same name. Extractors set it only where the modifier says
+// so; an absent prop means not known to be private.
+const PropPrivate = "private"
+
 // PropBuildContexts marks a Kubernetes workload with the directories, relative to its
 // repository, that the images it runs are built from (skaffold.yaml's artifacts).
 // The workload-source binder joins each to the modules other extractors found there.

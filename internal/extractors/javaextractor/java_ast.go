@@ -768,6 +768,9 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	if doc := javaDoc(node, w.src); doc != "" {
 		facts.SetDoc(&f, doc)
 	}
+	if hasModifier(modifiers, "private") {
+		f.SetProp(facts.PropPrivate, true)
+	}
 	if hasModifier(modifiers, "abstract") {
 		f.SetProp("abstract", true)
 	}
@@ -932,6 +935,9 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	if t := w.enclosingType(); t != "" {
 		f.SetProp("receiver", t)
 	}
+	if hasModifier(modifiers, "private") {
+		f.SetProp(facts.PropPrivate, true)
+	}
 	if hasModifier(modifiers, "static") {
 		f.SetProp("static", true)
 	}
@@ -1067,6 +1073,7 @@ func (w *astWalker) handleField(node *sitter.Node, owner int) {
 		annotations = parseAnnotations(modifiers, w.src)
 	}
 	exported := hasModifier(modifiers, "public")
+	private := hasModifier(modifiers, "private")
 
 	symbolKind := facts.SymbolVariable
 	// `final` on a field is a keyword child of `modifiers`. Read from the node because
@@ -1101,6 +1108,9 @@ func (w *astWalker) handleField(node *sitter.Node, owner int) {
 			"symbol_kind": symbolKind,
 			"exported":    exported,
 			"language":    "java",
+		}
+		if private {
+			props[facts.PropPrivate] = true
 		}
 		if captureValue && isScreamingSnake(name) {
 			if val, ok := stringLiteralValue(c.ChildByFieldName("value"), w.src); ok {

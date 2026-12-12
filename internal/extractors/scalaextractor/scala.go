@@ -229,6 +229,9 @@ func (e *ScalaExtractor) Extract(ctx context.Context, repoPath string, files []s
 		})
 	}
 
+	// Modules whose build ships them as an artifact others depend on.
+	jvmsrc.MarkPublished(repoPath, files, allFacts)
+
 	return allFacts, nil
 }
 

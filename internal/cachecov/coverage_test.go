@@ -84,6 +84,8 @@ var versionCoverage = map[int][]string{
 	899: {"TestRustPoppedWorkListElementIsTheElement"},
 	900: {"TestIsTestPath"},
 	903: {"TestTestSupportFileIsTestCode"},
+	904: {"TestComposerPackagesMarkPublishedModules"},
+	905: {"TestSbtProjectsThatPublish", "TestMavenModulesThatPublish", "TestGradleModulesThatPublish", "TestJavaTestRefsDropTypeParametersAndOwnVariables", "TestPrivateMemberUseFromAnotherFileIsNoUseOfItsType"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
