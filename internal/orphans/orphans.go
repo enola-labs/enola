@@ -238,6 +238,9 @@ type symInput struct {
 	// ProjectSource: the file's path reads as test code and its project says otherwise
 	// (msbuildProjects.ownSource).
 	ProjectSource bool
+	// TestSupport: the file's path does not read as test code, but only tests use
+	// it (testSupportFiles). It is excluded as a test file is.
+	TestSupport bool
 	// QualifiedOnly: a Swift type nested in another type. Swift names it by its
 	// bare name only inside its outer type, and the extractor binds every such use
 	// to the full name, so only a reference to the full name is a use of it; its
@@ -936,6 +939,9 @@ func isExcluded(sym symInput, opts options) bool {
 		if isTestPath(sym.File) && !sym.ProjectSource {
 			return true
 		}
+		if sym.TestSupport {
+			return true
+		}
 		if isTestEntryName(sym.File, bn) {
 			return true
 		}
@@ -1429,7 +1435,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	recordRefs := func(f facts.Fact, si *symInput) {
 		// A symbol declared in test code (when tests are indexed at all) is a test
 		// source: what it calls is test use, not production use.
-		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f))
+		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f), f.File)
 		for _, r := range f.Relations {
 			switch {
 			case r.Kind == facts.RelDeclares && si != nil && si.Package == "":
@@ -1739,7 +1745,11 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 				continue
 			}
 			if isBareName(r.Target) {
-				short(r.Target)
+				name := r.Target
+				if fam != 0 {
+					name = familyKey(fam, name)
+				}
+				refSources.addTestBare(name, f.Name)
 			} else {
 				refSources.addTest(r.Target, f.Name)
 			}
@@ -1772,7 +1782,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	// A construction there (`new X()` in a view or a bootstrap file's returned array)
 	// uses the class as a call uses a function.
 	for f := range store.OfKind(facts.KindFileRef) {
-		add := refSources.add
+		add := refAdder(refSources, false, f.File)
 		for _, r := range f.Relations {
 			if r.Kind != facts.RelCalls && r.Kind != facts.RelNames && r.Kind != facts.RelInstantiates {
 				continue
@@ -1887,7 +1897,239 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		}
 	}
 
+	markTestSupportFiles(syms, refSources, testSupportHintsOf(store))
 	return syms, refSources
+}
+
+// markTestSupportFiles marks the symbols of every test-support file: a file whose
+// path does not read as test code, but that only tests use and that says it serves
+// them (testSupportHints), such as podinfo's mock.go or a test suite's utils.ts
+// importing vitest.
+//
+// Neither half is enough alone. A file name is no proof: go-sqlite3's static_mock.go
+// and gitea's mock_actions.go are production code, and production code uses them,
+// which the graph half rules out. A file only tests use is no proof either: that is
+// what a test-only finding is, production code its tests keep alive.
+//
+// The graph half: tests name at least one of the file's symbols, or another
+// test-support file uses it (a Jest bootstrap's common.js reading factory.ts), and no
+// production code outside the file uses its top-level symbols. Its symbols calling
+// each other is the file's own business. An entry point (main, a routed handler, a
+// framework hook) disqualifies the file, since the runtime is a production caller no
+// edge records. So does a production use whose file is unknown, or that comes from
+// more files than a summary keeps (see refSummary.prodFileN). A use is read under the symbol's
+// qualified names only: a bare `flush` or `root` elsewhere, in any language, is a
+// name, not this file's code, and the hint has already said what the file is for.
+//
+// Files using each other are settled together. A candidate another file uses stays
+// one only while that file does; then only the candidates tests reach, directly or
+// through the candidates that use them, are marked. Files that only use each other,
+// with no test behind them, are dead code and stay findings.
+func markTestSupportFiles(syms []symInput, refSources refIndex, hints testSupportHints) {
+	type key struct{ repo, file string }
+	type tally struct {
+		tested, prod bool
+		usedBy       map[key]bool // the other files whose production use is all the file has
+	}
+	files := map[key]*tally{}
+	types, names := map[string]bool{}, map[string]bool{}
+	for i := range syms {
+		names[syms[i].Name] = true
+		if isOwnerTypeKind(syms[i].Kind) {
+			types[syms[i].Name] = true
+		}
+	}
+	for i := range syms {
+		sym := &syms[i]
+		if sym.File == "" || isTestPath(sym.File) || sym.Generated || !hints.serves(sym) {
+			continue
+		}
+		k := key{sym.Repo, sym.File}
+		t := files[k]
+		if t == nil {
+			t = &tally{usedBy: map[key]bool{}}
+			files[k] = t
+		}
+		if t.prod {
+			continue
+		}
+		if !t.tested && testedByName(*sym, refSources) {
+			t.tested = true
+		}
+		// A type's use is its members' use (foldMemberUseIntoOwner), and a member is
+		// matched by its bare name in any language: a Rust `flush` would keep a
+		// TypeScript test helper's class in production. Top-level symbols decide; a
+		// member of a function (an object literal's method) is no more top-level.
+		if types[sym.Name] || names[memberOwner(sym.Name, sym.Language)] {
+			continue
+		}
+		if isEntryPoint(*sym) {
+			t.prod = true
+			continue
+		}
+		refSources.eachCandidate(refCandidates(*sym), sym.Language, func(cand string, s *refSummary) bool {
+			if s == nil || isBareName(cand) || s.productionOnlyIn(sym.Name, sym.File) {
+				return false
+			}
+			files := s.prodFiles()
+			if files == nil {
+				t.prod = true
+				return true
+			}
+			for _, f := range files {
+				if f != sym.File {
+					t.usedBy[key{sym.Repo, f}] = true
+				}
+			}
+			return false
+		})
+	}
+	// Prune: a file another file uses stays a candidate only while that one does.
+	for changed := true; changed; {
+		changed = false
+		for k, t := range files {
+			if t.prod {
+				continue
+			}
+			for u := range t.usedBy {
+				if ut := files[u]; ut == nil || ut.prod {
+					t.prod, changed = true, true
+					files[k] = t
+					break
+				}
+			}
+		}
+	}
+	// Spread: from the files tests name, to the candidates they use.
+	support := map[key]bool{}
+	for k, t := range files {
+		if !t.prod && t.tested {
+			support[k] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for k, t := range files {
+			if t.prod || support[k] {
+				continue
+			}
+			for u := range t.usedBy {
+				if support[u] {
+					support[k], changed = true, true
+					break
+				}
+			}
+		}
+	}
+	for i := range syms {
+		if support[key{syms[i].Repo, syms[i].File}] {
+			syms[i].TestSupport = true
+		}
+	}
+}
+
+// testSupportHints is what a file says about serving tests, apart from its path.
+type testSupportHints struct {
+	// importsTestFramework: (repo, file) pairs importing a test framework.
+	importsTestFramework map[[2]string]bool
+	// devOnlyModules: (repo, module) pairs of a workspace package that every
+	// in-repository consumer lists in devDependencies alone, such as a Jest config
+	// package.
+	devOnlyModules map[[2]string]bool
+}
+
+// testSupportNameWords mark a file whose name says it holds test doubles or data.
+// None is a path rule: mock.go is production code in other repositories.
+var testSupportNameWords = []string{"mock", "fake", "stub", "fixture"}
+
+// testFrameworks are imports only test code makes. An entry ending in "/" matches
+// a scope or a path prefix.
+var testFrameworks = []string{
+	"vitest", "jest", "@jest/globals", "mocha", "chai", "sinon", "@playwright/test", "cypress",
+	"@testing-library/", "testing", "net/http/httptest", "github.com/stretchr/testify/",
+	"pytest", "unittest",
+}
+
+func isTestFramework(target string) bool {
+	for _, t := range testFrameworks {
+		if target == t || strings.HasSuffix(t, "/") && strings.HasPrefix(target, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// serves reports whether sym's file says it serves tests.
+func (h testSupportHints) serves(sym *symInput) bool {
+	base := strings.ToLower(path.Base(sym.File))
+	for _, w := range testSupportNameWords {
+		if strings.Contains(base, w) {
+			return true
+		}
+	}
+	return h.importsTestFramework[[2]string{sym.Repo, sym.File}] || h.devOnlyModules[[2]string{sym.Repo, sym.Package}]
+}
+
+// testSupportHintsOf reads the hints from the store: dependency facts naming a
+// file's imports, and npm dependency facts with their dev flag.
+func testSupportHintsOf(store *facts.Store) testSupportHints {
+	h := testSupportHints{importsTestFramework: map[[2]string]bool{}, devOnlyModules: map[[2]string]bool{}}
+	type uses struct{ dev, prod int }
+	npm := map[[2]string]*uses{}
+	for f := range store.OfKind(facts.KindDependency) {
+		if f.PropString("ecosystem") == "npm" {
+			if name := f.PropString("package_name"); name != "" {
+				k := [2]string{f.Repo, name}
+				u := npm[k]
+				if u == nil {
+					u = &uses{}
+					npm[k] = u
+				}
+				if f.PropBool("dev") {
+					u.dev++
+				} else {
+					u.prod++
+				}
+			}
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelImports && isTestFramework(r.Target) {
+				h.importsTestFramework[[2]string{f.Repo, f.File}] = true
+			}
+		}
+	}
+	for f := range store.OfKind(facts.KindModule) {
+		name := f.PropString("package_name")
+		if name == "" {
+			continue
+		}
+		if u := npm[[2]string{f.Repo, name}]; u != nil && u.dev > 0 && u.prod == 0 {
+			h.devOnlyModules[[2]string{f.Repo, f.Name}] = true
+		}
+	}
+	return h
+}
+
+// testedByName reports that a test references sym in a qualified form: its full
+// name, or one with a receiver or a package (see refSummary.testQualified). A bare
+// call is not enough, because a test's own `session` matches every member of that
+// name.
+func testedByName(sym symInput, refSources refIndex) bool {
+	return refSources.eachCandidate(refCandidates(sym), sym.Language, func(cand string, s *refSummary) bool {
+		return s != nil && len(s.testFold) > 0 && (!isBareName(cand) || s.testQualified)
+	})
+}
+
+// isEntryPoint reports a symbol the entry-point rules of isExcluded leave out: the
+// runtime or a framework calls it, and no edge says so.
+func isEntryPoint(sym symInput) bool {
+	opts := options{Kind: sym.Kind, Visibility: "all", IncludeTests: true}
+	if !isExcluded(sym, opts) {
+		return false
+	}
+	opts.IncludeEntrypoints = true
+	return !isExcluded(sym, opts)
 }
 
 // addRef records that source references the given candidate name.
@@ -1895,13 +2137,13 @@ func addRef(refSources refIndex, name, source string) {
 	refSources.add(name, source)
 }
 
-// refAdder returns the recorder for one source: test use when the source is test
-// code, production use otherwise.
-func refAdder(refSources refIndex, test bool) func(name, source string) {
+// refAdder returns the recorder for one source declared in file: test use when the
+// source is test code, production use otherwise. file may be empty when unknown.
+func refAdder(refSources refIndex, test bool, file string) func(name, source string) {
 	if test {
 		return refSources.addTest
 	}
-	return refSources.add
+	return func(name, source string) { refSources.addIn(name, source, file) }
 }
 
 // toStringSlice coerces a fact prop into a []string. Props deserialized from a
@@ -2248,12 +2490,21 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 			}
 			// Production use of a member is production use of the type, and test use
 			// is test use: a type whose members only specs call is test-only too.
+			// A production use keeps the file of the member's user where it is known,
+			// for markTestSupportFiles.
+			addProd := func(name, source string) {
+				file := ""
+				if si := byName[source]; si != nil {
+					file = si.File
+				}
+				refSources.addIn(name, source, file)
+			}
 			for _, side := range []struct {
 				srcs []string
 				add  func(name, source string)
 				test bool
 			}{
-				{s.fold, refSources.add, false},
+				{s.fold, addProd, false},
 				{s.testFold, refSources.addTest, true},
 			} {
 				publishedAPI := o.Exported && o.Published

@@ -55,11 +55,29 @@ type refSummary struct {
 	prodN   int32
 	prodOne string
 
+	// prodFileN counts the DISTINCT files of the production sources up to
+	// maxProdFiles, and prodFile and moreFiles hold them; past that bound, or for a
+	// source recorded without a file (a route, a module, a member's use folded into
+	// its type, where nothing can say which file it is), prodFileN is
+	// prodFilesUnknown. They answer which files use a name in production, for
+	// markTestSupportFiles. moreFiles is allocated for the few names more than one
+	// file uses.
+	prodFileN int32
+	prodFile  string
+	moreFiles *[maxProdFiles - 1]string
+
 	// testFold is fold for test sources. It is kept apart so the member-use fold can
 	// credit a type with its members' test use as TEST use: merged into one list, a
 	// type whose member only specs call would read as used in production. The bound
 	// argument above holds for each list on its own.
 	testFold []string
+
+	// testQualified records a test use that was not a bare name alone: a test file's
+	// symbol, or a test reference with a receiver or a package (`limits.Ceiling`,
+	// kept under `Ceiling` too). A name whose only test use is a bare call (a spec's
+	// own `session`) does not set it: it may be any member of that name, so it does
+	// not tell testedByName that tests use this file.
+	testQualified bool
 }
 
 // referenced reports whether any source other than self references this name.
@@ -85,14 +103,25 @@ func (s *refSummary) referencedInProduction(self string) bool {
 }
 
 // add records that a production source references name, maintaining every summary.
-func (r refIndex) add(name, source string) { r.record(name, source, false) }
+// The source's file is unknown; see addIn.
+func (r refIndex) add(name, source string) { r.record(name, source, "", false) }
+
+// addIn is add for a source declared in file.
+func (r refIndex) addIn(name, source, file string) { r.record(name, source, file, false) }
 
 // addTest records that a test source (a spec or test file) references name. It
 // counts toward referenced but not toward referencedInProduction, which is what
 // separates a symbol only its tests call from one the application uses.
-func (r refIndex) addTest(name, source string) { r.record(name, source, true) }
+func (r refIndex) addTest(name, source string) {
+	r.record(name, source, "", true)
+	r[name].testQualified = true
+}
 
-func (r refIndex) record(name, source string, test bool) {
+// addTestBare is addTest for a test reference written as a bare name, with no
+// receiver or package.
+func (r refIndex) addTestBare(name, source string) { r.record(name, source, "", true) }
+
+func (r refIndex) record(name, source, file string, test bool) {
 	if name == "" {
 		return
 	}
@@ -113,7 +142,63 @@ func (r refIndex) record(name, source string, test bool) {
 	case s.prodN == 1 && s.prodOne != source:
 		s.prodN = 2
 	}
+	s.addProdFile(file)
 	s.fold = addSample(s.fold, source)
+}
+
+// maxProdFiles is how many distinct production files a summary keeps. A test
+// helper is used by a few sibling files at most; a name used from more is read as
+// production code without listing where.
+const maxProdFiles = 4
+
+// prodFilesUnknown is prodFileN for a name whose production files are not all known.
+const prodFilesUnknown = maxProdFiles + 1
+
+func (s *refSummary) addProdFile(file string) {
+	switch {
+	case s.prodFileN == prodFilesUnknown:
+	case file == "":
+		s.prodFileN = prodFilesUnknown
+	case s.prodFileN == 0:
+		s.prodFileN, s.prodFile = 1, file
+	default:
+		for _, f := range s.prodFiles() {
+			if f == file {
+				return
+			}
+		}
+		if s.prodFileN == maxProdFiles {
+			s.prodFileN = prodFilesUnknown
+			return
+		}
+		if s.moreFiles == nil {
+			s.moreFiles = new([maxProdFiles - 1]string)
+		}
+		s.moreFiles[s.prodFileN-1] = file
+		s.prodFileN++
+	}
+}
+
+// prodFiles returns the files of the production sources, or nil when they are not
+// all known.
+func (s *refSummary) prodFiles() []string {
+	if s.prodFileN == 0 || s.prodFileN == prodFilesUnknown {
+		return nil
+	}
+	out := []string{s.prodFile}
+	if s.moreFiles != nil {
+		out = append(out, s.moreFiles[:s.prodFileN-1]...)
+	}
+	return out
+}
+
+// productionOnlyIn reports whether every production source, other than self, is
+// declared in file. A name nothing uses in production qualifies.
+func (s *refSummary) productionOnlyIn(self, file string) bool {
+	if !s.referencedInProduction(self) {
+		return true
+	}
+	return s.prodFileN == 1 && s.prodFile == file
 }
 
 // addSample appends source unless the list is full or already holds a source
