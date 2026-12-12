@@ -4711,7 +4711,11 @@ import (
 // v899: Rust: a local popped off a work list in a loop (`let child =
 // children.pop().unwrap()`) is the loop's element, so a loop over what belongs to it
 // is hierarchical (hierarchy.go).
-const cacheVersion = "v899"
+// v900: test-support code in the source tree is test code (facts.IsTestPath): a
+// `-tests` project, a Swift package's Sources/<X>Testing and <X>TestHelpers targets,
+// PHP's src/Testing, Go's test_helpers.go and its kin, and a Go package named for its
+// parent plus "test" (spiffe/spiffetest).
+const cacheVersion = "v900"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

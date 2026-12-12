@@ -56,7 +56,61 @@ var testSegments = map[string]bool{
 // form Nx generates beside each application (`apps/shop-e2e`) and its Playwright
 // and Cypress variants (`projects/demo-playwright`, `storefrontapp-e2e-cypress`).
 // The suffix is a separate '-' token, so `pre2e` or `cypresslike` do not match.
-var testProjectSuffixes = []string{"-e2e", "-cypress", "-playwright"}
+//
+// `-tests` names a test project the same way (pekko's http-compatibility-tests,
+// airflow's kubernetes-tests, vscode's vscode-api-tests). Across the corpus every
+// code file under a directory so named, about 1,400 in 40 directories, is a test,
+// a fixture or a test runner. The `_tests` form is left out: it also names
+// production tooling (a `predictive_tests` library that picks which tests to run).
+var testProjectSuffixes = []string{"-e2e", "-cypress", "-playwright", "-tests"}
+
+// testSupportTargetSuffixes end the name of a Swift package target that holds test
+// support, checked only directly under `Sources/` (isSPMTestSupportTarget).
+var testSupportTargetSuffixes = []string{"Testing", "TestHelpers", "TestSupport", "TestUtils"}
+
+// isSPMTestSupportTarget reports a Swift package target, a directory directly under
+// Sources/, whose name says it is test support: VaporTesting, LibraryTestHelpers,
+// or TestHelpers alone. SwiftPM builds such a target as a library only test targets
+// (or a package's own users' tests) depend on. Across the corpus the rule claims 37
+// files in 9 targets of three repositories, all test support. The same suffix
+// elsewhere is production: Roslyn's UnitTesting and LoadTesting features, Avalonia's
+// HitTesting, which is why the rule is scoped to Sources/.
+func isSPMTestSupportTarget(prev, seg string) bool {
+	if prev != "Sources" {
+		return false
+	}
+	for _, suf := range testSupportTargetSuffixes {
+		if seg == suf && suf != "Testing" {
+			return true
+		}
+		if head, ok := strings.CutSuffix(seg, suf); ok && head != "" && head[0] >= 'A' && head[0] <= 'Z' {
+			return true
+		}
+	}
+	return false
+}
+
+// goTestHelperFiles are the names Go code gives a file of test helpers that must
+// not be a _test.go file, because another package's tests import them, or because a
+// _test.go file of one package cannot be shared with another (gin's test_helpers.go,
+// kubernetes' test_utils.go). Across the corpus 17 files carry one of these names
+// and every one serves tests: nothing outside a test or another test helper calls
+// them. Names that merely contain "mock" are deliberately absent: go-sqlite3's
+// static_mock.go is its production build without cgo.
+var goTestHelperFiles = map[string]bool{
+	"test_helpers.go": true, "test_helper.go": true, "testhelpers.go": true, "testhelper.go": true,
+	"test_utils.go": true, "test_util.go": true, "testutils.go": true, "testutil.go": true,
+}
+
+// isGoTestPackageDir reports a Go package named after the package it serves plus
+// "test", the standard library's httptest and iotest convention: zap/zaptest,
+// trace/tracetest, user/usertest, spiffe/spiffetest. Across the corpus the rule
+// claims 32 directories, every one fakes, recorders or assertion helpers for tests.
+// Requiring the parent's name keeps `latest` (under api/), `ctbattest` (under
+// certificates/) and `devtest` (under web/) production, as they are.
+func isGoTestPackageDir(parent, dir string) bool {
+	return parent != "" && dir == parent+"test"
+}
 
 // testFileSuffixes are the filename conventions safe enough to trust on their own,
 // for the languages whose tests are genuinely colocated with production source:
@@ -297,7 +351,7 @@ func isTestPath(p string, suffixed bool) bool {
 	p = filepath.ToSlash(p)
 	// Walk the segments in place rather than splitting: every analysis pass asks this
 	// of every fact's file, and the split was most of the cost.
-	prev, base := "", p
+	prev, prevDir, base := "", "", p
 	for rest, first := p, true; ; first = false {
 		seg := rest
 		i := strings.IndexByte(rest, '/')
@@ -305,7 +359,8 @@ func isTestPath(p string, suffixed bool) bool {
 			seg, rest = rest[:i], rest[i+1:]
 		}
 		if testSegments[seg] || (!first && isTestSourceSetSeg(prev, seg)) || IsTestSupportModule(seg) ||
-			isCompoundMocksSeg(seg) || suffixed && isCompoundTestsSeg(seg) {
+			isCompoundMocksSeg(seg) || suffixed && isCompoundTestsSeg(seg) ||
+			(!first && isSPMTestSupportTarget(prev, seg)) || (prev == "src" && seg == "Testing") {
 			return true
 		}
 		for _, suf := range testProjectSuffixes {
@@ -317,7 +372,10 @@ func isTestPath(p string, suffixed bool) bool {
 			base = seg
 			break
 		}
-		prev = seg
+		prevDir, prev = prev, seg
+	}
+	if strings.HasSuffix(base, ".go") && (goTestHelperFiles[base] || isGoTestPackageDir(prevDir, prev)) {
+		return true
 	}
 	for _, suf := range testFileSuffixes {
 		if strings.HasSuffix(base, suf) {

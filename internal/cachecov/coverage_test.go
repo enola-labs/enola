@@ -82,6 +82,7 @@ var versionCoverage = map[int][]string{
 	897: {"TestTailwind_V4EntryStylesheetMarksTheProject"},
 	898: {"TestPagerFillingADeclaredResponseIsABatchLoop"},
 	899: {"TestRustPoppedWorkListElementIsTheElement"},
+	900: {"TestIsTestPath"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},
