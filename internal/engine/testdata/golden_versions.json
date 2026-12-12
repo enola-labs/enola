@@ -1,5 +1,5 @@
 {
-  "cache_version": "v900",
+  "cache_version": "v901",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -55,7 +55,7 @@
     },
     "go_grpc_multirepo": {
       "input": "09185d8330c0e62e577c493f70ecaaecbcef7d54f732cf7ebfc6e3e74f326a92",
-      "facts": "374892c11eeb86f6d10887dabfe08a785c8d2e90e26520e91addbc5176ada48b"
+      "facts": "711f5e7e424f79fc80a68a5e97b35c1aeb6edf89f5677ad290a846e5721eaa27"
     },
     "go_httpclient_multirepo": {
       "input": "a23382c4c9b05bd7f10851caa219a46a1f5ba14f166107f3d9cb59d983a8cef3",

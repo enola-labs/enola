@@ -1,6 +1,9 @@
 package goextractor
 
-import "go/ast"
+import (
+	"go/ast"
+	"go/token"
+)
 
 // A function used as a VALUE is a reference to it, and until now the extractor saw
 // none of them. analyzeBody walks a function body looking for CallExpr, so it records
@@ -51,73 +54,8 @@ func packageFuncRefs(n ast.Node, ctx resolveCtx, valueOnly bool) []string {
 		return nil
 	}
 
-	// Positions where an identifier that happens to match a function name is not a
-	// reference to it, and names that something in n redeclares.
-	skip := make(map[*ast.Ident]bool)
-	shadowed := make(map[string]bool)
-	// Selectors that are the callee of a call. A call is already an edge, so in
-	// value-only mode it is not counted again.
-	called := make(map[*ast.SelectorExpr]bool)
-
-	note := func(id *ast.Ident) {
-		if id != nil {
-			skip[id] = true
-			shadowed[id.Name] = true
-		}
-	}
-
-	ast.Inspect(n, func(node ast.Node) bool {
-		switch e := node.(type) {
-		case *ast.CallExpr:
-			// The callee itself, when only values are wanted. Arguments are still
-			// walked: `rc.lock(relFile, "yarn.lock", yarnLock)` is the whole point.
-			if valueOnly {
-				switch fun := e.Fun.(type) {
-				case *ast.Ident:
-					skip[fun] = true
-				case *ast.SelectorExpr:
-					called[fun] = true
-				}
-			}
-		case *ast.KeyValueExpr:
-			// In a struct literal the key is a FIELD name — `Side: sourceSide` must
-			// credit sourceSide and not a same-named function called Side. A map
-			// literal keyed by a function value loses its edge to this rule, which is
-			// the trade the package doc describes.
-			if id, ok := e.Key.(*ast.Ident); ok {
-				skip[id] = true
-			}
-		case *ast.SelectorExpr:
-			// x.Foo is a field or method on some other value, never a bare reference
-			// to this package's top-level Foo. The import alias in `pkg.Foo` is not a
-			// reference to a same-named local function either.
-			skip[e.Sel] = true
-			if id, ok := e.X.(*ast.Ident); ok {
-				if _, isImport := ctx.imports[id.Name]; isImport {
-					skip[id] = true
-				}
-			}
-		case *ast.AssignStmt:
-			for _, lhs := range e.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok {
-					note(id)
-				}
-			}
-		case *ast.ValueSpec:
-			for _, name := range e.Names {
-				note(name)
-			}
-		case *ast.Field:
-			for _, name := range e.Names {
-				note(name)
-			}
-		case *ast.FuncDecl:
-			skip[e.Name] = true
-		case *ast.LabeledStmt:
-			skip[e.Label] = true
-		}
-		return true
-	})
+	sc := scanRefScope(n, ctx, valueOnly)
+	skip, shadowed, called := sc.skip, sc.shadowed, sc.called
 
 	var out []string
 	seen := make(map[string]bool)
@@ -244,4 +182,105 @@ func packageLevelInitRefs(pp *parsedPkg, pkgDir string, mods goModules, pkgNames
 		}
 	}
 	return out
+}
+
+// refScope is what one walk of n learns before references in it are resolved.
+type refScope struct {
+	// Identifiers in a position where a name that matches a top-level declaration is
+	// not a reference to it: a field key, a selector's member, an import alias, a
+	// declared name, a label.
+	skip map[*ast.Ident]bool
+	// Names something in n assigns or declares, which may hold another value.
+	shadowed map[string]bool
+	// Names something in n declares: a parameter, a `:=`, a var, a range variable.
+	// Unlike shadowed, a plain `x = ...` is not here: it writes the package's x.
+	defined map[string]bool
+	// Selectors that are the callee of a call, collected in value-only mode.
+	called map[*ast.SelectorExpr]bool
+}
+
+func scanRefScope(n ast.Node, ctx resolveCtx, valueOnly bool) refScope {
+	// Positions where an identifier that happens to match a function name is not a
+	// reference to it, and names that something in n redeclares.
+	skip := make(map[*ast.Ident]bool)
+	shadowed := make(map[string]bool)
+	defined := make(map[string]bool)
+	// Selectors that are the callee of a call. A call is already an edge, so in
+	// value-only mode it is not counted again.
+	called := make(map[*ast.SelectorExpr]bool)
+
+	note := func(id *ast.Ident) {
+		if id != nil {
+			skip[id] = true
+			shadowed[id.Name] = true
+		}
+	}
+
+	ast.Inspect(n, func(node ast.Node) bool {
+		switch e := node.(type) {
+		case *ast.CallExpr:
+			// The callee itself, when only values are wanted. Arguments are still
+			// walked: `rc.lock(relFile, "yarn.lock", yarnLock)` is the whole point.
+			if valueOnly {
+				switch fun := e.Fun.(type) {
+				case *ast.Ident:
+					skip[fun] = true
+				case *ast.SelectorExpr:
+					called[fun] = true
+				}
+			}
+		case *ast.KeyValueExpr:
+			// In a struct literal the key is a FIELD name — `Side: sourceSide` must
+			// credit sourceSide and not a same-named function called Side. A map
+			// literal keyed by a function value loses its edge to this rule, which is
+			// the trade the package doc describes.
+			if id, ok := e.Key.(*ast.Ident); ok {
+				skip[id] = true
+			}
+		case *ast.SelectorExpr:
+			// x.Foo is a field or method on some other value, never a bare reference
+			// to this package's top-level Foo. The import alias in `pkg.Foo` is not a
+			// reference to a same-named local function either.
+			skip[e.Sel] = true
+			if id, ok := e.X.(*ast.Ident); ok {
+				if _, isImport := ctx.imports[id.Name]; isImport {
+					skip[id] = true
+				}
+			}
+		case *ast.AssignStmt:
+			for _, lhs := range e.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok {
+					note(id)
+					if e.Tok == token.DEFINE {
+						defined[id.Name] = true
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for _, name := range e.Names {
+				note(name)
+				defined[name.Name] = true
+			}
+		case *ast.Field:
+			for _, name := range e.Names {
+				note(name)
+				defined[name.Name] = true
+			}
+		case *ast.RangeStmt:
+			if e.Tok == token.DEFINE {
+				for _, x := range []ast.Expr{e.Key, e.Value} {
+					if id, ok := x.(*ast.Ident); ok {
+						defined[id.Name] = true
+					}
+				}
+			}
+		case *ast.FuncDecl:
+			skip[e.Name] = true
+		case *ast.LabeledStmt:
+			skip[e.Label] = true
+		}
+		return true
+	})
+
+	return refScope{skip: skip, shadowed: shadowed, defined: defined, called: called}
 }

@@ -32,6 +32,9 @@ type callTypeTables struct {
 	// as its symbol is, so a method handed somewhere as a value (`srv.Use(s.auth)`) can
 	// be told from a field of the same name. See funcvalues.go.
 	methods map[string]bool
+	// vars holds "pkgDir.Var" for every package-level variable of the module, named as
+	// its symbol is. See varrefs.go.
+	vars map[string]bool
 	// elems is what indexing a collection yields. See collectElemTypes.
 	elems elemTypes
 	// registries holds "pkgDir.Type.field" for the registry fields. See registry.go.

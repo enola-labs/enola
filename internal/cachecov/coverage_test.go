@@ -83,6 +83,7 @@ var versionCoverage = map[int][]string{
 	898: {"TestPagerFillingADeclaredResponseIsABatchLoop"},
 	899: {"TestRustPoppedWorkListElementIsTheElement"},
 	900: {"TestIsTestPath"},
+	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
 	888: {"TestEmbedPatternsAreRecordedOnThePackage", "TestEmbedPatternsOfATestFileAreOnItsTestRef"},
 	887: {"TestExtractTestRefs_RecordsTheRepositoryPackagesItImports"},
