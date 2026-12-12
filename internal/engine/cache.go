@@ -4715,7 +4715,14 @@ import (
 // `-tests` project, a Swift package's Sources/<X>Testing and <X>TestHelpers targets,
 // PHP's src/Testing, Go's test_helpers.go and its kin, and a Go package named for its
 // parent plus "test" (spiffe/spiffetest).
-const cacheVersion = "v900"
+// v901: Go: a function that reads or writes a package-level variable of the module
+// names it (varrefs.go), so a walk back from the code a variable holds reaches its
+// readers: a goldmark extension passed as `common.FootnoteExtension`.
+// v902: Go: a function value stored in a package-level variable (`providers[k] = p`,
+// `hooks = append(hooks, h)`) is a func_flows "global" entry, and the stored-funcs
+// binder hangs what a registry holds on the variable, so a function registered from
+// an init reaches the registry's readers.
+const cacheVersion = "v902"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -193,8 +193,9 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	// Pass 2a: what every function in the module is declared to return, so a call
 	// on a call's result (`eng.Resolver().NodeName(x)`) and a variable assigned from
 	// one (`r := eng.Resolver()`) resolve to the method they reach.
+	varDecls := map[string]varDecl{}
 	callTypes := callTypeTables{
-		returns: make(map[string][]string), aliases: aliases, funcs: make(map[string]bool), methods: make(map[string]bool), funcTypes: make(map[string]bool),
+		returns: make(map[string][]string), aliases: aliases, funcs: make(map[string]bool), methods: make(map[string]bool), funcTypes: make(map[string]bool), vars: make(map[string]bool),
 		elems: elemTypes{byType: make(map[string]string), byField: make(map[string]string)},
 	}
 	for _, pkgDir := range pkgDirs {
@@ -207,6 +208,10 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 		}
 		for name := range collectPackageMethods(parsedPkgs[pkgDir].parsedFiles) {
 			callTypes.methods[pkgDir+"."+name] = true
+		}
+		for name, d := range collectVarDecls(fset, parsedPkgs[pkgDir], pkgDir) {
+			callTypes.vars[name] = true
+			varDecls[name] = d
 		}
 		for name := range collectFuncTypes(parsedPkgs[pkgDir].parsedFiles) {
 			callTypes.funcTypes[pkgDir+"."+name] = true
@@ -305,6 +310,8 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	}
 
 	resolvePromotedCalls(allFacts, callTypes.embeds)
+	allFacts = append(allFacts, declareRegistryVars(allFacts, varDecls)...)
+	dropUndeclaredVarRefs(allFacts, callTypes.vars)
 
 	// The commands a program declares, settled once every function is known.
 	var commandLits []string
@@ -646,6 +653,16 @@ func (e *GoExtractor) extractFunc(fset *token.FileSet, fn *ast.FuncDecl, relFile
 		if len(valueRefs) > 0 {
 			symbolFact.SetProp("value_refs", valueRefs)
 		}
+		// The package-level variables the body reads or writes. See varrefs.go.
+		related := make(map[string]bool, len(symbolFact.Relations))
+		for _, r := range symbolFact.Relations {
+			related[r.Target] = true
+		}
+		for _, ref := range packageVarRefs(fn.Body, ctx, signatureNames(fn)) {
+			if !related[ref] {
+				symbolFact.Relations = append(symbolFact.Relations, facts.Relation{Kind: facts.RelNames, Target: ref})
+			}
+		}
 		for _, inst := range m.instantiates {
 			symbolFact.Relations = append(symbolFact.Relations, facts.Relation{
 				Kind:   facts.RelInstantiates,
@@ -773,6 +790,7 @@ func bodyCtx(pkgDir string, mods goModules, fileImports, fieldTypes map[string]s
 		aliases:       callTypes.aliases,
 		moduleFuncs:   callTypes.funcs,
 		moduleMethods: callTypes.methods,
+		moduleVars:    callTypes.vars,
 		funcTypes:     callTypes.funcTypes,
 		elemTypes:     callTypes.elems,
 
@@ -1088,6 +1106,9 @@ type resolveCtx struct {
 	// "pkgDir.Type.Method" for every method in the module. nil where a pass does not
 	// resolve method values.
 	moduleMethods map[string]bool
+	// "pkgDir.Var" for every package-level variable in the module. nil where a pass
+	// does not resolve variable references. See varrefs.go.
+	moduleVars map[string]bool
 	// funcTypes is callTypeTables.funcTypes.
 	funcTypes map[string]bool
 	// Every name this package declares at top level: functions, types, variables

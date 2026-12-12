@@ -111,3 +111,46 @@ func TestBind_FieldStoredDirectly(t *testing.T) {
 		t.Errorf("a field holding six functions should not be linked; Publish calls %v", got)
 	}
 }
+
+func namesOf(store *facts.Store, name string) []string {
+	var out []string
+	for _, f := range store.FactsRef() {
+		if f.Name != name {
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelNames {
+				out = append(out, r.Target)
+			}
+		}
+	}
+	return out
+}
+
+// A package-level registry holds every function handed to the parameter it is filled
+// from, through a function that forwards it, and what is stored directly. It names
+// them; it calls none of them, and nothing else gains a call.
+func TestBind_RegistryHoldsWhatIsRegistered(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		sym("log.RegisterEventWriter", facts.SymbolFunc, []string{"global log.providers <- @1"}),
+		sym("log.mustRegister", facts.SymbolFunc, []string{"arg log.RegisterEventWriter#1 <- @0"}),
+		sym("log.init", facts.SymbolFunc, []string{"arg log.RegisterEventWriter#1 <- log.NewEventWriterFile"}),
+		sym("log.init", facts.SymbolFunc, []string{"arg log.mustRegister#0 <- log.NewEventWriterConn"}),
+		sym("log.SetFallback", facts.SymbolFunc, []string{"global log.providers <- log.fallback"}),
+		sym("log.providers", facts.SymbolVariable, nil),
+		sym("log.NewEventWriter", facts.SymbolFunc, nil),
+	)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	got := namesOf(store, "log.providers")
+	want := []string{"log.NewEventWriterConn", "log.NewEventWriterFile", "log.fallback"}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("registry names %v, want %v", got, want)
+	}
+	if c := callsOf(store, "log.providers"); len(c) != 0 {
+		t.Errorf("a registry calls nothing; calls %v", c)
+	}
+}

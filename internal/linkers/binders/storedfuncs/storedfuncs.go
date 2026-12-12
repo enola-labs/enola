@@ -24,6 +24,19 @@
 // A field no holder is filled through, set where its struct is built
 // (`&T{run: func() {...}}`) and called by a method of T, is joined by type, when it
 // holds a few functions only: see linkByType.
+//
+// A package-level variable a function value is stored in is a registry:
+//
+//	func init() { RegisterEventWriter("file", NewEventWriterFile) }
+//	func RegisterEventWriter(t string, p EventWriterProvider) { eventWriterProviders[t] = p }
+//	func NewEventWriter(name, t string, ...) { if p, ok := eventWriterProviders[t]; ok { return p(...) } }
+//
+// The variable holds every function handed to the parameter it is filled from, and
+// the binder records that as a names edge from the variable to each of them. A reader
+// of the variable names it already (see goextractor/varrefs.go), so a walk back from
+// NewEventWriterFile reaches NewEventWriter and the tests that create writers. It is
+// a reference, not a call: a registry holds as many functions as are registered, and
+// which one a read runs is decided at run time.
 package storedfuncs
 
 import (
@@ -68,18 +81,27 @@ type index struct {
 	fieldCalls map[slot][]string // method -> fields it calls ("F T.f" names)
 	sameType   map[slot][]string // method -> methods of its own type it calls
 	calls      []holderCall
+	globals    []slot // package-level variables a value is stored in ("G V")
 }
 
 func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	ix := build(store.FactsRef())
-	if len(ix.calls) == 0 && len(ix.fieldCalls) == 0 {
+	if len(ix.calls) == 0 && len(ix.fieldCalls) == 0 && len(ix.globals) == 0 {
 		return nil
 	}
 	adds := link(ix)
-	if len(adds) == 0 {
+	held := ix.registries()
+	if len(adds) == 0 && len(held) == 0 {
 		return nil
 	}
 	store.UpdateWhere(func(f *facts.Fact) {
+		if vals := held[slot{f.Repo, f.Name}]; len(vals) > 0 && f.Kind == facts.KindSymbol {
+			for _, v := range vals {
+				if v != f.Name && !hasRel(f, facts.RelNames, v) {
+					f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelNames, Target: v})
+				}
+			}
+		}
 		targets := adds[slot{f.Repo, f.Name}]
 		if f.Kind != facts.KindSymbol || len(targets) == 0 {
 			return
@@ -97,13 +119,31 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	return nil
 }
 
-func hasCall(f *facts.Fact, target string) bool {
+func hasCall(f *facts.Fact, target string) bool { return hasRel(f, facts.RelCalls, target) }
+
+func hasRel(f *facts.Fact, kind, target string) bool {
 	for _, r := range f.Relations {
-		if r.Kind == facts.RelCalls && r.Target == target {
+		if r.Kind == kind && r.Target == target {
 			return true
 		}
 	}
 	return false
+}
+
+// registries returns, by variable, the function values each registry holds: stored
+// directly, or handed to a parameter that is stored, through any function the
+// parameter is forwarded to.
+func (ix *index) registries() map[slot][]string {
+	out := map[slot][]string{}
+	for _, g := range ix.globals {
+		vals := ix.valuesOf(g)
+		if len(vals) == 0 {
+			continue
+		}
+		sort.Strings(vals)
+		out[slot{g.repo, strings.TrimPrefix(g.name, "G ")}] = compact(vals)
+	}
+	return out
 }
 
 // build reads every func_flows entry, and which methods call methods of their own
@@ -137,14 +177,20 @@ func build(all []facts.Fact) *index {
 func (ix *index) read(repo, self, e string) {
 	kind, rest, _ := strings.Cut(e, " ")
 	switch kind {
-	case "arg", "field":
+	case "arg", "field", "global":
 		dst, v, ok := strings.Cut(rest, " <- ")
 		if !ok {
 			return
 		}
 		to := slot{repo, "P " + dst}
-		if kind == "field" {
+		switch kind {
+		case "field":
 			to = slot{repo, "F " + dst}
+		case "global":
+			to = slot{repo, "G " + dst}
+			if _, known := ix.values[to]; !known && len(ix.preds[to]) == 0 {
+				ix.globals = append(ix.globals, to)
+			}
 		}
 		if j, isParam := param(v); isParam {
 			from := slot{repo, "P " + self + "#" + strconv.Itoa(j)}
