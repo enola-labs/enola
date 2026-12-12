@@ -4722,7 +4722,11 @@ import (
 // `hooks = append(hooks, h)`) is a func_flows "global" entry, and the stored-funcs
 // binder hangs what a registry holds on the variable, so a function registered from
 // an init reaches the registry's readers.
-const cacheVersion = "v902"
+// v903: orphans: a file whose path reads as production code is test support when
+// only tests use it and it says it serves them (a mock/fake/stub/fixture name, a test
+// framework import, or a workspace package every consumer lists in devDependencies
+// alone), or another such file uses it, so its symbols are not test-only findings.
+const cacheVersion = "v903"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

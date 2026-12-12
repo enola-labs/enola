@@ -42,7 +42,7 @@ func creditCppLifecycle(symbols []facts.Fact, refSources refIndex) {
 		}
 	}
 	for _, u := range uses {
-		add := refAdder(refSources, u.test)
+		add := refAdder(refSources, u.test, "")
 		seen := map[string]bool{}
 		queue := []string{u.class}
 		for len(queue) > 0 {
