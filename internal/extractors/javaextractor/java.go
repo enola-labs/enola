@@ -155,6 +155,9 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 		})
 	}
 
+	// Modules whose build ships them as an artifact others depend on.
+	jvmsrc.MarkPublished(repoPath, files, allFacts)
+
 	return allFacts, nil
 }
 

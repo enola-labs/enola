@@ -207,7 +207,7 @@ func testRefsFromFileIn(src []byte, relFile string, prodTypes map[string]string)
 
 	root := tree.RootNode()
 	c := &javaTestRefCollector{src: src, seen: map[string]bool{},
-		declared: map[string]bool{}, declaredTypes: map[string]bool{},
+		declared: map[string]bool{}, declaredTypes: map[string]bool{}, declaredVars: map[string]bool{},
 		prodTypes: prodTypes, imports: map[string]string{}}
 	c.collectHeader(root)
 	c.collectDeclared(root)
@@ -249,6 +249,10 @@ type javaTestRefCollector struct {
 	// receiver is kept whatever the file declares, because a fake overriding the
 	// production member it stands in for declares the same name.
 	declared map[string]bool
+	// declaredVars holds the file's own fields, parameters and locals. One is no
+	// type, so as the receiver of a method reference (`logger::info`) it is not a
+	// reference to a production name.
+	declaredVars map[string]bool
 	// declaredTypes is the subset of declared that names a type. Only a type can be
 	// a receiver: in `histogram.setPercentiles(...)` inside a test method named
 	// histogram(), the receiver is a local, not the method.
@@ -350,6 +354,16 @@ func (c *javaTestRefCollector) collectDeclared(n *sitter.Node) {
 			if kindOf(n) != "method_declaration" {
 				c.declaredTypes[nodeText(name, c.src)] = true
 			}
+		}
+	case "type_parameter":
+		// `<T, S>`: a type variable the file declares, not a production type.
+		if name := firstNamedChild(n); name != nil && (kindOf(name) == "type_identifier" || kindOf(name) == "identifier") {
+			c.declared[nodeText(name, c.src)] = true
+			c.declaredTypes[nodeText(name, c.src)] = true
+		}
+	case "variable_declarator", "formal_parameter", "catch_formal_parameter", "resource":
+		if name := n.ChildByFieldName("name"); name != nil {
+			c.declaredVars[nodeText(name, c.src)] = true
 		}
 	}
 	for i := uint(0); i < n.NamedChildCount(); i++ {
@@ -487,7 +501,9 @@ func (c *javaTestRefCollector) addMethodReference(n *sitter.Node) {
 	switch kindOf(recv) {
 	case "identifier", "type_identifier":
 		c.addMember(nodeText(recv, c.src), member)
-		c.add(nodeText(recv, c.src))
+		if kindOf(recv) == "type_identifier" || !c.declaredVars[nodeText(recv, c.src)] {
+			c.add(nodeText(recv, c.src))
+		}
 	case "this", "super":
 	default:
 		c.addBareMember(member)

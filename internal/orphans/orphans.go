@@ -235,6 +235,9 @@ type symInput struct {
 	// (facts.PropPublished). Its exported surface is written for callers outside
 	// the repository, so tests may be its only in-repo callers by design.
 	Published bool
+	// Private: the language lets only the declaring type name it (facts.PropPrivate).
+	// A use credited from another file is another symbol's of the same name.
+	Private bool
 	// ProjectSource: the file's path reads as test code and its project says otherwise
 	// (msbuildProjects.ownSource).
 	ProjectSource bool
@@ -1524,6 +1527,9 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if exp, ok := f.PropAny(propExported).(bool); ok && exp {
 			si.Exported = true
 		}
+		if f.PropBool(facts.PropPrivate) {
+			si.Private = true
+		}
 		if ov, ok := f.PropAny(propOverride).(bool); ok && ov || f.PropBool(propRequirement) {
 			si.Override = true
 		}
@@ -2512,6 +2518,11 @@ func foldMemberUseIntoOwner(order []string, byName map[string]*symInput, refSour
 					continue
 				}
 				for _, src := range side.srcs {
+					// A private member is out of reach of every other file: a test, or
+					// a symbol declared elsewhere, that uses its name uses another one.
+					if m.Private && (side.test || byName[src] == nil || byName[src].File != m.File) {
+						continue
+					}
 					// External use only. A member referencing its own type, the type
 					// referencing itself, or a SIBLING member of the same type, is all
 					// internal: a class whose members only call each other is dead as a
@@ -2674,14 +2685,24 @@ func publishedModules(store *facts.Store) map[[2]string]bool {
 
 // inPublishedModule reports whether the symbol's module, or an ancestor
 // directory module, is published. A C# project marks only its project directory,
-// so a symbol in a subfolder finds it by walking up. A Go package answers for itself:
-// each has a module fact, and one below a published package may be internal to it.
+// so a symbol in a subfolder finds it by walking up. A Go or JVM package answers for
+// itself: each has a module fact, and one below a published package may be internal
+// to it (Go's internal/, a JVM library's internal or impl package).
+// isJVMSourceFile reports whether a file is Java, Kotlin or Scala source.
+func isJVMSourceFile(file string) bool {
+	switch factpath.Ext(file) {
+	case ".java", ".kt", ".kts", ".scala":
+		return true
+	}
+	return false
+}
+
 func inPublishedModule(published map[[2]string]bool, si *symInput) bool {
 	dir := si.Package
 	if dir == "" {
 		dir = factpath.Dir(si.File)
 	}
-	if strings.HasSuffix(si.File, ".go") {
+	if strings.HasSuffix(si.File, ".go") || isJVMSourceFile(si.File) {
 		return published[[2]string{si.Repo, dir}]
 	}
 	for dir != "" {

@@ -148,6 +148,38 @@ class FakeClock { int ticks; void reset() {} }
 	}
 }
 
+// A type parameter the test declares (`<T, S>`) is its own, and a field or local it
+// passes as a method reference's receiver (`logger::info`) is a value, not a type: neither
+// names production code, so neither may vouch for a production symbol of that name.
+func TestJavaTestRefsDropTypeParametersAndOwnVariables(t *testing.T) {
+	src := `package com.example;
+
+class ReflectTest {
+    private static final Logger logger = LoggerFactory.getLogger(ReflectTest.class);
+
+    public interface TypeClass<T extends String, S> {
+        S getS();
+    }
+
+    void run(List<Path> paths) {
+        paths.forEach(logger::info);
+        paths.forEach(Printer::print);
+    }
+}
+`
+	got := javaTestRefTargets(t, "app/src/test/java/com/example/ReflectTest.java", src)
+	for _, banned := range []string{"S", "T", "logger"} {
+		if got[banned] {
+			t.Errorf("the file's own name %q recorded; have %v", banned, sortedTargets(got))
+		}
+	}
+	for _, want := range []string{"Logger", "LoggerFactory.getLogger", "Printer", "Printer.print", "logger.info", "info"} {
+		if !got[want] {
+			t.Errorf("missing reference %q; have %v", want, sortedTargets(got))
+		}
+	}
+}
+
 // TestJavaExtractTestRefsEmitsOnlyTestRefFacts checks the plugin.TestRefExtractor
 // contract end to end: one test_ref fact per Java test file, named by the file,
 // carrying only calls relations; files the pass does not own are skipped.

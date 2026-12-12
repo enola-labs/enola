@@ -326,3 +326,44 @@ func TestSharedPropertyNameIsNoTestUseOfATypeFromAScopedTest(t *testing.T) {
 		t.Errorf("a class nothing names: class %q, want %s", o.Class, classIsolated)
 	}
 }
+
+// A JVM package is published or not by itself, as a Go package is: each has a module
+// fact, and an internal or impl package below a published one is left unmarked by the
+// extractor, so walking up to its published parent would publish it again.
+func TestTestOnlyJVMInternalIsNotPublished(t *testing.T) {
+	jsonl := `{"kind":"module","name":"core/src/main/kotlin/acme","file":"core/src/main/kotlin/acme","props":{"language":"kotlin","published":true}}
+{"kind":"module","name":"core/src/main/kotlin/acme/internal","file":"core/src/main/kotlin/acme/internal","props":{"language":"kotlin"}}
+{"kind":"symbol","name":"core/src/main/kotlin/acme.Client","file":"core/src/main/kotlin/acme/Client.kt","props":{"symbol_kind":"class","exported":true,"language":"kotlin"},"relations":[{"kind":"declares","target":"core/src/main/kotlin/acme"}]}
+{"kind":"symbol","name":"core/src/main/kotlin/acme/internal.accessor","file":"core/src/main/kotlin/acme/internal/internal.kt","props":{"symbol_kind":"function","exported":true,"language":"kotlin"},"relations":[{"kind":"declares","target":"core/src/main/kotlin/acme/internal"}]}
+{"kind":"test_ref","name":"core/src/test/kotlin/acme/ClientTest.kt","file":"core/src/test/kotlin/acme/ClientTest.kt","props":{"language":"kotlin"},"relations":[{"kind":"calls","target":"core/src/main/kotlin/acme.Client"},{"kind":"calls","target":"core/src/main/kotlin/acme/internal.accessor"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o, reported := got["core/src/main/kotlin/acme.Client"]; reported {
+		t.Errorf("exported API of a published package reported as %s", o.Class)
+	}
+	if got["core/src/main/kotlin/acme/internal.accessor"].Class != classTestOnly {
+		t.Errorf("exported code in an internal package: want %s, got %+v", classTestOnly, got["core/src/main/kotlin/acme/internal.accessor"])
+	}
+}
+
+// A private member can be named from its own file only. A test calling something else
+// by the same short name (its own `logger`, a builder's `logger(...)`) is no use of it,
+// and must not make its class test-only.
+func TestPrivateMemberUseFromAnotherFileIsNoUseOfItsType(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"lib/src/main/java/x/util.Registry","file":"lib/src/main/java/x/util/Registry.java","props":{"symbol_kind":"class","exported":true,"language":"java"},"relations":[{"kind":"declares","target":"lib/src/main/java/x/util"}]}
+{"kind":"symbol","name":"lib/src/main/java/x/util.Registry.logger","file":"lib/src/main/java/x/util/Registry.java","props":{"symbol_kind":"constant","exported":false,"private":true,"language":"java"},"relations":[{"kind":"declares","target":"lib/src/main/java/x/util"}]}
+{"kind":"symbol","name":"lib/src/main/java/x/util.Registry.register","file":"lib/src/main/java/x/util/Registry.java","props":{"symbol_kind":"method","exported":true,"language":"java"},"relations":[{"kind":"declares","target":"lib/src/main/java/x/util"},{"kind":"calls","target":"lib/src/main/java/x/util.Registry.logger"}]}
+{"kind":"symbol","name":"lib/src/main/java/x/util.Clock","file":"lib/src/main/java/x/util/Clock.java","props":{"symbol_kind":"class","exported":true,"language":"java"},"relations":[{"kind":"declares","target":"lib/src/main/java/x/util"}]}
+{"kind":"symbol","name":"lib/src/main/java/x/util.Clock.now","file":"lib/src/main/java/x/util/Clock.java","props":{"symbol_kind":"method","exported":true,"language":"java"},"relations":[{"kind":"declares","target":"lib/src/main/java/x/util"}]}
+{"kind":"test_ref","name":"app/src/test/java/y/BuilderTest.java","file":"app/src/test/java/y/BuilderTest.java","props":{"language":"java"},"relations":[{"kind":"calls","target":"logger"},{"kind":"calls","target":"now"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o := got["lib/src/main/java/x/util.Registry"]; o.Class == classTestOnly {
+		t.Errorf("a private member's name in another file made its class test-only: %+v", o)
+	}
+	if o := got["lib/src/main/java/x/util.Clock"]; o.Class != classTestOnly {
+		t.Errorf("a public member's test use is test use of its class: want %s, got %+v", classTestOnly, o)
+	}
+}
