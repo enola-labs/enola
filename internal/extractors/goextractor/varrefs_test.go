@@ -2,6 +2,7 @@ package goextractor
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -108,5 +109,73 @@ func mark() { ready = true }
 `})
 	if got := namesTargetsOf(ff, "pkg.mark"); len(got) != 0 {
 		t.Errorf("an edge to a variable with no symbol; names %v", got)
+	}
+}
+
+// funcFlowsOf returns the func_flows entries of the named symbol fact.
+func funcFlowsOf(ff []facts.Fact, name string) []string {
+	for _, f := range ff {
+		if f.Kind == facts.KindSymbol && f.Name == name {
+			var out []string
+			for _, e := range stringsOf(f.PropAny(propFuncFlows)) {
+				out = append(out, strings.ReplaceAll(e, "testmod/", "")) // props keep the module path
+			}
+			return out
+		}
+	}
+	return nil
+}
+
+// A function value stored in a package-level variable is recorded where it is
+// stored, in every shape a registry is filled, and an unexported registry whose
+// initializer names nothing gets a symbol to hang what it holds on. A local of the
+// same name is not the registry.
+func TestFunctionStoredInPackageVarIsAGlobalFlow(t *testing.T) {
+	ff := extractAll(t, map[string]string{"log/writer.go": `package log
+
+type Provider func(name string) int
+
+var providers = map[string]func(string) int{}
+
+var hooks []func()
+
+var byKind map[string][]func()
+
+var fallback func(string) int
+
+func Register(kind string, p Provider) { providers[kind] = p }
+
+func AddHook(h func()) { hooks = append(hooks, h) }
+
+func AddKind(k string, h func()) { byKind[k] = append(byKind[k], h) }
+
+func SetFallback() { fallback = defaultProvider }
+
+func local(p Provider) {
+	providers := map[string]Provider{}
+	providers["x"] = p
+}
+
+func defaultProvider(string) int { return 0 }
+`})
+	for fn, want := range map[string]string{
+		"log.Register":    "global log.providers <- @1",
+		"log.AddHook":     "global log.hooks <- @0",
+		"log.AddKind":     "global log.byKind <- @1",
+		"log.SetFallback": "global log.fallback <- log.defaultProvider",
+	} {
+		if got := funcFlowsOf(ff, fn); !slices.Contains(got, want) {
+			t.Errorf("%s: flows %v, want %q", fn, got, want)
+		}
+	}
+	for _, e := range funcFlowsOf(ff, "log.local") {
+		if strings.HasPrefix(e, "global ") {
+			t.Errorf("a local named like the registry is not it: %q", e)
+		}
+	}
+	for _, v := range []string{"log.providers", "log.hooks", "log.byKind", "log.fallback"} {
+		if !slices.ContainsFunc(ff, func(f facts.Fact) bool { return f.Kind == facts.KindSymbol && f.Name == v }) {
+			t.Errorf("registry %s has no symbol", v)
+		}
 	}
 }

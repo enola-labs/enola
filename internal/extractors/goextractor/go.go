@@ -193,6 +193,7 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	// Pass 2a: what every function in the module is declared to return, so a call
 	// on a call's result (`eng.Resolver().NodeName(x)`) and a variable assigned from
 	// one (`r := eng.Resolver()`) resolve to the method they reach.
+	varDecls := map[string]varDecl{}
 	callTypes := callTypeTables{
 		returns: make(map[string][]string), aliases: aliases, funcs: make(map[string]bool), methods: make(map[string]bool), funcTypes: make(map[string]bool), vars: make(map[string]bool),
 		elems: elemTypes{byType: make(map[string]string), byField: make(map[string]string)},
@@ -208,8 +209,9 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 		for name := range collectPackageMethods(parsedPkgs[pkgDir].parsedFiles) {
 			callTypes.methods[pkgDir+"."+name] = true
 		}
-		for name := range collectPackageVars(parsedPkgs[pkgDir].parsedFiles) {
-			callTypes.vars[pkgDir+"."+name] = true
+		for name, d := range collectVarDecls(fset, parsedPkgs[pkgDir], pkgDir) {
+			callTypes.vars[name] = true
+			varDecls[name] = d
 		}
 		for name := range collectFuncTypes(parsedPkgs[pkgDir].parsedFiles) {
 			callTypes.funcTypes[pkgDir+"."+name] = true
@@ -308,6 +310,7 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	}
 
 	resolvePromotedCalls(allFacts, callTypes.embeds)
+	allFacts = append(allFacts, declareRegistryVars(allFacts, varDecls)...)
 	dropUndeclaredVarRefs(allFacts, callTypes.vars)
 
 	// The commands a program declares, settled once every function is known.

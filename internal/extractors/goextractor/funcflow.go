@@ -32,6 +32,8 @@ import (
 //	arg <callee>#<i> <- <value>      a value passed as argument i
 //	field <T>.<f> <- <value>          a value stored in field f of T
 //	holder <H>.<g> <- <callee>(<i>=<value>,...)   field g of H set from a call
+//	global <V> <- <value>             a value stored in package-level variable V:
+//	                                  `V = v`, `V[k] = v`, `V = append(V, v)`
 //	fieldcall <T>.<f>                 a call through field f of T
 //	holdercall <H>.<g> -> <T>.<M>     a call of method M on field g of H
 //
@@ -53,6 +55,9 @@ type flowWalker struct {
 	calls    map[string]*ast.CallExpr
 	flows    []string
 	used     map[string]bool // closures that flow somewhere
+	// Names the function declares, in its signature or its body, which are not the
+	// package's variables of the same name.
+	declared map[string]bool
 }
 
 // funcFlows returns a function's propFuncFlows entries and the closures they name,
@@ -69,6 +74,10 @@ func funcFlows(fn *ast.FuncDecl, ctx resolveCtx, self string) ([]string, map[str
 		localFns: map[string]string{},
 		calls:    map[string]*ast.CallExpr{},
 		used:     map[string]bool{},
+		declared: signatureNames(fn),
+	}
+	for name := range scanRefScope(fn.Body, ctx, false).defined {
+		w.declared[name] = true
 	}
 	n := 0
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -139,6 +148,37 @@ func (w *flowWalker) assign(lhs, rhs ast.Expr) {
 	case *ast.SelectorExpr:
 		if owner := exprType(l.X, w.ctx); owner != "" && w.internal(owner) && w.isField(owner, l.Sel.Name) {
 			w.store(owner, l.Sel.Name, rhs)
+		}
+	}
+	w.storeGlobal(lhs, rhs)
+}
+
+// storeGlobal records the function values stored in a package-level variable of
+// this package: `hook = f`, `providers[kind] = p`, `hooks = append(hooks, f)` and
+// `byKind[k] = append(byKind[k], f)`. A registry is filled this way, by a Register
+// function its callers hand their functions to, and read where it is used.
+func (w *flowWalker) storeGlobal(lhs, rhs ast.Expr) {
+	target := ast.Unparen(lhs)
+	if idx, ok := target.(*ast.IndexExpr); ok {
+		target = ast.Unparen(idx.X)
+	}
+	id, ok := target.(*ast.Ident)
+	if !ok || w.declared[id.Name] {
+		return
+	}
+	v := w.ctx.pkgDir + "." + id.Name
+	if !w.ctx.moduleVars[v] {
+		return
+	}
+	values := []ast.Expr{rhs}
+	if call, ok := ast.Unparen(rhs).(*ast.CallExpr); ok {
+		if fn, ok := call.Fun.(*ast.Ident); ok && fn.Name == "append" && !w.declared["append"] && len(call.Args) > 1 {
+			values = call.Args[1:]
+		}
+	}
+	for _, e := range values {
+		if val := w.value(e); val != "" {
+			w.flows = append(w.flows, "global "+v+" <- "+val)
 		}
 	}
 }

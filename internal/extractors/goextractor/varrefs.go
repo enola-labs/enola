@@ -3,6 +3,7 @@ package goextractor
 import (
 	"go/ast"
 	"go/token"
+	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -81,10 +82,22 @@ func signatureNames(fn *ast.FuncDecl) map[string]bool {
 	return out
 }
 
-// collectPackageVars returns the names of the package-level variables files declare.
-func collectPackageVars(files []*ast.File) map[string]bool {
-	out := map[string]bool{}
-	for _, f := range files {
+// varDecl is where a package-level variable is declared.
+type varDecl struct {
+	file          string
+	line, endLine int
+	exported      bool
+}
+
+// collectVarDecls returns, by qualified name, where each package-level variable of
+// the package is declared.
+func collectVarDecls(fset *token.FileSet, pp *parsedPkg, pkgDir string) map[string]varDecl {
+	out := map[string]varDecl{}
+	for _, relFile := range pp.relFiles {
+		f, ok := pp.fileMap[relFile]
+		if !ok {
+			continue
+		}
 		for _, decl := range f.Decls {
 			gd, ok := decl.(*ast.GenDecl)
 			if !ok || gd.Tok != token.VAR {
@@ -97,13 +110,72 @@ func collectPackageVars(files []*ast.File) map[string]bool {
 				}
 				for _, name := range vs.Names {
 					if name.Name != "_" {
-						out[name.Name] = true
+						out[pkgDir+"."+name.Name] = varDecl{relFile, fset.Position(name.Pos()).Line, fset.Position(vs.End()).Line, name.IsExported()}
 					}
 				}
 			}
 		}
 	}
 	return out
+}
+
+// declareRegistryVars returns a symbol for every package-level variable a function
+// value is stored in (a func_flows "global" entry) that has none yet: an unexported
+// registry whose initializer names nothing is not emitted otherwise, and the
+// stored-funcs binder hangs what the registry holds on that symbol.
+func declareRegistryVars(all []facts.Fact, decls map[string]varDecl) []facts.Fact {
+	have := map[string]bool{}
+	for i := range all {
+		if all[i].Kind == facts.KindSymbol && all[i].PropString("symbol_kind") == facts.SymbolVariable {
+			have[all[i].Name] = true
+		}
+	}
+	var out []facts.Fact
+	for i := range all {
+		for _, e := range stringsOf(all[i].PropAny(propFuncFlows)) {
+			rest, ok := strings.CutPrefix(e, "global ")
+			if !ok {
+				continue
+			}
+			v, _, _ := strings.Cut(rest, " <- ")
+			d, ok := decls[v]
+			if !ok || have[v] {
+				continue
+			}
+			have[v] = true
+			pkgDir := v[:strings.LastIndex(v, ".")]
+			out = append(out, facts.Fact{
+				Kind:    facts.KindSymbol,
+				Name:    v,
+				File:    d.file,
+				Line:    d.line,
+				EndLine: d.endLine,
+				Props: map[string]any{
+					"symbol_kind": facts.SymbolVariable,
+					"exported":    d.exported,
+					"language":    "go",
+				},
+				Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: pkgDir}},
+			})
+		}
+	}
+	return out
+}
+
+func stringsOf(v any) []string {
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 // dropUndeclaredVarRefs removes the references to package-level variables that got
