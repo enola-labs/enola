@@ -266,3 +266,58 @@ func (s *S) wire() { s.w.Register(s.h.Expire) }
 		t.Errorf("value_refs = %v, want pkg.H.Expire", refs)
 	}
 }
+
+// A pager that fetches each page into a response it declares and passes by
+// address is a batch loop; one that fills a variable declared outside the loop, or
+// declared in the round and never filled by address, is not.
+func TestPagerFillingADeclaredResponseIsABatchLoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{"pkg/x.go": `package pkg
+
+type page struct {
+	Items []int
+	Next  string
+}
+
+func call(token string, out *page) error { return nil }
+func save(int)                           {}
+
+func paged() error {
+	token := ""
+	for {
+		var resp page
+		if err := call(token, &resp); err != nil {
+			return err
+		}
+		for _, it := range resp.Items {
+			save(it)
+		}
+		if resp.Next == "" {
+			break
+		}
+		token = resp.Next
+	}
+	return nil
+}
+
+func outer(ids []string) {
+	var resp page
+	for _, id := range ids {
+		call(id, &resp)
+		for _, it := range resp.Items {
+			save(it)
+		}
+	}
+}
+`})
+	f, ok := findFact(ff, "pkg.paged")
+	if !ok {
+		t.Fatal("missing pkg.paged")
+	}
+	if scaling := strSliceProp(f, "calls_in_scaling_loop"); containsStr(scaling, "pkg.call") {
+		t.Errorf("paged: calls_in_scaling_loop = %v: call runs once per page", scaling)
+	}
+	o, _ := findFact(ff, "pkg.outer")
+	if scaling := strSliceProp(o, "calls_in_scaling_loop"); !containsStr(scaling, "pkg.call") {
+		t.Errorf("outer: calls_in_scaling_loop = %v, want pkg.call", scaling)
+	}
+}

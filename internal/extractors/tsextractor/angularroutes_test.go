@@ -623,3 +623,69 @@ export const appConfig = { providers: [provideRouter(routes)] };
 	}
 	assertRouteCause(t, fs, "non_literal_path=1")
 }
+
+// A loader with a block body can start other downloads before it returns the routes
+// module, and log their failure: `.catch(err => logger.error(…))`. The export is
+// named by `.then(m => m.X)` on the import the loader returns, and by nothing else;
+// reading it from any member access took `error` as the export and lost the subtree.
+func TestAngularBlockBodyLoaderReadsTheReturnedImport(t *testing.T) {
+	fs := extractAngular(t, map[string]string{
+		"src/app/+watch/watch.component.ts": `import { Component } from '@angular/core';
+@Component({ selector: 'app-watch' })
+export class WatchComponent {}
+`,
+		"src/app/+watch/routes.ts": `import { Routes } from '@angular/router';
+import { WatchComponent } from './watch.component';
+
+export default [
+  { path: ':videoId', component: WatchComponent }
+] satisfies Routes
+`,
+		"src/app/+player/index.ts": `export const player = 1
+`,
+		"src/app/+admin/admin.routes.ts": `import { Routes } from '@angular/router';
+import { WatchComponent } from '../+watch/watch.component';
+
+export const ADMIN_ROUTES: Routes = [
+  { path: 'list', component: WatchComponent }
+]
+`,
+		"src/app/app.routes.ts": `import { Routes } from '@angular/router';
+import { logger } from './logger';
+
+const routes: Routes = [
+  {
+    path: 'w',
+    loadChildren: () => {
+      import('./+player')
+        .catch(err => logger.error('Cannot preload the player', err))
+
+      return import('./+watch/routes')
+    }
+  },
+  {
+    path: 'admin',
+    loadChildren: () => {
+      console.log('loading')
+      return import('./+admin/admin.routes').then(m => m.ADMIN_ROUTES)
+    }
+  },
+];
+
+export default routes
+`,
+		"src/app/logger.ts": `export const logger = { error: (..._: unknown[]) => {} }
+`,
+		"src/main.ts": `import { provideRouter } from '@angular/router';
+import routes from './app/app.routes';
+
+export const config = { providers: [provideRouter(routes)] };
+`,
+	}, true)
+
+	for _, p := range []string{"/w/:videoId", "/admin/list"} {
+		if _, ok := findRoute(fs, p); !ok {
+			t.Errorf("%s did not resolve through a block-body loader; got %v", p, routePaths(fs))
+		}
+	}
+}

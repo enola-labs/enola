@@ -236,3 +236,45 @@ public class Importer {
 		t.Errorf("Importer.run is not flagged")
 	}
 }
+
+// TestJavaCallOnAnotherJVMLanguagesTypeListsItsCandidates: a static call on a Scala
+// object and a call on a Kotlin-typed field resolve through the imports to a package
+// of the repository that no Java file declares the type in, and are listed for the
+// jvm-foreign binder; a JDK call and a Java type's own method are not.
+func TestJavaCallOnAnotherJVMLanguagesTypeListsItsCandidates(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"core/src/main/scala/org/x/util/StringTools.scala": `package org.x.util
+object StringTools { def asciiStringBytes(s: String): Array[Byte] = s.getBytes }
+`,
+		"core/src/main/kotlin/org/x/kt/Cache.kt": `package org.x.kt
+class Cache { fun get(k: String): String = k }
+`,
+		"core/src/main/java/org/x/enc/Helper.java": `package org.x.enc;
+public class Helper { public static int one() { return 1; } }
+`,
+		"core/src/main/java/org/x/enc/Encoder.java": `package org.x.enc;
+import org.x.util.StringTools;
+import org.x.kt.Cache;
+public class Encoder {
+    private Cache cache;
+    public byte[] encode(String s) {
+        Helper.one();
+        System.out.println(cache.get(s));
+        return StringTools.asciiStringBytes(s);
+    }
+}
+`,
+	})
+	f, ok := findFactKind(ff, facts.KindSymbol, "core/src/main/java/org/x/enc.Encoder.encode")
+	if !ok {
+		t.Fatal("no Encoder.encode")
+	}
+	got := f.PropStrings(facts.PropJVMForeignCalls)
+	want := []string{
+		"core/src/main/kotlin/org/x/kt.Cache.get",
+		"core/src/main/scala/org/x/util.StringTools.asciiStringBytes",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%s = %v, want %v", facts.PropJVMForeignCalls, got, want)
+	}
+}

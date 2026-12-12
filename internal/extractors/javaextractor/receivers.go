@@ -271,7 +271,11 @@ func (w *astWalker) noteTypedCall(written, typ, method string) {
 // call is classed by that library's member: named in io_calls, or, when it is in
 // a loop and does no I/O, in pure_calls, which the performance analyzer takes
 // over a reading of the name.
-func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string) {
+//
+// A receiver type that a package of the repository holds but no Java file declares
+// is another JVM language's (packageDirs, from every .java, .kt and .scala file): its
+// candidate method names go to facts.PropJVMForeignCalls for the jvm-foreign binder.
+func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string, packageDirs map[string][]string) {
 	exists := make(map[string]bool, len(all))
 	supers := make(map[string][]string)
 	ioType := make(map[string]bool)
@@ -338,10 +342,19 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string) {
 			}
 		}
 		rename := make(map[string]string)
+		var foreign []string
 		ioCalls := make(map[string]bool)
 		pureCalls := make(map[string]bool)
 		for _, c := range calls {
 			typ, known := typeIndex[c.typ]
+			if !known && !c.above {
+				for _, cand := range foreignCandidates(c.typ, c.method, packageDirs) {
+					if !have["foreign:"+cand] {
+						have["foreign:"+cand] = true
+						foreign = append(foreign, cand)
+					}
+				}
+			}
 			if !known && c.ref {
 				continue
 			}
@@ -413,7 +426,33 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string) {
 			}
 			f.SetProp("io_calls", names)
 		}
+		if len(foreign) > 0 {
+			sort.Strings(foreign)
+			f.SetProp(facts.PropJVMForeignCalls, foreign)
+		}
 	}
+}
+
+// foreignCandidates names `typ.method` in each directory the package of typ is
+// declared in, when typ is a type of a package of the repository. The package is the
+// longest prefix packageDirs holds, so a nested type (`pkg.Outer.Inner`) keeps its
+// enclosing type. A JVM library type names nothing.
+func foreignCandidates(typ, method string, packageDirs map[string][]string) []string {
+	if method == "" {
+		return nil
+	}
+	for i := strings.LastIndexByte(typ, '.'); i > 0; i = strings.LastIndexByte(typ[:i], '.') {
+		dirs, ok := packageDirs[typ[:i]]
+		if !ok {
+			continue
+		}
+		out := make([]string, 0, len(dirs))
+		for _, d := range dirs {
+			out = append(out, d+"."+typ[i+1:]+"."+method)
+		}
+		return out
+	}
+	return nil
 }
 
 // overloadedWithoutIO returns the names borne by several declarations of which at

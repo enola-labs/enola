@@ -361,6 +361,7 @@ type rustItemAttrs struct {
 	cfgTest             bool
 	test                bool
 	runtimeEntrypoint   bool
+	uniffiExport        bool
 	registersNested     bool
 	executableTokenTree []*sitter.Node
 }
@@ -376,6 +377,7 @@ func (a *rustItemAttrs) add(item *sitter.Node, src []byte) {
 	a.paths = append(a.paths, rustPathAttributeValues(attr, src)...)
 	a.test = a.test || isTestAttribute(attr.path)
 	a.runtimeEntrypoint = a.runtimeEntrypoint || rustRuntimeEntrypoint(attr, src)
+	a.uniffiExport = a.uniffiExport || attr.path == "uniffi::export"
 	a.registersNested = a.registersNested || attr.path == "starlark_module"
 	if attr.path == "instrument" || attr.path == "tracing::instrument" || attr.path == "error" {
 		if attr.args != nil {
@@ -906,6 +908,11 @@ func (w *astWalker) handleFunction(node *sitter.Node, attrs rustItemAttrs) {
 	if attrs.runtimeEntrypoint || w.registeredNestedDepth > 0 {
 		f.SetProp("framework_registered", true)
 	}
+	if attrs.uniffiExport && len(w.typeStack) == 0 {
+		if ns := uniffiNamespace(w.crateDir, w.crates); ns != "" {
+			f.SetProp(facts.PropUniFFIName, "uniffi."+ns+"."+lowerCamel(name))
+		}
+	}
 	if w.compileTimeDepth > 0 {
 		f.SetProp("compile_time_context", true)
 	}
@@ -1015,6 +1022,7 @@ var rustRuntimeEntrypointAttrs = map[string]struct{}{
 	"no_mangle":            {},
 	"export_name":          {},
 	"wasm_bindgen":         {},
+	"uniffi::export":       {},
 	"tauri::command":       {},
 	"ctor::ctor":           {},
 	"divan::bench":         {},
@@ -1540,7 +1548,10 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 	case "let_declaration":
 		// A local bound from the current element is still the current element:
 		// `let frames = trace.frames();` puts `frames` one step from `trace`.
-		if len(w.loopScopes) > 0 && rustReachedThroughElement(node.ChildByFieldName("value"), w.src, w.loopScopes) {
+		// So is one popped off a work list: `let child = children.pop().unwrap();`
+		// takes a round's element as `while let Some(child) = children.pop()` does.
+		if len(w.loopScopes) > 0 && (rustReachedThroughElement(node.ChildByFieldName("value"), w.src, w.loopScopes) ||
+			rustPopsElement(node.ChildByFieldName("value"), w.src)) {
 			rustBindPattern(node.ChildByFieldName("pattern"), w.src, &w.loopScopes[len(w.loopScopes)-1])
 		}
 		// The name is bound after its value is walked: `let x = x.next()` calls

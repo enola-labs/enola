@@ -70,7 +70,11 @@ type astWalker struct {
 	// method declared in class Foo is named "<dir>.Foo.method". methodStack is
 	// parallel and holds the method-name set of each enclosing type, used to
 	// resolve same-class bare calls.
-	typeStack   []string
+	typeStack []string
+	// superStack is parallel to typeStack: the supertypes each enclosing type
+	// declares, as written and without type arguments. Their member types are in
+	// scope by simple name.
+	superStack  [][]string
 	methodStack []map[string]bool
 
 	// ownerStack[len-1] is the index in out of the symbol fact currently being
@@ -819,6 +823,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	// Enter the type scope.
 	body := classBody(node)
 	w.typeStack = append(w.typeStack, name)
+	w.superStack = append(w.superStack, w.supertypeNamesAsWritten(node))
 	fieldTypes := w.collectFieldTypes(body)
 	w.fieldTypes = append(w.fieldTypes, fieldTypes)
 	w.fieldNames = append(w.fieldNames, fieldNamesOf(body, w.src))
@@ -859,6 +864,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	w.fieldNames = w.fieldNames[:len(w.fieldNames)-1]
 	w.typeParams = w.typeParams[:savedTypeParams]
 	w.typeStack = w.typeStack[:len(w.typeStack)-1]
+	w.superStack = w.superStack[:len(w.superStack)-1]
 	w.methodStack = w.methodStack[:len(w.methodStack)-1]
 	w.popOwner()
 }
@@ -1514,6 +1520,24 @@ func (w *astWalker) supertypeNodes(node *sitter.Node) []*sitter.Node {
 		}
 	}
 	return kept
+}
+
+// supertypeNamesAsWritten returns the names of the supertypes node declares, as
+// written (`Decoder`, `Outer.Inner`, `com.x.Base`), type arguments dropped.
+func (w *astWalker) supertypeNamesAsWritten(node *sitter.Node) []string {
+	var out []string
+	for _, st := range w.supertypeNodes(node) {
+		if kindOf(st) == "generic_type" {
+			if c := st.NamedChild(0); c != nil {
+				st = c
+			}
+		}
+		switch kindOf(st) {
+		case "type_identifier", "scoped_type_identifier":
+			out = append(out, strings.Join(strings.Fields(nodeText(st, w.src)), ""))
+		}
+	}
+	return out
 }
 
 // --- tree-sitter / type helpers ---

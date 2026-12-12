@@ -825,9 +825,12 @@ func withPackageManifests(repoPath string, files []string) []string {
 
 // tailwindProjects reports whether a file belongs to a project that styles with
 // Tailwind: walking up from the file, a tailwind.config.* before the nearest
-// package.json, or that package.json depending on tailwindcss. The walk stops at the
-// package boundary, so a monorepo root depending on Tailwind does not claim every
-// package under it.
+// package.json, a stylesheet of the project importing tailwindcss (v4's entry, which
+// needs no config and works with the dependency hoisted to the workspace root), or
+// that package.json depending on tailwindcss. A dependency on a plugin alone
+// (@tailwindcss/typography) does not make a package one: a theme package depends on
+// plugins it lists for the apps importing it. The walk stops at the package boundary, so a monorepo root depending on Tailwind
+// does not claim every package under it.
 func tailwindProjects(repoPath string, files []string) func(string) bool {
 	configs := map[string]bool{}
 	manifests := map[string]bool{}
@@ -840,6 +843,23 @@ func tailwindProjects(repoPath string, files []string) func(string) bool {
 			manifests[factpath.Dir(f)] = true
 		}
 	}
+	// The project a stylesheet belongs to: the nearest config or manifest above it.
+	entries := map[string]bool{}
+	for _, f := range files {
+		if f = filepath.ToSlash(f); !isStylesheet(f) || facts.IsTestPath(f) {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(f))) //factpath:host
+		if err != nil || !tailwindEntryRe.Match(src) {
+			continue
+		}
+		for dir := factpath.Dir(f); dir != "" && dir != "/"; dir = factpath.Dir(dir) {
+			if configs[dir] || manifests[dir] || dir == "." {
+				entries[dir] = true
+				break
+			}
+		}
+	}
 	cache := map[string]bool{}
 	var dirUses func(dir string) bool
 	dirUses = func(dir string) bool {
@@ -848,7 +868,7 @@ func tailwindProjects(repoPath string, files []string) func(string) bool {
 		}
 		var v bool
 		switch {
-		case configs[dir]:
+		case configs[dir] || entries[dir]:
 			v = true
 		case manifests[dir]:
 			v = manifestDependsOn(filepath.Join(repoPath, filepath.FromSlash(dir), "package.json"), "tailwindcss")
@@ -879,6 +899,10 @@ func manifestDependsOn(manifest, dep string) bool {
 	_, c := pkg.PeerDependencies[dep]
 	return a || b || c
 }
+
+// tailwindEntryRe matches a stylesheet importing Tailwind itself, v4's entry point:
+// `@import "tailwindcss";`, `@import 'tailwindcss/utilities.css' layer(utilities)`.
+var tailwindEntryRe = regexp.MustCompile(`@import\s+(?:url\()?["']tailwindcss(?:/[^"']*)?["']`)
 
 // importsTailwind reports whether a module imports from tailwindcss: a preset, a
 // plugin, or a config typed against it.

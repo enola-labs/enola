@@ -645,14 +645,21 @@ func angularGuardNames(kinds *tsutil.KindTable, el *sitter.Node, src []byte) []s
 // angularLazyTarget resolves `() => import('./x').then(m => m.Y)` to the file it
 // names and the export it reads. A dynamic import path (a template with an
 // interpolation, a variable) resolves to nothing.
+//
+// Only what the loader returns is read: its expression body, or the `return` of a
+// block body. A block body can start other downloads first and log their failure
+// (`import('@app/player').catch(err => logger.error(err))`), and neither that import
+// nor `logger.error` names the routes. The export likewise comes only from inside a
+// `.then(…)` callback, so a `.catch` chained after it cannot rename it.
 func angularLazyTarget(kinds *tsutil.KindTable, n *sitter.Node, ctx *extractCtx, f *angularRouterFile) *angularLazyRef {
 	var importArg, member string
-	var walk func(x *sitter.Node)
-	walk = func(x *sitter.Node) {
+	var walk func(x *sitter.Node, inThen bool)
+	walk = func(x *sitter.Node, inThen bool) {
 		if x == nil {
 			return
 		}
-		if kindOf(kinds, x) == "call_expression" {
+		switch kindOf(kinds, x) {
+		case "call_expression":
 			fn := x.ChildByFieldName("function")
 			if fn != nil && nodeText(fn, ctx.src) == "import" {
 				if args := x.ChildByFieldName("arguments"); args != nil {
@@ -663,21 +670,30 @@ func angularLazyTarget(kinds *tsutil.KindTable, n *sitter.Node, ctx *extractCtx,
 						}
 					}
 				}
+				return
 			}
-		}
-		// `.then(m => m.AdminModule)` — the member access names the export.
-		if kindOf(kinds, x) == "member_expression" {
-			if prop := x.ChildByFieldName("property"); prop != nil {
-				if obj := x.ChildByFieldName("object"); obj != nil && kindOf(kinds, obj) == "identifier" {
-					member = nodeText(prop, ctx.src)
+			// `.then(m => m.AdminModule)`: the callback's member access names the export.
+			if fn != nil && kindOf(kinds, fn) == "member_expression" {
+				if prop := fn.ChildByFieldName("property"); prop != nil && nodeText(prop, ctx.src) == "then" {
+					walk(fn.ChildByFieldName("object"), inThen)
+					walk(x.ChildByFieldName("arguments"), true)
+					return
+				}
+			}
+		case "member_expression":
+			if inThen {
+				if prop := x.ChildByFieldName("property"); prop != nil {
+					if obj := x.ChildByFieldName("object"); obj != nil && kindOf(kinds, obj) == "identifier" {
+						member = nodeText(prop, ctx.src)
+					}
 				}
 			}
 		}
 		for i := range x.ChildCount() {
-			walk(x.Child(i))
+			walk(x.Child(i), inThen)
 		}
 	}
-	walk(n)
+	walk(angularLoaderResult(kinds, n), false)
 
 	if importArg == "" || strings.Contains(importArg, "${") {
 		return nil
@@ -691,6 +707,56 @@ func angularLazyTarget(kinds *tsutil.KindTable, n *sitter.Node, ctx *extractCtx,
 		return nil
 	}
 	return &angularLazyRef{file: file, export: member}
+}
+
+// angularLoaderResult is the expression a lazy loader returns: the body of an arrow
+// with an expression body, or the value of the first `return` in a function body
+// that is not inside a nested function. Anything else is read whole, as before.
+func angularLoaderResult(kinds *tsutil.KindTable, n *sitter.Node) *sitter.Node {
+	if n == nil {
+		return nil
+	}
+	switch kindOf(kinds, n) {
+	case "arrow_function", "function_expression", "function":
+	default:
+		return n
+	}
+	body := n.ChildByFieldName("body")
+	if body == nil {
+		return n
+	}
+	if kindOf(kinds, body) != "statement_block" {
+		return body
+	}
+	var ret *sitter.Node
+	var find func(x *sitter.Node)
+	find = func(x *sitter.Node) {
+		if x == nil || ret != nil {
+			return
+		}
+		switch kindOf(kinds, x) {
+		case "arrow_function", "function_expression", "function", "function_declaration", "method_definition", "class_declaration", "class":
+			return
+		case "return_statement":
+			for i := range x.ChildCount() {
+				if c := x.Child(i); c.IsNamed() {
+					ret = c
+					return
+				}
+			}
+			return
+		}
+		for i := range x.ChildCount() {
+			find(x.Child(i))
+		}
+	}
+	for i := range body.ChildCount() {
+		find(body.Child(i))
+	}
+	if ret == nil {
+		return n
+	}
+	return ret
 }
 
 // composeAngularRoutes walks outward from every application root and emits each

@@ -4690,7 +4690,28 @@ import (
 // v891: Python: a YAML node contract (top-level name and node_type) whose workflow
 // steps name other contracts (execution_graph nodes, step_config.node) depends_on
 // each contract it runs; a contract run that way has a file_ref even if it names no code.
-const cacheVersion = "v891"
+// v892: TypeScript: an Angular lazy loader is read for what it returns, so a block
+// body that preloads another module or logs through `x.y(...)` keeps its routes; the
+// export comes only from `.then(m => m.X)`.
+// v893: Java: a member type inherited from a declared supertype resolves by its simple
+// name (`NoopListener` in a class implementing `Decoder`), before imports and the
+// package, so a static read or a declared type of it names it.
+// v894: Java: a call on a type a package of the repository holds but no Java file
+// declares (a Scala object, a Kotlin class) lists its candidates in jvm_foreign_calls,
+// and the jvm-foreign binder binds the one the store declares.
+// v895: C#: a LINQ query over what belongs to an enclosing loop's element repeats
+// without scaling, and its lambda parameter is an element in turn (hierarchy.go).
+// v896: Rust: a #[uniffi::export] function carries its UniFFI binding name; Kotlin: a
+// call to a function imported from a `uniffi.` package is listed in uniffi_calls, and
+// the uniffi binder binds it to the Rust function.
+// v897: TypeScript: a package whose stylesheet imports tailwindcss (v4's entry) is a
+// Tailwind project, though the tailwindcss dependency is hoisted to the workspace root.
+// v898: Go: a pager that fetches each page into a response it declares in the round
+// and passes by address (`var resp T; if err := call(&resp)`) is a batch loop.
+// v899: Rust: a local popped off a work list in a loop (`let child =
+// children.pop().unwrap()`) is the loop's element, so a loop over what belongs to it
+// is hierarchical (hierarchy.go).
+const cacheVersion = "v899"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

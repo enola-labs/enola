@@ -235,3 +235,49 @@ public interface Listener extends Repo<Event, ? extends Nested> {}
 		}
 	}
 }
+
+// TestJavaInheritedMemberTypeNamesTheType: a member type a class inherits from a
+// supertype is in scope by its simple name (JLS 8.5), so `NoopListener.NOOP` in a
+// class implementing `Decoder` reads `Decoder.NoopListener`, from a field initializer
+// as from a method body; a supertype from another package resolves through its import.
+// A same-named type of the class's own package does not win over it, and a class
+// that does not inherit the member type still names its own package's type.
+func TestJavaInheritedMemberTypeNamesTheType(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"core/src/main/java/com/example/core/Decoder.java": `package com.example.core;
+public interface Decoder {
+    interface Listener { void on(); }
+    final class NoopListener implements Listener {
+        public static final NoopListener NOOP = new NoopListener();
+        public void on() {}
+    }
+}
+`,
+		"impl/src/main/java/com/example/impl/NoopListener.java": `package com.example.impl;
+public class NoopListener { public static final Object NOOP = null; }
+`,
+		"impl/src/main/java/com/example/impl/DefaultDecoder.java": `package com.example.impl;
+import com.example.core.Decoder;
+public class DefaultDecoder implements Decoder {
+    protected Listener listener = NoopListener.NOOP;
+    void reset() { listener = NoopListener.NOOP; }
+}
+`,
+		"impl/src/main/java/com/example/impl/Other.java": `package com.example.impl;
+public class Other {
+    Object x = NoopListener.NOOP;
+}
+`,
+	})
+	const core = "core/src/main/java/com/example/core"
+	const impl = "impl/src/main/java/com/example/impl"
+	assertNames(t, ff, []struct{ owner, target, how string }{
+		{impl + ".DefaultDecoder", core + ".Decoder.NoopListener", "a field initializer"},
+		{impl + ".DefaultDecoder.reset", core + ".Decoder.NoopListener", "a method body"},
+		{impl + ".Other", impl + ".NoopListener", "no inherited member of that name"},
+	})
+	f, _ := findFactKind(ff, facts.KindSymbol, impl+".DefaultDecoder")
+	if hasRelation(f, facts.RelNames, impl+".NoopListener") {
+		t.Errorf("the inherited member type must shadow the package's own NoopListener, got %v", f.Relations)
+	}
+}
