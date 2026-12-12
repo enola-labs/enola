@@ -187,6 +187,9 @@ func (e *PHPExtractor) Extract(ctx context.Context, repoPath string, files []str
 		})
 	}
 
+	// Modules whose code ships in a Composer package others install (published.go).
+	markPublished(allFacts, publishedRoots(repoPath, files))
+
 	// A Laravel route names a controller declared in another file, so its handler is
 	// resolved here, once every file's symbols are known; so does a WordPress hook
 	// registration its callback.

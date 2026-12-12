@@ -4726,7 +4726,10 @@ import (
 // only tests use it and it says it serves them (a mock/fake/stub/fixture name, a test
 // framework import, or a workspace package every consumer lists in devDependencies
 // alone), or another such file uses it, so its symbols are not test-only findings.
-const cacheVersion = "v903"
+// v904: PHP: a Composer package others install (`"type": "library"`, or a package a
+// root manifest lists under `replace`) marks the modules under its autoload
+// directories published, so its exported API is no test-only finding.
+const cacheVersion = "v904"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
