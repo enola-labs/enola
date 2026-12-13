@@ -189,7 +189,8 @@ one of `calls`, `depends_on`, `implements`, `imports`. For the other rule forms 
 - `enola plan --patch change.diff` evaluates a diff on a scratch copy and names the rule
   any new edge would breach, before the edit lands.
 - `constraints_for` gives one file's or fact's components, the rules binding them, and
-  the violations already naming it.
+  the violations already naming it. Without the MCP server, `enola plan <file>` lists
+  the same rules.
 - `governing_intent` names the decision pages whose anchors cover the code, and the
   code a page governs.
 

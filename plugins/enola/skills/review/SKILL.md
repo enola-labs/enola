@@ -71,14 +71,15 @@ same flags so the verdict matches what CI will say. Do not invent a policy.
 
    It lists every changed function and type with its line span. Lines "outside every
    symbol" are imports, package-level declarations and the like.
-2. **Rank changed symbols by blast radius.** Run `impact_analysis` on each changed symbol
-   (the MCP tool keeps the graph loaded; the CLI `enola impact` reloads it per call).
+2. **Rank changed symbols by blast radius.** Run `impact_analysis` on each changed symbol,
+   or `enola impact --list '<symbol>'` without the MCP server (the MCP tool keeps the
+   graph loaded; the CLI reloads it per call, and snapshots first when it is stale).
    `enola check` writes no snapshot, so if the MCP tools answer that no facts are
    loaded, call `generate_snapshot` once first. The
    dependent count, the endpoints reached and the modules holding most dependents are
    what make a one-line change in a widely used function the riskiest line of the diff.
 3. **Check the rules governing the touched files.** `plan_check` or `constraints_for`
-   per file names the declared rules and their `because:`. A change that follows the
+   per file (CLI: `enola plan <files>`) names the declared rules and their `because:`. A change that follows the
    letter of a rule but works around its reason is worth a comment.
 4. **Check history.** `touched(since=..., subject='(?i)^fix\b')` (or
    `enola touched --subject '(?i)^fix\b' --since <date> --top 0`) ranks the functions
