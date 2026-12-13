@@ -17,17 +17,18 @@ that you did, or how much of the change came from a tool.
 Disclosure is not required because it would not change anything: the person who opens
 a pull request is responsible for every line in it, whoever or whatever typed it.
 
-- **Understand it.** You can explain any line of your change and why it is there. If a
-  reviewer asks, "the agent wrote it" is not an answer.
-- **Review it yourself first.** Read the whole diff before you open the pull request,
-  as you would read someone else's.
-- **Verify it.** Run the tests and the checks your change needs
+- **Know what it does.** Look over your change before you open the pull request, and be
+  ready to answer questions about it. "The agent wrote it" is not an answer.
+- **Run it.** Run the tests and the checks your change needs
   ([CONTRIBUTING.md](CONTRIBUTING.md#fix-tiers) says which). Paste output you ran,
   never output you expect.
 - **Keep it in scope.** A pull request does what its issue asks. Unrelated refactors,
   renames or reformatting that a tool made along the way come out before you submit.
 
-Every pull request is reviewed by a maintainer before it merges.
+It does not have to be perfect. Every pull request is reviewed by a maintainer, who also
+runs the benchmark corpus where a change needs it, and finishing a change together on
+the pull request is normal. What the review cannot work with is a change nobody looked
+at before sending it.
 
 ## What is not accepted
 
@@ -42,7 +43,7 @@ Every pull request is reviewed by a maintainer before it merges.
   and opens the pull request, issue or comment. Agents do not post to this repository
   on their own.
 
-Pull requests that break these rules are closed without review.
+Pull requests that break these rules may be closed without a full review.
 
 ## Security and sensitive areas
 

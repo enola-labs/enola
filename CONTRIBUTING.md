@@ -106,7 +106,8 @@ code is, and how to verify a fix. `good first issue` marks the ones that need no
 benchmark run.
 
 1. **Claim it.** Comment `/take` on the issue and it is assigned to you, so nobody else
-   starts the same work. Claim only what you are working on now.
+   starts the same work. The comment has to start with `/take`; anything after it on the
+   same line or below is fine. Claim only what you are working on now.
 2. **Let it go if you stop.** Comment `/release` and the assignment is removed. A claim
    with no activity for two weeks may be released by the maintainer.
 3. **Ask before you start** if the issue is unclear or you want a different approach,
@@ -168,7 +169,7 @@ graph: it is tier 2, so say so on the pull request.
    the pull request merges and anyone can see which change fixed what. Typo and small
    documentation fixes are the exception; for anything else without an issue, open one
    first.
-6. Before you submit, read your own diff in full. [AI_POLICY.md](AI_POLICY.md) says what
+6. Before you submit, look over your own diff. [AI_POLICY.md](AI_POLICY.md) says what
    you are accountable for.
 
 ### If you touch the agent hooks
