@@ -91,6 +91,7 @@ var versionCoverage = map[int][]string{
 	908: {"TestPyElemType", "TestLoopVariableTakesTheDeclaredElementType"},
 	909: {"TestPartialWrappedFunctionIsACall"},
 	910: {"TestCallOnClientAttributeIsIO", "TestProtocolStubReachesStructuralImplementersIO"},
+	911: {"TestInheritedClassMemberAndQueryChain"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

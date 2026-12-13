@@ -244,6 +244,9 @@ type pyWalker struct {
 	// type its return annotation names, and funcReturns a top-level function of
 	// the file to its return annotation. See returntypes.go.
 	returnTypes []map[string]string
+	// queryLocals are the current function's locals bound to a SQLAlchemy Query
+	// (see collectQueryLocals).
+	queryLocals map[string]bool
 	// fabBases holds, per enclosing class, the base path Flask-AppBuilder serves its
 	// @expose routes under ("" when the class's own attributes do not say). See
 	// fabRouteBase.
@@ -1919,6 +1922,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		}
 		w.localBound = collectLocalBoundNames(node.ChildByFieldName("parameters"), bodyNode, w.src)
 		w.inferLocalTypes(node.ChildByFieldName("parameters"), bodyNode)
+		w.queryLocals = w.collectQueryLocals(bodyNode)
 		// Set up per-function complexity tracking for this body walk. The props
 		// map is shared by reference with the fact in w.out, so writing to it
 		// after the walk updates the emitted fact.
@@ -1988,6 +1992,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		w.selfName = ""
 		w.localTypes = nil
 		w.localBound = nil
+		w.queryLocals = nil
 		closeImports()
 	}
 	// Walk parameter-default expressions (e.g. `body = Depends(parse_login_body)`)
@@ -2360,7 +2365,7 @@ func (w *pyWalker) walkForCalls(node *sitter.Node) {
 			// Tag the body io_direct when it directly invokes a DB/network/file primitive
 			// (session.execute, requests.get, open(...)); ioclosure.Propagate then
 			// propagates it transitively into performs_io across the call graph.
-			if w.metrics != nil && !w.metrics.ioDirect && (pyIsIODirectCall(fn, w.src) || w.isSelfClientCall(fn)) {
+			if w.metrics != nil && !w.metrics.ioDirect && (pyIsIODirectCall(fn, w.src) || w.isSelfClientCall(fn) || w.isQueryRun(node, fn)) {
 				w.metrics.ioDirect = true
 			}
 		}
@@ -2856,6 +2861,8 @@ var pyIODirectMethods = map[string]bool{
 	"head_object": true, "copy_object": true, "list_objects_v2": true,
 	"upload_from_filename": true, "upload_from_file": true, "upload_from_string": true,
 	"download_to_filename": true, "download_to_file": true, "download_as_bytes": true,
+	// SQLAlchemy's own name for running a query for at most one row (Query, Result).
+	"one_or_none": true,
 }
 
 // pyIOReceivers are module/object roots whose calls are network I/O regardless of method.

@@ -24,7 +24,8 @@
 // the same way from the method's type, and each becomes a names relation when it
 // lands on a method. The props are working data and are removed once read. A resolved
 // member call also replaces its written text in the in-loop lists, as an extractor
-// does for a receiver it types itself, so the performance analyzer reads the callee.
+// does for a receiver it types itself, so the performance analyzer reads the callee,
+// and so does a call through a type that inherits the member.
 package inheritedcalls
 
 import (
@@ -104,7 +105,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				added++
 			}
 		}
-		renameInLoop(f, written[key{f.Repo, f.Name}])
+		renameInLoop(f, inLoopRenames(f, written[key{f.Repo, f.Name}], rewrite))
 		var via []string
 		kept := f.Relations[:0:0]
 		changed := false
@@ -134,8 +135,10 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 }
 
 // inLoopProps are the lists of calls made in a loop, which name a call as written
-// until something resolves it.
-var inLoopProps = []string{"calls_in_loop", "calls_in_scaling_loop"}
+// until something resolves it. calls_on_loop_element is among them: the analyzer
+// matches it against the in-loop callee to tell a callee that walks the element it
+// was handed from a nested loop, so the two lists must name the callee alike.
+var inLoopProps = []string{"calls_in_loop", "calls_in_scaling_loop", "calls_on_loop_element"}
 
 // renameInLoop replaces resolved member calls' written text in the in-loop lists. It
 // replaces in place, so a list's parallel depths stay aligned.
@@ -160,6 +163,32 @@ func renameInLoop(f *facts.Fact, to map[string]string) {
 			f.SetProp(key, list)
 		}
 	}
+}
+
+// inLoopRenames is what renameInLoop replaces in f's in-loop lists: the member calls
+// resolved on f, and every call through a type whose member it inherits, which the
+// rewrite map holds per repository and written target.
+func inLoopRenames(f *facts.Fact, written map[string]string, rewrite map[[2]string]string) map[string]string {
+	var out map[string]string
+	for _, key := range inLoopProps {
+		for _, c := range f.PropStrings(key) {
+			d, ok := rewrite[[2]string{f.Repo, c}]
+			if !ok {
+				continue
+			}
+			if out == nil {
+				out = make(map[string]string, len(written)+1)
+				for k, v := range written {
+					out[k] = v
+				}
+			}
+			out[c] = d
+		}
+	}
+	if out == nil {
+		return written
+	}
+	return out
 }
 
 // cFamilyFile reports a C or C++ source or header.

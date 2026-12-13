@@ -4748,7 +4748,10 @@ import (
 // v910: Python: a call on an attribute holding an SDK client (boto3, a hook's
 // conn) is I/O, and a Protocol's methods reach the I/O of the classes that
 // implement it by structure.
-const cacheVersion = "v910"
+// v911: Python: a call through a class to a member it inherits is written as the
+// class's member, for the inherited-calls binder, and a SQLAlchemy query run at the
+// end of a chain built from a session is I/O.
+const cacheVersion = "v911"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
