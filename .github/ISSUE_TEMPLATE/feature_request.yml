@@ -1,0 +1,33 @@
+name: Missing support or feature
+description: A language, framework or construct enola does not read yet, or something new it should do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Not sure it is concrete enough yet? Start in [Ideas](https://github.com/enola-labs/enola/discussions/categories/ideas) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing
+      description: What you wanted to know or do, and what enola gives you today.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A public repository and commit, or a small code sample, that shows it. Name the language and framework.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would expect
+      description: The edge, route, finding or output you would expect enola to produce.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to work on this myself.

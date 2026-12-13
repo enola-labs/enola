@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or exception request
+    url: https://github.com/enola-labs/enola/discussions/categories/q-a
+    about: How something works, how to approach a change, or an exception to CONTRIBUTING.md or AI_POLICY.md.
+  - name: Idea
+    url: https://github.com/enola-labs/enola/discussions/categories/ideas
+    about: A feature that is not yet concrete enough for an issue.
+  - name: Security vulnerability
+    url: https://github.com/enola-labs/enola/security/advisories/new
+    about: Report it privately, never in an issue.

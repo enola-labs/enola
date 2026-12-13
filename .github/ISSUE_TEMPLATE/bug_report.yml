@@ -1,0 +1,66 @@
+name: Bug report
+description: enola did something wrong, missed something, or reported something that is not there.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A missed edge, an unmatched route or a construct enola walked past are the most useful reports this project gets.
+        Security issues go through [private reporting](https://github.com/enola-labs/enola/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What enola reported, or failed to report. Paste the output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The command or MCP tool call you ran, and on what. If a public repository shows it, give its URL and the commit.
+      placeholder: |
+        git clone https://github.com/<owner>/<repo> && git -C <repo> checkout <sha>
+        enola --generate --force <repo>
+        enola impact --list 'X' <repo>
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: enola version
+      description: The output of `enola --version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: macOS 15 arm64, Ubuntu 24.04 x86_64, Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where you saw it
+      multiple: true
+      options:
+        - CLI
+        - MCP tool in an agent
+        - Agent hook or `enola install`
+        - Dashboard
+        - CI / pull request gate
+        - enola serve
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Your `mcp-arch.yaml` or `enola-intent.yaml`, if you use one. Leave out anything private.
+      render: yaml
