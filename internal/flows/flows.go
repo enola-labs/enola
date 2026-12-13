@@ -562,6 +562,25 @@ func (a *Analysis) findRoots() map[int32]*root {
 		}
 		roots[id] = &root{mechanism: entryMechanism(f)}
 	}
+	// A Python main guard that calls a main of the code is the door to that main,
+	// which is already the entry: as an entry of its own it would only be the same
+	// flow again, one symbol larger.
+	for id, r := range roots {
+		guard := a.nodes[id].fact
+		if r.mechanism != MechanismMain || !isMainGuard(guard) {
+			continue
+		}
+		for _, rel := range guard.Relations {
+			if rel.Kind != facts.RelCalls {
+				continue
+			}
+			if c, ok := a.nodeFor(guard.Repo, rel.Target); ok && c != id && roots[c] != nil &&
+				roots[c].mechanism == MechanismMain && !isMainGuard(a.nodes[c].fact) {
+				delete(roots, id)
+				break
+			}
+		}
+	}
 	for _, r := range roots {
 		sort.Slice(r.routes, func(i, j int) bool {
 			x, y := r.routes[i], r.routes[j]
@@ -876,12 +895,12 @@ func moduleOf(f facts.Fact) string {
 }
 
 // isMain reports whether a symbol is a program's main: a member called main, as
-// in Go's `cmd/tool.main` and Python's `pkg/cli.main`, or Main on .NET, where
+// in Go's `cmd/tool.main` and Python's `pkg/cli.main`, a Python main guard, or Main on .NET, where
 // the runtime looks for that spelling. Main elsewhere is an ordinary exported
 // name and is no entry. A C main is file-qualified when one directory holds
 // several programs (`tools.main@one_c`).
 func isMain(f facts.Fact) bool {
-	if f.Name == "main" || strings.HasSuffix(f.Name, ".main") {
+	if f.Name == "main" || strings.HasSuffix(f.Name, ".main") || isMainGuard(f) {
 		return true
 	}
 	if base, _, ok := strings.Cut(f.Name, "@"); ok && strings.HasSuffix(base, ".main") {
@@ -892,6 +911,12 @@ func isMain(f facts.Fact) bool {
 		return f.Name == "Main" || strings.HasSuffix(f.Name, ".Main")
 	}
 	return false
+}
+
+// isMainGuard reports the function the Python extractor makes of a module's
+// `if __name__ == "__main__":` body, `pkg/tool.__main__`.
+func isMainGuard(f facts.Fact) bool {
+	return f.PropString("language") == "python" && strings.HasSuffix(f.Name, ".__main__")
 }
 
 func routeLabel(route facts.Fact) string {

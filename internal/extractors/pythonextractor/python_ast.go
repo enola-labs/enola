@@ -2,6 +2,7 @@ package pythonextractor
 
 import (
 	"maps"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -677,13 +678,26 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.funcReturns = collectFuncReturnAnnotations(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
 	w.typeAliases = collectTypeAliases(root, w.src, w.moduleNames)
-	for i := uint(0); i < uint(root.ChildCount()); i++ {
-		child := root.Child(i)
-		w.walkStatement(child)
-		// Collect module-scope call edges (e.g. `app = cached_app(...)`), which have
-		// no enclosing symbol owner and are otherwise invisible to the dead-code
-		// detector. Nested class/function bodies are skipped — they own their calls.
-		w.walkTopLevelCalls(child)
+	if path.Base(w.relFile) == "__main__.py" {
+		// `python -m pkg` runs the whole file as the program: its module-level code is
+		// the main, and a main guard in it is always true, so it is part of that body.
+		for i := uint(0); i < uint(root.ChildCount()); i++ {
+			w.walkStatement(root.Child(i))
+		}
+		w.walkMainBody(root, root)
+	} else {
+		for i := uint(0); i < uint(root.ChildCount()); i++ {
+			child := root.Child(i)
+			w.walkStatement(child)
+			if isMainGuard(child, w.src) {
+				w.walkMainGuard(child)
+				continue
+			}
+			// Collect module-scope call edges (e.g. `app = cached_app(...)`), which have
+			// no enclosing symbol owner and are otherwise invisible to the dead-code
+			// detector. Nested class/function bodies are skipped — they own their calls.
+			w.walkTopLevelCalls(child)
+		}
 	}
 	w.bindCallRouteHandlers()
 	table := w.argparseCommands(root)
@@ -916,6 +930,57 @@ func (w *pyWalker) walkStatement(node *sitter.Node) {
 		}
 	}
 }
+
+// walkMainGuard gives the body of `if __name__ == "__main__":` to a function
+// `<module>.__main__`: it runs when the file is run as a program, so its calls belong
+// to an entry the flows start from, not to the file. The name cannot be a def's, so it
+// never merges with the module's own main. An else branch runs on import and stays
+// module scope. A body that calls nothing gets no symbol.
+func (w *pyWalker) walkMainGuard(guard *sitter.Node) {
+	for _, field := range []string{"condition", "alternative"} {
+		for i := uint(0); i < uint(guard.ChildCount()); i++ {
+			if guard.FieldNameForChild(uint32(i)) == field {
+				w.walkTopLevelCalls(guard.Child(i))
+			}
+		}
+	}
+	if body := guard.ChildByFieldName("consequence"); body != nil {
+		w.walkMainBody(guard, body)
+	}
+}
+
+// walkMainBody makes body, spanning span, the function <module>.__main__ and walks
+// its calls into it. At module scope the definitions keep their own walk and are
+// skipped. A body that calls nothing gets no symbol.
+func (w *pyWalker) walkMainBody(span, body *sitter.Node) {
+	qualName := w.module + "." + mainGuardName
+	props := map[string]any{
+		"symbol_kind": facts.SymbolFunc,
+		"language":    "python",
+		"exported":    false,
+	}
+	w.out = append(w.out, facts.Fact{
+		Kind:      facts.KindSymbol,
+		Name:      qualName,
+		File:      w.relFile,
+		Line:      int(span.StartPosition().Row) + 1,
+		EndLine:   tsutil.EndLine(span),
+		Props:     props,
+		Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
+	})
+	idx := len(w.out) - 1
+	w.pushOwner(idx)
+	w.walkOwnedBody(nil, body, qualName, props, false)
+	w.popOwner()
+	// Only while it is the last fact: a walk that emitted after it holds indexes into
+	// w.out.
+	if idx == len(w.out)-1 && len(w.out[idx].Relations) == 1 {
+		w.out = w.out[:idx]
+	}
+}
+
+// mainGuardName is the function a main guard's body is (walkMainGuard).
+const mainGuardName = "__main__"
 
 // isMainGuard reports whether an if_statement is the `if __name__ == "__main__":`
 // block of a script.
@@ -1907,93 +1972,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 	w.out = append(w.out, f)
 	w.pushOwner(len(w.out) - 1)
 	if bodyNode := node.ChildByFieldName("body"); bodyNode != nil {
-		closeImports := w.openImportScope()
-		// Register function-local (lazy) imports before resolving calls, so a call
-		// through a name imported inside the body (a common circular-import
-		// workaround) resolves to an edge. Must run before collectParamTypes/
-		// collectLocalTypes so those see the local imports too.
-		prevDeferred := w.importDeferred
-		w.importDeferred = true
-		w.registerBodyImports(bodyNode)
-		w.importDeferred = prevDeferred
-		w.localTypes = collectParamTypes(node.ChildByFieldName("parameters"), w.src, w.typeNames(), w.module)
-		for k, v := range collectLocalTypes(bodyNode, w.src, w.typeNames(), w.module) {
-			w.localTypes[k] = v
-		}
-		w.localBound = collectLocalBoundNames(node.ChildByFieldName("parameters"), bodyNode, w.src)
-		w.inferLocalTypes(node.ChildByFieldName("parameters"), bodyNode)
-		w.queryLocals = w.collectQueryLocals(bodyNode)
-		// Set up per-function complexity tracking for this body walk. The props
-		// map is shared by reference with the fact in w.out, so writing to it
-		// after the walk updates the emitted fact.
-		w.metrics = &pyBodyMetrics{}
-		w.loopDepth = 0
-		w.scalingDepth = 0
-		w.loopScopes = nil
-		paramScope, paramIndex := pyParamScope(node.ChildByFieldName("parameters"), w.src)
-		w.paramScope, w.paramIndex = []pyLoopScope{paramScope}, paramIndex
-		w.constLocals = pyConstLiteralLocals(bodyNode, w.src)
-		w.selfName = qualName
-		// Only the outermost function establishes the router scope: a router
-		// variable is local to the factory that builds it, and collectRouterTopology
-		// keys assignments the same way.
-		savedFuncScope := w.funcScope
-		if w.funcScope == "" {
-			w.funcScope = qualName
-		}
-		w.walkForCalls(bodyNode)
-		w.funcScope = savedFuncScope
-		props["cyclomatic"] = 1 + w.metrics.decisions
-		if w.metrics.loopDepth > 0 {
-			props["loop_depth"] = w.metrics.loopDepth
-			// Always emit the scaling depth (bounded loops discounted) alongside — even
-			// when it is 0 — so the consumer can tell "all loops are bounded" (discount to
-			// O(1)) from "no signal emitted" and fall back correctly.
-			props["scaling_loop_depth"] = w.metrics.scalingLoopDepth
-		}
-		if w.metrics.loopCount > 0 {
-			props["loop_count"] = w.metrics.loopCount
-		}
-		if len(w.metrics.callsInLoop) > 0 {
-			props["calls_in_loop"] = w.metrics.callsInLoop
-			// Always emit the N+1 subset alongside — even when EMPTY — for the same
-			// reason: an omitted key means "signal absent" and makes the consumer fall
-			// back to the unfiltered calls_in_loop, defeating the discount in exactly the
-			// case it exists for (every in-loop call sitting inside a constant loop).
-			if w.metrics.callsInScalingLoop == nil {
-				w.metrics.callsInScalingLoop = []string{}
-			}
-			props["calls_in_scaling_loop"] = w.metrics.callsInScalingLoop
-			props["calls_in_scaling_loop_depth"] = callDepths(w.metrics.callsInScalingLoop, w.metrics.scalingCallDepth)
-		}
-		if len(w.metrics.callsOnLoopElement) > 0 {
-			props["calls_on_loop_element"] = w.metrics.callsOnLoopElement
-			props["calls_on_loop_element_arg"] = w.metrics.callsOnLoopElementArg
-		}
-		if len(w.metrics.loopsOverParam) > 0 {
-			props["loops_over_param"] = true
-			idx := make([]int, 0, len(w.metrics.loopsOverParam))
-			for i := range w.metrics.loopsOverParam {
-				idx = append(idx, i)
-			}
-			sort.Ints(idx)
-			props["loops_over_param_index"] = idx
-		}
-		if len(w.metrics.written) > 0 {
-			props[propCallsAsWritten] = sortedKeys(w.metrics.written)
-		}
-		if w.metrics.recursive {
-			props["recursive_self"] = true
-		}
-		if w.metrics.ioDirect {
-			props["io_direct"] = true
-		}
-		w.metrics = nil
-		w.selfName = ""
-		w.localTypes = nil
-		w.localBound = nil
-		w.queryLocals = nil
-		closeImports()
+		w.walkOwnedBody(node.ChildByFieldName("parameters"), bodyNode, qualName, props, true)
 	}
 	// Walk parameter-default expressions (e.g. `body = Depends(parse_login_body)`)
 	// for call and value-reference edges. Metrics are already finalized/nil here, so
@@ -2002,6 +1981,118 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		w.walkForCalls(params)
 	}
 	w.popOwner()
+}
+
+// walkOwnedBody walks body for the symbol on top of the owner stack, named qualName,
+// whose props take its complexity and loop signals. params may be nil. lazyImports
+// registers the body's own imports as function-local ones; a main guard's imports
+// are module scope and already registered.
+func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, props map[string]any, lazyImports bool) {
+	closeImports := w.openImportScope()
+	// Register function-local (lazy) imports before resolving calls, so a call
+	// through a name imported inside the body (a common circular-import
+	// workaround) resolves to an edge. Must run before collectParamTypes/
+	// collectLocalTypes so those see the local imports too.
+	if lazyImports {
+		prevDeferred := w.importDeferred
+		w.importDeferred = true
+		w.registerBodyImports(body)
+		w.importDeferred = prevDeferred
+	}
+	w.localTypes = collectParamTypes(params, w.src, w.typeNames(), w.module)
+	for k, v := range collectLocalTypes(body, w.src, w.typeNames(), w.module) {
+		w.localTypes[k] = v
+	}
+	// A whole file binds module names, which are what its calls resolve to, not locals
+	// that hide them.
+	w.localBound = nil
+	if kindOf(body) != "module" {
+		w.localBound = collectLocalBoundNames(params, body, w.src)
+	}
+	w.inferLocalTypes(params, body)
+	w.queryLocals = w.collectQueryLocals(body)
+	// Set up per-function complexity tracking for this body walk. The props
+	// map is shared by reference with the fact in w.out, so writing to it
+	// after the walk updates the emitted fact.
+	w.metrics = &pyBodyMetrics{}
+	w.loopDepth = 0
+	w.scalingDepth = 0
+	w.loopScopes = nil
+	paramScope, paramIndex := pyParamScope(params, w.src)
+	w.paramScope, w.paramIndex = []pyLoopScope{paramScope}, paramIndex
+	w.constLocals = pyConstLiteralLocals(body, w.src)
+	w.selfName = qualName
+	// Only the outermost function establishes the router scope: a router
+	// variable is local to the factory that builds it, and collectRouterTopology
+	// keys assignments the same way.
+	savedFuncScope := w.funcScope
+	if w.funcScope == "" {
+		w.funcScope = qualName
+	}
+	if kindOf(body) == "module" {
+		// A whole file: its definitions are walked as symbols of their own.
+		for i := uint(0); i < uint(body.ChildCount()); i++ {
+			switch child := body.Child(i); kindOf(child) {
+			case "class_definition", "function_definition", "decorated_definition":
+			default:
+				w.walkForCalls(child)
+			}
+		}
+	} else {
+		w.walkForCalls(body)
+	}
+	w.funcScope = savedFuncScope
+	props["cyclomatic"] = 1 + w.metrics.decisions
+	if w.metrics.loopDepth > 0 {
+		props["loop_depth"] = w.metrics.loopDepth
+		// Always emit the scaling depth (bounded loops discounted) alongside — even
+		// when it is 0 — so the consumer can tell "all loops are bounded" (discount to
+		// O(1)) from "no signal emitted" and fall back correctly.
+		props["scaling_loop_depth"] = w.metrics.scalingLoopDepth
+	}
+	if w.metrics.loopCount > 0 {
+		props["loop_count"] = w.metrics.loopCount
+	}
+	if len(w.metrics.callsInLoop) > 0 {
+		props["calls_in_loop"] = w.metrics.callsInLoop
+		// Always emit the N+1 subset alongside — even when EMPTY — for the same
+		// reason: an omitted key means "signal absent" and makes the consumer fall
+		// back to the unfiltered calls_in_loop, defeating the discount in exactly the
+		// case it exists for (every in-loop call sitting inside a constant loop).
+		if w.metrics.callsInScalingLoop == nil {
+			w.metrics.callsInScalingLoop = []string{}
+		}
+		props["calls_in_scaling_loop"] = w.metrics.callsInScalingLoop
+		props["calls_in_scaling_loop_depth"] = callDepths(w.metrics.callsInScalingLoop, w.metrics.scalingCallDepth)
+	}
+	if len(w.metrics.callsOnLoopElement) > 0 {
+		props["calls_on_loop_element"] = w.metrics.callsOnLoopElement
+		props["calls_on_loop_element_arg"] = w.metrics.callsOnLoopElementArg
+	}
+	if len(w.metrics.loopsOverParam) > 0 {
+		props["loops_over_param"] = true
+		idx := make([]int, 0, len(w.metrics.loopsOverParam))
+		for i := range w.metrics.loopsOverParam {
+			idx = append(idx, i)
+		}
+		sort.Ints(idx)
+		props["loops_over_param_index"] = idx
+	}
+	if len(w.metrics.written) > 0 {
+		props[propCallsAsWritten] = sortedKeys(w.metrics.written)
+	}
+	if w.metrics.recursive {
+		props["recursive_self"] = true
+	}
+	if w.metrics.ioDirect {
+		props["io_direct"] = true
+	}
+	w.metrics = nil
+	w.selfName = ""
+	w.localTypes = nil
+	w.localBound = nil
+	w.queryLocals = nil
+	closeImports()
 }
 
 // registerBodyImports scans a function body for import statements (including those

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"reflect"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -988,5 +989,32 @@ func TestAnalyze_FileQualifiedCMainIsAMain(t *testing.T) {
 	)
 	if a.Roots[MechanismMain] != 1 {
 		t.Errorf("roots = %v, want one main", a.Roots)
+	}
+}
+
+// A Python script whose work is in `if __name__ == "__main__":` is entered there. A
+// guard that calls a main of the code is that main's door, and the main is the one
+// entry. A guard under tests/ is no entry.
+func TestAnalyze_PythonMainGuardIsAMain(t *testing.T) {
+	py := func(f facts.Fact) facts.Fact { f.Props["language"] = "python"; return f }
+	a := analyze(
+		py(sym("tools/serve.__main__", "tools/serve.py", "tools/serve.make_server")),
+		py(sym("tools/serve.make_server", "tools/serve.py", "tools/serve.bind")),
+		py(sym("tools/serve.bind", "tools/serve.py")),
+		py(sym("cli/run.__main__", "cli/run.py", "cli/run.main")),
+		py(sym("cli/run.main", "cli/run.py", "cli/run.go")),
+		py(sym("cli/run.go", "cli/run.py")),
+		py(sym("tests/helper.__main__", "tests/helper.py", "tools/serve.bind")),
+		// Not Python: a __main__ elsewhere is an ordinary name.
+		sym("lib/x.__main__", "lib/x.rb", "lib/x.y"),
+		sym("lib/x.y", "lib/x.rb"),
+	)
+	if a.Roots[MechanismMain] != 2 {
+		t.Errorf("main roots = %d, want 2 (serve's guard, run's main)", a.Roots[MechanismMain])
+	}
+	got := names(a)
+	sort.Strings(got)
+	if want := []string{"cli/run.main", "tools/serve.__main__"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("flows = %v, want %v", got, want)
 	}
 }
