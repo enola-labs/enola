@@ -159,6 +159,32 @@ func Analyze(s *facts.Store, query string, maxRoutes int, findCallers CallerFind
 	return AnalyzeWith(s, query, maxRoutes, findCallers, nil, nil)
 }
 
+// standardVerbs are the HTTP methods a query may lead with whatever the store holds.
+var standardVerbs = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
+
+// leadingVerb splits a query's first word off as its HTTP method, upper-cased, when
+// it is one of the standard verbs or a method a route in the store carries.
+func leadingVerb(s *facts.Store, needle string) (string, string, bool) {
+	verb, rest, found := strings.Cut(needle, " ")
+	if !found || (!standardVerbs[strings.ToUpper(verb)] && !routeMethod(s, verb)) {
+		return "", needle, false
+	}
+	return strings.ToUpper(verb), strings.TrimSpace(rest), true
+}
+
+// routeMethod reports whether some route in the store is served for word as its
+// method. An extractor records the methods a route lists as written, so an extension
+// method (`QUERY`, WebDAV's `PROPFIND`) is a verb exactly where a route carries it,
+// and a first word that is part of a path or a label stays in the needle.
+func routeMethod(s *facts.Store, word string) bool {
+	for _, fact := range s.ByKind(facts.KindRoute) {
+		if m, _ := fact.PropAny("method").(string); m != "" && strings.EqualFold(m, word) {
+			return true
+		}
+	}
+	return false
+}
+
 // AnalyzeWith is Analyze that also reports, for each caller, the endpoints of the
 // calling service that reach the call, through reach.
 //
@@ -169,11 +195,8 @@ func AnalyzeWith(s *facts.Store, query string, maxRoutes int, findCallers Caller
 	out := Impact{Query: query}
 	needle := strings.ToLower(strings.TrimSpace(query))
 	method := ""
-	if verb, rest, found := strings.Cut(needle, " "); found {
-		switch strings.ToUpper(verb) {
-		case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
-			method, needle = strings.ToUpper(verb), strings.TrimSpace(rest)
-		}
+	if verb, rest, ok := leadingVerb(s, needle); ok {
+		method, needle = verb, rest
 	}
 	repo := ""
 	if rest, ok := strings.CutPrefix(needle, "repo:"); ok {

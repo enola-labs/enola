@@ -1015,8 +1015,8 @@ much they reach.
 they reach the same symbols, and `inside X` names a larger flow that contains
 at least 90% of this one.
 
-`enola --generate` writes the 50 largest flows, with their stages and a summary
-sentence each, to `.enola/flows.json`. [schema/flows.md](schema/flows.md) is its
+`enola --generate` writes every flow to `.enola/flows.json`, largest first, and
+gives the first 50 their stages and a summary sentence each. [schema/flows.md](schema/flows.md) is its
 contract.
 
 ### What it saved you - `--status`
