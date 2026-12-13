@@ -89,6 +89,7 @@ var versionCoverage = map[int][]string{
 	906: {"TestExtract_ScalingDepth_SharedCursorLoop", "TestExtract_ScalingDepth_SharedReaderIterator"},
 	907: {"TestSwComplexity_AllCasesBounded", "TestSwComplexity_FunctorFlatMapIsNoLoop"},
 	908: {"TestPyElemType", "TestLoopVariableTakesTheDeclaredElementType"},
+	909: {"TestPartialWrappedFunctionIsACall"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

@@ -4743,7 +4743,9 @@ import (
 // v908: Python: a for loop over a name declared as a list of T (or a filter or
 // copy of one) binds its variable to a T, and a module-level `Alias = Class`
 // names the class in annotations.
-const cacheVersion = "v908"
+// v909: Python: the function `functools.partial(f, …)` wraps is a call of f made
+// where the partial is built.
+const cacheVersion = "v909"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

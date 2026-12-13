@@ -88,3 +88,132 @@ func pyRebindsSelf(def *sitter.Node, src []byte) bool {
 	}
 	return false
 }
+
+// A function wrapped in `functools.partial` is called when the partial is, with
+// the arguments bound here: `run = partial(self._run_task, key)` is
+// `run = lambda: self._run_task(key)`. Where the partial is used on the spot
+// (called, handed to a call, or bound to a local the same loop or body then calls
+// or hands on), the wrapped function is recorded as a call made there, so a
+// partial built and submitted per item is a call per item. A partial stored for
+// later (`self._lazy[key] = partial(self._import_hook, …)`) runs when something
+// else reads it, not here, and adds nothing: passing the function, or reading
+// `self.f`, already records the reference.
+
+// emitPartialCall records the function a `functools.partial(f, …)` call wraps as
+// called from the current owner, when the partial is used where it is built.
+func (w *pyWalker) emitPartialCall(call, fn *sitter.Node) {
+	if !w.isFunctoolsPartial(fn) || !w.partialUsedHere(call) {
+		return
+	}
+	args := call.ChildByFieldName("arguments")
+	if args == nil || kindOf(args) != "argument_list" || args.NamedChildCount() == 0 {
+		return
+	}
+	wrapped := args.NamedChild(0)
+	if k := kindOf(wrapped); k != "identifier" && k != "attribute" {
+		return
+	}
+	w.emitCallEdge(wrapped)
+}
+
+// partialUsedHere reports a partial that is called, passed to a call, or bound to
+// a local name that the enclosing loop body, or the function body when there is
+// no loop, calls or passes to a call.
+func (w *pyWalker) partialUsedHere(call *sitter.Node) bool {
+	cur, p := call, call.Parent()
+	for p != nil && kindOf(p) == "parenthesized_expression" {
+		cur, p = p, p.Parent()
+	}
+	if p == nil {
+		return false
+	}
+	switch kindOf(p) {
+	case "argument_list", "keyword_argument":
+		return true
+	case "call":
+		f := p.ChildByFieldName("function")
+		return f != nil && f.StartByte() == cur.StartByte() && f.EndByte() == cur.EndByte()
+	case "assignment":
+		left, right := p.ChildByFieldName("left"), p.ChildByFieldName("right")
+		if left == nil || right == nil || kindOf(left) != "identifier" || right.StartByte() != cur.StartByte() {
+			return false
+		}
+		return pyNameUsedAsCallable(pyPartialScope(p), pyText(left, w.src), left, w.src)
+	}
+	return false
+}
+
+// pyPartialScope is the body a bound partial must be used in: the innermost loop
+// around the assignment, or else its function.
+func pyPartialScope(n *sitter.Node) *sitter.Node {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		switch kindOf(p) {
+		case "for_statement", "while_statement":
+			return p.ChildByFieldName("body")
+		case "function_definition", "lambda", "class_definition", "module":
+			return p
+		}
+	}
+	return nil
+}
+
+// pyNameUsedAsCallable reports whether scope calls name, or passes it to a call,
+// anywhere but at the binding itself.
+func pyNameUsedAsCallable(scope *sitter.Node, name string, binding *sitter.Node, src []byte) bool {
+	if scope == nil {
+		return false
+	}
+	found := false
+	var walk func(n *sitter.Node)
+	walk = func(n *sitter.Node) {
+		if n == nil || found {
+			return
+		}
+		if kindOf(n) == "identifier" && n.StartByte() != binding.StartByte() && pyText(n, src) == name {
+			if p := n.Parent(); p != nil {
+				switch kindOf(p) {
+				case "argument_list":
+					found = true
+				case "keyword_argument":
+					v := p.ChildByFieldName("value")
+					found = v != nil && v.StartByte() == n.StartByte()
+				case "call":
+					f := p.ChildByFieldName("function")
+					found = f != nil && f.StartByte() == n.StartByte()
+				}
+			}
+			return
+		}
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			walk(n.NamedChild(i))
+		}
+	}
+	walk(scope)
+	return found
+}
+
+// isFunctoolsPartial reports a callee that is functools.partial: `partial`
+// imported from functools, or `functools.partial` on the imported module.
+func (w *pyWalker) isFunctoolsPartial(fn *sitter.Node) bool {
+	switch kindOf(fn) {
+	case "identifier":
+		name := pyText(fn, w.src)
+		if w.localBound[name] {
+			return false
+		}
+		target, _ := w.imported(name)
+		return target == "functools.partial"
+	case "attribute":
+		obj, attr := fn.ChildByFieldName("object"), fn.ChildByFieldName("attribute")
+		if obj == nil || attr == nil || kindOf(obj) != "identifier" || pyText(attr, w.src) != "partial" {
+			return false
+		}
+		mod := pyText(obj, w.src)
+		if w.localBound[mod] {
+			return false
+		}
+		target, _ := w.imported(mod)
+		return target == "functools"
+	}
+	return false
+}
