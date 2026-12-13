@@ -242,7 +242,7 @@ func (r *Report) Render() string {
 		if v.Omitted > 0 {
 			fmt.Fprintf(&b, "    %-44s %s\n", fmt.Sprintf("… and %d more", v.Omitted), "see .enola/insights.json")
 		}
-		b.WriteString("    Add any you agree are vendored to `ignore:` in your enola config.\n")
+		b.WriteString("    Add any you agree are vendored to `vendored:` in your enola config.\n")
 		b.WriteString("\n")
 	}
 

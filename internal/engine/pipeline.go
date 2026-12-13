@@ -394,6 +394,7 @@ func (e *Engine) extract(r *snapshotRun) error {
 	// Flag facts from codegen output before the file paths are repo-prefixed below,
 	// while f.File is still resolvable against repoPath.
 	e.markGeneratedFacts(r.srcRoot, r.preCount)
+	e.markVendoredFacts(r.preCount)
 	e.hashSymbolBodies(r.srcRoot, r.preCount)
 
 	// Always set Repo on newly extracted facts so the repo filter works

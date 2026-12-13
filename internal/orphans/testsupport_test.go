@@ -121,3 +121,23 @@ func TestSPMTestTargetAnywhereIsTestCode(t *testing.T) {
 		}
 	}
 }
+
+// A vendored library's API the project does not call is no finding, as a generated
+// file's is not; what it calls still counts (bughunt 393).
+func TestVendoredSymbolsAreNoFindings(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"Sources/CWrapper.mini_mul","file":"Sources/CWrapper/upstream/minilib.c","props":{"symbol_kind":"function","language":"c","vendored":true},"relations":[{"kind":"calls","target":"Sources/CWrapper.own_helper"}]}
+{"kind":"symbol","name":"Sources/CWrapper.own_helper","file":"Sources/CWrapper/helper.c","props":{"symbol_kind":"function","language":"c"}}
+{"kind":"symbol","name":"Sources/CWrapper.own_unused","file":"Sources/CWrapper/helper.c","props":{"symbol_kind":"function","language":"c"}}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if _, ok := got["Sources/CWrapper.mini_mul"]; ok {
+		t.Errorf("vendored mini_mul reported")
+	}
+	if _, ok := got["Sources/CWrapper.own_helper"]; ok {
+		t.Errorf("own_helper reported, though vendored code calls it")
+	}
+	if _, ok := got["Sources/CWrapper.own_unused"]; !ok {
+		t.Errorf("own_unused not reported")
+	}
+}

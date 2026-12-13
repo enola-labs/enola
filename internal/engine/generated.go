@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/pathglob"
 )
 
 // generatedMarkers are the conventional banners codegen tools put at the top of
@@ -183,6 +186,47 @@ func (e *Engine) markGeneratedFacts(repoPath string, startIdx int) {
 	if marked > 0 {
 		log.Printf("[engine] flagged %d facts from %d generated file(s)", marked, files)
 	}
+}
+
+// markVendoredFacts flags facts read from a path the configuration's `vendored:`
+// globs name: code copied into the repository, which the project did not write
+// and does not maintain. As with generated code, the facts are flagged rather than
+// dropped, so the calls into the library resolve; `ignore:` drops them, and the
+// project's own wrapper loses its callees.
+func (e *Engine) markVendoredFacts(startIdx int) {
+	if len(e.cfg.Vendored) == 0 {
+		return
+	}
+	set := pathglob.Compile(e.cfg.Vendored)
+	cache := map[string]bool{}
+	files := 0
+	marked := e.store.SetPropRange(startIdx, facts.PropVendored, true, func(file string) bool {
+		v, seen := cache[file]
+		if !seen {
+			v = underGlob(set, file)
+			cache[file] = v
+			if v {
+				files++
+			}
+		}
+		return v
+	})
+	if marked > 0 {
+		log.Printf("[engine] flagged %d facts from %d vendored file(s)", marked, files)
+	}
+}
+
+// underGlob reports whether file, or a directory above it, matches set.
+func underGlob(set *pathglob.Set, file string) bool {
+	if set.MatchAny(file) {
+		return true
+	}
+	for i, c := range file {
+		if c == '/' && set.MatchAny(file[:i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // webRootDirs are the directories a web app serves as is. A library copied into
