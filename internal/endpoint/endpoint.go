@@ -159,6 +159,22 @@ func Analyze(s *facts.Store, query string, maxRoutes int, findCallers CallerFind
 	return AnalyzeWith(s, query, maxRoutes, findCallers, nil, nil)
 }
 
+// standardVerbs are the HTTP methods a query may lead with whatever the store holds.
+var standardVerbs = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}
+
+// routeMethod reports whether some route in the store is served for word as its
+// method. An extractor records the methods a route lists as written, so an extension
+// method (`QUERY`, WebDAV's `PROPFIND`) is a verb exactly where a route carries it,
+// and a first word that is part of a path or a label stays in the needle.
+func routeMethod(s *facts.Store, word string) bool {
+	for _, fact := range s.ByKind(facts.KindRoute) {
+		if m, _ := fact.PropAny("method").(string); m != "" && strings.EqualFold(m, word) {
+			return true
+		}
+	}
+	return false
+}
+
 // AnalyzeWith is Analyze that also reports, for each caller, the endpoints of the
 // calling service that reach the call, through reach.
 //
@@ -169,11 +185,8 @@ func AnalyzeWith(s *facts.Store, query string, maxRoutes int, findCallers Caller
 	out := Impact{Query: query}
 	needle := strings.ToLower(strings.TrimSpace(query))
 	method := ""
-	if verb, rest, found := strings.Cut(needle, " "); found {
-		switch strings.ToUpper(verb) {
-		case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
-			method, needle = strings.ToUpper(verb), strings.TrimSpace(rest)
-		}
+	if verb, rest, found := strings.Cut(needle, " "); found && (standardVerbs[strings.ToUpper(verb)] || routeMethod(s, verb)) {
+		method, needle = strings.ToUpper(verb), strings.TrimSpace(rest)
 	}
 	repo := ""
 	if rest, ok := strings.CutPrefix(needle, "repo:"); ok {

@@ -579,3 +579,22 @@ func TestAnalyzeFollowsTheRouteNamedExactly(t *testing.T) {
 		t.Errorf("a query naming no route exactly matches by substring as before, got %+v", part.Routes)
 	}
 }
+
+// A method outside the standard seven leads a query where a route carries it, as an
+// extractor records the methods a route lists; a word no route serves stays in the
+// path that is matched.
+func TestAnalyzeTakesAnExtensionMethodARouteCarries(t *testing.T) {
+	st := facts.NewStore()
+	st.Add(
+		facts.Fact{Kind: facts.KindRoute, Name: "/api/v1/me", Props: map[string]any{"method": "GET", "handler": "MeController::show"}},
+		facts.Fact{Kind: facts.KindRoute, Name: "/api/v1/me", Props: map[string]any{"method": "QUERY", "handler": "MeController::show"}},
+	)
+	st.BuildGraph()
+	got := Analyze(st, "QUERY /api/v1/me", 25, nil)
+	if len(got.Routes) != 1 || got.Routes[0].Method != "QUERY" {
+		t.Fatalf("QUERY /api/v1/me routes = %+v, want the QUERY route alone", got.Routes)
+	}
+	if got := Analyze(st, "PROPFIND /api/v1/me", 25, nil); len(got.Routes) != 0 {
+		t.Errorf("no route is served for PROPFIND, so it is no verb here: routes = %+v", got.Routes)
+	}
+}
