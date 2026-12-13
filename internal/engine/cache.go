@@ -4738,7 +4738,9 @@ import (
 // (`for i++; …`) shares it, and a range over an iterator that moves the same reader
 // an enclosing range moves (`range r.array()` inside `range r.object()`) adds no
 // scaling depth.
-const cacheVersion = "v906"
+// v907: Swift: `Type.allCases` is a fixed-bound collection, and a flatMap whose
+// closure declares a non-sequence return type (`-> EitherIO<…>`) is a bind, not a loop.
+const cacheVersion = "v907"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
