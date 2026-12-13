@@ -4740,7 +4740,10 @@ import (
 // scaling depth.
 // v907: Swift: `Type.allCases` is a fixed-bound collection, and a flatMap whose
 // closure declares a non-sequence return type (`-> EitherIO<…>`) is a bind, not a loop.
-const cacheVersion = "v907"
+// v908: Python: a for loop over a name declared as a list of T (or a filter or
+// copy of one) binds its variable to a T, and a module-level `Alias = Class`
+// names the class in annotations.
+const cacheVersion = "v908"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

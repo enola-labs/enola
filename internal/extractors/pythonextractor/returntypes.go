@@ -327,12 +327,13 @@ func (w *pyWalker) valueType(n *sitter.Node) string {
 }
 
 // inferLocalTypes adds to localTypes the locals bound to a value whose type is
-// declared. A name bound more than once keeps a type only when every binding
+// declared, and the variables of loops over a declared list (see elemTypes). A name bound more than once keeps a type only when every binding
 // gives the same one, and a name that already has a type keeps it.
-func (w *pyWalker) inferLocalTypes(body *sitter.Node) {
+func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
 	inferred := make(map[string]string)
 	unknown := make(map[string]bool)
-	bind := func(target, value *sitter.Node) {
+	elems := w.elemTypes(params, body)
+	bindType := func(target *sitter.Node, typ string) {
 		if target == nil {
 			return
 		}
@@ -342,15 +343,18 @@ func (w *pyWalker) inferLocalTypes(body *sitter.Node) {
 			return
 		}
 		name := pyText(target, w.src)
-		typ := ""
-		if value != nil {
-			typ = w.valueType(value)
-		}
 		if prev, seen := inferred[name]; typ == "" || (seen && prev != typ) {
 			unknown[name] = true
 			return
 		}
 		inferred[name] = typ
+	}
+	bind := func(target, value *sitter.Node) {
+		typ := ""
+		if value != nil && target != nil && kindOf(target) == "identifier" {
+			typ = w.valueType(value)
+		}
+		bindType(target, typ)
 	}
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {
@@ -365,8 +369,11 @@ func (w *pyWalker) inferLocalTypes(body *sitter.Node) {
 			if n.ChildByFieldName("type") == nil {
 				bind(n.ChildByFieldName("left"), n.ChildByFieldName("right"))
 			}
-		case "augmented_assignment", "for_statement":
+		case "augmented_assignment":
 			bind(n.ChildByFieldName("left"), nil)
+		case "for_statement":
+			// A loop over a name declared as a list of T binds its variable to a T.
+			bindType(n.ChildByFieldName("left"), w.forTargetType(n, elems))
 		case "named_expression":
 			bind(n.ChildByFieldName("name"), n.ChildByFieldName("value"))
 		case "with_item":
