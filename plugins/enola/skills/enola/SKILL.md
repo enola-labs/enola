@@ -13,19 +13,36 @@ a value.
 
 ## Which tool answers what
 
-| Question | Tool |
-|---|---|
-| What depends on X, and what breaks if it changes? | `impact_analysis` |
-| Who calls X? What does X call? | `traverse` |
-| How does A reach B? | `find_path` |
-| How is this area wired? | `explore`, `query_facts`, `show_symbol` |
-| What does nothing use? | `find_orphans` |
-| What is already wrong here: cycles, layer violations, hotspots, unused routes? | `query_insights` |
-| Which rules govern this file? | `constraints_for`, `plan_check` |
-| What does changing this endpoint reach? | `endpoint_impact` |
-| Which functions do fixes keep changing? | `touched` |
-| Which symbol holds this line, and did a remembered one change? | `locate` |
-| Packaging or performance decisions | `package_metrics`, `analyze_performance` |
+| Question | Tool | Without the MCP server |
+|---|---|---|
+| What depends on X, and what breaks if it changes? | `impact_analysis` | `enola impact --list 'X'` |
+| Who calls X? What does X call? | `traverse` | `enola impact --list --max-depth 1 'X'`, add `--include-forward` |
+| How does A reach B? | `find_path` | `enola flows --show 'POST /path'`, `enola flows --through 'X'` |
+| How is this area wired? | `explore`, `query_facts`, `show_symbol` | jq over `.enola/facts.jsonl`, then read the file at the line |
+| What does nothing use? | `find_orphans` | `dead-code` entries in `.enola/insights.json` |
+| What is already wrong here: cycles, layer violations, hotspots, unused routes? | `query_insights` | `.enola/insights.json`, `enola --explain --summary` |
+| Which rules govern this file? | `constraints_for`, `plan_check` | `enola plan <files>` |
+| What does changing this endpoint reach? | `endpoint_impact` | `enola endpoint 'POST /path'` |
+| Which functions do fixes keep changing? | `touched` | `enola touched` |
+| Which symbol holds this line, and did a remembered one change? | `locate` | `enola locate` |
+| Packaging or performance decisions | `package_metrics`, `analyze_performance` | `package-metrics` and `performance` entries in `.enola/insights.json` |
+
+## Without the MCP server
+
+When enola's MCP server is disabled or not configured, the `enola` CLI answers from the
+same index. Use it the same way, before searching files:
+
+- Flags go before the target: `enola impact --list 'X'`, not `enola impact 'X' --list`.
+  A target is a substring of a fact name; narrow it with `'kind:symbol X'` or
+  `'file:path/to X'`.
+- `enola impact`, `enola flows` and `enola endpoint` snapshot first when the one on
+  disk is stale. The files under `.enola/` are the last snapshot's: run
+  `enola --generate` before reading them if the code changed since.
+- `.enola/insights.json` is a list of findings with `source` (the explainer), `title` and
+  `description`: `jq -r '.[] | select(.source=="cycles") | .description' .enola/insights.json`.
+- `.enola/facts.jsonl` holds one fact per line with `kind`, `name`, `file`, `line` and
+  `relations`: `jq -r 'select(.kind=="symbol" and (.name|endswith(".Foo"))) | "\(.file):\(.line)"' .enola/facts.jsonl`.
+- `enola help <command>` lists a command's flags.
 
 ## Before and after a change
 

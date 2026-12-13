@@ -2,6 +2,7 @@ package command
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -78,6 +79,7 @@ func runHookWith(t *testing.T, fn func(), payload string) string {
 // third through, and stops refusing altogether once an enola tool has been used.
 func TestPreToolGate(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
 	r := &Runner{}
 	search := `{"session_id":"s1","tool_name":"Grep","tool_input":{"pattern":"Foo"}}`
 
@@ -113,15 +115,83 @@ func TestPreToolGate(t *testing.T) {
 }
 
 func TestSessionStartNote(t *testing.T) {
-	out := runHookWith(t, func() { writeSessionStartNote("") }, "")
-	var got struct {
-		HookSpecificOutput struct {
-			HookEventName     string `json:"hookEventName"`
-			AdditionalContext string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
+	for _, c := range []struct {
+		state     mcpState
+		want, not []string
+	}{
+		{mcpOn, []string{"ToolSearch", "enola is connected"}, []string{"enola impact"}},
+		{mcpOff, []string{"MCP server is off", "enola impact --list", "enola flows --show", ".enola/insights.json"}, []string{"enola is connected", "select:mcp__enola__"}},
+		{mcpUnknown, []string{"select:mcp__enola__", "If enola's tools are not available", "enola impact --list"}, nil},
+	} {
+		out := runHookWith(t, func() { writeSessionStartNote(c.state, "") }, "")
+		var got struct {
+			HookSpecificOutput struct {
+				HookEventName     string `json:"hookEventName"`
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got.HookSpecificOutput.HookEventName != "SessionStart" {
+			t.Fatalf("state %d: session start note = %q (%v)", c.state, out, err)
+		}
+		note := got.HookSpecificOutput.AdditionalContext
+		for _, w := range c.want {
+			if !strings.Contains(note, w) {
+				t.Errorf("state %d: note lacks %q: %s", c.state, w, note)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(note, w) {
+				t.Errorf("state %d: note should not say %q: %s", c.state, w, note)
+			}
+		}
 	}
-	if err := json.Unmarshal([]byte(out), &got); err != nil || got.HookSpecificOutput.HookEventName != "SessionStart" ||
-		!strings.Contains(got.HookSpecificOutput.AdditionalContext, "ToolSearch") {
-		t.Errorf("session start note = %q (%v)", out, err)
+}
+
+// Without the MCP server a session uses enola through the CLI, and that ends the
+// refusals as a tool call does. Setting enola up is not using it.
+func TestPreToolGateCountsCLIUse(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	r := &Runner{}
+	grep := func(s string) string {
+		return runHookWith(t, r.runPreToolHook, `{"session_id":"`+s+`","tool_name":"Grep","tool_input":{"pattern":"Foo"}}`)
+	}
+	bash := func(s, cmd string) string {
+		b, _ := json.Marshal(map[string]any{"session_id": s, "tool_name": "Bash", "tool_input": map[string]any{"command": cmd}})
+		return runHookWith(t, r.runPreToolHook, string(b))
+	}
+	for i, cmd := range []string{
+		"enola impact --list 'kind:symbol Foo' .",
+		"cd repo && ENOLA_X=1 enola flows --through Foo",
+		`jq -r '.[] | select(.source=="cycles") | .title' .enola/insights.json`,
+		"/usr/local/bin/enola --explain --summary",
+	} {
+		s := fmt.Sprintf("cli%d", i)
+		if out := bash(s, cmd); out != "" {
+			t.Errorf("%q: running enola is never refused: %q", cmd, out)
+		}
+		if out := grep(s); out != "" {
+			t.Errorf("%q should count as using enola, but the next search was refused: %q", cmd, out)
+		}
+	}
+	for i, cmd := range []string{"enola install --hooks", "enola doctor", "echo enola"} {
+		s := fmt.Sprintf("setup%d", i)
+		bash(s, cmd)
+		if out := grep(s); !strings.Contains(out, `"deny"`) {
+			t.Errorf("%q is not a question to enola, yet the next search went through", cmd)
+		}
+	}
+}
+
+func TestGateReasonByMCPState(t *testing.T) {
+	off := gateReason(1, mcpOff)
+	if strings.Contains(off, "select:mcp__enola__") || !strings.Contains(off, "enola impact --list") {
+		t.Errorf("with the server off the refusal must name the CLI, not tools to load: %s", off)
+	}
+	if on := gateReason(1, mcpOn); !strings.Contains(on, "select:mcp__enola__") || strings.Contains(on, "enola impact") {
+		t.Errorf("with the server on the refusal names the tools: %s", on)
+	}
+	if u := gateReason(0, mcpUnknown); !strings.Contains(u, "select:mcp__enola__") || !strings.Contains(u, "enola impact --list") {
+		t.Errorf("unknown names both: %s", u)
 	}
 }

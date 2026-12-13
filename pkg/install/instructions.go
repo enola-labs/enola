@@ -59,7 +59,13 @@ or removed. A layer crossed the wrong way, or coupling nobody asked for, is a re
 fix the change before presenting it, not something to mention afterwards.
 
 Prefer these over re-deriving structure by grepping. They are exact, and they cost a
-fraction of the file reading they replace.`
+fraction of the file reading they replace.
+
+Without the MCP tools (the server disabled, or not configured for this agent), the
+` + "`enola`" + ` CLI answers the same questions from the same index: ` + "`enola impact --list 'X'`" + `
+for what depends on or calls X, ` + "`enola flows --show`" + ` and ` + "`--through`" + ` for how one part
+reaches another, ` + "`.enola/insights.json`" + ` for cycles, layer violations and dead code, and
+` + "`enola check`" + ` after edits. Flags go before the target; ` + "`enola help <command>`" + ` lists them.`
 
 // HooksNote is appended when hooks are installed, so the file explains a mechanism the
 // user will otherwise encounter with no idea where it came from — an unexplained message

@@ -60,7 +60,7 @@ var installedHooks = []hookSpec{{
 	Description: "at the start of a session the architecture is frozen as a baseline, in the " +
 		"background — session start is never delayed, and a baseline you pinned yourself is " +
 		"never replaced. Claude Code is also told how to load enola's tools, which it lists " +
-		"as deferred",
+		"as deferred, or which enola commands answer instead when its MCP server is off",
 	FolderDescription: "at the start of a session Claude Code is told how to load enola's tools, " +
 		"which it lists as deferred. No baseline is frozen yet: in a folder of repositories each one's " +
 		"is frozen before the session's first edit in it",
@@ -70,7 +70,8 @@ var installedHooks = []hookSpec{{
 	Subcommand: "hook pre-tool",
 	ClaudeOnly: true,
 	Description: "in Claude Code, the first two file searches of a session are refused with a " +
-		"pointer to enola's tools until one of them is used; a search run again goes through",
+		"pointer to enola's tools (or its CLI, when the MCP server is off) until enola is used; " +
+		"a search run again goes through",
 }, {
 	Event:       "PostToolUse",
 	Matcher:     "mcp__enola__.*|mcp__plugin_enola_.*",

@@ -344,7 +344,7 @@ func (r *Runner) runSessionStartHook(ctx context.Context, args []string) {
 	// and pi run this hook too and are not: see hook_gate.go.
 	if slices.Contains(args, "--agent=claude") {
 		home, _ := os.UserHomeDir()
-		writeSessionStartNote(installDriftNote(in.CWD, home))
+		writeSessionStartNote(enolaMCPState(in.CWD, home), installDriftNote(in.CWD, home))
 	}
 	// Decided here, not in the detached child, so a folder of repositories costs one
 	// directory read and no process at all.

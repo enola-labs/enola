@@ -59,8 +59,8 @@ Run this when the skill is invoked with no task, or when the store holds memorie
 code and none of them carries a stamp. Memories written before the skill was installed
 name code by symbol, not by line, so nothing else ever stamps them.
 
-1. Make sure a snapshot of the repository is loaded (`generate_snapshot` if `locate`
-   says there are no facts).
+1. Make sure a snapshot of the repository is loaded (`generate_snapshot`, or
+   `enola --generate` without the MCP server, if `locate` says there are no facts).
 2. List the memories about this repository's code: the ones naming its functions,
    types, methods, files or directories. Skip memories about preferences, people, tools,
    CLI flags, property names and other repositories.
@@ -100,7 +100,8 @@ Relevance comes from the graph, not from words in the memory.
 1. Name the task's symbols: `locate` on the lines you are about to change, or the
    symbols the user named.
 2. Widen by one or two hops: `impact_analysis(target=<symbol>, max_depth=2,
-   include_forward=true, output_mode='full', max_nodes=100)` lists what depends on it and
+   include_forward=true, output_mode='full', max_nodes=100)`, or without the MCP server
+   `enola impact --json --include-forward --max-depth 2 '<symbol>'`, lists what depends on it and
    what it depends on, each node with its `name`, `file` and `depth`. Use `full`: the
    compact and summary modes shorten Go names relative to the module, so they no longer
    equal a stamp's `name`, and they cut long lists short. If `stats.truncated` is true,
@@ -120,15 +121,15 @@ reading code: enola already compared the versions.
 | Status | What it means | What to do |
 |---|---|---|
 | `current` | Same symbol, same code | Use the memory as it is |
-| `rewritten` | Same symbol, its code changed. `change: signature` means only the signature did; `change: body` means the body did | For `signature`, a memory about behaviour still holds; one about how to call it needs a look. For `body`, re-check the claim against the code (`show_symbol`) before relying on it, then re-stamp it or update it. `cited: intact` means the cited lines are still in the symbol |
+| `rewritten` | Same symbol, its code changed. `change: signature` means only the signature did; `change: body` means the body did | For `signature`, a memory about behaviour still holds; one about how to call it needs a look. For `body`, re-check the claim against the code (`show_symbol`, or the file at the stamp's line) before relying on it, then re-stamp it or update it. `cited: intact` means the cited lines are still in the symbol |
 | `moved` | Same declared name and code under a new id, which can be in the same file | Replace the stamp with the returned `symbol`'s fields. Nothing to re-check |
 | `present` | Same symbol, but a version is missing on one side | Treat as unverified |
 | `gone`, no candidates | The symbol is not in the graph | The code it described was deleted. Mark the memory stale and ask the user before removing it |
 | `gone`, with candidates | Same name with other code, or a copy elsewhere | Probably moved and rewritten at once. If the memory matters for the task now, look at the best candidate once; otherwise mark it unresolved and move on |
 | `ambiguous` | More than one symbol fits | Keep the memory and show the candidates; do not pick one |
 
-Stamps are checked against the current snapshot. Refresh it first (`generate_snapshot`)
-if the code changed since. To check against a recorded revision instead of the working
+Stamps are checked against the current snapshot. Refresh it first (`generate_snapshot`
+or `enola --generate`) if the code changed since. To check against a recorded revision instead of the working
 tree, use the CLI: `enola locate --at <commit> --stamps stamps.jsonl`.
 
 ## Keeping memory clean

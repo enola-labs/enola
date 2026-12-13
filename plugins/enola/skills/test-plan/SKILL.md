@@ -38,10 +38,11 @@ enola locate --diff /tmp/change.diff
 
 or `locate` with the diff text. Every changed function and type comes back with its file
 and line span. For a planned change, take the symbols or files the user names;
-`plan_check` with the paths gives their blast radius before any edit.
+`plan_check` with the paths (CLI: `enola plan <paths>`) gives their blast radius before
+any edit.
 
-Make sure the snapshot matches the code you are planning for (`generate_snapshot` after
-the change is in the working tree).
+Make sure the snapshot matches the code you are planning for (`generate_snapshot`, or
+`enola --generate`, after the change is in the working tree).
 
 ## 2. Entry points to exercise
 
@@ -49,8 +50,9 @@ the change is in the working tree).
   changed symbol: a served route's handler, a program's `main`, a subcommand, a
   framework hook. Each is something to exercise. Flows marked `side` (examples,
   scripts, migrations, build tooling) come after the program's own.
-- **Endpoints.** `impact_analysis` reports "Endpoints affected" for a symbol. For each
-  affected route, or each route the diff changes, `endpoint_impact` names the
+- **Endpoints.** `impact_analysis` (CLI: `enola impact '<symbol>'`) reports "Endpoints
+  affected" for a symbol. For each affected route, or each route the diff changes,
+  `endpoint_impact` (CLI: `enola endpoint 'POST /path'`) names the
   controller, the models and tables behind it, the client call sites that send it, and
   the app screens that depend on it. Screens and client calls are the end-to-end checks.
 - **When nothing reaches it.** A library's code is entered by its users, and code
@@ -59,7 +61,7 @@ the change is in the working tree).
   examples, playgrounds or end-to-end specs that exercise it: search the test and example
   directories for the feature's names and fixtures.
 - **Across services.** In a multi-repository snapshot, `endpoint_impact` includes
-  callers in other repositories. `coverage_report` says which services have calls enola
+  callers in other repositories. `coverage_report` (CLI: `enola coverage`) says which services have calls enola
   could not resolve; a change behind such a service may have callers the plan cannot
   list, so say so.
 
