@@ -4734,7 +4734,13 @@ import (
 // plugin) marks its packages published, except internal and impl ones. Java: a
 // member declared private carries `private`, and a test's own type parameters and
 // variables are not references to production names.
-const cacheVersion = "v905"
+// v906: Go: an inner loop whose init clause only steps the enclosing loop's cursor
+// (`for i++; …`) shares it, and a range over an iterator that moves the same reader
+// an enclosing range moves (`range r.array()` inside `range r.object()`) adds no
+// scaling depth.
+// v907: Swift: `Type.allCases` is a fixed-bound collection, and a flatMap whose
+// closure declares a non-sequence return type (`-> EitherIO<…>`) is a bind, not a loop.
+const cacheVersion = "v907"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

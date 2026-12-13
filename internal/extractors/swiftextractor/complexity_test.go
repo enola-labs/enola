@@ -335,3 +335,35 @@ func TestSwComplexity_WhileLoop(t *testing.T) {
 		t.Errorf("calls_in_loop = %v, want to contain pkg.step", cil)
 	}
 }
+
+// A CaseIterable enum's allCases is as fixed as a literal list of its cases.
+func TestSwComplexity_AllCasesBounded(t *testing.T) {
+	ff := extractAST(t, "func run() {\n  GameMode.allCases.flatMap { m in\n    Language.allCases.map { l in (m, l) }\n  }\n  for l in Language.allCases { use(l) }\n  for x in items { use(x) }\n}", false)
+	f, _ := findFact(ff, "pkg.run")
+	if got := swIntProp(t, f, "loop_depth"); got != 1 {
+		t.Errorf("loop_depth = %d, want 1 (only the loop over items scales)", got)
+	}
+	ff = extractAST(t, "func run() {\n  for m in modes { for l in m.allCases { use(l) } }\n}", false)
+	f, _ = findFact(ff, "pkg.run")
+	if got := swIntProp(t, f, "loop_depth"); got != 2 {
+		t.Errorf("allCases on a value, not a type: loop_depth = %d, want 2", got)
+	}
+}
+
+// A flatMap whose closure declares a non-sequence return type is a functor's bind and
+// runs once; one returning an array, or declaring nothing, is a loop.
+func TestSwComplexity_FunctorFlatMapIsNoLoop(t *testing.T) {
+	cases := map[string]int{
+		"func run() {\n  io.flatMap { results -> EitherIO<Error, [Int]> in\n    sequence(results.map { f($0) })\n  }\n}": 1,
+		"func run() {\n  rows.flatMap { row -> [Int] in\n    row.map { f($0) }\n  }\n}":                                  2,
+		"func run() {\n  rows.flatMap { row in\n    row.map { f($0) }\n  }\n}":                                           2,
+		"func run() {\n  rows.flatMap { row -> Array<Int> in\n    row.map { f($0) }\n  }\n}":                             2,
+	}
+	for src, want := range cases {
+		ff := extractAST(t, src, false)
+		f, _ := findFact(ff, "pkg.run")
+		if got := swIntProp(t, f, "loop_depth"); got != want {
+			t.Errorf("loop_depth = %d, want %d:\n%s", got, want, src)
+		}
+	}
+}

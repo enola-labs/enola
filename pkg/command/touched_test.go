@@ -397,7 +397,9 @@ func TestTouchedWalksTheNewestCommitsAndSaysWhenItStopped(t *testing.T) {
 	if res, _ = run(); res.MaxCommits != touched.DefaultMaxCommits || res.Limited {
 		t.Errorf("default max %d limited %v, want %d and not limited", res.MaxCommits, res.Limited, touched.DefaultMaxCommits)
 	}
-	if res, _ = run("--since", "1970-01-01"); res.MaxCommits != 0 || len(res.Commits) != 5 {
+	// Not the epoch: git fills a bare date with the time of day, and east of UTC the
+	// hour after midnight on 1970-01-01 is before it, which git wraps to no commits.
+	if res, _ = run("--since", "2000-01-01"); res.MaxCommits != 0 || len(res.Commits) != 5 {
 		t.Errorf("a date range walked %d commits with max %d, want all 5 and no limit", len(res.Commits), res.MaxCommits)
 	}
 

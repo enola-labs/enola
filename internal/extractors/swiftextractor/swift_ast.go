@@ -257,6 +257,8 @@ func swiftConstantBoundReceiver(recv *sitter.Node, src []byte) bool {
 		return true
 	case "simple_identifier", "identifier":
 		return isScreamingSnake(nodeText(recv, src))
+	case "navigation_expression":
+		return caseIterableAllCases(recv, src)
 	case "call_expression":
 		// A trailing size-preserving chain (`[a,b].sorted().forEach`): the chain
 		// method is the navigation suffix of this call's callee — unwrap to the
@@ -284,6 +286,8 @@ func swiftBoundedForCollection(coll *sitter.Node, src []byte) bool {
 		// `for list in [first, second]`: as many iterations as elements written,
 		// as `[a, b].forEach` (swiftConstantBoundReceiver).
 		return true
+	case "navigation_expression":
+		return caseIterableAllCases(coll, src)
 	case "range_expression":
 		return isIntegerLiteralNode(coll.ChildByFieldName("start")) &&
 			isIntegerLiteralNode(coll.ChildByFieldName("end"))
@@ -295,6 +299,48 @@ func swiftBoundedForCollection(coll *sitter.Node, src []byte) bool {
 		}
 	}
 	return false
+}
+
+// caseIterableAllCases reports `Type.allCases`, the synthesised collection of a
+// CaseIterable enum: as fixed as a literal list of its cases. allCases is the
+// protocol's requirement; a type could declare one that grows, which this accepts.
+func caseIterableAllCases(n *sitter.Node, src []byte) bool {
+	target := n.ChildByFieldName("target")
+	suffix := n.ChildByFieldName("suffix")
+	if target == nil || suffix == nil || kindOf(target) != "simple_identifier" || !isCapitalized(nodeText(target, src)) {
+		return false
+	}
+	id := suffix.ChildByFieldName("suffix")
+	return id != nil && nodeText(id, src) == "allCases"
+}
+
+// swiftSequenceTypes are the declared types a flatMap closure returns when the
+// flatMap is a sequence's.
+var swiftSequenceTypes = map[string]bool{
+	"Array": true, "ContiguousArray": true, "ArraySlice": true, "Set": true, "Dictionary": true,
+	"Optional": true, "AnySequence": true, "AnyCollection": true, "AnyRandomAccessCollection": true,
+	"AnyBidirectionalCollection": true, "Sequence": true, "Collection": true, "LazySequence": true,
+}
+
+// functorBind reports a flatMap whose closure declares it returns a type that is not
+// a sequence (`results -> EitherIO<Error, [R]> in`): a bind on a functor (an IO, a
+// Result, a Publisher), whose closure runs once, not per element. A sequence's
+// flatMap closure returns a sequence. Without a declared return type nothing tells
+// the two apart, and the call counts as a loop.
+func functorBind(name string, closure *sitter.Node, src []byte) bool {
+	if name != "flatMap" || closure == nil {
+		return false
+	}
+	ft := closure.ChildByFieldName("type")
+	if ft == nil || kindOf(ft) != "lambda_function_type" {
+		return false
+	}
+	ret := ft.ChildByFieldName("name")
+	if ret == nil || kindOf(ret) != "user_type" {
+		return false // [T], T?, a tuple: a sequence or unknown
+	}
+	id := findChildByKind(ret, "type_identifier")
+	return id != nil && !swiftSequenceTypes[nodeText(id, src)]
 }
 
 // isIntegerLiteralNode reports an integer literal, negated or not (`-4`).
@@ -1680,7 +1726,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			// run once.
 			if w.metrics != nil && swiftIterators[name] {
 				iterClosure = trailingClosure(node)
-				iterOnce = optionalCombinator(node, name)
+				iterOnce = optionalCombinator(node, name) || functorBind(name, iterClosure, w.src)
 				w.countFunctionLoop(node, name, iterClosure, iterOnce)
 			}
 		}

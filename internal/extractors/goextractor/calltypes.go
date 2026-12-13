@@ -43,6 +43,9 @@ type callTypeTables struct {
 	// underlying type is a function type (`type Source[K, V] func(...)`). A value of
 	// one is a function value. See funcflow.go.
 	funcTypes map[string]bool
+	// readerIters holds "pkgDir.Type.Method" for every method returning an iterator
+	// that moves its receiver on. See readeriter.go.
+	readerIters map[string]bool
 }
 
 // elemTypes holds the element type of the collections the source declares, so an
