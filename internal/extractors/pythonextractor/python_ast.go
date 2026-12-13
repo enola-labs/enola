@@ -2,6 +2,7 @@ package pythonextractor
 
 import (
 	"maps"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -677,17 +678,26 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.funcReturns = collectFuncReturnAnnotations(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
 	w.typeAliases = collectTypeAliases(root, w.src, w.moduleNames)
-	for i := uint(0); i < uint(root.ChildCount()); i++ {
-		child := root.Child(i)
-		w.walkStatement(child)
-		if isMainGuard(child, w.src) {
-			w.walkMainGuard(child)
-			continue
+	if path.Base(w.relFile) == "__main__.py" {
+		// `python -m pkg` runs the whole file as the program: its module-level code is
+		// the main, and a main guard in it is always true, so it is part of that body.
+		for i := uint(0); i < uint(root.ChildCount()); i++ {
+			w.walkStatement(root.Child(i))
 		}
-		// Collect module-scope call edges (e.g. `app = cached_app(...)`), which have
-		// no enclosing symbol owner and are otherwise invisible to the dead-code
-		// detector. Nested class/function bodies are skipped — they own their calls.
-		w.walkTopLevelCalls(child)
+		w.walkMainBody(root, root)
+	} else {
+		for i := uint(0); i < uint(root.ChildCount()); i++ {
+			child := root.Child(i)
+			w.walkStatement(child)
+			if isMainGuard(child, w.src) {
+				w.walkMainGuard(child)
+				continue
+			}
+			// Collect module-scope call edges (e.g. `app = cached_app(...)`), which have
+			// no enclosing symbol owner and are otherwise invisible to the dead-code
+			// detector. Nested class/function bodies are skipped — they own their calls.
+			w.walkTopLevelCalls(child)
+		}
 	}
 	w.bindCallRouteHandlers()
 	table := w.argparseCommands(root)
@@ -934,10 +944,15 @@ func (w *pyWalker) walkMainGuard(guard *sitter.Node) {
 			}
 		}
 	}
-	body := guard.ChildByFieldName("consequence")
-	if body == nil {
-		return
+	if body := guard.ChildByFieldName("consequence"); body != nil {
+		w.walkMainBody(guard, body)
 	}
+}
+
+// walkMainBody makes body, spanning span, the function <module>.__main__ and walks
+// its calls into it. At module scope the definitions keep their own walk and are
+// skipped. A body that calls nothing gets no symbol.
+func (w *pyWalker) walkMainBody(span, body *sitter.Node) {
 	qualName := w.module + "." + mainGuardName
 	props := map[string]any{
 		"symbol_kind": facts.SymbolFunc,
@@ -948,8 +963,8 @@ func (w *pyWalker) walkMainGuard(guard *sitter.Node) {
 		Kind:      facts.KindSymbol,
 		Name:      qualName,
 		File:      w.relFile,
-		Line:      int(guard.StartPosition().Row) + 1,
-		EndLine:   tsutil.EndLine(guard),
+		Line:      int(span.StartPosition().Row) + 1,
+		EndLine:   tsutil.EndLine(span),
 		Props:     props,
 		Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
 	})
@@ -1988,7 +2003,12 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	for k, v := range collectLocalTypes(body, w.src, w.typeNames(), w.module) {
 		w.localTypes[k] = v
 	}
-	w.localBound = collectLocalBoundNames(params, body, w.src)
+	// A whole file binds module names, which are what its calls resolve to, not locals
+	// that hide them.
+	w.localBound = nil
+	if kindOf(body) != "module" {
+		w.localBound = collectLocalBoundNames(params, body, w.src)
+	}
 	w.inferLocalTypes(params, body)
 	w.queryLocals = w.collectQueryLocals(body)
 	// Set up per-function complexity tracking for this body walk. The props
@@ -2009,7 +2029,18 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	if w.funcScope == "" {
 		w.funcScope = qualName
 	}
-	w.walkForCalls(body)
+	if kindOf(body) == "module" {
+		// A whole file: its definitions are walked as symbols of their own.
+		for i := uint(0); i < uint(body.ChildCount()); i++ {
+			switch child := body.Child(i); kindOf(child) {
+			case "class_definition", "function_definition", "decorated_definition":
+			default:
+				w.walkForCalls(child)
+			}
+		}
+	} else {
+		w.walkForCalls(body)
+	}
 	w.funcScope = savedFuncScope
 	props["cyclomatic"] = 1 + w.metrics.decisions
 	if w.metrics.loopDepth > 0 {

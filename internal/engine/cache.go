@@ -4765,7 +4765,9 @@ import (
 // (…TestSupport, …Testing) is module_role=test wherever its directory is.
 // v918: Python: the body of `if __name__ == "__main__":` is the function
 // <module>.__main__, which owns its calls; the flows enter a script there.
-const cacheVersion = "v918"
+// v919: Python: a package's __main__.py is the function <pkg>/__main__.__main__,
+// which owns the file's module-level calls.
+const cacheVersion = "v919"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

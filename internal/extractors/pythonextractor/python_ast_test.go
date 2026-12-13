@@ -2324,3 +2324,50 @@ else:
 		t.Error("a guard that calls nothing has a symbol")
 	}
 }
+
+// A package's __main__.py is what `python -m pkg` runs, whole: its module-level code,
+// a main guard included, is the one function pkg/__main__.__main__. Its definitions
+// stay symbols of their own and are not walked into it.
+func TestAST_DunderMainFileIsAFunction(t *testing.T) {
+	src := `import sys
+
+from pkg.cli import run
+
+def helper():
+    sys.exit(run())
+
+configure = run
+helper()
+
+if __name__ == "__main__":
+    run()
+`
+	result := astExtractIdx(t, "pkg/__main__.py", src)
+	idx := byName(result)
+	fn, ok := idx["pkg/__main__.__main__"]
+	if !ok {
+		t.Fatalf("no pkg/__main__.__main__; got %v", keys(idx))
+	}
+	if fn.Line != 1 || fn.EndLine != 12 {
+		t.Errorf("span %d-%d, want 1-12", fn.Line, fn.EndLine)
+	}
+	if !hasCallTo(fn, "pkg/__main__.helper") || !hasCallTo(fn, "pkg.cli.run") {
+		t.Errorf("calls %v, want helper and pkg.cli.run", relsByKind(fn, facts.RelCalls))
+	}
+	n := 0
+	for _, f := range result {
+		if f.Name == "pkg/__main__.__main__" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d pkg/__main__.__main__ symbols, want 1 (the guard is part of the file's body)", n)
+	}
+	helper, ok := idx["pkg/__main__.helper"]
+	if !ok || !hasCallTo(helper, "pkg.cli.run") {
+		t.Errorf("helper keeps its own calls: %v", relsByKind(helper, facts.RelCalls))
+	}
+	if fr, ok := firstOfKind(result, facts.KindFileRef); ok && hasCallTo(fr, "pkg/__main__.helper") {
+		t.Errorf("file_ref still holds the module-level call to helper: %v", relsByKind(fr, facts.RelCalls))
+	}
+}
