@@ -92,3 +92,32 @@ func TestTestSupportFilesUsingEachOther(t *testing.T) {
 		}
 	}
 }
+
+// A SwiftPM target the manifest makes test code (module_role=test with
+// spm_target) is test code wherever its directory is: its symbols are no
+// findings, and what it calls is test use (bughunt 394).
+func TestSPMTestTargetAnywhereIsTestCode(t *testing.T) {
+	jsonl := `{"kind":"module","name":"Sources/Lib","file":"Sources/Lib","props":{"language":"swift","spm_target":"Lib","module_role":"production"}}
+{"kind":"module","name":"Sources/Support/NestedTestSupport","file":"Sources/Support/NestedTestSupport","props":{"language":"swift","spm_target":"NestedTestSupport","module_role":"test"}}
+{"kind":"module","name":"Sources/Support/LibProbe","file":"Sources/Support/LibProbe","props":{"language":"swift","spm_target":"LibProbe","module_role":"production"}}
+{"kind":"symbol","name":"Sources/Lib.area","file":"Sources/Lib/Lib.swift","props":{"symbol_kind":"function","language":"swift"},"relations":[{"kind":"declares","target":"Sources/Lib"}]}
+{"kind":"symbol","name":"Sources/Lib.perimeter","file":"Sources/Lib/Lib.swift","props":{"symbol_kind":"function","language":"swift"},"relations":[{"kind":"declares","target":"Sources/Lib"}]}
+{"kind":"symbol","name":"Sources/Support/NestedTestSupport.makeRectangle","file":"Sources/Support/NestedTestSupport/Rectangles.swift","props":{"symbol_kind":"function","language":"swift"},"relations":[{"kind":"declares","target":"Sources/Support/NestedTestSupport"},{"kind":"calls","target":"Sources/Lib.perimeter"}]}
+{"kind":"symbol","name":"Sources/Support/NestedTestSupport.unused","file":"Sources/Support/NestedTestSupport/Rectangles.swift","props":{"symbol_kind":"function","language":"swift"},"relations":[{"kind":"declares","target":"Sources/Support/NestedTestSupport"}]}
+{"kind":"symbol","name":"Sources/Support/LibProbe.probeCount","file":"Sources/Support/LibProbe/Probe.swift","props":{"symbol_kind":"function","language":"swift"},"relations":[{"kind":"declares","target":"Sources/Support/LibProbe"}]}
+{"kind":"test_ref","name":"Tests/LibTests/LibTests.swift","file":"Tests/LibTests/LibTests.swift","props":{"language":"swift"},"relations":[{"kind":"calls","target":"Sources/Lib.area"},{"kind":"calls","target":"Sources/Support/NestedTestSupport.makeRectangle"},{"kind":"calls","target":"Sources/Support/LibProbe.probeCount"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	for name, want := range map[string]string{
+		"Sources/Lib.area":                                classTestOnly, // the target under test: only tests call it
+		"Sources/Lib.perimeter":                           classTestOnly, // its one caller is test-support code
+		"Sources/Support/NestedTestSupport.makeRectangle": "",
+		"Sources/Support/NestedTestSupport.unused":        "",
+		"Sources/Support/LibProbe.probeCount":             classTestOnly, // nothing says it is test support
+	} {
+		if g := got[name].Class; g != want {
+			t.Errorf("%s class = %q, want %q", name, g, want)
+		}
+	}
+}

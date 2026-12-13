@@ -38,7 +38,7 @@ func parsePackageManifest(src []byte, manifestRel string, dirToFile map[string]s
 			continue
 		}
 		role := facts.ModuleRoleProduction
-		if t.IsTest() {
+		if t.IsTestCode() {
 			role = facts.ModuleRoleTest
 		}
 		out = append(out, facts.Fact{

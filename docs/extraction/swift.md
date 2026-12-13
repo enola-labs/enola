@@ -55,6 +55,11 @@ dependency Tests/CoreKitTests -> ./Sources/CoreKit
 
 `module_role` separates production from test targets, so a test target's imports do not
 count as production coupling.
+A library target whose name says it supports tests (ending in `Testing`, `TestHelpers`,
+`TestSupport` or `TestUtils`, as `VaporTesting` or `LibTestSupport`) is `module_role=test`
+too, wherever the manifest puts its directory, and dead-code analysis reads every file of a
+test-role target as test code. A test-only library whose name does not say so stays
+production: only the tests calling it keep its code alive, so it reads as test-only.
 
 An `import` that `Package.swift` also declares is one dependency fact, filed at the import.
 A dependency the manifest declares and no file of the target imports is kept, since the

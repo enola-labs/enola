@@ -75,10 +75,18 @@ var testSupportTargetSuffixes = []string{"Testing", "TestHelpers", "TestSupport"
 // files in 9 targets of three repositories, all test support. The same suffix
 // elsewhere is production: Roslyn's UnitTesting and LoadTesting features, Avalonia's
 // HitTesting, which is why the rule is scoped to Sources/.
+//
+// A target the manifest places elsewhere (`path: "Sources/Support/LibTestSupport"`)
+// is judged by IsSPMTestSupportTargetName where the manifest is read: its module
+// carries module_role=test.
 func isSPMTestSupportTarget(prev, seg string) bool {
-	if prev != "Sources" {
-		return false
-	}
+	return prev == "Sources" && IsSPMTestSupportTargetName(seg)
+}
+
+// IsSPMTestSupportTargetName reports a SwiftPM target name that says the target is
+// test support: VaporTesting, LibraryTestHelpers, TestHelpers alone. "Testing"
+// alone is not: it is a production feature name elsewhere.
+func IsSPMTestSupportTargetName(seg string) bool {
 	for _, suf := range testSupportTargetSuffixes {
 		if seg == suf && suf != "Testing" {
 			return true

@@ -241,6 +241,9 @@ type symInput struct {
 	// ProjectSource: the file's path reads as test code and its project says otherwise
 	// (msbuildProjects.ownSource).
 	ProjectSource bool
+	// TestTarget: the file is in a SwiftPM target the manifest makes test code (a
+	// test target, or a library named as test support), wherever its directory is.
+	TestTarget bool
 	// TestSupport: the file's path does not read as test code, but only tests use
 	// it (testSupportFiles). It is excluded as a test file is.
 	TestSupport bool
@@ -311,6 +314,43 @@ type options struct {
 // already claim, so those two rules only ever removed production code from the
 // analysis. See internal/facts/testpath.go for the measurements.
 func isTestPath(p string) bool { return facts.IsTestPath(p) }
+
+// spmTestTargets holds, per repository, the directories of the SwiftPM targets
+// whose module the manifest made test code (module_role=test with spm_target): a
+// test target or a test-support library, wherever the manifest puts it. The path
+// rule only knows Tests/ and Sources/<Name>TestSupport.
+type spmTestTargets map[string]map[string]bool
+
+func spmTestTargetsOf(store *facts.Store) spmTestTargets {
+	var out spmTestTargets
+	for f := range store.OfKind(facts.KindModule) {
+		if f.PropString("spm_target") == "" || f.PropString(facts.PropModuleRole) != facts.ModuleRoleTest {
+			continue
+		}
+		if out == nil {
+			out = spmTestTargets{}
+		}
+		if out[f.Repo] == nil {
+			out[f.Repo] = map[string]bool{}
+		}
+		out[f.Repo][f.Name] = true
+	}
+	return out
+}
+
+// contains reports whether file is inside one of repo's test targets.
+func (t spmTestTargets) contains(repo, file string) bool {
+	dirs := t[repo]
+	if len(dirs) == 0 {
+		return false
+	}
+	for d := path.Dir(file); d != "." && d != "/" && d != ""; d = path.Dir(d) {
+		if dirs[d] {
+			return true
+		}
+	}
+	return false
+}
 
 // msbuildProjects holds the MSBuild projects of a snapshot by repository and directory,
 // true for one that is not a test project.
@@ -939,7 +979,7 @@ func isExcluded(sym symInput, opts options) bool {
 		return true
 	}
 	if !opts.IncludeTests {
-		if isTestPath(sym.File) && !sym.ProjectSource {
+		if isTestPath(sym.File) && !sym.ProjectSource || sym.TestTarget {
 			return true
 		}
 		if sym.TestSupport {
@@ -1432,13 +1472,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 
 	swiftNested := swiftNestedTypes(symbols)
 	projects := msbuildProjectsOf(store)
+	testTargets := spmTestTargetsOf(store)
 
 	// recordRefs records what symbol f uses, as candidate si's outgoing use when f is
 	// one (si is nil for a symbol that is never a candidate).
 	recordRefs := func(f facts.Fact, si *symInput) {
 		// A symbol declared in test code (when tests are indexed at all) is a test
 		// source: what it calls is test use, not production use.
-		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f), f.File)
+		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f) || testTargets.contains(f.Repo, f.File), f.File)
 		for _, r := range f.Relations {
 			switch {
 			case r.Kind == facts.RelDeclares && si != nil && si.Package == "":
@@ -1512,7 +1553,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if si == nil {
 			_, isClaimed := claimed[f.Name]
 			si = &symInput{Name: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Claimed: isClaimed,
-				ProjectSource: projects.ownSource(&f)}
+				ProjectSource: projects.ownSource(&f), TestTarget: testTargets.contains(f.Repo, f.File)}
 			if mp := modulePaths[f.Repo]; mp != "" && strings.HasSuffix(f.File, ".go") {
 				si.ImportName = goImportName(f.Name, mp)
 			}
@@ -1947,7 +1988,7 @@ func markTestSupportFiles(syms []symInput, refSources refIndex, hints testSuppor
 	}
 	for i := range syms {
 		sym := &syms[i]
-		if sym.File == "" || isTestPath(sym.File) || sym.Generated || !hints.serves(sym) {
+		if sym.File == "" || isTestPath(sym.File) || sym.TestTarget || sym.Generated || !hints.serves(sym) {
 			continue
 		}
 		k := key{sym.Repo, sym.File}

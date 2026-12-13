@@ -156,3 +156,49 @@ let package = Package(name: "Kit", targets: [.target(name: "Bare"), .target(name
 		t.Errorf("modules with a C source = %v, want Sources/Bare and not Sources/Shim", m)
 	}
 }
+
+// A library target named as test support is test code wherever the manifest puts
+// its directory; one whose name does not say so stays production (bughunt 394).
+func TestSPMTestSupportTargetRoleFollowsTheManifest(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "Kit",
+    targets: [
+        .target(name: "Lib"),
+        .target(name: "LibTestSupport", dependencies: ["Lib"]),
+        .target(name: "NestedTestSupport", dependencies: ["Lib"], path: "Sources/Support/NestedTestSupport"),
+        .target(name: "LibProbe", path: "Sources/Support/LibProbe"),
+        .target(name: "Testing", path: "Sources/Support/Testing"),
+        .testTarget(name: "LibTests", dependencies: ["Lib", "LibTestSupport", "NestedTestSupport", "LibProbe"]),
+    ]
+)
+`,
+		"Sources/Lib/Lib.swift":                              "public func area() -> Int { 1 }\n",
+		"Sources/LibTestSupport/Builders.swift":              "public func makeSquare() -> Int { 1 }\n",
+		"Sources/Support/NestedTestSupport/Rectangles.swift": "public func makeRectangle() -> Int { 1 }\n",
+		"Sources/Support/LibProbe/Probe.swift":               "public func probeCount() -> Int { 1 }\n",
+		"Sources/Support/Testing/Feature.swift":              "public func feature() -> Int { 1 }\n",
+		"Tests/LibTests/LibTests.swift":                      "import Lib\n",
+	})
+	roles := map[string]string{}
+	for _, f := range ff {
+		if f.Kind == facts.KindModule {
+			roles[f.Name] = f.PropString("module_role")
+		}
+	}
+	for dir, want := range map[string]string{
+		"Sources/Lib":                       facts.ModuleRoleProduction,
+		"Sources/LibTestSupport":            facts.ModuleRoleTest,
+		"Sources/Support/NestedTestSupport": facts.ModuleRoleTest,
+		"Sources/Support/LibProbe":          facts.ModuleRoleProduction,
+		"Sources/Support/Testing":           facts.ModuleRoleProduction,
+		"Tests/LibTests":                    facts.ModuleRoleTest,
+	} {
+		if roles[dir] != want {
+			t.Errorf("%s module_role = %q, want %q", dir, roles[dir], want)
+		}
+	}
+}
