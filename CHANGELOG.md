@@ -7,6 +7,62 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.8 — 2026-12-13
+
+**The tests a change has to run, flows that start where Spring and Python start them, and a welcome screen at the terminal**
+
+- Test selection: `enola tests` and the `select_tests` tool name the Go test functions a
+  change has to run, keeping a package only if its test binary can link what changed.
+  The default before is the merge base at a terminal or in CI and the pinned baseline in
+  an agent session. Each changed function is graded by how many call steps its nearest
+  test is away. `test_selection.reads` in the repository's own config declares which
+  packages read a file that is not code, nested Go modules run from inside them, and a
+  change no Go module holds gets no `go test` command.
+- CLI and MCP: a bare `enola` at a terminal shows a welcome screen, MCP clients start it
+  with pipes and still get the server, and `enola mcp` asks for the server by name. A
+  tool that panics fails its call instead of ending the server, and `impact` of a file
+  reference no longer panics. An exact case match wins target resolution, `impact --json`
+  always prints JSON, and the dashboard is redesigned.
+- Indexing: what the repository's own `.gitignore` files ignore is left out, and a
+  config's `ignore:` adds to the built-in globs instead of replacing them. `vendored:`
+  keeps copied-in code in the graph and out of the findings.
+- Flows: Spring event, scheduled and message listeners are entry points, also through
+  meta-annotations and inherited methods, and exception handlers and advice are flow
+  steps (`framework_callback`). An entry point on an abstract type is walked from each
+  concrete inheritor, and Java method references and Java and Kotlin `super` calls are
+  calls. A Python main guard is the entry point `<module>.__main__`, and a package's
+  `__main__.py` is `<pkg>/__main__.__main__`. Inline event handlers in HTML pages call
+  the globals of the scripts the page loads.
+- Python: a loop over a declared list types its variable, a module-level alias names its
+  class, a `functools.partial` used where it is built calls the function it wraps, and a
+  call through a class to an inherited member binds. Calls on an SDK client and SQLAlchemy
+  query runs are I/O, and YAML workflow contracts depend on the contracts their steps run.
+- Go: a function names the package-level variables it reads or writes, and a registry
+  names the functions registered into it.
+- Performance: a call in a loop that reaches only the network is medium and names a batch
+  version declared beside it, and evidence names the call nest behind a depth. A loop that
+  only moves an enclosing loop's cursor or reader, Swift `allCases` and a `flatMap`
+  declared to return a functor add no scaling depth, and C# LINQ queries follow the
+  hierarchical loop rule. `check` reads a finding that only moved into the window as
+  incidental.
+- Dead code: test support in the source tree is test code, and so is a file only tests
+  use that says it serves them and a Swift test-support target wherever the manifest puts
+  it. A Composer package others install and a JVM module that ships as an artifact
+  publish their API. Swift `callAsFunction`, `appendInterpolation` and plugin entries are
+  entered, AppKit delegates inherit their requirements, and `find_orphans` states the
+  total when the limit cuts the list.
+- Languages: Kotlin calls bind to the Rust exports UniFFI generates them from, Java calls
+  on Scala and Kotlin types bind, inherited Java member types resolve by simple name,
+  Angular lazy loaders keep their routes, and a stylesheet that imports `tailwindcss`
+  makes a Tailwind project.
+- Other: the explain summary says how large cycles are and whether files loop, `touched`
+  reads the newest 500 commits by default and runs faster, `constraints mine` leaves out
+  rules that restate the extractor's own classification, and an `endpoint` query may lead
+  with any method a route carries.
+- Agents: when enola's MCP server is off, the hooks, skills and rule name the CLI form of
+  every step.
+- Engine: cache version is v919, so existing caches re-extract.
+
 ## v0.5.7 — 2026-12-10
 
 **A quiet CLI, C and C++ read through the includes a build declares, Swift calls bound as the compiler binds them, and cycles that name the imports behind them**
