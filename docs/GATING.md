@@ -266,6 +266,7 @@ In CI, run the commands from the JSON instead of `go test ./...`:
     fetch-depth: 0 # the merge base has to be in the clone
 - run: |
     enola tests --base "origin/${{ github.base_ref }}" --json > selection.json
+    if jq -e '.no_command' selection.json > /dev/null; then jq -r '.no_command' selection.json; exit 1; fi
     jq -r '.commands[]' selection.json | while read -r cmd; do sh -c "$cmd" || exit 1; done
 ```
 
@@ -275,6 +276,11 @@ test reaches the change. A package of a nested Go module runs from inside it
 whole-suite run covers the root module, the modules the root `go.work` uses, and any
 nested module the change touched; a nested module the root does not build with, such
 as an example, runs only when the change is in it.
+
+Only Go tests are selected. When the whole suite has to run and no Go module holds the
+change, as in a repository with no Go at all, `commands` is empty and `no_command` says
+why: run the repository's own test suite. A CI step that reads `commands` should fail
+on `"full": true` with an empty `commands` rather than run nothing.
 
 **The selection errs toward running more.** A Go test can only run code linked into its
 test binary, so enola walks from the changed code to every test that reaches it and keeps

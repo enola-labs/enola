@@ -70,6 +70,10 @@ type Selection struct {
 	Modules []string `json:"modules,omitempty"`
 	// Commands are the go test invocations that run the selection, for CI to execute.
 	Commands []string `json:"commands"`
+	// NoCommand says why a full run has no command: no Go module holds the tests to
+	// run, so go test would test nothing, and the repository's own suite is not one
+	// enola knows.
+	NoCommand string `json:"no_command,omitempty"`
 }
 
 // Grades of a changed symbol's nearest test.
@@ -918,6 +922,9 @@ func isGoTest(p string) bool { return strings.HasSuffix(p, "_test.go") }
 // its own. A package of a nested module runs from inside it (go -C), since the go
 // command tests only the packages of the module it runs in.
 func Commands(sel Selection) []string {
+	if sel.NoCommand != "" {
+		return nil
+	}
 	if sel.Full {
 		if len(sel.Modules) == 0 {
 			return []string{"go test ./..."}

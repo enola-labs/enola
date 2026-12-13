@@ -130,6 +130,12 @@ func placeModules(sel *Selection, repoPath string, modules []string, changed []F
 		}
 	}
 	sel.Modules = nil
+	sel.NoCommand = ""
+	if sel.Full && len(full) == 0 {
+		// go test ./... at a root that is no module fails, or with a nested module
+		// elsewhere tests nothing the change is in.
+		sel.NoCommand = "no Go module holds this change, and enola selects only Go tests: run the repository's own test suite"
+	}
 	if len(full) != 1 || !full["."] {
 		for m := range full {
 			sel.Modules = append(sel.Modules, m)

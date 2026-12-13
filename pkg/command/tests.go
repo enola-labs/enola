@@ -185,6 +185,8 @@ func (r *Runner) runTests(ctx context.Context, args []string, stdin io.Reader, s
 func renderSelection(sel testselect.Selection) string {
 	var b strings.Builder
 	switch {
+	case sel.Full && sel.NoCommand != "":
+		b.WriteString("Run the whole suite. There is no command for it: " + sel.NoCommand + ".\n")
 	case sel.Full:
 		b.WriteString("Run the whole suite.\n\n")
 		for _, c := range testselect.Commands(sel) {
