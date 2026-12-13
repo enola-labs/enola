@@ -137,6 +137,8 @@ func (s *Server) registerSelectTestsTool() {
 func renderSelectTests(sel testselect.Selection, notes []string, compact bool) string {
 	var b strings.Builder
 	switch {
+	case sel.Full && sel.NoCommand != "":
+		b.WriteString("Run the whole suite. There is no command for it: " + sel.NoCommand + ".\n")
 	case sel.Full:
 		b.WriteString("Run the whole suite: " + strings.Join(testselect.Commands(sel), "; ") + "\n")
 	case len(sel.Packages) == 0:
