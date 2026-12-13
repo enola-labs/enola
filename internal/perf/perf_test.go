@@ -2648,3 +2648,67 @@ func TestAnalyze_RustCallInLoop_IteratorNameOfAnIOMethodNotFlagged(t *testing.T)
 		}
 	}
 }
+
+// A call nest as deep as the function's own nest is a second nest: a loop over
+// definitions calls a function that walks every bagged item, while a separate
+// partition walks each definition's results. It gets no compounded finding of its own
+// (such nests were mostly partitions across the corpus); the nested-loop finding names it.
+func TestAnalyze_CallNestAsDeepAsLocalNestIsNamed(t *testing.T) {
+	funcs := []funcInfo{
+		{Name: "p.Bag.collect", File: "p/bag.py", Line: 1, LoopDepth: 2, LoopCount: 3,
+			CallsInLoop: []string{"p.Bag.process"}, HasScalingLoopCalls: true, CallsInScalingLoop: []string{"p.Bag.process"},
+			CallDepth: map[string]int{"p.Bag.process": 1}},
+		{Name: "p.Bag.process", File: "p/bag.py", Line: 20, LoopDepth: 1, LoopCount: 1},
+	}
+	got := analyze(funcs, nil, nil)
+	if c, ok := findFinding(got, "p.Bag.collect", "compounded"); ok {
+		t.Errorf("no compounded finding at equal depth; got %+v", c)
+	}
+	n, ok := findFinding(got, "p.Bag.collect", "nested-loop")
+	if !ok {
+		t.Fatalf("the local nest is still reported; got %+v", got)
+	}
+	if want := "also nests 2 deep through p.Bag.process"; n.Evidence[len(n.Evidence)-1] != want {
+		t.Errorf("evidence %q, want it to end with %q", n.Evidence, want)
+	}
+}
+
+// A call at the bottom of the local nest into a function without loops is that nest,
+// not a second one.
+func TestAnalyze_CallIntoLoopFreeCalleeIsNotASecondNest(t *testing.T) {
+	funcs := []funcInfo{
+		{Name: "p.f", File: "p/f.py", Line: 1, LoopDepth: 2, LoopCount: 2,
+			CallsInLoop: []string{"p.g"}, HasScalingLoopCalls: true, CallsInScalingLoop: []string{"p.g"},
+			CallDepth: map[string]int{"p.g": 2}},
+		{Name: "p.g", File: "p/f.py", Line: 20},
+	}
+	got := analyze(funcs, nil, nil)
+	if c, ok := findFinding(got, "p.f", "compounded"); ok {
+		t.Errorf("a loop-free callee adds no nest; got %+v", c)
+	}
+	if n, _ := findFinding(got, "p.f", "nested-loop"); len(n.Evidence) != 1 {
+		t.Errorf("a loop-free callee is not named as a nest; got %q", n.Evidence)
+	}
+}
+
+// The evidence of a nest through a chain of calls names the chain and the depth the
+// first callee adds, so it adds up to the finding's depth.
+func TestAnalyze_CompoundedEvidenceNamesTheChain(t *testing.T) {
+	funcs := []funcInfo{
+		{Name: "p.list", File: "p/z.py", Line: 1, LoopDepth: 1, LoopCount: 1, CallsInLoop: []string{"p.iter"}},
+		{Name: "p.iter", File: "p/z.py", Line: 20, LoopDepth: 1, LoopCount: 1, CallsInLoop: []string{"p.importer"}},
+		{Name: "p.importer", File: "p/z.py", Line: 40, LoopDepth: 1, LoopCount: 1},
+	}
+	got := analyze(funcs, nil, nil)
+	c, ok := findFinding(got, "p.list", "compounded")
+	if !ok || c.Depth != 3 {
+		t.Fatalf("want a depth-3 compounded finding on p.list; got %+v", got)
+	}
+	want := "p.iter (loop_depth=1, adds 2 through p.iter → p.importer)"
+	if len(c.Evidence) != 1 || c.Evidence[0] != want {
+		t.Errorf("evidence %q, want %q", c.Evidence, want)
+	}
+	if c, _ := findFinding(got, "p.iter", "compounded"); len(c.Evidence) != 1 || c.Evidence[0] != "p.importer (loop_depth=1)" {
+		t.Errorf("a one-call nest keeps its short evidence; got %q", c.Evidence)
+	}
+}

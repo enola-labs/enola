@@ -1916,6 +1916,56 @@ func effectiveDepthOf(f funcInfo, eff map[string]int, byName map[string]funcInfo
 	return best
 }
 
+// callNest returns the deepest nest that runs through one of f's in-loop calls into a
+// callee that loops, and that callee: the depth of the call plus the callee's own
+// effective depth. A callee that does not loop adds nothing, so a call at the bottom of
+// a local nest is that nest, not a second one. It skips what effectiveDepthOf skips,
+// and on a tie the first name in sorted order wins, so the answer is the same each run.
+func callNest(f funcInfo, eff map[string]int, byName map[string]funcInfo) (int, string) {
+	if isEventLoop(f) || f.BoundedFanout {
+		return 0, ""
+	}
+	onElement := map[string]bool{}
+	for _, c := range f.CallsOnLoopElement {
+		onElement[c] = true
+	}
+	best, via := 0, ""
+	for _, callee := range f.scalingLoopCalls() {
+		if callee == f.Name || continuesWalk(f, onElement[callee], callee, byName[callee]) {
+			continue
+		}
+		d := eff[callee]
+		if d < 1 {
+			continue
+		}
+		at, _ := f.callDepth(callee)
+		if n := at + d; n > best || (n == best && callee < via) {
+			best, via = n, callee
+		}
+	}
+	return best, via
+}
+
+// callChain follows a callee down the calls that set its effective depth, to the
+// function whose own loops end the nest: `g`, or `g → h` when g's depth comes from h.
+func callChain(callee string, eff map[string]int, byName map[string]funcInfo) []string {
+	chain := []string{callee}
+	seen := map[string]bool{callee: true}
+	for cur := callee; ; {
+		g, ok := byName[cur]
+		if !ok || eff[cur] <= g.scalingDepth() {
+			return chain
+		}
+		_, next := callNest(g, eff, byName)
+		if next == "" || seen[next] {
+			return chain
+		}
+		chain = append(chain, next)
+		seen[next] = true
+		cur = next
+	}
+}
+
 // analyze is the pure analysis core: from the function list it produces a ranked
 // list of findings. No I/O — this is the unit-tested heart of the tool.
 func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
@@ -2097,6 +2147,13 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 				ev = append(ev, fmt.Sprintf("scaling_loop_depth=%d (bounded loops discounted)", scaling))
 				why += " (Enclosing loops over bounded or constant ranges are already excluded.)"
 			}
+			// A nest through a call as deep as the local one gets no compounded finding
+			// of its own: across the corpus such call nests were mostly a partition or a
+			// fixed bound. This finding names it instead, so a reader checking the depth
+			// is not sent to the local loops alone.
+			if nest, via := callNest(f, eff, byName); nest == scaling && !recursive[f.Name] {
+				ev = append(ev, fmt.Sprintf("also nests %d deep through %s", nest, strings.Join(callChain(via, eff, byName), " → ")))
+			}
 			findings = append(findings, Finding{
 				Symbol: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Package: f.Package,
 				Kind: "nested-loop", Depth: scaling, Severity: structuralSeverity,
@@ -2120,7 +2177,7 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 				Confidence: confidenceFor("compounded", false, effHere, f.loopDiscounted()),
 				Why: fmt.Sprintf("A loop here calls a function that itself loops: %s of nesting across the call graph. %s",
 					levels, depthIsNotComplexity),
-				Evidence: callsInLoopEvidence(f, byName),
+				Evidence: callsInLoopEvidence(f, eff, byName),
 			})
 		}
 
@@ -2643,12 +2700,21 @@ func isConfirmedIOCall(target string, byName map[string]funcInfo, ioMethods map[
 	return false
 }
 
-func callsInLoopEvidence(f funcInfo, byName map[string]funcInfo) []string {
+// callsInLoopEvidence names the in-loop callees that loop. Where a callee's depth comes
+// from further down, it also gives the depth it adds and the calls down to the loops
+// that end the nest, so the evidence adds up to the finding's depth.
+func callsInLoopEvidence(f funcInfo, eff map[string]int, byName map[string]funcInfo) []string {
 	var ev []string
 	for _, c := range f.CallsInLoop {
-		if cf, ok := byName[c]; ok && cf.LoopDepth >= 1 {
-			ev = append(ev, fmt.Sprintf("%s (loop_depth=%d)", c, cf.LoopDepth))
+		cf, ok := byName[c]
+		if !ok || cf.LoopDepth < 1 && eff[c] < 1 {
+			continue
 		}
+		line := fmt.Sprintf("%s (loop_depth=%d)", c, cf.LoopDepth)
+		if chain := callChain(c, eff, byName); len(chain) > 1 {
+			line = fmt.Sprintf("%s (loop_depth=%d, adds %d through %s)", c, cf.LoopDepth, eff[c], strings.Join(chain, " → "))
+		}
+		ev = append(ev, line)
 	}
 	if len(ev) == 0 {
 		ev = append(ev, fmt.Sprintf("loop_depth=%d", f.LoopDepth))
