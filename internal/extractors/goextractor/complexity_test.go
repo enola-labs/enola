@@ -972,3 +972,103 @@ func AllPairs(s *set) int {
 		}
 	}
 }
+
+// A callee handed the reader an enclosing loop ranges over, or a method called on
+// it, reads on from the same position, so it continues that loop's walk; one handed
+// another reader, or a collection an iterator walks from the start, does not.
+func TestExtract_SharedReaderArgumentIsTheLoopElement(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"pkg/x.go": `package pkg
+
+import "iter"
+
+type reader struct {
+	b   []byte
+	pos int
+}
+
+func (r *reader) object() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for r.pos < len(r.b) && r.b[r.pos] != '}' {
+			r.pos++
+			if !yield("k") {
+				return
+			}
+		}
+	}
+}
+
+type set struct{ items []int }
+
+func (s *set) All() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for _, v := range s.items {
+			if !yield(v) {
+				return
+			}
+		}
+	}
+}
+
+func readInner(r *reader) int {
+	n := 0
+	for range r.object() {
+		n++
+	}
+	return n
+}
+
+func countSet(s *set) int {
+	n := 0
+	for range s.All() {
+		n++
+	}
+	return n
+}
+
+func Nested(r *reader) int {
+	n := 0
+	for key := range r.object() {
+		if key == "spec" {
+			n += readInner((r))
+		}
+	}
+	return n
+}
+
+func Inner(r *reader) int {
+	n := 0
+	for range r.object() {
+		for range r.object() {
+			n++
+		}
+	}
+	return n
+}
+
+func Other(a, b *reader) int {
+	n := 0
+	for range a.object() {
+		n += readInner(b)
+	}
+	return n
+}
+
+func Walk(s *set) int {
+	n := 0
+	for range s.All() {
+		n += countSet(s)
+	}
+	return n
+}
+`,
+	})
+	callees := map[string]string{"pkg.Nested": "pkg.readInner", "pkg.Inner": "pkg.reader.object", "pkg.Other": "pkg.readInner", "pkg.Walk": "pkg.countSet"}
+	for fn, want := range map[string]bool{"pkg.Nested": true, "pkg.Inner": true, "pkg.Other": false, "pkg.Walk": false} {
+		f, _ := findFact(ff, fn)
+		callee := callees[fn]
+		if got := containsStr(strSliceProp(f, "calls_on_loop_element"), callee); got != want {
+			t.Errorf("%s: %s on loop element = %v, want %v", fn, callee, got, want)
+		}
+	}
+}

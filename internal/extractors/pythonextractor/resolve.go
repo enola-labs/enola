@@ -97,6 +97,7 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 type pyKnown struct {
 	symbols   map[string]bool
 	attrOwner map[string]string
+	classes   map[string]bool
 }
 
 // resolveCallTargetsWith resolves call targets as above. idx, when not nil, is the
@@ -123,9 +124,18 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 	if prior != nil {
 		maps.Copy(symbols, prior.symbols)
 	}
+	// The repository's classes, so a call through a class that inherits the member
+	// can be told from a call on a module's attribute (see inheritedMemberTarget).
+	classes := make(map[string]bool)
+	if prior != nil {
+		maps.Copy(classes, prior.classes)
+	}
 	for i := range allFacts {
 		if allFacts[i].Kind == facts.KindSymbol {
 			symbols[allFacts[i].Name] = true
+			if allFacts[i].PropString("symbol_kind") == facts.SymbolClass {
+				classes[allFacts[i].Name] = true
+			}
 		}
 	}
 	// A target `Cls.attr` naming an attribute the class body assigns links to the
@@ -162,7 +172,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		// resolve is resolveDottedTarget, and where that lands on no symbol, the
 		// same for the target read as a method of a module-level name's declared
 		// type: `pkg.security_manager.can_access` as `SecurityManager.can_access`.
-		resolve := func(target string) (string, bool) {
+		resolveTyped := func(target string) (string, bool) {
 			resolved, keep := resolveDottedTarget(target, fileIdx, topPkgs, importerDir, reexports, members)
 			if !keep {
 				if local := besideImporter(target, importerDir, fileModules, symbols); local != "" {
@@ -184,6 +194,15 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				return typed, false
 			case symbols[r]:
 				return r, true
+			}
+			return resolved, keep
+		}
+		resolve := func(target string) (string, bool) {
+			resolved, keep := resolveTyped(target)
+			if keep && resolved == target && !symbols[resolved] {
+				if m := inheritedMemberTarget(target, fileIdx, topPkgs, importerDir, reexports, symbols, classes); m != "" {
+					return m, true
+				}
 			}
 			return resolved, keep
 		}
@@ -299,7 +318,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			lib.mark(f)
 		}
 	}
-	return &pyKnown{symbols: symbols, attrOwner: attrOwner}
+	return &pyKnown{symbols: symbols, attrOwner: attrOwner, classes: classes}
 }
 
 // classAttrIndex reads the attributes classes assign in their bodies (propClassAttrs,
@@ -464,6 +483,25 @@ func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool
 			}
 		}
 	}
+}
+
+// inheritedMemberTarget is the slash name of `pkg.mod.Cls.m` when Cls is a class of
+// the repository that declares no m: `ChartDAO.find_by_id`, a classmethod ChartDAO
+// inherits from BaseDAO. resolveDottedTarget confirms a class-qualified chain only
+// against a declared symbol, so the target stayed dotted and named nothing; written
+// as the class's member, the inherited-calls binder looks m up through the class's
+// bases once the class tree is assembled. Only a single member after the class: a
+// longer chain reads attributes this pass cannot type.
+func inheritedMemberTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]bool, importerDir string, reexports reexportIndex, symbols, classes map[string]bool) string {
+	li := strings.LastIndexByte(dotted, '.')
+	if li <= 0 || len(classes) == 0 {
+		return ""
+	}
+	cls, keep := resolveDottedTarget(dotted[:li], fileIdx, topPkgs, importerDir, reexports, symbols)
+	if !keep || !classes[cls] {
+		return ""
+	}
+	return cls + dotted[li:]
 }
 
 // isDottedCallTarget reports whether a call target is an unresolved dotted path

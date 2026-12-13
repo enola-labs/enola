@@ -4748,7 +4748,16 @@ import (
 // v910: Python: a call on an attribute holding an SDK client (boto3, a hook's
 // conn) is I/O, and a Protocol's methods reach the I/O of the classes that
 // implement it by structure.
-const cacheVersion = "v910"
+// v911: Python: a call through a class to a member it inherits is written as the
+// class's member, for the inherited-calls binder, and a SQLAlchemy query run at the
+// end of a chain built from a session is I/O.
+// v912: Python: a local literal list stays a fixed bound when a longer name that
+// ends in its name is mutated (`misc_slices.add` is not `slices.add`).
+// v913: Python: a SQLAlchemy query run in a loop is named in the in-loop lists as
+// the Query member (`sqlalchemy.orm.Query.first`).
+// v914: Go: a call handed the reader an enclosing loop ranges over is on the loop
+// element, so a callee reading on from it continues the walk.
+const cacheVersion = "v914"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

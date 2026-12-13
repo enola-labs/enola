@@ -195,3 +195,34 @@ func TestBind_MemberCallsKeepCFamilyInLoopText(t *testing.T) {
 		t.Errorf("the calls edge is still added: %v", targets(got))
 	}
 }
+
+// A call through a subclass made in a loop names the inherited declaration in the
+// in-loop lists too, so the performance analyzer reads the callee. A C++ caller keeps
+// the written text (see renameInLoop).
+func TestBind_ACallThroughASubclassInALoopIsRenamed(t *testing.T) {
+	s := store()
+	loop := symbol("app.each", facts.SymbolFunc, calls("app.Concrete.run"))
+	loop.Props["calls_in_loop"] = []string{"app.Concrete.run", "app.Concrete.step"}
+	loop.Props["calls_in_scaling_loop"] = []string{"app.Concrete.run"}
+	loop.Props["calls_on_loop_element"] = []string{"app.Concrete.run"}
+	cpp := symbol("app.native", facts.SymbolFunc, calls("app.Concrete.run"))
+	cpp.File = "native.cpp"
+	cpp.Props["calls_in_loop"] = []string{"app.Concrete.run"}
+	s.Add(loop, cpp)
+	if err := New().Bind(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	each := one(s, "app.each")
+	if got, want := each.PropStrings("calls_in_loop"), []string{"lib.Base.run", "app.Concrete.step"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls_in_loop = %v, want %v", got, want)
+	}
+	if got, want := each.PropStrings("calls_in_scaling_loop"), []string{"lib.Base.run"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls_in_scaling_loop = %v, want %v", got, want)
+	}
+	if got, want := each.PropStrings("calls_on_loop_element"), []string{"lib.Base.run"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls_on_loop_element = %v, want %v", got, want)
+	}
+	if got := one(s, "app.native").PropStrings("calls_in_loop"); !reflect.DeepEqual(got, []string{"app.Concrete.run"}) {
+		t.Errorf("C++ calls_in_loop = %v, want the written text", got)
+	}
+}
