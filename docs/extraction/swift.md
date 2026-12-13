@@ -41,7 +41,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `#if WITH_FAULTS` around an `import` | the dependency with `conditional=true`, `condition=WITH_FAULTS` | `dependency` |
 | a call made only inside `#if WITH_FAULTS` | the call listed in `conditional_calls`, its condition in `conditional_call_conditions` | props |
 | a `TargetType`-style endpoint enum | one client route per case, at the composed path | `route` |
-| `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it | `dependency` |
+| `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it (`manifest`, `manifest_line`) | `dependency` |
 | a dependency `Package.swift` declares and no file of the target imports | the same, with `declared_only=true` | `dependency` |
 
 ## Modules — SPM targets and the Xcode app-target problem
@@ -60,7 +60,8 @@ An `import` that `Package.swift` also declares is one dependency fact, filed at 
 A dependency the manifest declares and no file of the target imports is kept, since the
 build still orders and links the targets, and carries `declared_only=true`. The graph
 derives a dependency's source module from its file, so such a fact is filed in a source
-file of the depending target; `manifest` names where it is declared.
+file of the depending target, with no line; `manifest` and `manifest_line` name where it
+is declared.
 
 A **C target** is one module, `language=c` with `spm_target`: its `include/` directory is
 the module's interface, not a module of its own, so a function its header declares and its

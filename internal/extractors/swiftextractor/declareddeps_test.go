@@ -52,6 +52,9 @@ let package = Package(
 		if f.Line != 1 {
 			t.Errorf("import filed at line %d, want the import's", f.Line)
 		}
+		if ml, _ := f.PropAny("manifest_line").(int); ml != 9 {
+			t.Errorf("import %s manifest_line = %v, want 9", f.File, f.PropAny("manifest_line"))
+		}
 	}
 	helper := byName["Sources/App -> Sources/Helper"]
 	if len(helper) != 1 {
@@ -59,6 +62,14 @@ let package = Package(
 	}
 	if only, _ := helper[0].PropAny(propDeclaredOnly).(bool); !only {
 		t.Errorf("a dependency no file imports is not declared_only: %v", helper[0].Props)
+	}
+	// No line of the source file it is filed in states the edge: the manifest's line
+	// is its own property (bughunt 398).
+	if helper[0].Line != 0 {
+		t.Errorf("declared-only %s:%d carries a line of another file", helper[0].File, helper[0].Line)
+	}
+	if ml, _ := helper[0].PropAny("manifest_line").(int); ml != 9 {
+		t.Errorf("declared-only manifest_line = %v, want 9", helper[0].PropAny("manifest_line"))
 	}
 	if f := byName["Sources/App -> Foundation"]; len(f) != 1 || f[0].PropAny("spm") != nil {
 		t.Errorf("an undeclared import changed: %v", f)

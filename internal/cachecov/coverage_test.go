@@ -96,6 +96,7 @@ var versionCoverage = map[int][]string{
 	913: {"TestQueryRunInALoopIsNamed"},
 	914: {"TestExtract_SharedReaderArgumentIsTheLoopElement"},
 	915: {"TestSwiftSyntaxEnteredMethodsAreRegistered"},
+	916: {"TestImportAndDeclaredDependencyAreOneFact"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

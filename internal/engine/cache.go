@@ -4759,7 +4759,9 @@ import (
 // element, so a callee reading on from it continues the walk.
 // v915: Swift: callAsFunction, and a StringInterpolation type's
 // appendInterpolation, are entered by the compiler (framework_registered).
-const cacheVersion = "v915"
+// v916: Swift: a Package.swift dependency's manifest line is manifest_line, not
+// the line of the source file the fact is filed in.
+const cacheVersion = "v916"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

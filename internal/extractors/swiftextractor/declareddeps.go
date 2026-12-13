@@ -88,7 +88,7 @@ func mergeDeclaredImports(all []facts.Fact) []facts.Fact {
 		to := importTarget(f)
 		if d, ok := declared[key{from, to}]; ok {
 			src := &all[d]
-			for _, p := range []string{"spm", "xcode", "manifest"} {
+			for _, p := range []string{"spm", "xcode", "manifest", "manifest_line"} {
 				if v := src.PropAny(p); v != nil {
 					f.SetProp(p, v)
 				}
