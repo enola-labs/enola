@@ -2365,8 +2365,12 @@ func (w *pyWalker) walkForCalls(node *sitter.Node) {
 			// Tag the body io_direct when it directly invokes a DB/network/file primitive
 			// (session.execute, requests.get, open(...)); ioclosure.Propagate then
 			// propagates it transitively into performs_io across the call graph.
-			if w.metrics != nil && !w.metrics.ioDirect && (pyIsIODirectCall(fn, w.src) || w.isSelfClientCall(fn) || w.isQueryRun(node, fn)) {
+			queryRun := w.metrics != nil && w.isQueryRun(node, fn)
+			if w.metrics != nil && !w.metrics.ioDirect && (queryRun || pyIsIODirectCall(fn, w.src) || w.isSelfClientCall(fn)) {
 				w.metrics.ioDirect = true
+			}
+			if queryRun && w.loopDepth > 0 {
+				w.recordQueryRunInLoop(fn)
 			}
 		}
 		if args := node.ChildByFieldName("arguments"); args != nil {

@@ -64,6 +64,16 @@ func (w *pyWalker) isQueryRun(call, fn *sitter.Node) bool {
 	return args == nil || args.NamedChildCount() == 0
 }
 
+// recordQueryRunInLoop records a Query run in a loop as the library member it is,
+// `sqlalchemy.orm.Query.first`: the resolve pass classes it with the library's other
+// members (ioprim.go), so a query per iteration is named like one on a typed
+// receiver.
+func (w *pyWalker) recordQueryRunInLoop(fn *sitter.Node) {
+	if attr := fn.ChildByFieldName("attribute"); attr != nil {
+		w.recordInLoopCall("sqlalchemy.orm.Query." + pyText(attr, w.src))
+	}
+}
+
 // isQueryChain reports a Query built in the expression: a Query origin followed by
 // builder calls.
 func (w *pyWalker) isQueryChain(n *sitter.Node) bool {

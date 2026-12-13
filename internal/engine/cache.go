@@ -4753,7 +4753,9 @@ import (
 // end of a chain built from a session is I/O.
 // v912: Python: a local literal list stays a fixed bound when a longer name that
 // ends in its name is mutated (`misc_slices.add` is not `slices.add`).
-const cacheVersion = "v912"
+// v913: Python: a SQLAlchemy query run in a loop is named in the in-loop lists as
+// the Query member (`sqlalchemy.orm.Query.first`).
+const cacheVersion = "v913"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

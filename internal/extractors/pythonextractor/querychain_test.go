@@ -142,3 +142,45 @@ func callTargets(f facts.Fact) []string {
 	}
 	return out
 }
+
+const queryLoop = `from app.extensions import db
+
+
+def per_id(ids):
+    out = []
+    for i in ids:
+        out.append(db.session.query(Chart).filter_by(id=i).first())
+    return out
+
+
+def once(i):
+    return db.session.query(Chart).filter_by(id=i).first()
+
+
+def words(lines):
+    for line in lines:
+        line.split().count("x")
+`
+
+// A query run in a loop is named in the in-loop lists as the Query member, and the
+// resolve pass classes it as I/O; one outside a loop adds nothing there.
+func TestQueryRunInALoopIsNamed(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py":   "",
+		"app/extensions.py": "db = None\n",
+		"app/run.py":        queryLoop,
+	})
+	perID := pySym(t, ff, "app/run.per_id")
+	if got := pyStrings(perID.PropAny("calls_in_scaling_loop")); !slices.Contains(got, "sqlalchemy.orm.Query.first") {
+		t.Errorf("per_id calls_in_scaling_loop = %v, want sqlalchemy.orm.Query.first", got)
+	}
+	if got := pyStrings(perID.PropAny("io_calls")); !slices.Contains(got, "sqlalchemy.orm.Query.first") {
+		t.Errorf("per_id io_calls = %v, want sqlalchemy.orm.Query.first", got)
+	}
+	if got := pyStrings(pySym(t, ff, "app/run.once").PropAny("calls_in_loop")); len(got) != 0 {
+		t.Errorf("once calls_in_loop = %v, want none", got)
+	}
+	if got := pyStrings(pySym(t, ff, "app/run.words").PropAny("calls_in_loop")); slices.Contains(got, "sqlalchemy.orm.Query.count") {
+		t.Errorf("words calls_in_loop = %v: a str count is no query", got)
+	}
+}
