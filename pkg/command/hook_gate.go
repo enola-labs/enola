@@ -31,23 +31,75 @@ const gateBudget = 2
 const enolaToolsQuery = "select:mcp__enola__generate_snapshot,mcp__enola__impact_analysis,mcp__enola__traverse," +
 	"mcp__enola__query_facts,mcp__enola__explore,mcp__enola__query_insights"
 
-// sessionStartNote is what a Claude Code session is told when it starts.
+// sessionStartNote is what a Claude Code session is told when it starts with enola's MCP
+// server on.
 const sessionStartNote = "enola is connected for this project. If its tools are listed by name only (deferred), load " +
 	"the core ones with ToolSearch, query " + enolaToolsQuery + "; if they are already callable, call them directly. Use them for questions about structure — which " +
 	"files or packages depend on, call, or would break if X changes; how A reaches B; what nothing uses — " +
 	"before searching files: a text search misses a package that reaches X only through another, a call " +
 	"through an interface, and a function passed as a value."
 
+// cliCommands names the enola commands that answer, without the MCP server, what the
+// tools answer with it. Claude Code is not given the enola skill, whose table says the
+// same (the rule file routes there instead), so with the server off the session-start
+// note is where an agent learns them. Every recipe here was run on a real repository.
+const cliCommands = "`enola impact --list 'X'`: what depends on or calls X, and which endpoints reach it " +
+	"(flags go before the target; `--max-depth 1` for direct callers only, `--include-forward` for what X depends on). " +
+	"`enola flows --show 'POST /path'`: the call chain an endpoint runs, stage by stage. " +
+	"`enola flows --through 'X'`: which entry points reach X. " +
+	"`enola endpoint 'POST /path'`: an endpoint's controller, the models it touches and its callers. " +
+	"Findings already computed (cycles, layer violations, dead code, hotspots): `.enola/insights.json`, a list of " +
+	"{source, title, description}, for example `jq -r '.[] | select(.source==\"cycles\") | .description' .enola/insights.json`. " +
+	"Symbols, files and routes: `.enola/facts.jsonl`, one fact per line with kind, name, file and line, read with jq. " +
+	"The files are the last snapshot's: run `enola --generate` first if the code changed since. " +
+	"`enola --explain --summary` gives an overview, `enola check` grades a change after edits, and " +
+	"`enola help <command>` lists a command's flags."
+
+// sessionStartNoteCLI is the note for a session whose enola MCP server is disabled or was
+// never configured: the tools named above do not exist, and a ToolSearch for them finds
+// nothing, so it names the CLI instead.
+const sessionStartNoteCLI = "enola's MCP server is off in this session (disabled or not configured), so do not look for " +
+	"its tools with ToolSearch. The `enola` CLI answers the same questions from the same index, usually in one command: " +
+	"run it in Bash for any question about structure (which files or packages depend on, call, or would break if X " +
+	"changes; how A reaches B; what nothing uses) before searching files. A text search misses a package that reaches " +
+	"X only through another, a call through an interface, and a function passed as a value. " + cliCommands +
+	" If mcp__enola__ tools are listed after all, use them instead."
+
+// sessionStartNoteFor picks the note for what is known about the MCP server. When its
+// state cannot be read, the connected note says what to do if the tools are not there.
+func sessionStartNoteFor(state mcpState) string {
+	switch state {
+	case mcpOff:
+		return sessionStartNoteCLI
+	case mcpUnknown:
+		return sessionStartNote + " If enola's tools are not available in this session, the `enola` CLI answers the same " +
+			"questions: " + cliCommands
+	}
+	return sessionStartNote
+}
+
 // gateReason is what a refused search is told.
-func gateReason(left int) string {
+func gateReason(left int, state mcpState) string {
 	more := "This is the last search it refuses this session."
 	if left > 0 {
-		more = fmt.Sprintf("It refuses %d more search(es) this session, until an enola tool is used.", left)
+		more = fmt.Sprintf("It refuses %d more search(es) this session, until enola is used.", left)
 	}
-	return "If this search is about structure — what depends on, calls or would break with something, how " +
-		"one part reaches another, what is unused — ask enola first: impact_analysis, traverse, find_path, " +
-		"query_facts, query_insights. If its tools are deferred, load them with ToolSearch, query " +
-		enolaToolsQuery + ". If this is a search for text and not for structure, run it again. " + more
+	ask := "If this search is about structure — what depends on, calls or would break with something, how " +
+		"one part reaches another, what is unused — ask enola first: "
+	cli := "run the `enola` CLI: `enola impact --list 'X'` for what depends on or calls X, " +
+		"`enola flows --show 'POST /path'` or `--through 'X'` for call chains, and `.enola/insights.json` for " +
+		"cycles, layer violations and dead code. Running it ends these refusals. "
+	switch state {
+	case mcpOff:
+		ask += "its MCP server is off in this session, so " + cli
+	case mcpUnknown:
+		ask += "impact_analysis, traverse, find_path, query_facts, query_insights. If its tools are deferred, load " +
+			"them with ToolSearch, query " + enolaToolsQuery + ". If they are not available, " + cli
+	default:
+		ask += "impact_analysis, traverse, find_path, query_facts, query_insights. If its tools are deferred, load " +
+			"them with ToolSearch, query " + enolaToolsQuery + ". "
+	}
+	return ask + "If this is a search for text and not for structure, run it again. " + more
 }
 
 // gateState is one session's record: whether it has used enola, how many searches the
@@ -115,14 +167,7 @@ func isSearch(tool string, input map[string]any) bool {
 	case "Bash":
 		cmd, _ := input["command"].(string)
 		for _, c := range shellCommands(cmd) {
-			words := c.words
-			for len(words) > 0 && (strings.Contains(words[0], "=") || words[0] == "cd" || words[0] == "sudo") {
-				if words[0] == "cd" && len(words) > 1 {
-					words = words[2:]
-					continue
-				}
-				words = words[1:]
-			}
+			words := programWords(c.words)
 			if len(words) == 0 {
 				continue
 			}
@@ -133,6 +178,48 @@ func isSearch(tool string, input map[string]any) bool {
 			case textSearches[prog] && searchesTree(prog, words[1:], c.piped):
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// programWords drops what runs before a command's program: variable assignments, sudo,
+// and a cd with its directory.
+func programWords(words []string) []string {
+	for len(words) > 0 && (strings.Contains(words[0], "=") || words[0] == "cd" || words[0] == "sudo") {
+		if words[0] == "cd" && len(words) > 1 {
+			words = words[2:]
+			continue
+		}
+		words = words[1:]
+	}
+	return words
+}
+
+// notQueries are the enola subcommands that set enola up or serve it rather than ask it
+// anything, so running one is not using enola to answer a question.
+var notQueries = map[string]bool{
+	"install": true, "uninstall": true, "upgrade": true, "hook": true, "mcp": true, "serve": true,
+	"dashboard": true, "doctor": true, "--version": true,
+}
+
+// runsEnola reports whether a Bash command asks enola something: it runs an enola command
+// that answers a question, or reads the snapshot under .enola/. Without the MCP server
+// this is how a session uses enola, and it ends the gate's refusals as a tool call would.
+func runsEnola(input map[string]any) bool {
+	cmd, _ := input["command"].(string)
+	for _, c := range shellCommands(cmd) {
+		for _, w := range c.words {
+			if strings.Contains(w, ".enola/") {
+				return true
+			}
+		}
+		words := programWords(c.words)
+		if len(words) == 0 || strings.TrimSuffix(filepath.Base(words[0]), ".exe") != "enola" {
+			continue
+		}
+		if len(words) == 1 || !notQueries[words[1]] {
+			return true
 		}
 	}
 	return false
@@ -291,7 +378,19 @@ func isEnolaTool(tool string) bool {
 // runPreToolHook refuses a session's first searches until enola has been used.
 func (r *Runner) runPreToolHook() {
 	in, err := readHookInput()
-	if err != nil || in.SessionID == "" || !isSearch(in.ToolName, in.ToolInput) {
+	if err != nil || in.SessionID == "" {
+		return
+	}
+	// The CLI counts as using enola. PreToolUse sees every Bash command, so no PostToolUse
+	// entry is needed for it.
+	if in.ToolName == "Bash" && runsEnola(in.ToolInput) {
+		if st := loadGate(in.SessionID); !st.EnolaUsed {
+			st.EnolaUsed = true
+			saveGate(in.SessionID, st)
+		}
+		return
+	}
+	if !isSearch(in.ToolName, in.ToolInput) {
 		return
 	}
 	st := loadGate(in.SessionID)
@@ -300,10 +399,11 @@ func (r *Runner) runPreToolHook() {
 	}
 	st.Refused++
 	saveGate(in.SessionID, st)
+	home, _ := os.UserHomeDir()
 	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
 		"hookEventName":            "PreToolUse",
 		"permissionDecision":       "deny",
-		"permissionDecisionReason": gateReason(gateBudget - st.Refused),
+		"permissionDecisionReason": gateReason(gateBudget-st.Refused, enolaMCPState(in.CWD, home)),
 	}})
 	_, _ = os.Stdout.Write(out)
 }
@@ -322,10 +422,10 @@ func (r *Runner) runPostToolHook() {
 	saveGate(in.SessionID, st)
 }
 
-// writeSessionStartNote hands the session the note above, as Claude Code's
+// writeSessionStartNote hands the session the note for its MCP state, as Claude Code's
 // SessionStart contract takes it, followed by extra when there is any.
-func writeSessionStartNote(extra string) {
-	note := sessionStartNote
+func writeSessionStartNote(state mcpState, extra string) {
+	note := sessionStartNoteFor(state)
 	if extra != "" {
 		note += " " + extra
 	}
