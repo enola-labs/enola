@@ -195,7 +195,7 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	// one (`r := eng.Resolver()`) resolve to the method they reach.
 	varDecls := map[string]varDecl{}
 	callTypes := callTypeTables{
-		returns: make(map[string][]string), aliases: aliases, funcs: make(map[string]bool), methods: make(map[string]bool), funcTypes: make(map[string]bool), vars: make(map[string]bool),
+		returns: make(map[string][]string), aliases: aliases, funcs: make(map[string]bool), methods: make(map[string]bool), funcTypes: make(map[string]bool), vars: make(map[string]bool), readerIters: make(map[string]bool),
 		elems: elemTypes{byType: make(map[string]string), byField: make(map[string]string)},
 	}
 	for _, pkgDir := range pkgDirs {
@@ -215,6 +215,9 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 		}
 		for name := range collectFuncTypes(parsedPkgs[pkgDir].parsedFiles) {
 			callTypes.funcTypes[pkgDir+"."+name] = true
+		}
+		for name := range collectReaderIters(parsedPkgs[pkgDir].parsedFiles, pkgDir) {
+			callTypes.readerIters[name] = true
 		}
 	}
 
@@ -795,6 +798,7 @@ func bodyCtx(pkgDir string, mods goModules, fileImports, fieldTypes map[string]s
 		elemTypes:     callTypes.elems,
 
 		registryFields: callTypes.registries,
+		readerIters:    callTypes.readerIters,
 	}
 }
 
@@ -1117,6 +1121,8 @@ type resolveCtx struct {
 	// The constants this package declares, which bound a retry loop where a variable
 	// holding a collection's size would not. nil where a pass does not collect it.
 	pkgConsts map[string]bool
+	// readerIters is callTypeTables.readerIters.
+	readerIters map[string]bool
 	// This module's package directories (pkgDir → package name), which tell its own
 	// packages from the standard library's: both are written as plain paths
 	// ("internal/app", "net/http"). nil where a pass does not need it.
@@ -1288,6 +1294,7 @@ func analyzeBody(body ast.Node, ctx resolveCtx, selfName string, params map[stri
 			// loops whether or not it scales itself; see loopScope.amortizes.
 			rangeAmortizes := false
 			rangeScales := false
+			reader := readerRangeOf(x, ctx)
 			if !goRangeBounded(x) && !goRangeBoundedLocal(x, boundedVars) && !goRangeOverRegistry(x, ctx) {
 				rangeAmortizes = true
 				// A hierarchical loop — one whose ranged collection is reached THROUGH
@@ -1299,7 +1306,7 @@ func analyzeBody(body ast.Node, ctx resolveCtx, selfName string, params map[stri
 				if referencesParam(x.X, params) {
 					m.loopsOverParam = true
 				}
-				if !referencesLoopVar(x.X, loopScopes) {
+				if !referencesLoopVar(x.X, loopScopes) && !readsSharedReader(reader, loopScopes) {
 					rangeScales = true
 					scalingEnds = append(scalingEnds, x.End())
 					if len(scalingEnds) > m.scalingLoopDepth {
@@ -1312,7 +1319,7 @@ func analyzeBody(body ast.Node, ctx resolveCtx, selfName string, params map[stri
 			head.once = terminalBlocks(x.Body)
 			loopHeads = append(loopHeads, head)
 			loopScopes = append(loopScopes, loopScope{end: x.End(), vars: rangeLoopVars(x), amortizes: rangeAmortizes,
-				batch: rangesOverChunks(x)})
+				batch: rangesOverChunks(x), reader: reader})
 		case *ast.AssignStmt:
 			// A value computed from the current element is still the current element
 			// as far as the traversal is concerned: `rel := norm(f); use(rel)` hands
@@ -1497,6 +1504,9 @@ type loopScope struct {
 	// fetches marks a loop whose round binds what it then drains: a batch loop,
 	// or a cursor walk that fetches per row. The drain is hierarchical in both.
 	fetches bool
+	// reader is the variable a range over a reader iterator reads through; an inner
+	// range over the same reader moves it on. See readeriter.go.
+	reader string
 }
 
 // rangeLoopVars returns the key/value variable names a range loop introduces.
@@ -2691,9 +2701,11 @@ func goForConstBounded(x *ast.ForStmt) bool {
 // The loop must declare no index of its own, and its condition must test the outer
 // loop's induction variable. Both halves matter: a loop with its own init counts
 // normally, and a condition that merely mentions some outer variable (a chain walk
-// like `for x != nil { x = x.next }`) does not share a cursor.
+// like `for x != nil { x = x.next }`) does not share a cursor. An init that only
+// steps the outer cursor (`i++`, `i += 2`, `i = i + 1`), as in the example above,
+// declares nothing.
 func goForSharesOuterCursor(x *ast.ForStmt, scopes []loopScope) bool {
-	if x.Init != nil || x.Cond == nil {
+	if x.Cond == nil {
 		return false
 	}
 	cursors := map[string]bool{}
@@ -2703,6 +2715,9 @@ func goForSharesOuterCursor(x *ast.ForStmt, scopes []loopScope) bool {
 		}
 	}
 	if len(cursors) == 0 {
+		return false
+	}
+	if x.Init != nil && !stepsCursor(x.Init, cursors) {
 		return false
 	}
 	shared := false
@@ -2716,6 +2731,27 @@ func goForSharesOuterCursor(x *ast.ForStmt, scopes []loopScope) bool {
 		return !shared
 	})
 	return shared
+}
+
+// stepsCursor reports whether an init clause only moves one of the cursors on:
+// `i++`, or an assignment (not a declaration) whose every target is a cursor.
+func stepsCursor(s ast.Stmt, cursors map[string]bool) bool {
+	switch s := s.(type) {
+	case *ast.IncDecStmt:
+		n, ok := identNameOf(s.X)
+		return ok && cursors[n]
+	case *ast.AssignStmt:
+		if s.Tok == token.DEFINE {
+			return false
+		}
+		for _, l := range s.Lhs {
+			if n, ok := identNameOf(l); !ok || !cursors[n] {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // forCursor returns the index variable a for loop declares and steps, or "" when it

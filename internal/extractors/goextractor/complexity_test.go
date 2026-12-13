@@ -435,6 +435,29 @@ func Scan(b []byte) int {
 	return n
 }
 
+func DocShape(b []byte) int {
+	n := 0
+	for i := 0; i < len(b); i++ {
+		if b[i] != '"' {
+			continue
+		}
+		for i++; i < len(b) && b[i] != '"'; i++ {
+			n++
+		}
+	}
+	return n
+}
+
+func StepOther(b []byte) int {
+	n, k := 0, 0
+	for i := 0; i < len(b); i++ {
+		for k++; i < len(b) && k < len(b); k++ {
+			n++
+		}
+	}
+	return n
+}
+
 func PerElement(b []byte, other []byte) int {
 	n := 0
 	for i := 0; i < len(b); i++ {
@@ -448,6 +471,15 @@ func PerElement(b []byte, other []byte) int {
 	})
 	if got := scalingLoopDepthOf(ff, "pkg.Scan"); got != 1 {
 		t.Errorf("shared cursor: scaling_loop_depth = %d, want 1", got)
+	}
+	// The doc comment's own example: the init clause steps the outer cursor and
+	// declares nothing.
+	if got := scalingLoopDepthOf(ff, "pkg.DocShape"); got != 1 {
+		t.Errorf("init that steps the cursor: scaling_loop_depth = %d, want 1", got)
+	}
+	// An init that steps some other variable is the inner loop's own index.
+	if got := scalingLoopDepthOf(ff, "pkg.StepOther"); got != 2 {
+		t.Errorf("init that steps another variable: scaling_loop_depth = %d, want 2", got)
 	}
 	// The control: an inner loop with its own index over its own collection is the
 	// quadratic shape the rule must leave alone.
@@ -832,6 +864,111 @@ func writeByte() bool          { return false }
 		f, _ := findFact(ff, fn)
 		if got := strSliceProp(f, "calls_in_scaling_loop"); !containsStr(got, call) {
 			t.Errorf("%s: calls_in_scaling_loop = %v, want %s (a walk over input)", fn, got, call)
+		}
+	}
+}
+
+// Two range-over-func loops reading one reader are one pass over its input; two over
+// an iterator that walks a field from the start are all-pairs.
+func TestExtract_ScalingDepth_SharedReaderIterator(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"pkg/x.go": `package pkg
+
+import "iter"
+
+type reader struct {
+	b   []byte
+	pos int
+	err error
+}
+
+func (r *reader) next() byte {
+	c := r.b[r.pos]
+	r.pos++
+	return c
+}
+
+func (r *reader) object() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for r.err == nil && r.pos < len(r.b) && r.b[r.pos] != '}' {
+			if !yield(string(r.next())) {
+				return
+			}
+		}
+	}
+}
+
+func (r *reader) array() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for i := 0; r.pos < len(r.b) && r.b[r.pos] != ']'; i++ {
+			r.next()
+			if !yield(i) {
+				return
+			}
+		}
+	}
+}
+
+type set struct{ items []int }
+
+func (s *set) All() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for _, v := range s.items {
+			if !yield(v) {
+				return
+			}
+		}
+	}
+}
+
+func Read(r *reader) int {
+	n := 0
+	for key := range r.object() {
+		if key == "tags" {
+			for range r.array() {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func (r *reader) Count() int {
+	n := 0
+	for range r.object() {
+		for range r.array() {
+			n++
+		}
+	}
+	return n
+}
+
+func TwoReaders(a, b *reader) int {
+	n := 0
+	for range a.object() {
+		for range b.array() {
+			n++
+		}
+	}
+	return n
+}
+
+func AllPairs(s *set) int {
+	n := 0
+	for a := range s.All() {
+		for b := range s.All() {
+			if a < b {
+				n++
+			}
+		}
+	}
+	return n
+}
+`,
+	})
+	for name, want := range map[string]int{"pkg.Read": 1, "pkg.reader.Count": 1, "pkg.TwoReaders": 2, "pkg.AllPairs": 2} {
+		if got := scalingLoopDepthOf(ff, name); got != want {
+			t.Errorf("%s: scaling_loop_depth = %d, want %d", name, got, want)
 		}
 	}
 }
