@@ -24,6 +24,47 @@ enum ListBuilder {
 }
 `
 
+const syntaxEnteredUses = `struct Shout {
+  func callAsFunction(_ text: String) -> String { text.uppercased() }
+  func appendInterpolation(_ text: String) {}
+}
+
+struct Path { let parts: [String] }
+
+extension String.StringInterpolation {
+  mutating func appendInterpolation(_ path: Path) { appendLiteral(path.parts.joined()) }
+  mutating func appendPath(_ path: Path) {}
+}
+
+func callAsFunction() {}
+`
+
+// callAsFunction runs when a value is called, and a StringInterpolation type's
+// appendInterpolation when an interpolation segment is written: both are entered
+// by the compiler (bughunt 396). Elsewhere the names are ordinary.
+func TestSwiftSyntaxEnteredMethodsAreRegistered(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift":          recoveryManifest,
+		"Sources/App/Uses.swift": syntaxEnteredUses,
+	})
+	for name, want := range map[string]bool{
+		"Sources/App.Shout.callAsFunction":                           true,
+		"Sources/App.Shout.appendInterpolation":                      false,
+		"Sources/App.String.StringInterpolation.appendInterpolation": true,
+		"Sources/App.String.StringInterpolation.appendPath":          false,
+		"Sources/App.callAsFunction":                                 false,
+	} {
+		f, ok := factNamed(ff, name)
+		if !ok {
+			t.Errorf("no symbol %s", name)
+			continue
+		}
+		if got := f.PropBool("framework_registered"); got != want {
+			t.Errorf("%s framework_registered = %v, want %v", name, got, want)
+		}
+	}
+}
+
 // An operator, a result builder's build… methods and a function exported under a C
 // symbol are entered by the compiler or the linker: framework_registered. A
 // builder's other methods are not. `Self.f` in value position is a use of f.

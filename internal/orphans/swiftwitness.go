@@ -111,6 +111,11 @@ var swiftProtocolRequirements = map[string]map[string]bool{
 	"TestTrait":                methodSet("prepare", "scopeProvider"),
 	"SuiteTrait":               methodSet("prepare", "scopeProvider"),
 	"HTTPServerRequestHandler": methodSet("handle"),
+	// SwiftPM and Xcode call a package plugin's entry by its protocol.
+	"BuildToolPlugin":      methodSet("createBuildCommands"),
+	"CommandPlugin":        methodSet("performCommand"),
+	"XcodeBuildToolPlugin": methodSet("createBuildCommands"),
+	"XcodeCommandPlugin":   methodSet("performCommand"),
 }
 
 // swiftAssociatedTypes names, per protocol a Swift repository conforms to but cannot

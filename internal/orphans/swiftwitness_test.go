@@ -237,3 +237,18 @@ func TestSwiftLabeledInitMatchesOnlyItsType(t *testing.T) {
 		t.Errorf("Used is reported dead: %v", names)
 	}
 }
+
+// SwiftPM calls a package plugin's entry through its protocol (bughunt 396).
+func TestSwiftPluginEntriesAreWitnesses(t *testing.T) {
+	var s swiftStore
+	s.typ("Stamp", "BuildToolPlugin")
+	s.method("Stamp", "createBuildCommands")
+	s.method("Stamp", "helper")
+	s.typ("Format", "CommandPlugin", "XcodeCommandPlugin")
+	s.method("Format", "performCommand")
+	wantReported(t, s.reported(), map[string]bool{
+		"Stamp.createBuildCommands": false,
+		"Stamp.helper":              true,
+		"Format.performCommand":     false,
+	})
+}

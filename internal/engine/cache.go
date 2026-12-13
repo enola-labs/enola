@@ -4757,7 +4757,9 @@ import (
 // the Query member (`sqlalchemy.orm.Query.first`).
 // v914: Go: a call handed the reader an enclosing loop ranges over is on the loop
 // element, so a callee reading on from it continues the walk.
-const cacheVersion = "v914"
+// v915: Swift: callAsFunction, and a StringInterpolation type's
+// appendInterpolation, are entered by the compiler (framework_registered).
+const cacheVersion = "v915"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

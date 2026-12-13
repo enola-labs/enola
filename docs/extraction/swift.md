@@ -24,7 +24,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | a C function called from Swift | `calls` the function in the imported C target | relation |
 | `@_cdecl("x")`, or `@_silgen_name("x")` with a body | `framework_registered`, `c_symbol=x` | props |
 | a call to a bodiless `@_silgen_name("x")` declaration | `calls` the function that exports `x` | relation |
-| an operator function, a `@resultBuilder` type's `build…` methods | `framework_registered` (the compiler enters them) | props |
+| an operator function, a `@resultBuilder` type's `build…` methods, a type's `callAsFunction`, a `…StringInterpolation` type's `appendInterpolation` | `framework_registered` (the compiler enters them) | props |
 | `.map(Self.normalise)` | `calls` the method, listed in `value_refs` | relation |
 | `Digest(3)` where `Digest` is a function, not a type | `calls` the function, by the rule a lowercase call follows | relation |
 | `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
