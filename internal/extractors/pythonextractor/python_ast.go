@@ -168,6 +168,9 @@ type pyWalker struct {
 
 	// typeImports caches typeNames until an import changes it.
 	typeImports map[string]string
+	// typeAliases are the module's `Alias = Class` names, as written (see
+	// collectTypeAliases); typeNames resolves them.
+	typeAliases map[string]string
 
 	// fromModules is every module a from-import of this file names. Python loads it,
 	// so it can be written in full wherever its first segment is imported.
@@ -233,6 +236,9 @@ type pyWalker struct {
 	// attrTypes maps, per enclosing class (innermost last), an attribute held in
 	// `self` to its declared type. See selfattrs.go.
 	attrTypes []map[string]string
+	// clientAttrs are, per enclosing class (innermost last), the attributes that
+	// hold a service client (see collectSelfClientAttrs).
+	clientAttrs []map[string]bool
 
 	// returnTypes maps, per enclosing class (innermost last), a method to the
 	// type its return annotation names, and funcReturns a top-level function of
@@ -447,7 +453,7 @@ func classBodyAttrs(body *sitter.Node, src []byte) []string {
 // Only a receiver that is a name or an attribute path is recorded: the text of
 // anything longer is not a name a reader could find.
 func (w *pyWalker) recordWrittenIOCall(objNode *sitter.Node, obj, attr string) {
-	if w.metrics == nil || w.loopDepth == 0 || !pyIODirectMethods[attr] || pyDrainMethods[attr] || !pyIsNamePath(objNode) {
+	if w.metrics == nil || w.loopDepth == 0 || (!pyIODirectMethods[attr] && !w.isSelfClient(objNode)) || pyDrainMethods[attr] || !pyIsNamePath(objNode) {
 		return
 	}
 	// `sys.stdout.flush()`: the receiver is reached through a module of the
@@ -596,6 +602,9 @@ func (w *pyWalker) popType() {
 	if len(w.attrTypes) > len(w.typeStack) {
 		w.attrTypes = w.attrTypes[:len(w.attrTypes)-1]
 	}
+	if len(w.clientAttrs) > len(w.typeStack) {
+		w.clientAttrs = w.clientAttrs[:len(w.clientAttrs)-1]
+	}
 	if len(w.returnTypes) > len(w.typeStack) {
 		w.returnTypes = w.returnTypes[:len(w.returnTypes)-1]
 	}
@@ -664,6 +673,7 @@ func (w *pyWalker) currentMethods() map[string]bool {
 func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.funcReturns = collectFuncReturnAnnotations(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
+	w.typeAliases = collectTypeAliases(root, w.src, w.moduleNames)
 	for i := uint(0); i < uint(root.ChildCount()); i++ {
 		child := root.Child(i)
 		w.walkStatement(child)
@@ -1327,11 +1337,14 @@ func (w *pyWalker) imported(name string) (string, bool) {
 // typeNames is imported as one map, for the passes that read the types a function or
 // class declares.
 func (w *pyWalker) typeNames() map[string]string {
-	if len(w.bodyImports) == 0 {
+	if len(w.bodyImports) == 0 && len(w.typeAliases) == 0 {
 		return w.importMap
 	}
 	if w.typeImports == nil {
 		out := maps.Clone(w.bodyImports)
+		if out == nil {
+			out = make(map[string]string, len(w.importMap)+len(w.typeAliases))
+		}
 		for name := range w.bodyImports {
 			if t, ok := w.imported(name); ok {
 				out[name] = t
@@ -1340,6 +1353,15 @@ func (w *pyWalker) typeNames() map[string]string {
 			}
 		}
 		maps.Copy(out, w.importMap)
+		// An alias names its class, unless an import binds the name too.
+		for alias, class := range w.typeAliases {
+			if _, bound := out[alias]; bound {
+				continue
+			}
+			if t := resolveTypeNamePy(class, w.module, out); t != "" {
+				out[alias] = t
+			}
+		}
 		w.typeImports = out
 	}
 	return w.typeImports
@@ -1775,6 +1797,7 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	w.fabBases = append(w.fabBases, fabRouteBase(bodyNode, w.src))
 	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module)
 	w.attrTypes = append(w.attrTypes, attrTypes)
+	w.clientAttrs = append(w.clientAttrs, collectSelfClientAttrs(bodyNode, w.src))
 	if len(attrTypes) > 0 {
 		// For subclasses in other files, which call through these attributes
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
@@ -1833,6 +1856,8 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 	}
 	if len(w.typeStack) > 0 {
 		props["receiver"] = w.typeStack[len(w.typeStack)-1]
+		// Working data for the structural Protocol match (protocols.go), removed there.
+		props[propParamShape] = pyParamShape(node.ChildByFieldName("parameters"), w.src)
 	}
 
 	// async keyword: look for it as a sibling before the `def` keyword.
@@ -1893,7 +1918,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 			w.localTypes[k] = v
 		}
 		w.localBound = collectLocalBoundNames(node.ChildByFieldName("parameters"), bodyNode, w.src)
-		w.inferLocalTypes(bodyNode)
+		w.inferLocalTypes(node.ChildByFieldName("parameters"), bodyNode)
 		// Set up per-function complexity tracking for this body walk. The props
 		// map is shared by reference with the fact in w.out, so writing to it
 		// after the walk updates the emitted fact.
@@ -2331,10 +2356,11 @@ func (w *pyWalker) walkForCalls(node *sitter.Node) {
 			w.lastCallTarget = ""
 			w.emitCallEdge(fn)
 			w.noteCallOnLoopElement(node, fn, w.lastCallTarget)
+			w.emitPartialCall(node, fn)
 			// Tag the body io_direct when it directly invokes a DB/network/file primitive
 			// (session.execute, requests.get, open(...)); ioclosure.Propagate then
 			// propagates it transitively into performs_io across the call graph.
-			if w.metrics != nil && !w.metrics.ioDirect && pyIsIODirectCall(fn, w.src) {
+			if w.metrics != nil && !w.metrics.ioDirect && (pyIsIODirectCall(fn, w.src) || w.isSelfClientCall(fn)) {
 				w.metrics.ioDirect = true
 			}
 		}

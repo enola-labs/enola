@@ -4740,7 +4740,15 @@ import (
 // scaling depth.
 // v907: Swift: `Type.allCases` is a fixed-bound collection, and a flatMap whose
 // closure declares a non-sequence return type (`-> EitherIO<…>`) is a bind, not a loop.
-const cacheVersion = "v907"
+// v908: Python: a for loop over a name declared as a list of T (or a filter or
+// copy of one) binds its variable to a T, and a module-level `Alias = Class`
+// names the class in annotations.
+// v909: Python: the function `functools.partial(f, …)` wraps is a call of f made
+// where the partial is built.
+// v910: Python: a call on an attribute holding an SDK client (boto3, a hook's
+// conn) is I/O, and a Protocol's methods reach the I/O of the classes that
+// implement it by structure.
+const cacheVersion = "v910"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
