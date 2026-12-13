@@ -246,7 +246,10 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// call graph into performs_io, so a function that reaches DB/network I/O only through
 	// helpers is still flagged — the signal the performance analyzer reads to tell a real
 	// per-iteration I/O call from a name that merely collides with a DB verb.
-	ioclosure.Propagate(allFacts)
+	//
+	// A call typed by a Protocol continues to the classes that implement it by
+	// structure, which declare no implements edge (protocols.go).
+	ioclosure.PropagateWith(allFacts, ioclosure.Options{Declared: structuralImplementers(allFacts)})
 
 	for dir := range modules {
 		props := map[string]any{"language": "python"}

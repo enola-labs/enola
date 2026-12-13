@@ -4745,7 +4745,10 @@ import (
 // names the class in annotations.
 // v909: Python: the function `functools.partial(f, …)` wraps is a call of f made
 // where the partial is built.
-const cacheVersion = "v909"
+// v910: Python: a call on an attribute holding an SDK client (boto3, a hook's
+// conn) is I/O, and a Protocol's methods reach the I/O of the classes that
+// implement it by structure.
+const cacheVersion = "v910"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

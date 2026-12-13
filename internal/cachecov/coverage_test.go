@@ -90,6 +90,7 @@ var versionCoverage = map[int][]string{
 	907: {"TestSwComplexity_AllCasesBounded", "TestSwComplexity_FunctorFlatMapIsNoLoop"},
 	908: {"TestPyElemType", "TestLoopVariableTakesTheDeclaredElementType"},
 	909: {"TestPartialWrappedFunctionIsACall"},
+	910: {"TestCallOnClientAttributeIsIO", "TestProtocolStubReachesStructuralImplementersIO"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

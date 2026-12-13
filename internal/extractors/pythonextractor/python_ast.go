@@ -236,6 +236,9 @@ type pyWalker struct {
 	// attrTypes maps, per enclosing class (innermost last), an attribute held in
 	// `self` to its declared type. See selfattrs.go.
 	attrTypes []map[string]string
+	// clientAttrs are, per enclosing class (innermost last), the attributes that
+	// hold a service client (see collectSelfClientAttrs).
+	clientAttrs []map[string]bool
 
 	// returnTypes maps, per enclosing class (innermost last), a method to the
 	// type its return annotation names, and funcReturns a top-level function of
@@ -450,7 +453,7 @@ func classBodyAttrs(body *sitter.Node, src []byte) []string {
 // Only a receiver that is a name or an attribute path is recorded: the text of
 // anything longer is not a name a reader could find.
 func (w *pyWalker) recordWrittenIOCall(objNode *sitter.Node, obj, attr string) {
-	if w.metrics == nil || w.loopDepth == 0 || !pyIODirectMethods[attr] || pyDrainMethods[attr] || !pyIsNamePath(objNode) {
+	if w.metrics == nil || w.loopDepth == 0 || (!pyIODirectMethods[attr] && !w.isSelfClient(objNode)) || pyDrainMethods[attr] || !pyIsNamePath(objNode) {
 		return
 	}
 	// `sys.stdout.flush()`: the receiver is reached through a module of the
@@ -598,6 +601,9 @@ func (w *pyWalker) popType() {
 	}
 	if len(w.attrTypes) > len(w.typeStack) {
 		w.attrTypes = w.attrTypes[:len(w.attrTypes)-1]
+	}
+	if len(w.clientAttrs) > len(w.typeStack) {
+		w.clientAttrs = w.clientAttrs[:len(w.clientAttrs)-1]
 	}
 	if len(w.returnTypes) > len(w.typeStack) {
 		w.returnTypes = w.returnTypes[:len(w.returnTypes)-1]
@@ -1791,6 +1797,7 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	w.fabBases = append(w.fabBases, fabRouteBase(bodyNode, w.src))
 	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module)
 	w.attrTypes = append(w.attrTypes, attrTypes)
+	w.clientAttrs = append(w.clientAttrs, collectSelfClientAttrs(bodyNode, w.src))
 	if len(attrTypes) > 0 {
 		// For subclasses in other files, which call through these attributes
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
@@ -1849,6 +1856,8 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 	}
 	if len(w.typeStack) > 0 {
 		props["receiver"] = w.typeStack[len(w.typeStack)-1]
+		// Working data for the structural Protocol match (protocols.go), removed there.
+		props[propParamShape] = pyParamShape(node.ChildByFieldName("parameters"), w.src)
 	}
 
 	// async keyword: look for it as a sibling before the `def` keyword.
@@ -2351,7 +2360,7 @@ func (w *pyWalker) walkForCalls(node *sitter.Node) {
 			// Tag the body io_direct when it directly invokes a DB/network/file primitive
 			// (session.execute, requests.get, open(...)); ioclosure.Propagate then
 			// propagates it transitively into performs_io across the call graph.
-			if w.metrics != nil && !w.metrics.ioDirect && pyIsIODirectCall(fn, w.src) {
+			if w.metrics != nil && !w.metrics.ioDirect && (pyIsIODirectCall(fn, w.src) || w.isSelfClientCall(fn)) {
 				w.metrics.ioDirect = true
 			}
 		}
