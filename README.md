@@ -339,7 +339,9 @@ If it missed something it should have caught (an unresolved edge, a route it did
 
 ### Contributing
 
-Code, documentation, bug reports and feature ideas are all welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the development workflow, the architecture gate that runs on every pull request, and how to add a language, a connection or an analysis.
+Code, documentation, bug reports and feature ideas are all welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the development workflow, how to pick and claim an issue, the architecture gate that runs on every pull request, and how to add a language, a connection or an analysis.
+
+AI tools are welcome and need no disclosure; you are accountable for what you submit. See the [AI contribution policy](AI_POLICY.md), and [`AGENTS.md`](AGENTS.md) for coding agents. Questions go to [GitHub Discussions](https://github.com/enola-labs/enola/discussions), and security issues to [`SECURITY.md`](SECURITY.md).
 
 ### Code of Conduct
 
