@@ -2,6 +2,14 @@
 
 Thank you for your interest in contributing to enola. Every contribution — code, documentation, bug reports, feature ideas — helps make the project better for everyone.
 
+Using AI tools is welcome and you do not need to disclose it, but you are accountable for
+everything you submit: read [AI_POLICY.md](AI_POLICY.md) before your first pull request.
+Coding agents start from [AGENTS.md](AGENTS.md).
+
+In short: [pick an issue and claim it](#picking-an-issue), verify the change as its
+[fix tier](#fix-tiers) says, and open a pull request that [closes the issue](#submitting-changes).
+Questions go to [Discussions](#questions-and-exceptions).
+
 ## Getting started
 
 1. **Fork and clone** the repository.
@@ -89,6 +97,61 @@ genuinely returned.
 
 If you're considering a larger change, please open an issue first so we can discuss the approach before you invest significant time.
 
+## Picking an issue
+
+Open issues are on the [issue tracker](https://github.com/enola-labs/enola/issues).
+Many carry the `bughunt` label: gaps the maintainer found by running enola on real
+repositories, each with a public repository and commit to reproduce it on, where the
+code is, and how to verify a fix. `good first issue` marks the ones that need no
+benchmark run.
+
+1. **Claim it.** Comment `/take` on the issue and it is assigned to you, so nobody else
+   starts the same work. Claim only what you are working on now.
+2. **Let it go if you stop.** Comment `/release` and the assignment is removed. A claim
+   with no activity for two weeks may be released by the maintainer.
+3. **Ask before you start** if the issue is unclear or you want a different approach,
+   on the issue itself.
+
+An issue that already has an assignee is taken. If it looks abandoned, ask on the issue.
+
+## Fix tiers
+
+Every `bughunt` issue has a `fix-tier` label. It says what a fix changes, and so what you
+have to verify before you open the pull request:
+
+| Label | What the fix changes | What you verify | What the maintainer adds |
+|---|---|---|---|
+| `fix-tier:0` | output only: CLI and MCP rendering, docs, receipts, history, install, doctor. The graph does not change | `go test ./...`, including the goldens | nothing |
+| `fix-tier:1` | code inside extraction, linking or explaining that is not meant to change the graph: a refactor, an ordering or a guard fix | the tests, and the same graph before and after on enola's own tree (below) | nothing |
+| `fix-tier:2` | the graph, on purpose: what an extractor, linker, binder or explainer produces | the tests, a fixture or test that fails before your change and passes after, and the before and after output on the issue's public repository | the benchmark corpus, run before merge |
+
+Tier 2 pull requests can wait a few days for a benchmark run, which covers several fixes
+at once. If the benchmarks show a regression elsewhere, the maintainer reports it on the
+pull request with the repository and the query that shows it.
+
+**Checking that the graph did not change (tier 1).** Build `main` and your branch, index
+one copy of the repository with each, and compare the two outputs. Both builds must index
+the same directory, because some ids are derived from it:
+
+```bash
+W=$(mktemp -d); mkdir -p "$W/cwd" "$W/home"
+git worktree add "$W/main" main
+(cd "$W/main" && go build -o "$W/enola-base" ./cmd/enola)
+go build -o "$W/enola-mine" ./cmd/enola
+rsync -a --exclude .enola ./ "$W/repo/"
+for b in base mine; do
+  rm -rf "$W/repo/.enola"
+  (cd "$W/cwd" && HOME="$W/home" "$W/enola-$b" --generate --force --no-cluster "$W/repo" >/dev/null)
+  sort "$W/repo/.enola/facts.jsonl" > "$W/$b.facts"
+  jq -cS '.[]' "$W/repo/.enola/insights.json" | sort > "$W/$b.insights"
+done
+cmp "$W/base.facts" "$W/mine.facts" && cmp "$W/base.insights" "$W/mine.insights" && echo SAME
+git worktree remove "$W/main"
+```
+
+Run it from your branch's checkout. Anything other than `SAME` means the fix changes the
+graph: it is tier 2, so say so on the pull request.
+
 ## Submitting changes
 
 1. Keep commits focused. One logical change per commit.
@@ -100,7 +163,13 @@ If you're considering a larger change, please open an issue first so we can disc
    go test ./...
    ```
 
-5. Open a pull request against `main`. Describe what the change does and why.
+5. Open a pull request against `main` and fill in the template. **Every pull request
+   closes an issue:** put `Closes #<number>` in the description, so the issue closes when
+   the pull request merges and anyone can see which change fixed what. Typo and small
+   documentation fixes are the exception; for anything else without an issue, open one
+   first.
+6. Before you submit, read your own diff in full. [AI_POLICY.md](AI_POLICY.md) says what
+   you are accountable for.
 
 ### If you touch the agent hooks
 
@@ -153,12 +222,25 @@ to fail once before you trust it — a test that has never failed is not a guard
 
 ## Reporting bugs
 
-Open a [GitHub issue](https://github.com/enola-labs/enola/issues) with:
+Open a [GitHub issue](https://github.com/enola-labs/enola/issues/new/choose) with the bug
+report form. It asks for:
 
 - What you did (command, config, repository structure).
 - What you expected.
 - What happened instead.
 - enola version and OS.
+
+A public repository that shows the problem, with the commit, makes a report much
+faster to fix. Security issues go through [SECURITY.md](SECURITY.md), never an issue.
+
+## Questions and exceptions
+
+Ask in [GitHub Discussions](https://github.com/enola-labs/enola/discussions):
+[Q&A](https://github.com/enola-labs/enola/discussions/categories/q-a) for how something
+works or how to approach a change, and to request an exception to anything in this guide
+or in [AI_POLICY.md](AI_POLICY.md) before you start;
+[Ideas](https://github.com/enola-labs/enola/discussions/categories/ideas) for features
+that are not yet an issue. Questions about a specific issue go on that issue.
 
 ## Community standards
 

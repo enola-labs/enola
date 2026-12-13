@@ -1,0 +1,60 @@
+name: Issue claim
+
+# Outside contributors cannot assign issues to themselves, so CONTRIBUTING.md has them
+# comment `/take` to claim an issue and `/release` to give it back. The comment body is
+# untrusted input: it is read only through env, never interpolated into the script.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  claim:
+    # Issues only (this event also fires on pull request comments), and not bots.
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.type != 'Bot' &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Handle /take and /release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BODY: ${{ github.event.comment.body }}
+          USER_LOGIN: ${{ github.event.comment.user.login }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          cmd=$(printf '%s\n' "$BODY" | head -n 1 | tr -d '\r' | awk '{$1=$1; print}')
+          case "$cmd" in
+            /take|/release) ;;
+            *) exit 0 ;;
+          esac
+          # count: how many assignees; mine: whether the commenter is one of them.
+          state() {
+            gh issue view "$ISSUE" --json assignees |
+              jq -r --arg u "$USER_LOGIN" '"\(.assignees | length) \(any(.assignees[]; .login == $u))"'
+          }
+          read -r count mine <<< "$(state)"
+          if [ "$cmd" = "/take" ]; then
+            if [ "$mine" = "true" ]; then
+              exit 0
+            elif [ "$count" != "0" ]; then
+              gh issue comment "$ISSUE" --body "This issue is already taken. If it looks abandoned, ask here."
+              exit 0
+            fi
+            gh issue edit "$ISSUE" --add-assignee "$USER_LOGIN"
+            # GitHub drops an assignee it will not accept without failing, so check.
+            read -r count mine <<< "$(state)"
+            if [ "$mine" = "true" ]; then
+              gh issue comment "$ISSUE" --body "Assigned to @$USER_LOGIN. Comment \`/release\` if you stop working on it."
+            else
+              gh issue comment "$ISSUE" --body "@$USER_LOGIN I could not assign this to you. A maintainer will do it."
+            fi
+          elif [ "$mine" = "true" ]; then
+            gh issue edit "$ISSUE" --remove-assignee "$USER_LOGIN"
+            gh issue comment "$ISSUE" --body "Released. Anyone can \`/take\` it now."
+          fi
