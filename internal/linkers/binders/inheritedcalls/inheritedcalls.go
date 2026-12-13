@@ -22,12 +22,15 @@
 // and becomes a calls relation only when it lands on a symbol. PropMemberNames lists
 // the members read without a call (`handler` for `return self.handler`), looked up
 // the same way from the method's type, and each becomes a names relation when it
-// lands on a method. The props are working data and are removed once read.
+// lands on a method. The props are working data and are removed once read. A resolved
+// member call also replaces its written text in the in-loop lists, as an extractor
+// does for a receiver it types itself, so the performance analyzer reads the callee.
 package inheritedcalls
 
 import (
 	"context"
 	"log"
+	"path"
 	"slices"
 	"strings"
 
@@ -75,7 +78,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			}
 		}
 	}
-	members := memberEdges(store.FactsRef(), ix)
+	members, written := memberEdges(store.FactsRef(), ix)
 	named := memberNames(store.FactsRef(), ix)
 	if len(rewrite) == 0 && len(members) == 0 && len(named) == 0 && !hasWorkingProps(store.FactsRef()) {
 		return nil
@@ -101,6 +104,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				added++
 			}
 		}
+		renameInLoop(f, written[key{f.Repo, f.Name}])
 		var via []string
 		kept := f.Relations[:0:0]
 		changed := false
@@ -129,9 +133,47 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	return nil
 }
 
+// inLoopProps are the lists of calls made in a loop, which name a call as written
+// until something resolves it.
+var inLoopProps = []string{"calls_in_loop", "calls_in_scaling_loop"}
+
+// renameInLoop replaces resolved member calls' written text in the in-loop lists. It
+// replaces in place, so a list's parallel depths stay aligned.
+//
+// Not in C and C++: their loops over an element's few shape functions or a capped
+// iteration count still count as scaling, so a callee the analyzer could now read
+// compounded a fixed bound into a false nest (24 on one mesh library).
+func renameInLoop(f *facts.Fact, to map[string]string) {
+	if len(to) == 0 || cFamilyFile(f.File) {
+		return
+	}
+	for _, key := range inLoopProps {
+		list := f.PropStrings(key)
+		changed := false
+		for i, c := range list {
+			if d, ok := to[c]; ok {
+				list[i] = d
+				changed = true
+			}
+		}
+		if changed {
+			f.SetProp(key, list)
+		}
+	}
+}
+
+// cFamilyFile reports a C or C++ source or header.
+func cFamilyFile(file string) bool {
+	switch path.Ext(file) {
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".tpp", ".inl", ".cu", ".cuh", ".m", ".mm":
+		return true
+	}
+	return false
+}
+
 // memberEdges resolves every PropMemberCalls entry to the declaration it reaches,
-// per calling symbol.
-func memberEdges(fs []facts.Fact, ix *hierarchy.Index) map[[2]string][]string {
+// per calling symbol, and gives each resolved entry's written text.
+func memberEdges(fs []facts.Fact, ix *hierarchy.Index) (map[[2]string][]string, map[[2]string]map[string]string) {
 	fields := map[[2]string]map[string]string{}
 	for _, f := range fs {
 		if f.Kind != facts.KindSymbol {
@@ -151,6 +193,7 @@ func memberEdges(fs []facts.Fact, ix *hierarchy.Index) map[[2]string][]string {
 		}
 	}
 	out := map[[2]string][]string{}
+	written := map[[2]string]map[string]string{}
 	for _, f := range fs {
 		calls := f.PropStrings(facts.PropMemberCalls)
 		if f.Kind != facts.KindSymbol || len(calls) == 0 {
@@ -179,9 +222,13 @@ func memberEdges(fs []facts.Fact, ix *hierarchy.Index) map[[2]string][]string {
 			if !slices.Contains(out[k], decl) {
 				out[k] = append(out[k], decl)
 			}
+			if written[k] == nil {
+				written[k] = map[string]string{}
+			}
+			written[k][c] = decl
 		}
 	}
-	return out
+	return out, written
 }
 
 // memberNames resolves every PropMemberNames entry to the method it reaches from the

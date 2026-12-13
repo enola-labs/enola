@@ -141,3 +141,57 @@ func TestBind_MemberNamesResolveThroughTheBases(t *testing.T) {
 		t.Error("member_names is kept")
 	}
 }
+
+// A member call resolved through a base class is named by its declaration in the
+// in-loop lists too, in place, so the depths beside them stay aligned; an entry the
+// binder did not resolve keeps its text.
+func TestBind_MemberCallsRenameTheInLoopLists(t *testing.T) {
+	base := symbol("lib.Base", facts.SymbolClass)
+	base.Props[facts.PropFieldTypes] = map[string]any{"helper": "Helper"}
+	handle := symbol("app.Concrete.handle", facts.SymbolMethod)
+	handle.Props[facts.PropMemberCalls] = []any{"helper.work", "helper.gone"}
+	handle.Props["calls_in_loop"] = []any{"list.add", "helper.work", "helper.gone"}
+	handle.Props["calls_in_scaling_loop"] = []any{"helper.work", "helper.gone"}
+	handle.Props["calls_in_scaling_loop_depth"] = []any{1, 2}
+	s := facts.NewStore()
+	s.Add(
+		base,
+		symbol("lib.Helper", facts.SymbolClass),
+		symbol("lib.Helper.work", facts.SymbolMethod),
+		symbol("app.Concrete", facts.SymbolClass, facts.Relation{Kind: facts.RelImplements, Target: "lib.Base"}),
+		handle,
+	)
+	if err := New().Bind(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	got := one(s, "app.Concrete.handle")
+	if l := got.PropStrings("calls_in_loop"); !reflect.DeepEqual(l, []string{"list.add", "lib.Helper.work", "helper.gone"}) {
+		t.Errorf("calls_in_loop = %v", l)
+	}
+	if l := got.PropStrings("calls_in_scaling_loop"); !reflect.DeepEqual(l, []string{"lib.Helper.work", "helper.gone"}) {
+		t.Errorf("calls_in_scaling_loop = %v", l)
+	}
+}
+
+// C and C++ in-loop lists keep their written text.
+func TestBind_MemberCallsKeepCFamilyInLoopText(t *testing.T) {
+	base := symbol("lib.Base", facts.SymbolClass)
+	base.Props[facts.PropFieldTypes] = map[string]any{"helper": "Helper"}
+	handle := symbol("app.Concrete.handle", facts.SymbolMethod)
+	handle.File = "src/concrete.cpp"
+	handle.Props[facts.PropMemberCalls] = []any{"helper.work"}
+	handle.Props["calls_in_loop"] = []any{"helper.work"}
+	s := facts.NewStore()
+	s.Add(base, symbol("lib.Helper", facts.SymbolClass), symbol("lib.Helper.work", facts.SymbolMethod),
+		symbol("app.Concrete", facts.SymbolClass, facts.Relation{Kind: facts.RelImplements, Target: "lib.Base"}), handle)
+	if err := New().Bind(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	got := one(s, "app.Concrete.handle")
+	if l := got.PropStrings("calls_in_loop"); !reflect.DeepEqual(l, []string{"helper.work"}) {
+		t.Errorf("calls_in_loop = %v", l)
+	}
+	if !reflect.DeepEqual(targets(got), []string{"lib.Helper.work"}) {
+		t.Errorf("the calls edge is still added: %v", targets(got))
+	}
+}
