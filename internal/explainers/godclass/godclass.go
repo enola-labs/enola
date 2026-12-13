@@ -73,7 +73,7 @@ func (e *GodClassExplainer) Explain(ctx context.Context, store *facts.Store) ([]
 	generated := make(map[string]bool)
 	for _, s := range symbols {
 		key := graph.KeyOf(&s)
-		if s.PropBool("generated") {
+		if facts.IsForeignCode(&s) {
 			generated[key] = true
 		}
 		if seen[key] {
@@ -143,7 +143,7 @@ func (e *GodClassExplainer) Explain(ctx context.Context, store *facts.Store) ([]
 		// every event carries is shared by design: "split it along its
 		// responsibilities" is not advice that applies. The hotspot explainer still
 		// names the central ones.
-		if s.PropBool("generated") || common.IsDeploymentResource(s) || common.IsDataDefinition(s) {
+		if facts.IsForeignCode(&s) || common.IsDeploymentResource(s) || common.IsDataDefinition(s) {
 			continue
 		}
 		n := fanIn[graph.KeyOf(&s)]

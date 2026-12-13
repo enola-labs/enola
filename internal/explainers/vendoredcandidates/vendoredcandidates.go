@@ -9,14 +9,15 @@
 // direction a regression check reads as success.
 //
 // The lesson is not that the heuristic needed another pass. It is that a heuristic
-// must not be wired to an irreversible action. enola already has the mechanism for
-// exclusion — the `ignore:` globs, which the reader writes and can read back — so
-// the only thing missing was DISCOVERY: knowing which directories are worth
-// looking at. That is a report, and a report is allowed to be wrong.
+// must not be wired to an irreversible action. enola already has the mechanism —
+// the `vendored:` globs, which the reader writes and can read back, and which keep
+// the code in the graph while the findings about the project's own code leave it
+// out — so the only thing missing was DISCOVERY: knowing which directories are
+// worth looking at. That is a report, and a report is allowed to be wrong.
 //
 // So every finding here is Informational (never gradeable, never a CI failure),
-// states the evidence rather than a verdict, and carries the exact ignore glob to
-// paste if the reader agrees. What is indexed stays exactly what the reader's
+// states the evidence rather than a verdict, and carries the exact glob to paste if
+// the reader agrees. A directory already marked vendored is not reported again. What is indexed stays exactly what the reader's
 // config says is indexed.
 package vendoredcandidates
 
@@ -86,6 +87,7 @@ type candidate struct {
 	dir       string // repo-relative directory
 	licence   string // the licence file that is the evidence
 	files     int    // indexed files beneath it
+	marked    int    // of those, files the config already marks vendored
 	languages []string
 	inbound   int // references into it from outside the subtree
 }
@@ -105,7 +107,7 @@ func (e *Explainer) ExplainFiles(_ context.Context, store *facts.Store, walked [
 
 	kept := cands[:0]
 	for _, c := range cands {
-		if c.files >= minFiles {
+		if c.files >= minFiles && c.marked < c.files {
 			kept = append(kept, c)
 		}
 	}
@@ -157,12 +159,14 @@ func (e *Explainer) ExplainFiles(_ context.Context, store *facts.Store, walked [
 			"file, which is what an in-tree copy of another project looks like. That is a " +
 			"hint, not a verdict: the same names are used for first-party code, so read the " +
 			"list before acting on it. Nothing has been excluded — these files are in this " +
-			"snapshot. To leave them out of future ones, add the globs below to `ignore:` " +
-			"in your enola config.",
+			"snapshot and in its findings. Adding a glob below to `vendored:` in your enola " +
+			"config keeps the files in the graph, so calls into them still resolve, and " +
+			"leaves them out of dead code, complexity, hotspots and the other findings about " +
+			"your own code. `ignore:` drops them from the graph, with the inbound references.",
 		Confidence:    1.0,
 		Informational: true,
 		Evidence:      evidence,
-		Actions:       append([]string{"Add to `ignore:` in the enola config any of these you agree are vendored:"}, actions...),
+		Actions:       append([]string{"Add to `vendored:` in the enola config any of these you agree are vendored:"}, actions...),
 	}}, nil
 }
 
@@ -269,6 +273,9 @@ func describe(store *facts.Store, cands []candidate) {
 		if !seenFile[f.File] {
 			seenFile[f.File] = true
 			cands[idx].files++
+			if f.PropBool(facts.PropVendored) {
+				cands[idx].marked++
+			}
 		}
 		if l, ok := f.PropAny("language").(string); ok && l != "" {
 			langs[idx][l] = true

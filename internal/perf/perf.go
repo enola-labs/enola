@@ -806,7 +806,7 @@ func collect(store *facts.Store) (funcs []funcInfo, routeHandlers, assoc map[str
 		if sk != facts.SymbolFunc && sk != facts.SymbolMethod && !hasComplexityMetrics(f.Props) {
 			continue
 		}
-		if f.PropBool("generated") || mcputil.IsGeneratedPath(f.File) || isTestPath(f.File) || isIgnoredPath(f.File) {
+		if facts.IsForeignCode(&f) || mcputil.IsGeneratedPath(f.File) || isTestPath(f.File) || isIgnoredPath(f.File) {
 			continue
 		}
 		pkg := ""

@@ -13,6 +13,7 @@ import (
 	swift "github.com/enola-labs/enola/internal/extractors/swiftextractor/grammar"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/factpath"
+	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
 
@@ -86,6 +87,13 @@ func cleanEntry(p string) string { return path.Clean(filepath.ToSlash(p)) }
 
 // IsTest reports whether the target is a testTarget.
 func (t Target) IsTest() bool { return t.Kind == KindTest }
+
+// IsTestCode reports a target of test code: a test target, or a library whose name
+// says it supports tests (VaporTesting, LibTestSupport), wherever the manifest puts
+// its directory.
+func (t Target) IsTestCode() bool {
+	return t.IsTest() || t.Kind == KindTarget && facts.IsSPMTestSupportTargetName(t.Name)
+}
 
 // Dep is one element of a target's `dependencies:` array.
 type Dep struct {

@@ -530,7 +530,7 @@ func generatedName(store *facts.Store, name string) bool {
 		return false
 	}
 	for _, f := range ff {
-		if !f.PropBool("generated") && !mcputil.IsGeneratedPath(f.File) {
+		if !facts.IsForeignCode(&f) && !mcputil.IsGeneratedPath(f.File) {
 			return false
 		}
 	}

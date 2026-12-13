@@ -126,7 +126,7 @@ func foldSPMTargets(allFacts []facts.Fact, targets map[string]spmTarget) []facts
 				if m == nil {
 					st := targets[t]
 					role := facts.ModuleRoleProduction
-					if st.target.IsTest() {
+					if st.target.IsTestCode() {
 						role = facts.ModuleRoleTest
 					}
 					m = &facts.Fact{Kind: facts.KindModule, Name: t, File: t, Props: map[string]any{

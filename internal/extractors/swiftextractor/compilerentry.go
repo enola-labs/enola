@@ -22,6 +22,10 @@ import (
 //     an expression, not by its name.
 //   - The build… static methods of a @resultBuilder type are what the compiler
 //     rewrites a builder closure into.
+//   - callAsFunction is what calling a value of its type (`shout("x")`) runs, and
+//     an appendInterpolation method of a StringInterpolation type is what an
+//     interpolation segment (`"\(path)"`) runs. Neither is written by name at the
+//     call site.
 //
 // Each is framework_registered, the prop the dead-code detector already reads for
 // what a runtime enters. A @_silgen_name("x") declaration without a body is a
@@ -48,6 +52,10 @@ func markCompilerEntered(f *facts.Fact, name string, modifiers *sitter.Node, src
 		f.SetProp("framework_registered", true)
 		return
 	}
+	if isSyntaxEntered(name, f.PropString("receiver")) {
+		f.SetProp("framework_registered", true)
+		return
+	}
 	if modifiers == nil {
 		return
 	}
@@ -59,6 +67,19 @@ func markCompilerEntered(f *facts.Fact, name string, modifiers *sitter.Node, src
 			return
 		}
 	}
+}
+
+// isSyntaxEntered reports a method the compiler calls for a piece of syntax: a
+// call on a value runs callAsFunction, an interpolation segment runs the
+// interpolation type's appendInterpolation.
+func isSyntaxEntered(name, receiver string) bool {
+	switch name {
+	case "callAsFunction":
+		return receiver != ""
+	case "appendInterpolation":
+		return strings.HasSuffix(receiver, "StringInterpolation")
+	}
+	return false
 }
 
 // isOperatorName reports a function name made of operator characters.

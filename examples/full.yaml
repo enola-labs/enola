@@ -122,6 +122,14 @@ ignore:
   - "**/Dockerfile*"
   - "**/.env*"
 
+# Code copied in from another project (an SQLite amalgamation, a single-header
+# library). Unlike ignore:, its files stay in the graph, so calls into them resolve
+# and impact runs through them; dead code, complexity, hotspots and the other
+# findings about your own code leave them out. A directory covers what is beneath it.
+# vendored:
+#   - "Sources/CSQLite/sqlite3.c"
+#   - "third_party/xxhash"
+
 # extractors: / explainers: / renderers: are deliberately absent.
 #
 # A list-valued key REPLACES the built-in list rather than extending it, so naming

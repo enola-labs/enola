@@ -82,7 +82,7 @@ The install script installs **only the binary**, by design - it does not place a
 curl -fsSL https://raw.githubusercontent.com/enola-labs/enola/main/mcp-arch.yaml -o mcp-arch.yaml
 ```
 
-Third-party code copied into your own source tree is worth adding to those globs: the bundled list covers where dependencies conventionally live — `vendor/`, `node_modules/`, `Pods/` — but not a library vendored into `src/`, which is then part of everything the snapshot says about size, coupling and layering. The `vendored-candidates` explainer reports the ones it can recognise, each with the glob to paste.
+Third-party code copied into your own source tree is worth naming: the bundled ignore list covers where dependencies conventionally live — `vendor/`, `node_modules/`, `Pods/` — but not a library vendored into `src/`, whose unused API then reads as your dead code. List it under `vendored:` and its files stay in the graph, so your calls into it still resolve and `impact` runs through it, while dead code, complexity, hotspots and the other findings about your own code leave it out. `ignore:` drops it from the graph altogether, and the calls into it with it. The `vendored-candidates` explainer reports the ones it can recognise, each with the glob to paste.
 
 The [`examples/`](../examples/) directory has ready-made per-language and multi-repo starting points, and [`examples/full.yaml`](../examples/full.yaml) documents every option. For the full field reference and defaults, see **[ARCHITECTURE.md → Configuration](../ARCHITECTURE.md#configuration)**.
 
@@ -356,10 +356,10 @@ Vendored candidates (nothing excluded)
     contrib/hxt                                  68 files, c/cpp, LICENSE.txt, 44 inbound refs
     contrib/ANN                                  28 files, c/cpp, License.txt, 9 inbound refs
     … and 1 more                                 see .enola/insights.json
-    Add any you agree are vendored to `ignore:` in your enola config.
+    Add any you agree are vendored to `vendored:` in your enola config.
 ```
 
-Each line is a directory carrying its own licence file under a parent conventionally used for dependencies. That is a hint and not a verdict — the same names are used for first-party code, and gmsh's own `contrib/mobile/` and `contrib/MeshOptimizer/` are correctly absent from the list. **Nothing here has been excluded from the snapshot**: every one of those 564 files is in the graph. The inbound reference count is the part worth reading before you act — `contrib/hxt` has 44 references from gmsh's own code and `contrib/Netgen` has none, which are different decisions. To exclude any of them from future snapshots, add its glob to `ignore:` in your config; the full list, with the globs, is in `.enola/insights.json` and via `query_insights(explainer="vendored-candidates")`.
+Each line is a directory carrying its own licence file under a parent conventionally used for dependencies. That is a hint and not a verdict — the same names are used for first-party code, and gmsh's own `contrib/mobile/` and `contrib/MeshOptimizer/` are correctly absent from the list. **Nothing here has been excluded from the snapshot**: every one of those 564 files is in the graph. The inbound reference count is the part worth reading before you act — `contrib/hxt` has 44 references from gmsh's own code and `contrib/Netgen` has none, which are different decisions. To take any of them out of future findings, add its glob to `vendored:` in your config: its files stay in the graph and those 44 references still resolve, which `ignore:` would drop with the directory. The full list, with the globs, is in `.enola/insights.json` and via `query_insights(explainer="vendored-candidates")`.
 
 Here's the actual report for [Apache Airflow](https://github.com/apache/airflow) - a large polyglot codebase (Python, TypeScript, Java and gRPC in one tree) analyzed in a single pass: **68,161 facts, 175,000+ resolved edges, in under 8 seconds** on a laptop (extraction parses files in parallel across cores). Nothing here was written by a model.
 

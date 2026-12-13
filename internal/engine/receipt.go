@@ -71,6 +71,11 @@ func computeConfigHash(cfg *config.Config) string {
 	writeSortedSection("renderers", cfg.Renderers)
 	writeSortedSection("ignore", cfg.Ignore)
 	writeSortedSection("test_globs", cfg.TestGlobs)
+	// Written only when set, so a snapshot taken without it keeps the hash it had
+	// before the setting existed.
+	if len(cfg.Vendored) > 0 {
+		writeSortedSection("vendored", cfg.Vendored)
+	}
 	// Written only when switched off, so a snapshot taken under the default keeps the
 	// hash it had before the setting existed.
 	if !cfg.GitignoreEnabled() {

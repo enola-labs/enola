@@ -221,6 +221,19 @@ const (
 	SymbolSection  = "section"
 )
 
+// PropVendored marks a fact read from a path the configuration names as vendored
+// (`vendored:` in mcp-arch.yaml): a library copied into the repository. Its facts
+// stay in the graph, so calls into it resolve, as a generated file's do.
+const PropVendored = "vendored"
+
+// IsForeignCode reports a fact read from code the project did not write: a file
+// with a codegen banner (generated) or a vendored path. Findings about it are not
+// the project's to act on. Generated code has meanings of its own besides (the
+// generated-client binders read it), which is why the two are separate props.
+func IsForeignCode(f *Fact) bool {
+	return f.PropBool("generated") || f.PropBool(PropVendored)
+}
+
 // IsDocument reports whether f is a Markdown page or section. Prose is indexed so
 // it can be queried, but it is not code: it calls nothing, nothing calls it, and
 // the dependency graph leaves it out, or a README naming a package would read as

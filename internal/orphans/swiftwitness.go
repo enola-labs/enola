@@ -111,6 +111,11 @@ var swiftProtocolRequirements = map[string]map[string]bool{
 	"TestTrait":                methodSet("prepare", "scopeProvider"),
 	"SuiteTrait":               methodSet("prepare", "scopeProvider"),
 	"HTTPServerRequestHandler": methodSet("handle"),
+	// SwiftPM and Xcode call a package plugin's entry by its protocol.
+	"BuildToolPlugin":      methodSet("createBuildCommands"),
+	"CommandPlugin":        methodSet("performCommand"),
+	"XcodeBuildToolPlugin": methodSet("createBuildCommands"),
+	"XcodeCommandPlugin":   methodSet("performCommand"),
 }
 
 // swiftAssociatedTypes names, per protocol a Swift repository conforms to but cannot
@@ -156,7 +161,10 @@ var swiftAssociatedTypes = map[string]map[string]bool{
 // swiftDelegateInherits adds the stems of the delegate protocols a protocol
 // refines: a table view's delegate is its scroll view's delegate, a window
 // scene's delegate is a scene's, and every URLSession delegate's requirements are
-// urlSession(_:…), whatever the task kind its protocol is named after.
+// urlSession(_:…), whatever the task kind its protocol is named after. In AppKit,
+// the text field, table and outline delegates refine NSControlTextEditingDelegate
+// (control(_:…), controlTextDidChange) and a text view's refines NSTextDelegate
+// (textDidChange).
 var swiftDelegateInherits = map[string][]string{
 	"URLSessionTaskDelegate":             {"urlSession"},
 	"URLSessionDataDelegate":             {"urlSession"},
@@ -168,6 +176,14 @@ var swiftDelegateInherits = map[string][]string{
 	"UICollectionViewDelegateFlowLayout": {"scrollView", "collectionView"},
 	"UITextViewDelegate":                 {"scrollView"},
 	"UIWindowSceneDelegate":              {"scene"},
+	"NSControlTextEditingDelegate":       {"control"},
+	"NSTextFieldDelegate":                {"control"},
+	"NSSearchFieldDelegate":              {"control", "textField"},
+	"NSComboBoxDelegate":                 {"control", "textField"},
+	"NSTokenFieldDelegate":               {"control", "textField"},
+	"NSTableViewDelegate":                {"control"},
+	"NSOutlineViewDelegate":              {"control"},
+	"NSTextViewDelegate":                 {"text"},
 }
 
 // swiftDelegateSuffixes end the name of a protocol that follows the delegate

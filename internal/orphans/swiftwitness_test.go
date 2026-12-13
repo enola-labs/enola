@@ -151,6 +151,37 @@ func TestSwiftAssociatedTypeAndRefinedDelegateWitnesses(t *testing.T) {
 	})
 }
 
+// AppKit's text field and text view delegates refine NSControlTextEditingDelegate
+// and NSTextDelegate, whose requirements are named control… and text… (bughunt 395).
+func TestSwiftAppKitRefinedDelegateWitnesses(t *testing.T) {
+	var s swiftStore
+	s.typ("FieldWatcher", "NSObject", "NSTextFieldDelegate")
+	s.method("FieldWatcher", "controlTextDidEndEditing")
+	s.method("FieldWatcher", "control")
+	s.method("FieldWatcher", "textField")
+	s.method("FieldWatcher", "controller")
+	s.typ("TextWatcher", "NSObject", "NSTextViewDelegate")
+	s.method("TextWatcher", "textDidChange")
+	s.method("TextWatcher", "textView")
+	s.method("TextWatcher", "texture")
+	s.typ("Search", "NSObject", "NSSearchFieldDelegate")
+	s.method("Search", "searchFieldDidStartSearching")
+	s.method("Search", "controlTextDidChange")
+	s.method("Search", "textField")
+	wantReported(t, s.reported(), map[string]bool{
+		"FieldWatcher.controlTextDidEndEditing": false,
+		"FieldWatcher.control":                  false,
+		"FieldWatcher.textField":                false,
+		"FieldWatcher.controller":               true,
+		"TextWatcher.textDidChange":             false,
+		"TextWatcher.textView":                  false,
+		"TextWatcher.texture":                   true,
+		"Search.searchFieldDidStartSearching":   false,
+		"Search.controlTextDidChange":           false,
+		"Search.textField":                      false,
+	})
+}
+
 // A Swift protocol requirement is a contract, not deletable on its own: one no call
 // binds to is not dead code.
 func TestSwiftRequirementIsNotAnOrphan(t *testing.T) {
@@ -205,4 +236,19 @@ func TestSwiftLabeledInitMatchesOnlyItsType(t *testing.T) {
 	if slices.Contains(names, "Sources/App.Used") {
 		t.Errorf("Used is reported dead: %v", names)
 	}
+}
+
+// SwiftPM calls a package plugin's entry through its protocol (bughunt 396).
+func TestSwiftPluginEntriesAreWitnesses(t *testing.T) {
+	var s swiftStore
+	s.typ("Stamp", "BuildToolPlugin")
+	s.method("Stamp", "createBuildCommands")
+	s.method("Stamp", "helper")
+	s.typ("Format", "CommandPlugin", "XcodeCommandPlugin")
+	s.method("Format", "performCommand")
+	wantReported(t, s.reported(), map[string]bool{
+		"Stamp.createBuildCommands": false,
+		"Stamp.helper":              true,
+		"Format.performCommand":     false,
+	})
 }

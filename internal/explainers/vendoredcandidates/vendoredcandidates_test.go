@@ -170,3 +170,31 @@ func TestEveryCandidateIsListed(t *testing.T) {
 		t.Errorf("listed %d candidates, want all %d", len(got[0].Evidence), n)
 	}
 }
+
+// A directory the config already marks vendored is settled: it is not reported
+// again, and the remedy the finding offers is `vendored:`, which keeps the calls
+// into the directory, not `ignore:`, which drops them (bughunt 393).
+func TestMarkedDirectoryIsNotReportedAgain(t *testing.T) {
+	walked := []string{
+		"external/brotli/LICENSE", "external/brotli/a.c", "external/brotli/b.c", "external/brotli/c.c",
+		"external/zstd/LICENSE", "external/zstd/a.c", "external/zstd/b.c", "external/zstd/c.c",
+	}
+	store := facts.NewStore()
+	for _, f := range walked {
+		if strings.HasSuffix(f, "LICENSE") {
+			continue
+		}
+		props := map[string]any{"language": "c"}
+		if strings.HasPrefix(f, "external/zstd/") {
+			props[facts.PropVendored] = true
+		}
+		store.Add(facts.Fact{Kind: facts.KindModule, Name: f, File: f, Props: props})
+	}
+	got := explain(t, store, walked)
+	if len(got) != 1 || len(got[0].Evidence) != 1 || got[0].Evidence[0].File != "external/brotli/LICENSE" {
+		t.Fatalf("got %+v, want only external/brotli", got)
+	}
+	if !strings.Contains(got[0].Actions[0], "`vendored:`") {
+		t.Errorf("action = %q, want the vendored: remedy", got[0].Actions[0])
+	}
+}

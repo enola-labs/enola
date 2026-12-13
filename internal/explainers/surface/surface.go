@@ -119,7 +119,7 @@ func (e *SurfaceExplainer) Explain(ctx context.Context, store *facts.Store) ([]f
 			mods[mod] = ms
 		}
 		ms.total++
-		if s.PropBool("generated") {
+		if facts.IsForeignCode(&s) {
 			ms.generated++
 		}
 		// A Swift @usableFromInline declaration is internal in source and part of the

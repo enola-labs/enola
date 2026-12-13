@@ -1,9 +1,14 @@
 package engine
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/extractors/cppextractor"
+	"github.com/enola-labs/enola/internal/facts"
 )
 
 // Codegen banners must be recognised regardless of comment syntax or casing, and
@@ -110,6 +115,42 @@ func TestVendoredBundles(t *testing.T) {
 	} {
 		if got := v.contains(file); got != want {
 			t.Errorf("%s vendored = %v, want %v", file, got, want)
+		}
+	}
+}
+
+// A path the config names as vendored keeps its facts, flagged vendored, so calls
+// into it resolve; a glob naming a directory covers the files beneath it, and
+// nothing else is flagged (bughunt 393).
+func TestVendoredConfigFlagsFactsAndKeepsThem(t *testing.T) {
+	dir := t.TempDir()
+	writeDeep(t, dir, "src/third_party/mini/mini.c", "int mini_add(int a, int b) { return a + b; }\nint mini_mul(int a, int b) { return a * b; }\n")
+	writeDeep(t, dir, "src/wrapper.c", "int mini_add(int a, int b);\nint wrapped_add(int a, int b) { return mini_add(a, b); }\n")
+
+	cfg := config.Default()
+	cfg.Vendored = []string{"src/third_party/mini"}
+	eng, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterExtractor(cppextractor.New())
+	if _, err := eng.GenerateSnapshot(context.Background(), dir, false); err != nil {
+		t.Fatalf("GenerateSnapshot: %v", err)
+	}
+	vendored := map[string]bool{}
+	for _, f := range eng.Store().All() {
+		if f.Kind == facts.KindSymbol {
+			vendored[f.Name] = f.PropBool(facts.PropVendored)
+		}
+	}
+	for name, want := range map[string]bool{"src/third_party/mini.mini_add": true, "src/third_party/mini.mini_mul": true, "src.wrapped_add": false} {
+		got, ok := vendored[name]
+		if !ok {
+			t.Errorf("no symbol %s among %v", name, vendored)
+			continue
+		}
+		if got != want {
+			t.Errorf("%s vendored = %v, want %v", name, got, want)
 		}
 	}
 }

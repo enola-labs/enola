@@ -120,3 +120,32 @@ func keys(m map[string]facts.Fact) []string {
 	}
 	return out
 }
+
+// A C target named as test support is test code wherever the manifest puts it
+// (bughunt 394).
+func TestSPMCTestSupportTargetIsTestCode(t *testing.T) {
+	ff := extractProject(t, map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "Kit",
+    targets: [
+        .target(name: "CShim"),
+        .target(name: "CShimTestSupport", path: "Sources/Support/CShimTestSupport"),
+    ]
+)
+`,
+		"Sources/CShim/shim.c":                      "int shim_flush(void) { return 0; }\n",
+		"Sources/Support/CShimTestSupport/census.c": "int census(void) { return 0; }\n",
+	})
+	roles := map[string]string{}
+	for _, f := range ff {
+		if f.Kind == facts.KindModule {
+			roles[f.Name] = f.PropString("module_role")
+		}
+	}
+	if roles["Sources/CShim"] != facts.ModuleRoleProduction || roles["Sources/Support/CShimTestSupport"] != facts.ModuleRoleTest {
+		t.Errorf("module roles = %v", roles)
+	}
+}

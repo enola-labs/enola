@@ -88,6 +88,14 @@ type Config struct {
 	// `!glob` removes that glob from the built-in list instead.
 	Ignore    []string `yaml:"ignore"`
 	TestGlobs []string `yaml:"test_globs"`
+	// Vendored names paths holding code copied in from elsewhere (an SQLite
+	// amalgamation, a single-header library). Unlike Ignore, their files are indexed
+	// and their facts kept, so the project's calls into them resolve and impact runs
+	// through them; the facts carry vendored=true, and findings about the project's
+	// own code (dead code, complexity, hotspots, god classes, performance) leave them
+	// out, as they leave out generated code. A glob naming a directory covers the
+	// files beneath it.
+	Vendored []string `yaml:"vendored,omitempty"`
 	// RespectGitignore leaves out what git ignores in a repository (untracked files
 	// the repository's own .gitignore files name; per-machine excludes are not
 	// applied). Nil means on. A tracked file is indexed even when a pattern matches it: git versions it.

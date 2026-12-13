@@ -38,7 +38,7 @@ func parsePackageManifest(src []byte, manifestRel string, dirToFile map[string]s
 			continue
 		}
 		role := facts.ModuleRoleProduction
-		if t.IsTest() {
+		if t.IsTestCode() {
 			role = facts.ModuleRoleTest
 		}
 		out = append(out, facts.Fact{
@@ -75,16 +75,19 @@ func parsePackageManifest(src []byte, manifestRel string, dirToFile map[string]s
 				targetDir = dir
 				source = "internal"
 			}
+			// Filed in a source file of the target, so the module is derived from
+			// it; the line of the declaration is the manifest's, a property of its
+			// own, as no line of that file states the edge.
 			out = append(out, facts.Fact{
 				Kind: facts.KindDependency,
 				Name: t.Dir + " -> " + targetDir,
 				File: representativeFile(t.Dir, dirToFile),
-				Line: t.Line,
 				Props: map[string]any{
-					"language": "swift",
-					"source":   source,
-					"spm":      true,
-					"manifest": manifestRel,
+					"language":      "swift",
+					"source":        source,
+					"spm":           true,
+					"manifest":      manifestRel,
+					"manifest_line": t.Line,
 				},
 				Relations: []facts.Relation{
 					{Kind: facts.RelImports, Target: targetDir},

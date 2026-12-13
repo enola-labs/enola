@@ -4757,7 +4757,13 @@ import (
 // the Query member (`sqlalchemy.orm.Query.first`).
 // v914: Go: a call handed the reader an enclosing loop ranges over is on the loop
 // element, so a callee reading on from it continues the walk.
-const cacheVersion = "v914"
+// v915: Swift: callAsFunction, and a StringInterpolation type's
+// appendInterpolation, are entered by the compiler (framework_registered).
+// v916: Swift: a Package.swift dependency's manifest line is manifest_line, not
+// the line of the source file the fact is filed in.
+// v917: Swift and C: a SwiftPM library target named as test support
+// (…TestSupport, …Testing) is module_role=test wherever its directory is.
+const cacheVersion = "v917"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

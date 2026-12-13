@@ -52,6 +52,9 @@ let package = Package(
 		if f.Line != 1 {
 			t.Errorf("import filed at line %d, want the import's", f.Line)
 		}
+		if ml, _ := f.PropAny("manifest_line").(int); ml != 9 {
+			t.Errorf("import %s manifest_line = %v, want 9", f.File, f.PropAny("manifest_line"))
+		}
 	}
 	helper := byName["Sources/App -> Sources/Helper"]
 	if len(helper) != 1 {
@@ -59,6 +62,14 @@ let package = Package(
 	}
 	if only, _ := helper[0].PropAny(propDeclaredOnly).(bool); !only {
 		t.Errorf("a dependency no file imports is not declared_only: %v", helper[0].Props)
+	}
+	// No line of the source file it is filed in states the edge: the manifest's line
+	// is its own property (bughunt 398).
+	if helper[0].Line != 0 {
+		t.Errorf("declared-only %s:%d carries a line of another file", helper[0].File, helper[0].Line)
+	}
+	if ml, _ := helper[0].PropAny("manifest_line").(int); ml != 9 {
+		t.Errorf("declared-only manifest_line = %v, want 9", helper[0].PropAny("manifest_line"))
 	}
 	if f := byName["Sources/App -> Foundation"]; len(f) != 1 || f[0].PropAny("spm") != nil {
 		t.Errorf("an undeclared import changed: %v", f)
@@ -143,5 +154,51 @@ let package = Package(name: "Kit", targets: [.target(name: "Bare"), .target(name
 	files["tools/gen.c"] = "int main(void) { return 0; }\n"
 	if m := modules(); !m["Sources/Bare"] || m["Sources/Shim"] {
 		t.Errorf("modules with a C source = %v, want Sources/Bare and not Sources/Shim", m)
+	}
+}
+
+// A library target named as test support is test code wherever the manifest puts
+// its directory; one whose name does not say so stays production (bughunt 394).
+func TestSPMTestSupportTargetRoleFollowsTheManifest(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": `// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "Kit",
+    targets: [
+        .target(name: "Lib"),
+        .target(name: "LibTestSupport", dependencies: ["Lib"]),
+        .target(name: "NestedTestSupport", dependencies: ["Lib"], path: "Sources/Support/NestedTestSupport"),
+        .target(name: "LibProbe", path: "Sources/Support/LibProbe"),
+        .target(name: "Testing", path: "Sources/Support/Testing"),
+        .testTarget(name: "LibTests", dependencies: ["Lib", "LibTestSupport", "NestedTestSupport", "LibProbe"]),
+    ]
+)
+`,
+		"Sources/Lib/Lib.swift":                              "public func area() -> Int { 1 }\n",
+		"Sources/LibTestSupport/Builders.swift":              "public func makeSquare() -> Int { 1 }\n",
+		"Sources/Support/NestedTestSupport/Rectangles.swift": "public func makeRectangle() -> Int { 1 }\n",
+		"Sources/Support/LibProbe/Probe.swift":               "public func probeCount() -> Int { 1 }\n",
+		"Sources/Support/Testing/Feature.swift":              "public func feature() -> Int { 1 }\n",
+		"Tests/LibTests/LibTests.swift":                      "import Lib\n",
+	})
+	roles := map[string]string{}
+	for _, f := range ff {
+		if f.Kind == facts.KindModule {
+			roles[f.Name] = f.PropString("module_role")
+		}
+	}
+	for dir, want := range map[string]string{
+		"Sources/Lib":                       facts.ModuleRoleProduction,
+		"Sources/LibTestSupport":            facts.ModuleRoleTest,
+		"Sources/Support/NestedTestSupport": facts.ModuleRoleTest,
+		"Sources/Support/LibProbe":          facts.ModuleRoleProduction,
+		"Sources/Support/Testing":           facts.ModuleRoleProduction,
+		"Tests/LibTests":                    facts.ModuleRoleTest,
+	} {
+		if roles[dir] != want {
+			t.Errorf("%s module_role = %q, want %q", dir, roles[dir], want)
+		}
 	}
 }

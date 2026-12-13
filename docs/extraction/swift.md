@@ -24,7 +24,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | a C function called from Swift | `calls` the function in the imported C target | relation |
 | `@_cdecl("x")`, or `@_silgen_name("x")` with a body | `framework_registered`, `c_symbol=x` | props |
 | a call to a bodiless `@_silgen_name("x")` declaration | `calls` the function that exports `x` | relation |
-| an operator function, a `@resultBuilder` type's `build…` methods | `framework_registered` (the compiler enters them) | props |
+| an operator function, a `@resultBuilder` type's `build…` methods, a type's `callAsFunction`, a `…StringInterpolation` type's `appendInterpolation` | `framework_registered` (the compiler enters them) | props |
 | `.map(Self.normalise)` | `calls` the method, listed in `value_refs` | relation |
 | `Digest(3)` where `Digest` is a function, not a type | `calls` the function, by the rule a lowercase call follows | relation |
 | `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
@@ -41,7 +41,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `#if WITH_FAULTS` around an `import` | the dependency with `conditional=true`, `condition=WITH_FAULTS` | `dependency` |
 | a call made only inside `#if WITH_FAULTS` | the call listed in `conditional_calls`, its condition in `conditional_call_conditions` | props |
 | a `TargetType`-style endpoint enum | one client route per case, at the composed path | `route` |
-| `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it | `dependency` |
+| `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it (`manifest`, `manifest_line`) | `dependency` |
 | a dependency `Package.swift` declares and no file of the target imports | the same, with `declared_only=true` | `dependency` |
 
 ## Modules — SPM targets and the Xcode app-target problem
@@ -55,12 +55,18 @@ dependency Tests/CoreKitTests -> ./Sources/CoreKit
 
 `module_role` separates production from test targets, so a test target's imports do not
 count as production coupling.
+A library target whose name says it supports tests (ending in `Testing`, `TestHelpers`,
+`TestSupport` or `TestUtils`, as `VaporTesting` or `LibTestSupport`) is `module_role=test`
+too, wherever the manifest puts its directory, and dead-code analysis reads every file of a
+test-role target as test code. A test-only library whose name does not say so stays
+production: only the tests calling it keep its code alive, so it reads as test-only.
 
 An `import` that `Package.swift` also declares is one dependency fact, filed at the import.
 A dependency the manifest declares and no file of the target imports is kept, since the
 build still orders and links the targets, and carries `declared_only=true`. The graph
 derives a dependency's source module from its file, so such a fact is filed in a source
-file of the depending target; `manifest` names where it is declared.
+file of the depending target, with no line; `manifest` and `manifest_line` name where it
+is declared.
 
 A **C target** is one module, `language=c` with `spm_target`: its `include/` directory is
 the module's interface, not a module of its own, so a function its header declares and its
