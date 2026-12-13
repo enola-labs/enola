@@ -4755,7 +4755,9 @@ import (
 // ends in its name is mutated (`misc_slices.add` is not `slices.add`).
 // v913: Python: a SQLAlchemy query run in a loop is named in the in-loop lists as
 // the Query member (`sqlalchemy.orm.Query.first`).
-const cacheVersion = "v913"
+// v914: Go: a call handed the reader an enclosing loop ranges over is on the loop
+// element, so a callee reading on from it continues the walk.
+const cacheVersion = "v914"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

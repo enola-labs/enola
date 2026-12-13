@@ -94,6 +94,7 @@ var versionCoverage = map[int][]string{
 	911: {"TestInheritedClassMemberAndQueryChain"},
 	912: {"TestPyConstantLoopsAddNoScalingDepth", "TestPyLoopsThatOnlyLookConstantStillScale"},
 	913: {"TestQueryRunInALoopIsNamed"},
+	914: {"TestExtract_SharedReaderArgumentIsTheLoopElement"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

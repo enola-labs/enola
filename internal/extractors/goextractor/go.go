@@ -2981,8 +2981,17 @@ func passesLoopElement(call *ast.CallExpr, scopes []loopScope) bool {
 		if referencesLoopVar(arg, scopes) {
 			return true
 		}
+		// A reader an enclosing loop ranges over is what that loop walks: a callee
+		// handed it, or a method called on it, reads on from the same position in the
+		// same stream (readeriter.go), so it continues the walk like an element.
+		if id, ok := ast.Unparen(arg).(*ast.Ident); ok && readsSharedReader(id.Name, scopes) {
+			return true
+		}
 	}
 	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok && readsSharedReader(id.Name, scopes) {
+			return true
+		}
 		return referencesLoopVar(sel.X, scopes)
 	}
 	return false
