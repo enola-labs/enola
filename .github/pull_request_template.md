@@ -19,5 +19,5 @@ Tick only what applies.
 
 ## Before you submit
 
-- [ ] I read the whole diff and can explain every change in it ([AI_POLICY.md](https://github.com/enola-labs/enola/blob/main/AI_POLICY.md))
+- [ ] I looked over the diff and can answer questions about it ([AI_POLICY.md](https://github.com/enola-labs/enola/blob/main/AI_POLICY.md))
 - [ ] Nothing in it is outside the issue's scope

@@ -169,7 +169,7 @@ graph: it is tier 2, so say so on the pull request.
    the pull request merges and anyone can see which change fixed what. Typo and small
    documentation fixes are the exception; for anything else without an issue, open one
    first.
-6. Before you submit, read your own diff in full. [AI_POLICY.md](AI_POLICY.md) says what
+6. Before you submit, look over your own diff. [AI_POLICY.md](AI_POLICY.md) says what
    you are accountable for.
 
 ### If you touch the agent hooks
