@@ -11,6 +11,7 @@ func TestPyConstantLoopsAddNoScalingDepth(t *testing.T) {
 		"constant range":     "    for x in xs:\n        for i in range(MAX_RETRIES):\n            use(x, i)",
 		"sorted constant":    "    for x in xs:\n        for p in sorted(RESERVED_PREFIXES):\n            use(x, p)",
 		"local literal":      "    attrs = (\"a\", \"b\", \"c\")\n    for x in xs:\n        for a in attrs:\n            use(x, a)",
+		"longer name grows":  "    attrs = [1, 2]\n    for x in xs:\n        more_attrs.add(x)\n        other[0] = 1\n        for a in attrs:\n            use(x, a)",
 	}
 	for name, body := range cases {
 		loop, scaling := pyScaling(t, body)
@@ -28,6 +29,8 @@ func TestPyLoopsThatOnlyLookConstantStillScale(t *testing.T) {
 		"lower-case name":         "    for x in xs:\n        for p in prefixes:\n            use(x, p)",
 		"range over a length":     "    for x in xs:\n        for i in range(len(ys)):\n            use(x, i)",
 		"local that is appended":  "    seen = []\n    for x in xs:\n        seen.append(x)\n        for s in seen:\n            use(x, s)",
+		"appended after a longer": "    seen = []\n    for x in xs:\n        all_seen.append(x)\n        seen.append(x)\n        for s in seen:\n            use(x, s)",
+		"local that is indexed":   "    seen = [0]\n    for x in xs:\n        seen[0] = x\n        for s in seen:\n            use(x, s)",
 		"local assigned twice":    "    acc = [1]\n    acc = load()\n    for x in xs:\n        for a in acc:\n            use(x, a)",
 		"method call on constant": "    for x in xs:\n        for p in REGISTRY.lookup(x):\n            use(x, p)",
 		"single capital":          "    for x in xs:\n        for i in range(N):\n            use(x, i)",

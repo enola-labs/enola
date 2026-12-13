@@ -4751,7 +4751,9 @@ import (
 // v911: Python: a call through a class to a member it inherits is written as the
 // class's member, for the inherited-calls binder, and a SQLAlchemy query run at the
 // end of a chain built from a session is I/O.
-const cacheVersion = "v911"
+// v912: Python: a local literal list stays a fixed bound when a longer name that
+// ends in its name is mutated (`misc_slices.add` is not `slices.add`).
+const cacheVersion = "v912"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

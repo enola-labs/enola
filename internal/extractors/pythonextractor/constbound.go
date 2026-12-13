@@ -126,6 +126,29 @@ func pyConstantRange(args *sitter.Node, src []byte) bool {
 // holds.
 var pyMutators = []string{".append(", ".extend(", ".insert(", ".add(", ".update(", ".pop(", ".remove(", ".discard(", ".setdefault(", ".clear("}
 
+// pyNameFollowedBy reports whether text uses name, as a whole name, followed by
+// suffix: `slices.add(` in `slices.add(x)`, not in `misc_dash_slices.add(x)`, whose
+// set is another one. An attribute `obj.slices.add(` is not the local either.
+func pyNameFollowedBy(text, name, suffix string) bool {
+	needle := name + suffix
+	for from := 0; ; {
+		i := strings.Index(text[from:], needle)
+		if i < 0 {
+			return false
+		}
+		i += from
+		if i == 0 || !pyNameByte(text[i-1]) && text[i-1] != '.' {
+			return true
+		}
+		from = i + 1
+	}
+}
+
+// pyNameByte reports a byte that can continue a Python identifier.
+func pyNameByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80
+}
+
 // pyConstLiteralLocals returns the names a function body assigns exactly once, to
 // a list, tuple, set or dict literal, and never grows: no mutating call on the
 // name, no element assignment, no augmented assignment.
@@ -167,12 +190,12 @@ func pyConstLiteralLocals(body *sitter.Node, src []byte) map[string]bool {
 	var out map[string]bool
 	text := string(src[body.StartByte():body.EndByte()])
 	for name := range literal {
-		if assigned[name] != 1 || strings.Contains(text, name+"[") {
+		if assigned[name] != 1 || pyNameFollowedBy(text, name, "[") {
 			continue
 		}
 		grows := false
 		for _, m := range pyMutators {
-			grows = grows || strings.Contains(text, name+m)
+			grows = grows || pyNameFollowedBy(text, name, m)
 		}
 		if grows {
 			continue
