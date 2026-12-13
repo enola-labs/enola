@@ -4763,7 +4763,9 @@ import (
 // the line of the source file the fact is filed in.
 // v917: Swift and C: a SwiftPM library target named as test support
 // (…TestSupport, …Testing) is module_role=test wherever its directory is.
-const cacheVersion = "v917"
+// v918: Python: the body of `if __name__ == "__main__":` is the function
+// <module>.__main__, which owns its calls; the flows enter a script there.
+const cacheVersion = "v918"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -887,8 +887,8 @@ async def search(q):
 
 func TestAST_MainGuardImportRegisters(t *testing.T) {
 	// A module-level `if __name__ == "__main__":` block is module scope at
-	// runtime: its imports must register so the calls in the block (already
-	// collected by walkTopLevelCalls) resolve to edges.
+	// runtime: its imports must register so the calls in the block, which belong
+	// to the guard's main.__main__, resolve to edges.
 	src := `
 if __name__ == "__main__":
     from airflow.jobs.runner import run_job
@@ -896,9 +896,9 @@ if __name__ == "__main__":
     run_job()
 `
 	result := astExtract(t, "main.py", src, false)
-	fr, ok := firstOfKind(result, facts.KindFileRef)
+	fr, ok := byName(result)["main.__main__"]
 	if !ok {
-		t.Fatal("expected a KindFileRef fact for the main-guard run_job() call, got none")
+		t.Fatal("expected a main.__main__ symbol for the main-guard run_job() call, got none")
 	}
 	calls := relsByKind(fr, facts.RelCalls)
 	want := "airflow.jobs.runner.run_job"
@@ -1793,7 +1793,7 @@ def choose(agent):
 	}
 }
 
-func TestAST_MainGuardTupleAssignedCallbacksEmitFileRefs(t *testing.T) {
+func TestAST_MainGuardTupleAssignedCallbacksAreReferenced(t *testing.T) {
 	src := `
 import sys
 
@@ -1811,13 +1811,13 @@ if __name__ == "__main__":
     run_once("review")
 `
 	result := astExtractIdx(t, "review.py", src)
-	fr, ok := firstOfKind(result, facts.KindFileRef)
+	fr, ok := byName(result)["review.__main__"]
 	if !ok {
-		t.Fatal("expected a file_ref for main-guard callback assignments")
+		t.Fatal("expected review.__main__ for the main-guard callback assignments")
 	}
 	for _, want := range []string{"review.run_codex_once", "review.run_copilot_once"} {
 		if !hasCallTo(fr, want) {
-			t.Errorf("file_ref: RelCalls = %v, want tuple-assignment function-value ref to %q", relsByKind(fr, facts.RelCalls), want)
+			t.Errorf("review.__main__: RelCalls = %v, want tuple-assignment function-value ref to %q", relsByKind(fr, facts.RelCalls), want)
 		}
 	}
 }
@@ -2280,5 +2280,47 @@ func TestExtract_MethodLocalImportEmittedOnce(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("method-local import emitted %d dependency facts, want exactly 1", n)
+	}
+}
+
+// The body of `if __name__ == "__main__":` is the function <module>.__main__, spanning
+// the guard and owning its calls. Code outside the guard and its else branch, which
+// runs on import, stay on the file_ref. A guard that calls nothing has no symbol.
+func TestAST_MainGuardBodyIsAFunction(t *testing.T) {
+	src := `import sys
+
+def make_server(port):
+    pass
+
+def setup():
+    pass
+
+setup()
+
+if __name__ == "__main__":
+    port = int(sys.argv[1])
+    server = make_server(port)
+else:
+    setup()
+`
+	result := astExtractIdx(t, "tools/serve.py", src)
+	guard, ok := byName(result)["tools/serve.__main__"]
+	if !ok {
+		t.Fatalf("no tools/serve.__main__; got %v", keys(byName(result)))
+	}
+	if guard.Line != 11 || guard.EndLine != 15 || guard.PropString("symbol_kind") != facts.SymbolFunc {
+		t.Errorf("guard = lines %d-%d, kind %q; want 11-15, func", guard.Line, guard.EndLine, guard.PropString("symbol_kind"))
+	}
+	if !hasCallTo(guard, "tools/serve.make_server") || hasCallTo(guard, "tools/serve.setup") {
+		t.Errorf("guard calls %v, want make_server and not setup", relsByKind(guard, facts.RelCalls))
+	}
+	fr, ok := firstOfKind(result, facts.KindFileRef)
+	if !ok || !hasCallTo(fr, "tools/serve.setup") || hasCallTo(fr, "tools/serve.make_server") {
+		t.Errorf("file_ref calls %v, want setup and not make_server", relsByKind(fr, facts.RelCalls))
+	}
+
+	empty := astExtractIdx(t, "tools/noop.py", "if __name__ == \"__main__\":\n    pass\n")
+	if _, ok := byName(empty)["tools/noop.__main__"]; ok {
+		t.Error("a guard that calls nothing has a symbol")
 	}
 }
