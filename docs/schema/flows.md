@@ -5,8 +5,9 @@ what each reaches. `enola flows` prints the same ranking.
 
 An entry is a symbol something outside the code invokes: the handler of a served
 route, a program's `main`, or a symbol a framework calls. Its flow is every
-symbol the calls from it reach. The file holds the 50 largest flows; `total`
-says how many there were.
+symbol the calls from it reach. The file holds every flow, largest first; `total`
+is how many there are, and the first `described` of them (at most 50) carry
+stages and a summary.
 
 The file is written by the `flows` renderer, which is on by default. A
 configuration that lists `renderers:` without it writes no `flows.json`. A
@@ -227,10 +228,12 @@ entries. New mechanisms are additive vocabulary.
 The list above is the whole of it, which decides what a repository's flows look
 like:
 
-- **A command-line program is one flow.** Its subcommands are reached by a
-  dispatcher that `main` calls, so they are stages of the `main` flow and not
-  flows of their own. enola itself lists one flow for its binary, with `Dispatch`
-  and the largest commands as its stages.
+- **A command-line program is not only its `main` flow.** Its subcommands are
+  reached by a dispatcher that `main` calls, so they are stages of the `main`
+  flow, and each command an extractor marks is also a `command` flow of its own
+  (see Mechanisms). enola itself lists a `main` flow for its binary, with
+  `Dispatch` and the largest commands as its stages, and a `command` flow per
+  subcommand.
 - **A handler written as a function literal is not a symbol.** A tool or a route
   registered as `Register(name, func(...) {...})` has no symbol to enter at. Its
   calls belong to the function that registers it.
