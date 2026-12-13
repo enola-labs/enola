@@ -2363,9 +2363,15 @@ func summarize(orphans []Orphan, candidates, repoWide int, mode string) summaryR
 	return resp
 }
 
-func renderCompact(orphans []Orphan, mode string) string {
+// renderCompact lists orphans, a page of total candidates. A page cut by the limit
+// says so in the header, as full output does with total and returned.
+func renderCompact(orphans []Orphan, total int, mode string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Orphan symbols — %d (mode=%s):\n\n", len(orphans), mode)
+	if total > len(orphans) {
+		fmt.Fprintf(&sb, "Orphan symbols — %d of %d (mode=%s, raise limit for the rest):\n\n", len(orphans), total, mode)
+	} else {
+		fmt.Fprintf(&sb, "Orphan symbols — %d (mode=%s):\n\n", len(orphans), mode)
+	}
 	sb.WriteString("| Kind | Name | Class | Conf | Location |\n")
 	sb.WriteString("|------|------|-------|------|----------|\n")
 	for _, o := range orphans {
@@ -2447,7 +2453,7 @@ func Register(srv *mcp.Server, store func() *facts.Store) {
 				orphans = orphans[:limit]
 			}
 			if mcputil.ResolveOutputMode(in.OutputMode, mcputil.ModeSummary) == mcputil.ModeCompact {
-				return mcputil.TextResult(mcputil.CapTokens(renderCompact(orphans, opts.Mode), in.MaxTokens, false)), nil, nil
+				return mcputil.TextResult(mcputil.CapTokens(renderCompact(orphans, total, opts.Mode), in.MaxTokens, false)), nil, nil
 			}
 			return mcputil.JSONResultCapped(fullResponse{
 				Orphans:  orphans,

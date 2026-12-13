@@ -2073,3 +2073,15 @@ func TestFileQualifiedCStaticsAndMain(t *testing.T) {
 		t.Error("a static nothing calls is an orphan, whatever its namesake in another file does")
 	}
 }
+
+// A compact page cut by the limit states the total, as full output does: the
+// header of a cut page read as the count before (bughunt 397).
+func TestRenderCompactStatesTotalWhenCut(t *testing.T) {
+	page := []Orphan{{Kind: "function", Name: "a.first"}, {Kind: "function", Name: "a.second"}}
+	if got := renderCompact(page, 3, "both"); !strings.HasPrefix(got, "Orphan symbols — 2 of 3 (mode=both") {
+		t.Errorf("cut page header = %q", strings.SplitN(got, "\n", 2)[0])
+	}
+	if got := renderCompact(page, 2, "both"); !strings.HasPrefix(got, "Orphan symbols — 2 (mode=both):") {
+		t.Errorf("whole list header = %q", strings.SplitN(got, "\n", 2)[0])
+	}
+}
