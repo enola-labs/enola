@@ -4778,7 +4778,9 @@ import (
 // on the protocols its protocol refines, transitively.
 // v924: Swift: a static call on a generic parameter (T.build() with T: Store)
 // binds to the constraint's requirement, as a call on a value of it does.
-const cacheVersion = "v924"
+// v925: Swift: a deinit's and a subscript's member calls bind through the
+// receiver's type (stored property, parameter), as a method's do.
+const cacheVersion = "v925"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
