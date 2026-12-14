@@ -1,5 +1,5 @@
 {
-  "cache_version": "v919",
+  "cache_version": "v920",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -114,8 +114,8 @@
       "facts": "920da28b561bf64a6840013c74cebb15e95634245594608da61e84eab46165ff"
     },
     "php_laravel_sample": {
-      "input": "1d7fa195698aa95fae7f8fdc93f67615681d6851127de93bca30401515c9f0f1",
-      "facts": "c86825898263bf8cfc99984ba7a559c94a33544720524bdfff0583e3a46d77f8"
+      "input": "ab932125b667123c530688a947fd9ae00c60ca771d4b8aba5d7228060b4df46a",
+      "facts": "c47e5c76a82fb2afbd839ced3e2a1bf3a244640614a503039f7a783017118af5"
     },
     "php_multirepo": {
       "input": "a71529a706e018f82062c06d67315fcefd7b70dbace5e5ee1b502c006c47308d",
