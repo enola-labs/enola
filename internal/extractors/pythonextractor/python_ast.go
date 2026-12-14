@@ -3125,10 +3125,10 @@ func (w *pyWalker) resolveVarType(obj string) string {
 	return t
 }
 
-// importedModulePath resolves a dotted receiver that starts with a module imported
-// under its full name: `pkg.mod` and `pkg.mod.Cls` after `import pkg.mod`, or after
-// `import pkg` and a `from pkg.mod import x`. The first is a key of importMap with a
-// dot in it, and nothing else is. Returns "" when the first segment is a local.
+// importedModulePath resolves a dotted receiver that starts with an imported
+// module: `pkg.mod` and `pkg.mod.Cls` after `import pkg.mod`, `chart.ChartDAO`
+// after `from app.daos import chart`, or `pkg.mod.Cls` after `import pkg` and a
+// `from pkg.mod import x`. Returns "" when the first segment is a local.
 func (w *pyWalker) importedModulePath(obj string) string {
 	dot := strings.LastIndexByte(obj, '.')
 	if dot < 0 || !isPyDottedName(obj) || w.localBound[firstSeg(obj)] {
@@ -3141,7 +3141,15 @@ func (w *pyWalker) importedModulePath(obj string) string {
 // segment.
 func (w *pyWalker) fullModulePath(obj string) string {
 	head := firstSeg(obj)
-	for cut := len(obj); strings.IndexByte(obj[:cut], '.') >= 0; cut = strings.LastIndexByte(obj[:cut], '.') {
+	// Longest prefix first, down to the first segment alone: that is the bound
+	// name of a module a from-import brought in (`chart` in `chart.ChartDAO`).
+	// That last step is only for a class reached through the module, so the
+	// segment after it must read as one: `sys.stdout` is an attribute of a
+	// module, not a class in it, and binding it would guess.
+	for cut := len(obj); cut > 0; cut = strings.LastIndexByte(obj[:cut], '.') {
+		if cut == len(head) && !pyCapitalized(firstSeg(obj[cut+1:])) {
+			return ""
+		}
 		if t := w.importMap[obj[:cut]]; t != "" {
 			return t + obj[cut:]
 		}
