@@ -95,19 +95,21 @@ type ComponentBinding struct {
 // caller can tell "nothing was asked" from "nothing binds this target".
 //
 // In a multi-repo snapshot a label-prefixed target (alpha-api/internal/x.go)
-// scopes the answer to that repository, exactly as plan_check reads it; an
+// says which repository the file is in, exactly as plan_check reads it; an
 // unprefixed target is answered per declaring repository, each binding naming
-// its repo, never as an unlabelled union. ContractForRepo scopes outright.
+// its repo, never as an unlabelled union. ContractForRepo takes that
+// attribution outright.
 func ContractFor(store *facts.Store, target string) ([]ComponentBinding, bool) {
 	return ContractForRepo(store, target, "")
 }
 
-// ContractForRepo is ContractFor scoped to one repository's declarations when
-// repo is non-empty: components another repository declared do not bind the
-// target, however their patterns match it. A component the snapshot does not
-// attribute to a repository (a cluster-level declaration) still binds, since
-// no repository owns it to exclude. Enforcement is untouched either way: this
-// scopes the answer, not which repositories a component applies to.
+// ContractForRepo is ContractFor with repo naming the repository the target
+// file is in. That attribution only locates the file: a component without a
+// service: applies to every repository when the explainer runs, so one another
+// repository declared still binds a file here and is kept in the answer under
+// its declaring repo's label — dropping it would hide a rule that will fire.
+// A service-scoped component binds only its own service's files, as in
+// enforcement. Enforcement is untouched either way.
 func ContractForRepo(store *facts.Store, target, repo string) ([]ComponentBinding, bool) {
 	components, rules := contractDeclarations(store)
 	if len(components) == 0 {
@@ -128,18 +130,11 @@ func ContractForRepo(store *facts.Store, target, repo string) ([]ComponentBindin
 		}
 	}
 	// notChecked resolves membership through the first-wins index the
-	// explainer verdicts with; the bindings below keep every repository's
-	// declaration of a name, so a collision is visible instead of silent.
+	// explainer verdicts with — the same index contractDeclarations kept, so
+	// a name two repositories declare binds as its first declaration only.
 	byName := map[string]component{}
-	reposByName := map[string]map[string]bool{}
 	for _, c := range components {
-		if _, seen := byName[c.name]; !seen {
-			byName[c.name] = c
-		}
-		if reposByName[c.name] == nil {
-			reposByName[c.name] = map[string]bool{}
-		}
-		reposByName[c.name][c.repo] = true
+		byName[c.name] = c
 	}
 	var measuredKnown, measuredValue bool
 	measured := func() bool {
@@ -151,21 +146,12 @@ func ContractForRepo(store *facts.Store, target, repo string) ([]ComponentBindin
 
 	out := []ComponentBinding{}
 	for _, c := range components {
-		if repo != "" && c.repo != "" && c.repo != repo {
-			continue
-		}
 		if !containsTarget(store, c, target) && !containsTarget(store, c, prefixed) {
 			continue
 		}
 		binding := ComponentBinding{Component: c.name, Repo: c.repo, Source: c.source, Rules: []RuleBinding{}}
 		for _, r := range rules {
 			if !r.names(c.name) {
-				continue
-			}
-			// When two repositories declare one component name, each binding
-			// carries its own repository's rules; otherwise a rule naming the
-			// component binds it wherever either was declared.
-			if len(reposByName[c.name]) > 1 && r.repo != "" && c.repo != "" && r.repo != c.repo {
 				continue
 			}
 			if r.guide != "" {
@@ -194,12 +180,12 @@ func ContractForRepo(store *facts.Store, target, repo string) ([]ComponentBindin
 	return out, true
 }
 
-// contractDeclarations reads the declarations as declarations() does, but
-// keeps one entry per (repository, name): declarations() collapses a name two
-// repositories both declare to the first, which is the explainer's reading,
-// while the contract answer must show both, each naming its repository.
-// Order is deterministic — component name, then repository — whatever order
-// the snapshot stored the facts in.
+// contractDeclarations reads the declarations as declarations() does: a name
+// two repositories both declare collapses to the first declaration, which is
+// the explainer's reading, so the answer shows that one — naming its
+// repository — and not a second binding enforcement will never use. Order is
+// deterministic — component name, then repository — whatever order the
+// snapshot stored the facts in.
 func contractDeclarations(store *facts.Store) ([]component, []rule) {
 	var components []component
 	var rules []rule
@@ -208,9 +194,8 @@ func contractDeclarations(store *facts.Store) ([]component, []rule) {
 		switch f.PropString("intent_kind") {
 		case "component":
 			c := decodeComponent(f)
-			key := c.repo + "\x00" + c.name
-			if !seen[key] {
-				seen[key] = true
+			if !seen[c.name] {
+				seen[c.name] = true
 				components = append(components, c)
 			}
 		case "rule":

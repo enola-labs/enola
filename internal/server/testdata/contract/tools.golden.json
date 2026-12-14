@@ -123,7 +123,7 @@
   },
   {
     "name": "constraints_for",
-    "description": "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components containing it (each naming its declaring repo), every rule binding them (in words, with because: and mode), and violations whose evidence names it: the snapshot's law, with generated_at and drift. Guidance rules carry advice, mode, and exemplar presence (present, absent or unmeasured). The file may not exist yet. Matching is exact and fail-closed. Repo or a label-prefixed target scopes a multi-repo snapshot.",
+    "description": "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components containing it (each naming its declaring repo), every rule binding them (words, because:, mode), and violations naming it: the snapshot's law, with generated_at and drift. Guidance rules carry advice, mode, and exemplar presence. The file may not exist yet. Matching is exact and fail-closed. Repo/prefixed target locates the file; serviceless components declared elsewhere still apply, labelled.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -132,7 +132,7 @@
           "type": "integer"
         },
         "repo": {
-          "description": "Repo label scoping a multi-repo snapshot.",
+          "description": "Repo label of the file's repository.",
           "type": "string"
         },
         "target": {

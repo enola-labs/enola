@@ -552,14 +552,14 @@ func bindingKeys(bindings []ComponentBinding) []string {
 
 // TestContractFor_MultiRepoNamesDeclaringRepository: an unattributable target
 // is answered per repository, each binding naming its repo — never an
-// unlabelled union — and a same-name collision shows both declarations with
-// only their own repository's rules.
+// unlabelled union. A name two repositories declare binds as its first
+// declaration only, the explainer's reading, with every rule naming it.
 func TestContractFor_MultiRepoNamesDeclaringRepository(t *testing.T) {
 	bindings, declared := ContractFor(multiRepoContractStore(), "internal/api/handler.go")
 	if !declared {
 		t.Fatal("components are declared, the contract was asked")
 	}
-	want := []string{"alpha-api/api-core", "beta-web/b-internal", "alpha-api/shared", "beta-web/shared"}
+	want := []string{"alpha-api/api-core", "beta-web/b-internal", "alpha-api/shared"}
 	got := bindingKeys(bindings)
 	if len(got) != len(want) {
 		t.Fatalf("bindings = %v, want %v", got, want)
@@ -573,31 +573,91 @@ func TestContractFor_MultiRepoNamesDeclaringRepository(t *testing.T) {
 		if b.Component != "shared" {
 			continue
 		}
-		if len(b.Rules) != 1 || b.Rules[0].Because != "declared in "+b.Repo {
-			t.Errorf("shared binding from %s rules = %+v, want only its own repository's rule", b.Repo, b.Rules)
+		// The explainer verdicts both repositories' rules against the first
+		// declaration of shared, so the contract carries both.
+		if len(b.Rules) != 2 {
+			t.Errorf("shared binding from %s rules = %+v, want both repositories' rules", b.Repo, b.Rules)
 		}
 	}
 }
 
-// TestContractFor_MultiRepoScopedAndPrefixed: repo= and the label-prefixed
-// target both scope to one repository; the prefixed form must not come back
-// empty (it used to render components: null).
-func TestContractFor_MultiRepoScopedAndPrefixed(t *testing.T) {
+// TestContractFor_MultiRepoRepoArgLocatesTheFile: repo= and the label-prefixed
+// target only say which repository the file is in. A serviceless component
+// another repository declared still applies there when the explainer runs, so
+// it stays in the answer under its declaring repo's label; the prefixed form
+// must not come back empty (it used to render components: null).
+func TestContractFor_MultiRepoRepoArgLocatesTheFile(t *testing.T) {
 	store := multiRepoContractStore()
-	want := []string{"alpha-api/api-core", "alpha-api/shared"}
+	want := []string{"alpha-api/api-core", "beta-web/b-internal", "alpha-api/shared"}
 	for name, bindings := range map[string][]ComponentBinding{
 		"repo arg": mustContract(t, store, "internal/api/handler.go", "alpha-api"),
 		"prefixed": mustContract(t, store, "alpha-api/internal/api/handler.go", ""),
 	} {
 		got := bindingKeys(bindings)
-		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		if len(got) != len(want) {
 			t.Errorf("%s bindings = %v, want %v", name, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("%s bindings = %v, want %v", name, got, want)
+			}
 		}
 	}
 	// An unbound target in a declared snapshot is an empty list, not null.
 	bindings, declared := ContractFor(store, "elsewhere/free.go")
 	if !declared || bindings == nil || len(bindings) != 0 {
 		t.Errorf("unbound = %+v, %v; want declared empty non-nil", bindings, declared)
+	}
+}
+
+// TestContractFor_AgreesWithExplainerOnCrossRepoStore: billing declares
+// billing-internal over internal/** with no service:, so the explainer fires
+// no-internal-reach on the frontend's own helper. The contract for that file
+// — prefixed or repo= — must name billing-internal under billing's label, or
+// the answer misses a rule that will actually fire.
+func TestContractFor_AgreesWithExplainerOnCrossRepoStore(t *testing.T) {
+	store := crossRepoStore()
+	frontend := serviceComponentIntent("frontend", "frontend", "")
+	frontend.Repo = "frontend"
+	billingInternal := componentIntent("billing-internal", "internal/**")
+	billingInternal.Repo = "billing"
+	rule := ruleIntent("no-internal-reach", "frontend", "billing-internal", "calls", "internal surfaces are not a contract")
+	rule.Repo = "billing"
+	store.Add(frontend, billingInternal, rule)
+
+	insights, err := New().Explain(context.Background(), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fired := false
+	for _, in := range insights {
+		if in.Title == "Constraint no-internal-reach violated: web.Checkout -> web.internal.Helper via calls" {
+			fired = true
+		}
+	}
+	if !fired {
+		t.Fatalf("explainer did not fire on the frontend helper: %+v", insights)
+	}
+
+	want := []string{"billing/billing-internal", "frontend/frontend"}
+	for name, bindings := range map[string][]ComponentBinding{
+		"prefixed": mustContract(t, store, "frontend/internal/helper.go", ""),
+		"repo arg": mustContract(t, store, "internal/helper.go", "frontend"),
+	} {
+		got := bindingKeys(bindings)
+		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+			t.Errorf("%s bindings = %v, want %v", name, got, want)
+			continue
+		}
+		for _, b := range bindings {
+			if b.Component != "billing-internal" {
+				continue
+			}
+			if len(b.Rules) != 1 || b.Rules[0].Rule != "no-internal-reach" {
+				t.Errorf("%s billing-internal rules = %+v, want no-internal-reach", name, b.Rules)
+			}
+		}
 	}
 }
 

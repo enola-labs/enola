@@ -581,10 +581,10 @@ The pre-edit contract, answered before the edit. For a target — a file path or
 | Parameter | Description |
 |-----------|-------------|
 | `target` *(required)* | A file path (repo-relative or label-prefixed, may not exist yet) or an exact fact name. |
-| `repo` | Repo label, in a multi-repo snapshot: scope the answer to that repository's declarations. Inferred from a label-prefixed target when omitted. |
+| `repo` | Repo label, in a multi-repo snapshot: which repository the target file is in. Inferred from a label-prefixed target when omitted. |
 | `max_tokens` | Optional hard cap. |
 
-- **Multi-repo answers name their repository.** Each binding carries the `repo` that declared the component; `repo` or a label-prefixed target scopes the answer to one repository's declarations, and an unattributable target is answered per repository rather than as an unlabelled union. Enforcement is unchanged — this scopes the answer, not which repositories a component applies to.
+- **Multi-repo answers name their repository.** Each binding carries the `repo` that declared the component; `repo` or a label-prefixed target only says which repository the file is in, so a component without `service:` that another repository declared — which the explainer applies to every repository — stays in the answer under its declaring repo's label, and an unattributable target is answered per repository rather than as an unlabelled union. A name two repositories declare binds as its first declaration, the explainer's reading.
 - **Same matching as enforcement.** Containment resolves with the constraints explainer's own component matching — exact paths and declared subtrees, fail-closed — so the contract reported is exactly the one the `constraints` explainer will verdict.
 - **The snapshot's law, disclosed.** For the same reason the rules come from the snapshot's compiled declarations, not the working tree's (`plan_check` reads the working tree). The answer carries a `snapshot` object with `generated_at`, and once the tree has drifted, a `staleness` summary (each drifted member, in a multi-repo snapshot) and a note that a declaration edited since counts after `generate_snapshot`.
 - **Both sides of a rule bind.** A component named as a rule's target (`to`, `only`, `protect`) carries that rule in its contract too: the reader touching the protected side learns who owns it.

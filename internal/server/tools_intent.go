@@ -119,9 +119,9 @@ const (
 func (s *Server) registerConstraintsForTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "constraints_for",
-		Description: "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components containing it (each naming its declaring repo), every rule binding them (in words, with because: and mode), and violations whose evidence names it: " +
-			"the snapshot's law, with generated_at and drift. Guidance rules carry advice, mode, and exemplar presence (present, absent or unmeasured). " +
-			"The file may not exist yet. Matching is exact and fail-closed. Repo or a label-prefixed target scopes a multi-repo snapshot.",
+		Description: "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components containing it (each naming its declaring repo), every rule binding them (words, because:, mode), and violations naming it: " +
+			"the snapshot's law, with generated_at and drift. Guidance rules carry advice, mode, and exemplar presence. " +
+			"The file may not exist yet. Matching is exact and fail-closed. Repo/prefixed target locates the file; serviceless components declared elsewhere still apply, labelled.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args constraintsForArgs) (*mcp.CallToolResult, any, error) {
 		store := s.eng.Store()
 		if store.Count() == 0 {
@@ -148,12 +148,14 @@ func (s *Server) registerConstraintsForTool() {
 	})
 }
 
-// constraintsScope resolves which repository a constraints_for call is about,
-// as planTarget does for plan_check: repo names it outright, a label-prefixed
-// target names it by prefix, and the two disagreeing is refused rather than
-// guessed. With neither, the answer is per declaring repository (each binding
-// names its repo) — never an unlabelled union, and a prefixed target never
-// reads as "no rule governs this file".
+// constraintsScope resolves which repository a constraints_for target file
+// is in, as planTarget does for plan_check: repo names it outright, a
+// label-prefixed target names it by prefix, and the two disagreeing is
+// refused rather than guessed. The attribution only locates the file — a
+// serviceless component another repository declared still applies to it, as
+// the explainer enforces it, and stays in the answer under its repo label.
+// With neither, the answer is per declaring repository — never an unlabelled
+// union, and a prefixed target never reads as "no rule governs this file".
 func (s *Server) constraintsScope(target, repo string) (string, string, error) {
 	repos := s.eng.RepoPaths()
 	if len(repos) <= 1 {
@@ -403,7 +405,7 @@ type governingIntentArgs struct {
 // constraintsForArgs are the arguments for the constraints_for tool.
 type constraintsForArgs struct {
 	Target    string `json:"target" jsonschema:"Repo-relative or label-prefixed file path (may not exist yet) or exact fact name."`
-	Repo      string `json:"repo,omitempty" jsonschema:"Repo label scoping a multi-repo snapshot."`
+	Repo      string `json:"repo,omitempty" jsonschema:"Repo label of the file's repository."`
 	MaxTokens int    `json:"max_tokens,omitempty" jsonschema:"Approximate token cap on the output. Default: none."`
 }
 
