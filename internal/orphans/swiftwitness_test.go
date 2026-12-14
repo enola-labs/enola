@@ -182,6 +182,34 @@ func TestSwiftAppKitRefinedDelegateWitnesses(t *testing.T) {
 	})
 }
 
+// AppKit calls a drag source, a menu item's validator and a literal's type through
+// protocols whose requirements name no delegating object, so each is listed.
+func TestSwiftAppKitAndLiteralWitnesses(t *testing.T) {
+	var s swiftStore
+	s.typ("Card", "NSView", "NSDraggingSource")
+	s.method("Card", "draggingSession")
+	s.method("Card", "dragHandle")
+	s.typ("Panel", "NSView", "NSMenuItemValidation")
+	s.method("Panel", "validateMenuItem")
+	s.method("Panel", "validate")
+	s.typ("Count", "ExpressibleByIntegerLiteral")
+	s.add("Count.IntegerLiteralType", facts.SymbolType, nil)
+	s.add("Count.Storage", facts.SymbolType, nil)
+	s.typ("Label", "ExpressibleByStringLiteral")
+	s.add("Label.StringLiteralType", facts.SymbolType, nil)
+	s.add("Label.UnicodeScalarLiteralType", facts.SymbolType, nil)
+	wantReported(t, s.reported(), map[string]bool{
+		"Card.draggingSession":           false,
+		"Card.dragHandle":                true,
+		"Panel.validateMenuItem":         false,
+		"Panel.validate":                 true,
+		"Count.IntegerLiteralType":       false,
+		"Count.Storage":                  true,
+		"Label.StringLiteralType":        false,
+		"Label.UnicodeScalarLiteralType": false,
+	})
+}
+
 // A Swift protocol requirement is a contract, not deletable on its own: one no call
 // binds to is not dead code.
 func TestSwiftRequirementIsNotAnOrphan(t *testing.T) {
