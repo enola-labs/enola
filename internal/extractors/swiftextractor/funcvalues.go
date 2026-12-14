@@ -145,7 +145,10 @@ func (w *astWalker) noteOperand(c *sitter.Node, selector bool) {
 	switch kindOf(c) {
 	case "simple_identifier":
 		name := nodeText(c, w.src)
-		if !isValueName(name) || w.boundInScope(c, name) {
+		// A #selector's operand must be an @objc method, property or initializer,
+		// which a local never is, so a local of the same name does not shadow it:
+		// `let form = NSButton(…, action: #selector(form))` selects the method.
+		if !isValueName(name) || (!selector && w.boundInScope(c, name)) {
 			return
 		}
 		w.addValueNote(swiftValueNote{typ: lastDotComponent(w.enclosingType()), name: name, dir: w.dir, selector: selector})

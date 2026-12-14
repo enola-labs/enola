@@ -295,8 +295,9 @@ evaluate.
 
 - **Runtime-composed URLs.** A path assembled from a computed property with no literal
   binding is not guessed.
-- **Objective-C interop.** `@objc` selectors and bridged call sites are not traced, and a
-  Swift call into an Objective-C target is not bound (a C target's is).
+- **Objective-C interop.** Bridged call sites are not traced, and a Swift call into an
+  Objective-C target is not bound (a C target's is). A `#selector` operand is recorded as
+  a use of the method it names.
 - **Metal names composed at run time.** A name built by interpolation, stored in a property
   first, or chosen by an expression (`name ?? fallback`) is not followed to its shader.
 - **Unmatched initializer labels.** A construction whose labels match none of a type's

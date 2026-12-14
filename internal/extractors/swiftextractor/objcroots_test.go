@@ -51,6 +51,33 @@ final class DashboardViewController: UIViewController {
 	}
 }
 
+// A #selector's operand can only be an @objc member, so a local of the same name,
+// here the one being declared, does not shadow the method it selects. A bare name
+// used as an ordinary value is still shadowed by the local.
+func TestSelectorIsNotShadowedByALocal(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/row.swift": `
+final class Row: NSObject {
+    func buttons() -> [NSButton] {
+        let form = NSButton(title: "Form", target: self, action: #selector(form))
+        let settle = 1
+        use(settle)
+        return [form]
+    }
+    @objc func form() {}
+    func settle() {}
+}
+`,
+	})
+	got := valueCallTargets(t, ff, "Sources/App.Row.buttons")
+	if !slices.Contains(got, "Sources/App.Row.form") {
+		t.Errorf("buttons: calls %v, want form", got)
+	}
+	if slices.Contains(got, "Sources/App.Row.settle") {
+		t.Errorf("buttons: calls %v, must not reach settle through the local", got)
+	}
+}
+
 // Interface Builder connects an @IBAction or @IBSegueAction by its selector from a
 // storyboard or nib, and @objc(name:) gives a method the runtime name a string
 // selector or Objective-C caller uses. Each is entered by the runtime. A bare @objc

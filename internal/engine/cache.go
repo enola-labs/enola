@@ -4772,7 +4772,9 @@ import (
 // v921: Python: a method called through a module attribute (`mod.Cls.method()`
 // after `from pkg import mod`) is recorded as the class's member, as through
 // the class imported by name.
-const cacheVersion = "v921"
+// v922: Swift: a #selector operand is not shadowed by a local of the same name;
+// it can only be an @objc member.
+const cacheVersion = "v922"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
