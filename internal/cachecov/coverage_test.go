@@ -108,6 +108,7 @@ var versionCoverage = map[int][]string{
 	925: {"TestSwiftDeinitAndSubscriptMemberCallsBindThroughReceiverType"},
 	926: {"TestFunctionValueAsTupleElementRecordsUse"},
 	927: {"TestSwiftImplicitMemberInUnlabeledArgument"},
+	928: {"TestSwiftStaticCallOnSpecializedGenericType"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

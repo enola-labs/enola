@@ -2285,6 +2285,11 @@ func staticReceiver(target *sitter.Node, src []byte) string {
 		if name := nodeText(target, src); isCapitalized(name) && !isSystemType(name) {
 			return name
 		}
+	case "user_type":
+		// `Storage<Int>.make()`, parsed as a specialized type: the generic type's name.
+		if name := userTypeBase(target, src); isTypeName(name) && !isSystemType(name) {
+			return name
+		}
 	case "navigation_expression":
 		inner := target.ChildByFieldName("target")
 		if inner == nil {
@@ -2334,10 +2339,24 @@ walk:
 	switch kindOf(cur) {
 	case "self_expression":
 		return "self"
-	case "simple_identifier", "identifier", "type_identifier", "user_type":
+	case "simple_identifier", "identifier", "type_identifier":
 		return nodeText(cur, src)
+	case "user_type":
+		return userTypeBase(cur, src)
 	}
 	return ""
+}
+
+// userTypeBase returns the name a user_type writes without its type arguments, the
+// last component of a qualified one: `Storage<Int>` is Storage, `Outer.Box<T>` Box.
+func userTypeBase(n *sitter.Node, src []byte) string {
+	name := ""
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if c := n.Child(i); kindOf(c) == "type_identifier" {
+			name = nodeText(c, src)
+		}
+	}
+	return name
 }
 
 func isCapitalized(s string) bool {

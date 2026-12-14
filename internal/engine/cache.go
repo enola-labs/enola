@@ -4785,7 +4785,11 @@ import (
 // v927: Swift: an implicit member in an unlabeled argument (paint(.pulsing(4)),
 // paint(.init(raw:))) binds through the parameter in the same place among the
 // unlabeled ones.
-const cacheVersion = "v927"
+// v928: Swift: a static call on a specialized generic type binds to its method
+// when the grammar reads the receiver as a type (Storage<Int>.f() as an
+// operand), and when it reads two comparisons for _Box<T>.f() or
+// Outer.Box<T>.f().
+const cacheVersion = "v928"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

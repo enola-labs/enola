@@ -583,7 +583,7 @@ func (w *astWalker) noteMetatype(nav *sitter.Node) {
 
 // noteGenericMetatype records a member read through a specialized generic type,
 // `Box<T>.self` or `Box<T>.make(for:)`, which the grammar parses as two comparisons:
-// `Box < (T > .self)`. Read that way it names Box, and its type argument where that
+// `Box < (T > .self)`, also for `_Box<T>` and `Outer.Box<T>`. Read that way it names Box, and its type argument where that
 // is a type; the call binds to Box's method. Two chained comparisons do not compile
 // in Swift, so the shape is never a real comparison.
 func (w *astWalker) noteGenericMetatype(cmp *sitter.Node) {
@@ -591,8 +591,18 @@ func (w *astWalker) noteGenericMetatype(cmp *sitter.Node) {
 		return
 	}
 	lhs, op, inner := cmp.ChildByFieldName("lhs"), cmp.ChildByFieldName("op"), cmp.ChildByFieldName("rhs")
-	if lhs == nil || op == nil || inner == nil || kindOf(lhs) != "simple_identifier" ||
-		nodeText(op, w.src) != "<" || kindOf(inner) != "comparison_expression" {
+	if lhs == nil || op == nil || inner == nil || nodeText(op, w.src) != "<" || kindOf(inner) != "comparison_expression" {
+		return
+	}
+	// The generic type: `Box`, or the last component of `Outer.Box`.
+	typ := ""
+	switch kindOf(lhs) {
+	case "simple_identifier":
+		typ = strings.Trim(nodeText(lhs, w.src), "`")
+	case "navigation_expression":
+		typ = staticReceiver(lhs, w.src)
+	}
+	if typ == "" {
 		return
 	}
 	arg, op2, member := inner.ChildByFieldName("lhs"), inner.ChildByFieldName("op"), inner.ChildByFieldName("rhs")
@@ -616,12 +626,15 @@ func (w *astWalker) noteGenericMetatype(cmp *sitter.Node) {
 		return
 	}
 	for _, id := range []*sitter.Node{lhs, arg} {
+		if kindOf(id) != "simple_identifier" {
+			continue // a qualified type is named by its path (noteStaticPath)
+		}
 		name := strings.Trim(nodeText(id, w.src), "`")
 		if isTypeName(name) && !isSystemType(name) && !genericParamInScope(cmp, name, w.src) {
 			w.addOwnerEdge(facts.RelNames, name)
 		}
 	}
-	if typ := strings.Trim(nodeText(lhs, w.src), "`"); call != "" && isCapitalized(typ) && !isSystemType(typ) {
+	if call != "" && isTypeName(typ) && !isSystemType(typ) && !genericParamInScope(cmp, typ, w.src) {
 		w.noteTypedCall(typ, call)
 	}
 }
