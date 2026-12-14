@@ -214,13 +214,19 @@ func linearizeRouteChain(node *sitter.Node, src []byte) ([]chainCall, bool) {
 func (w *laravelRouteWalker) handleChain(node *sitter.Node, calls []chainCall, stack []phpRouteScope) {
 	// Collect fluent modifiers shared across the chain.
 	routeName := ""
+	// fluentName is the name prefix a ->name()/->as() modifier states for a
+	// group; on a route chain only the last ->name() is the route's own name.
+	fluentName := ""
 	fluentPrefix, partial := "", false
 	controller, namespace := "", ""
 	groupIdx := -1
 	for i, c := range calls {
 		switch c.method {
-		case "name":
-			routeName = positionalString(c.args, 0, w.src)
+		case "name", "as":
+			fluentName += positionalString(c.args, 0, w.src)
+			if c.method == "name" {
+				routeName = positionalString(c.args, 0, w.src)
+			}
 		case "prefix":
 			var literal bool
 			fluentPrefix, literal = literalArg(positionalArg(c.args, 0), w.src)
@@ -235,7 +241,7 @@ func (w *laravelRouteWalker) handleChain(node *sitter.Node, calls []chainCall, s
 	}
 
 	if groupIdx >= 0 {
-		prefix, name := fluentPrefix, ""
+		prefix, name := fluentPrefix, fluentName
 		// A leading array argument (Route::group(['prefix'=>…,'as'=>…], …)) also
 		// contributes prefix/name.
 		if opts := positionalArg(calls[groupIdx].args, 0); opts != nil && kindOf(opts) == "array_creation_expression" {
@@ -247,7 +253,7 @@ func (w *laravelRouteWalker) handleChain(node *sitter.Node, calls []chainCall, s
 					partial = true
 				}
 			}
-			name = kv["as"]
+			name += kv["as"]
 			if ns := kv["namespace"]; ns != "" {
 				namespace = ns
 			}
@@ -317,7 +323,13 @@ func (w *laravelRouteWalker) emitRoute(node *sitter.Node, stack []phpRouteScope,
 		props["handler"] = handler
 	}
 	if name != "" {
-		props["name"] = name
+		// Laravel joins the name prefixes of every enclosing group, outermost
+		// first, with the route's own name; an unnamed route stays unnamed.
+		prefix := ""
+		for _, s := range stack {
+			prefix += s.name
+		}
+		props["name"] = prefix + name
 	}
 	if action != "" {
 		props["action"] = action
