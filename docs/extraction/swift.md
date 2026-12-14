@@ -233,6 +233,8 @@ conformance names the protocol's declaration (`implements Sources/Lib.Store`); a
 protocol stays as written. A requirement a protocol extension implements by default is that
 implementation's symbol. Dead-code analysis does not report a requirement on its own, as it
 does not report an override.
+A conformance also names the nested types that witness the protocol's associated types
+(`typealias Value = Int`), including those declared on a protocol it refines, at any depth.
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
 call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`

@@ -103,6 +103,7 @@ var versionCoverage = map[int][]string{
 	920: {"TestLaravelRoutes_GroupNamePrefix", "TestLaravelRoutes_FluentPrefixGroup"},
 	921: {"TestModuleClassMethodCall"},
 	922: {"TestSelectorIsNotShadowedByALocal"},
+	923: {"TestSwiftInheritedAssociatedTypeWitnessIsNamed"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

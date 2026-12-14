@@ -4774,7 +4774,9 @@ import (
 // the class imported by name.
 // v922: Swift: a #selector operand is not shadowed by a local of the same name;
 // it can only be an @objc member.
-const cacheVersion = "v922"
+// v923: Swift: a conformance names the witnesses of associated types declared
+// on the protocols its protocol refines, transitively.
+const cacheVersion = "v923"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -14,7 +14,9 @@ import (
 // names it, and it read as unused. For a protocol the repository declares, the
 // conformance is recorded as naming its witness: the protocol is the one the
 // conformance's name binds to through scope (typeuses.go), and the witness is the
-// type of the associated type's name nested in the conforming type. A protocol the
+// type of the associated type's name nested in the conforming type. The protocol's
+// associated types include those of the repository protocols it refines, at any
+// depth (`protocol Derived: Slot` has Slot's `Value`). A protocol the
 // repository does not declare is read from a table in the dead-code analysis.
 
 // propAssociatedTypes lists, comma-separated and sorted, the associated types a
@@ -44,18 +46,62 @@ func associatedTypeNames(body *sitter.Node, src []byte) []string {
 // extension fact) to the nested types that witness the associated types of a
 // protocol it conforms to.
 func nameAssociatedTypeWitnesses(allFacts []facts.Fact, vis *swiftTypeVisibility, named *swiftNamedTypes) {
-	assoc := map[string][]string{} // protocol fact name -> its associated types
+	own := map[string][]string{}     // protocol fact name -> the associated types it declares
+	parents := map[string][]string{} // protocol fact name -> the repository protocols it refines
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
 		if s, _ := f.PropAny(propAssociatedTypes).(string); s != "" {
-			assoc[f.Name] = strings.Split(s, ",")
+			own[f.Name] = strings.Split(s, ",")
+		}
+		if sk, _ := f.PropAny("symbol_kind").(string); sk == facts.SymbolInterface {
+			for _, r := range f.Relations {
+				if r.Kind == facts.RelImplements {
+					if p := named.resolve(f, r.Target, vis); p != "" && p != f.Name {
+						parents[f.Name] = append(parents[f.Name], p)
+					}
+				}
+			}
 		}
 	}
-	if len(assoc) == 0 {
+	if len(own) == 0 {
 		return
+	}
+	// A protocol has the associated types of the protocols it refines too
+	// (`protocol Derived: Slot` has Slot's Value), and a conformance names only the
+	// protocol it writes, so collect them transitively.
+	assoc := map[string][]string{}
+	var collect func(proto string, seen map[string]bool, into map[string]bool)
+	collect = func(proto string, seen map[string]bool, into map[string]bool) {
+		if seen[proto] {
+			return
+		}
+		seen[proto] = true
+		for _, a := range own[proto] {
+			into[a] = true
+		}
+		for _, p := range parents[proto] {
+			collect(p, seen, into)
+		}
+	}
+	for proto := range parents {
+		set := map[string]bool{}
+		collect(proto, map[string]bool{}, set)
+		if len(set) > 0 {
+			names := make([]string, 0, len(set))
+			for a := range set {
+				names = append(names, a)
+			}
+			sort.Strings(names)
+			assoc[proto] = names
+		}
+	}
+	for proto, a := range own {
+		if _, ok := assoc[proto]; !ok {
+			assoc[proto] = a
+		}
 	}
 	for i := range allFacts {
 		f := &allFacts[i]

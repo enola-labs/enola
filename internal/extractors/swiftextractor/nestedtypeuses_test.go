@@ -147,6 +147,62 @@ struct Plain {
 	}
 }
 
+// An associated type declared on a protocol a conformed protocol refines, at any
+// depth, is witnessed through the conformance too: the conformance writes only the
+// refining protocol. A same-named nested type of a type that conforms to nothing in
+// the chain stays unnamed.
+func TestSwiftInheritedAssociatedTypeWitnessIsNamed(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/Lib/Slots.swift": `
+protocol Slot {
+    associatedtype Value
+    static var initial: Value { get }
+}
+protocol Derived: Slot { static var name: String { get } }
+protocol Leaf: Derived { associatedtype Extra }
+protocol Loop: Loop2 {}
+protocol Loop2: Loop {}
+struct DerivedStruct: Derived {
+    typealias Value = Bool
+    static var initial: Bool { true }
+    static var name: String { "" }
+}
+struct LeafStruct: Leaf {
+    typealias Value = Int
+    typealias Extra = String
+    static var initial: Int { 1 }
+    static var name: String { "" }
+}
+enum Late {}
+extension Late: Derived {
+    typealias Value = Int
+    static var initial: Int { 1 }
+    static var name: String { "" }
+}
+struct Cycled: Loop { typealias Value = Int }
+struct Plain { typealias Value = Int }
+`,
+	})
+	named := map[string]bool{}
+	for _, f := range ff {
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelNames {
+				named[r.Target] = true
+			}
+		}
+	}
+	for _, n := range []string{"Sources/Lib.DerivedStruct.Value", "Sources/Lib.LeafStruct.Value", "Sources/Lib.LeafStruct.Extra", "Sources/Lib.Late.Value"} {
+		if !named[n] {
+			t.Errorf("witness %s is named by nothing", n)
+		}
+	}
+	for _, n := range []string{"Sources/Lib.Plain.Value", "Sources/Lib.Cycled.Value"} {
+		if named[n] {
+			t.Errorf("%s witnesses nothing but is named", n)
+		}
+	}
+}
+
 // A type nested in an extension of a type the project does not declare
 // (`extension Date { struct Style {} }`) is named through that type's path:
 // `Date.Style`, as a property type, a static read and a same-type constraint.
