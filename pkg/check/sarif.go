@@ -132,10 +132,11 @@ func (t Tool) resolve() Tool {
 // id with the team's reason as its short description, a result per finding in
 // every bucket, the region from the evidence the explainer measured, the
 // finding's identity as a partial fingerprint, and the bucket, confidence and
-// policy outcome as properties. Resolved findings carry no region, because the
-// position they had is on the baseline side and the tree may no longer have
-// that line. Suppressed and exempted findings carry the excuse that kept them
-// out of the gate, as a SARIF suppression.
+// policy outcome as properties. Baseline-side findings (resolved, silenced,
+// undeclared, unattributed) carry no region, because the position they had is
+// on the baseline side and the tree may no longer have that line. Suppressed
+// and exempted findings carry the excuse that kept them out of the gate, as a
+// SARIF suppression.
 func (v Verdict) SARIF(tool Tool) ([]byte, error) {
 	driver := tool.resolve()
 	places := v.placements()
@@ -175,7 +176,7 @@ func (v Verdict) SARIF(tool Tool) ([]byte, error) {
 				SuggestedAction: actionOf(p.finding),
 			},
 		}
-		if p.located && p.bucket.name != "resolved" {
+		if p.located && !p.bucket.baseline {
 			region := &sarifRegion{StartLine: p.evidence.Line, StartColumn: p.evidence.Column, EndLine: p.evidence.EndLine, EndColumn: p.evidence.EndColumn}
 			r.Locations = []sarifLocation{{PhysicalLocation: sarifPhysical{
 				ArtifactLocation: sarifArtifact{URI: v.sources.hostPath(p.evidence.File)},

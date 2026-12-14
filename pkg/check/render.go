@@ -234,12 +234,12 @@ func (v Verdict) Render() string {
 
 	if len(v.Resolved) > 0 {
 		fmt.Fprintf(&sb, "\nResolved by this change (%d):\n", len(v.Resolved))
-		v.writeFindings(&sb, v.Resolved)
+		v.writeBaselineFindings(&sb, v.Resolved)
 	}
 
 	if len(v.Silenced) > 0 {
 		fmt.Fprintf(&sb, "\nNo longer verdicted (%d) — the code these breaches named is still measured and\nno longer selected by the component its rule binds. The rule lost its subject;\nnothing was fixed:\n", len(v.Silenced))
-		v.writeFindings(&sb, v.Silenced)
+		v.writeBaselineFindings(&sb, v.Silenced)
 	}
 
 	if len(v.Declared) > 0 {
@@ -248,12 +248,12 @@ func (v Verdict) Render() string {
 	}
 	if len(v.Undeclared) > 0 {
 		fmt.Fprintf(&sb, "\nNo longer declared (%d) — the rule that reported these was deleted, re-formed\nunder the same id, or carved out by an exemption. The breaching code is\nunchanged; the law stopped asking:\n", len(v.Undeclared))
-		v.writeFindings(&sb, v.Undeclared)
+		v.writeBaselineFindings(&sb, v.Undeclared)
 	}
 
 	if len(v.Unattributed) > 0 {
 		fmt.Fprintf(&sb, "\nNot attributable to this change (%d) — the repository these breaches were\nmeasured in is absent from this snapshot, or the baseline carried the finding\nwithout the declaration that produced it. Nothing here was compared; whether\nthe code was fixed is not something these two snapshots can say:\n", len(v.Unattributed))
-		v.writeFindings(&sb, v.Unattributed)
+		v.writeBaselineFindings(&sb, v.Unattributed)
 	}
 
 	v.writeGuidance(&sb)
@@ -856,7 +856,25 @@ func (v Verdict) writeBreaches(sb *strings.Builder) {
 	}
 }
 
+// writeFindings renders findings from the current snapshot, each with the
+// frame writeFrame quotes from the working tree.
 func (v Verdict) writeFindings(sb *strings.Builder, ins []facts.Insight) {
+	v.writeFindingsSide(sb, ins, true)
+}
+
+// writeBaselineFindings renders findings whose evidence comes from the
+// baseline snapshot — resolved, silenced, undeclared and unattributed. Their
+// file and line are the baseline's, and the baseline's content is not on
+// disk, so there is no frame to quote: reading the current file at the
+// baseline's line number shows whatever sits there today, another
+// declaration or a comment, under the finding's name. The finding and its
+// evidence detail still print; only the invented frame goes. SARIF and the
+// annotation writers make the same call for the same buckets (see bucket).
+func (v Verdict) writeBaselineFindings(sb *strings.Builder, ins []facts.Insight) {
+	v.writeFindingsSide(sb, ins, false)
+}
+
+func (v Verdict) writeFindingsSide(sb *strings.Builder, ins []facts.Insight, frame bool) {
 	for _, in := range ins {
 		source := in.Source
 		if source == "" {
@@ -866,7 +884,9 @@ func (v Verdict) writeFindings(sb *strings.Builder, ins []facts.Insight) {
 		for _, ev := range in.Evidence {
 			if d := strings.TrimSpace(ev.Detail); d != "" {
 				fmt.Fprintf(sb, "      %s\n", oneLine(d))
-				v.writeFrame(sb, ev)
+				if frame {
+					v.writeFrame(sb, ev)
+				}
 				break
 			}
 		}

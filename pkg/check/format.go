@@ -111,6 +111,10 @@ type bucket struct {
 	name     string
 	level    string
 	findings []facts.Insight
+	// baseline marks a bucket whose evidence comes from the baseline
+	// snapshot: its file and line describe the tree as it was, so no writer
+	// may place it on, or quote it from, the current tree at that line.
+	baseline bool
 }
 
 const (
@@ -122,17 +126,17 @@ const (
 
 func (v Verdict) buckets() []bucket {
 	return []bucket{
-		{"failure", levelError, v.Failures},
-		{"advisory", levelWarning, v.Advisories},
-		{"declared", levelWarning, v.Declared},
-		{"descriptive", levelNote, v.Descriptive},
-		{"incidental", levelNote, v.Incidental},
-		{"suppressed", levelNote, v.Suppressed},
-		{"exempted", levelNote, v.Exempted},
-		{"silenced", levelNote, v.Silenced},
-		{"undeclared", levelNote, v.Undeclared},
-		{"unattributed", levelNote, v.Unattributed},
-		{"resolved", levelNone, v.Resolved},
+		{"failure", levelError, v.Failures, false},
+		{"advisory", levelWarning, v.Advisories, false},
+		{"declared", levelWarning, v.Declared, false},
+		{"descriptive", levelNote, v.Descriptive, false},
+		{"incidental", levelNote, v.Incidental, false},
+		{"suppressed", levelNote, v.Suppressed, false},
+		{"exempted", levelNote, v.Exempted, false},
+		{"silenced", levelNote, v.Silenced, true},
+		{"undeclared", levelNote, v.Undeclared, true},
+		{"unattributed", levelNote, v.Unattributed, true},
+		{"resolved", levelNone, v.Resolved, true},
 	}
 }
 
