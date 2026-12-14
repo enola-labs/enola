@@ -4767,10 +4767,12 @@ import (
 // <module>.__main__, which owns its calls; the flows enter a script there.
 // v919: Python: a package's __main__.py is the function <pkg>/__main__.__main__,
 // which owns the file's module-level calls.
-// v920: Python: a method called through a module attribute (`mod.Cls.method()`
+// v920: PHP: a Laravel route's name joins the name prefixes of its enclosing
+// groups (array 'as', fluent ->name()/->as() before ->group()), outermost first.
+// v921: Python: a method called through a module attribute (`mod.Cls.method()`
 // after `from pkg import mod`) is recorded as the class's member, as through
 // the class imported by name.
-const cacheVersion = "v920"
+const cacheVersion = "v921"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

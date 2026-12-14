@@ -81,8 +81,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
 `
 	ff := extractLaravelRoutes([]byte(src), "routes/web.php")
 	f := routeByMethodPath(t, ff, "GET", "/admin/dash")
-	if f.Props["name"] != "dash" {
-		t.Errorf("name = %v, want dash", f.Props["name"])
+	if f.Props["name"] != "admin.dash" {
+		t.Errorf("name = %v, want admin.dash", f.Props["name"])
 	}
 }
 
@@ -366,5 +366,43 @@ Route::prefix('api')->group(function () {
 	}
 	if f := routeByMethodPath(t, ff, "GET", "/api/feed"); f.PropBool(facts.PropPathPartial) {
 		t.Errorf("a literal path is not partial")
+	}
+}
+
+// TestLaravelRoutes_GroupNamePrefix: a route's name joins the name prefixes of
+// every group around it, outermost first, however each group states its prefix
+// (the array 'as', fluent ->name() before ->group(), or ->as()). A route with
+// no name of its own stays unnamed inside a named group.
+func TestLaravelRoutes_GroupNamePrefix(t *testing.T) {
+	src := `<?php
+Route::group(['as' => 'passport.', 'prefix' => 'oauth'], function () {
+    Route::get('/authorize', 'AuthorizeController@show')->name('authorizations.authorize');
+    Route::post('/authorize', 'AuthorizeController@approve');
+});
+Route::name('admin.')->group(function () {
+    Route::get('/dash', 'DashController@index')->name('dash');
+});
+Route::as('reports.')->group(function () {
+    Route::get('/sales', 'SalesController@index')->name('sales');
+});
+Route::name('outer.')->group(function () {
+    Route::group(['as' => 'inner.'], function () {
+        Route::get('/x', 'XController@index')->name('x');
+    });
+});
+`
+	ff := extractLaravelRoutes([]byte(src), "routes/web.php")
+	for route, want := range map[[2]string]string{
+		{"GET", "/oauth/authorize"}: "passport.authorizations.authorize",
+		{"GET", "/dash"}:            "admin.dash",
+		{"GET", "/sales"}:           "reports.sales",
+		{"GET", "/x"}:               "outer.inner.x",
+	} {
+		if got := routeByMethodPath(t, ff, route[0], route[1]).Props["name"]; got != want {
+			t.Errorf("%s %s name = %v, want %s", route[0], route[1], got, want)
+		}
+	}
+	if name, ok := routeByMethodPath(t, ff, "POST", "/oauth/authorize").Props["name"]; ok {
+		t.Errorf("an unnamed route in a named group stays unnamed, got %v", name)
 	}
 }
