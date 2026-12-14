@@ -4769,7 +4769,10 @@ import (
 // which owns the file's module-level calls.
 // v920: PHP: a Laravel route's name joins the name prefixes of its enclosing
 // groups (array 'as', fluent ->name()/->as() before ->group()), outermost first.
-const cacheVersion = "v920"
+// v921: Python: a method called through a module attribute (`mod.Cls.method()`
+// after `from pkg import mod`) is recorded as the class's member, as through
+// the class imported by name.
+const cacheVersion = "v921"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

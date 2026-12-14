@@ -64,6 +64,12 @@ an instance and `User.id` are the class's, not the module `models/User.py`'s. An
 the class body assigns (`id = 1`, an enum member) has no symbol of its own, and a read of it
 through the class is a `names` edge to the class: it constructs nothing, so the class's I/O
 does not reach the reader. One the class inherits is left for the inherited-calls binder.
+The same member reached through its module — `chart.ChartDAO.find_all()` after
+`from app.daos import chart` — is recorded as the class's, exactly as through
+`ChartDAO` imported by name. Only that exact `mod.Cls` receiver is: a longer
+chain through the class (`chart.ChartDAO.objects.filter()`, or a nested name
+through `ChartDAO` itself) records nothing, and neither does a receiver no
+import binds.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.

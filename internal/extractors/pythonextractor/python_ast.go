@@ -3125,10 +3125,10 @@ func (w *pyWalker) resolveVarType(obj string) string {
 	return t
 }
 
-// importedModulePath resolves a dotted receiver that starts with a module imported
-// under its full name: `pkg.mod` and `pkg.mod.Cls` after `import pkg.mod`, or after
-// `import pkg` and a `from pkg.mod import x`. The first is a key of importMap with a
-// dot in it, and nothing else is. Returns "" when the first segment is a local.
+// importedModulePath resolves a dotted receiver that starts with an imported
+// module: `pkg.mod` and `pkg.mod.Cls` after `import pkg.mod`, `chart.ChartDAO`
+// after `from app.daos import chart`, or `pkg.mod.Cls` after `import pkg` and a
+// `from pkg.mod import x`. Returns "" when the first segment is a local.
 func (w *pyWalker) importedModulePath(obj string) string {
 	dot := strings.LastIndexByte(obj, '.')
 	if dot < 0 || !isPyDottedName(obj) || w.localBound[firstSeg(obj)] {
@@ -3141,7 +3141,18 @@ func (w *pyWalker) importedModulePath(obj string) string {
 // segment.
 func (w *pyWalker) fullModulePath(obj string) string {
 	head := firstSeg(obj)
-	for cut := len(obj); strings.IndexByte(obj[:cut], '.') >= 0; cut = strings.LastIndexByte(obj[:cut], '.') {
+	// Longest prefix first, down to the first segment alone: that is the bound
+	// name of a module a from-import brought in (`chart` in `chart.ChartDAO`).
+	// That last step is only for a class reached through the module, so the
+	// receiver must be exactly `mod.Cls`: the first name a module, the second
+	// reading as a class. A longer chain (`mod.Cls.objects`, `Cls.Inner.CONST`)
+	// names a member of the class, not the class, and binding it would invent
+	// a target that does not exist; `sys.stdout` is an attribute of a module,
+	// not a class in it, and binding it would guess.
+	for cut := len(obj); cut > 0; cut = strings.LastIndexByte(obj[:cut], '.') {
+		if cut == len(head) && (strings.Count(obj, ".") != 1 || !pyCapitalized(obj[cut+1:]) || !w.boundModuleName(head)) {
+			return ""
+		}
 		if t := w.importMap[obj[:cut]]; t != "" {
 			return t + obj[cut:]
 		}
@@ -3150,6 +3161,26 @@ func (w *pyWalker) fullModulePath(obj string) string {
 		}
 	}
 	return ""
+}
+
+// boundModuleName says whether the name an import bound is a module, as
+// opposed to a class or function imported by name. A target that is a file
+// in this repo is a module; one whose parent is, is a symbol in that module.
+// Otherwise the bound name's own case is the tell, as elsewhere: modules read
+// lowercase, classes imported by name do not.
+func (w *pyWalker) boundModuleName(head string) bool {
+	t := w.importMap[head]
+	if t == "" {
+		return false
+	}
+	slash := strings.ReplaceAll(t, ".", "/")
+	if w.fileModules[slash] || w.fileModules[slash+"/__init__"] {
+		return true
+	}
+	if i := strings.LastIndexByte(slash, '/'); i >= 0 && (w.fileModules[slash[:i]] || w.fileModules[slash[:i]+"/__init__"]) {
+		return false
+	}
+	return !pyCapitalized(head)
 }
 
 // emitImplementorCalls emits additional RelCalls edges to all concrete classes

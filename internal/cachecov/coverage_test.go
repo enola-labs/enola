@@ -101,6 +101,7 @@ var versionCoverage = map[int][]string{
 	918: {"TestAST_MainGuardBodyIsAFunction", "TestAnalyze_PythonMainGuardIsAMain"},
 	919: {"TestAST_DunderMainFileIsAFunction"},
 	920: {"TestLaravelRoutes_GroupNamePrefix", "TestLaravelRoutes_FluentPrefixGroup"},
+	921: {"TestModuleClassMethodCall"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
