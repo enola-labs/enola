@@ -4782,7 +4782,10 @@ import (
 // receiver's type (stored property, parameter), as a method's do.
 // v926: Swift: a function referenced as a tuple element is a use of it, as an
 // array element is.
-const cacheVersion = "v926"
+// v927: Swift: an implicit member in an unlabeled argument (paint(.pulsing(4)),
+// paint(.init(raw:))) binds through the parameter in the same place among the
+// unlabeled ones.
+const cacheVersion = "v927"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -238,7 +238,8 @@ A conformance also names the nested types that witness the protocol's associated
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
 call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
-whose type the context states (a return type, a parameter, a property) do the same;
+whose type the context states (a return type, a parameter, labelled or not, a property) do
+the same, and so does a static factory written that way (`paint(.pulsing(4))`);
 `self.init(…)` calls the enclosing type's init and `super.init(…)` the superclass's. A type
 with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
 alone.

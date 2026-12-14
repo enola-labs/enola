@@ -177,3 +177,47 @@ final class Handler {
 		t.Errorf("plain calls %v, want Sources/App.Source.capture", calls)
 	}
 }
+
+// An unlabeled argument's implicit member takes the type of the parameter in the same
+// place among the unlabeled ones: a factory and an `.init`. Two functions of the
+// called name that state different types there leave it unbound.
+func TestSwiftImplicitMemberInUnlabeledArgument(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Drive.swift": `
+struct Drive {
+    let n: Int
+    init(raw: Int) { n = raw }
+    static func pulsing(_ n: Int) -> Drive { Drive(raw: -n) }
+}
+struct Tone {
+    static func pulsing(_ n: Int) -> Tone { Tone() }
+    static func soft() -> Tone { Tone() }
+}
+func paint(_ drive: Drive) -> Int { drive.n }
+func mix(_ drive: Drive, with: Int, _ tone: Tone) -> Int { 0 }
+func play(_ tone: Tone) {}
+func play(_ drive: Drive) {}
+func argument() -> Int { paint(.pulsing(4)) }
+func argumentInit() -> Int { paint(.init(raw: 5)) }
+func second() -> Int { mix(.pulsing(1), with: 2, .soft()) }
+func ambiguous() { play(.pulsing(3)) }
+`,
+	})
+	if calls := swCalls(t, ff, "Sources/App.argument"); !slices.Contains(calls, "Sources/App.Drive.pulsing") {
+		t.Errorf("argument calls %v, want Drive.pulsing", calls)
+	}
+	if calls := swCalls(t, ff, "Sources/App.argumentInit"); !slices.Contains(calls, "Sources/App.Drive.init(raw:)") {
+		t.Errorf("argumentInit calls %v, want Drive.init(raw:)", calls)
+	}
+	calls := swCalls(t, ff, "Sources/App.second")
+	for _, want := range []string{"Sources/App.Drive.pulsing", "Sources/App.Tone.soft"} {
+		if !slices.Contains(calls, want) {
+			t.Errorf("second calls %v, want %s", calls, want)
+		}
+	}
+	for _, bad := range []string{"Sources/App.Drive.pulsing", "Sources/App.Tone.pulsing"} {
+		if calls := swCalls(t, ff, "Sources/App.ambiguous"); slices.Contains(calls, bad) {
+			t.Errorf("ambiguous calls %v: two overloads state different types", calls)
+		}
+	}
+}
