@@ -76,10 +76,13 @@ type GuidanceBinding struct {
 // ComponentBinding is one declared component containing the queried target,
 // with every rule that names it — law under Rules, steering under Guidance.
 type ComponentBinding struct {
-	Component string            `json:"component"`
-	Source    string            `json:"source,omitempty"`
-	Rules     []RuleBinding     `json:"rules"`
-	Guidance  []GuidanceBinding `json:"guidance,omitempty"`
+	Component string `json:"component"`
+	// Repo is the repository that declared the component, so a multi-repo
+	// answer never presents another repository's binding as this one's law.
+	Repo     string            `json:"repo,omitempty"`
+	Source   string            `json:"source,omitempty"`
+	Rules    []RuleBinding     `json:"rules"`
+	Guidance []GuidanceBinding `json:"guidance,omitempty"`
 }
 
 // ContractFor answers the pre-edit question: which declared components contain
@@ -90,17 +93,54 @@ type ComponentBinding struct {
 // file joins the component, under the component's kind and name narrowing).
 // The second return reports whether any components are declared at all, so a
 // caller can tell "nothing was asked" from "nothing binds this target".
+//
+// In a multi-repo snapshot a label-prefixed target (alpha-api/internal/x.go)
+// scopes the answer to that repository, exactly as plan_check reads it; an
+// unprefixed target is answered per declaring repository, each binding naming
+// its repo, never as an unlabelled union. ContractForRepo scopes outright.
 func ContractFor(store *facts.Store, target string) ([]ComponentBinding, bool) {
-	components, rules := declarations(store)
+	return ContractForRepo(store, target, "")
+}
+
+// ContractForRepo is ContractFor scoped to one repository's declarations when
+// repo is non-empty: components another repository declared do not bind the
+// target, however their patterns match it. A component the snapshot does not
+// attribute to a repository (a cluster-level declaration) still binds, since
+// no repository owns it to exclude. Enforcement is untouched either way: this
+// scopes the answer, not which repositories a component applies to.
+func ContractForRepo(store *facts.Store, target, repo string) ([]ComponentBinding, bool) {
+	components, rules := contractDeclarations(store)
 	if len(components) == 0 {
 		return nil, false
 	}
-
-	names := make([]string, 0, len(components))
-	for name := range components {
-		names = append(names, name)
+	// A service-scoped component reads the label-prefixed form, so both
+	// forms are tried below; the stripped one is what pattern components
+	// declared in that repository match.
+	prefixed := target
+	if repo == "" {
+		if label, rel, ok := splitRepoPrefix(store, target); ok {
+			repo, target = label, rel
+		}
+	} else {
+		target = strings.TrimPrefix(target, repo+"/")
+		if prefixed == target && repo != "" {
+			prefixed = repo + "/" + target
+		}
 	}
-	sort.Strings(names)
+	// notChecked resolves membership through the first-wins index the
+	// explainer verdicts with; the bindings below keep every repository's
+	// declaration of a name, so a collision is visible instead of silent.
+	byName := map[string]component{}
+	reposByName := map[string]map[string]bool{}
+	for _, c := range components {
+		if _, seen := byName[c.name]; !seen {
+			byName[c.name] = c
+		}
+		if reposByName[c.name] == nil {
+			reposByName[c.name] = map[string]bool{}
+		}
+		reposByName[c.name][c.repo] = true
+	}
 	var measuredKnown, measuredValue bool
 	measured := func() bool {
 		if !measuredKnown {
@@ -109,15 +149,23 @@ func ContractFor(store *facts.Store, target string) ([]ComponentBinding, bool) {
 		return measuredValue
 	}
 
-	var out []ComponentBinding
-	for _, name := range names {
-		c := components[name]
-		if !containsTarget(store, c, target) {
+	out := []ComponentBinding{}
+	for _, c := range components {
+		if repo != "" && c.repo != "" && c.repo != repo {
 			continue
 		}
-		binding := ComponentBinding{Component: name, Source: c.source}
+		if !containsTarget(store, c, target) && !containsTarget(store, c, prefixed) {
+			continue
+		}
+		binding := ComponentBinding{Component: c.name, Repo: c.repo, Source: c.source, Rules: []RuleBinding{}}
 		for _, r := range rules {
-			if !r.names(name) {
+			if !r.names(c.name) {
+				continue
+			}
+			// When two repositories declare one component name, each binding
+			// carries its own repository's rules; otherwise a rule naming the
+			// component binds it wherever either was declared.
+			if len(reposByName[c.name]) > 1 && r.repo != "" && c.repo != "" && r.repo != c.repo {
 				continue
 			}
 			if r.guide != "" {
@@ -134,7 +182,7 @@ func ContractFor(store *facts.Store, target string) ([]ComponentBinding, bool) {
 			binding.Rules = append(binding.Rules, RuleBinding{
 				Rule:       r.id,
 				Statement:  r.statement(),
-				NotChecked: notChecked(r, store, components, measured),
+				NotChecked: notChecked(r, store, byName, measured),
 				Because:    r.because,
 				Mode:       r.mode,
 				Source:     r.source,
@@ -144,6 +192,62 @@ func ContractFor(store *facts.Store, target string) ([]ComponentBinding, bool) {
 		out = append(out, binding)
 	}
 	return out, true
+}
+
+// contractDeclarations reads the declarations as declarations() does, but
+// keeps one entry per (repository, name): declarations() collapses a name two
+// repositories both declare to the first, which is the explainer's reading,
+// while the contract answer must show both, each naming its repository.
+// Order is deterministic — component name, then repository — whatever order
+// the snapshot stored the facts in.
+func contractDeclarations(store *facts.Store) ([]component, []rule) {
+	var components []component
+	var rules []rule
+	seen := map[string]bool{}
+	for _, f := range store.ByKind(facts.KindIntent) {
+		switch f.PropString("intent_kind") {
+		case "component":
+			c := decodeComponent(f)
+			key := c.repo + "\x00" + c.name
+			if !seen[key] {
+				seen[key] = true
+				components = append(components, c)
+			}
+		case "rule":
+			rules = append(rules, decodeRule(f))
+		}
+	}
+	sort.Slice(components, func(i, j int) bool {
+		if components[i].name != components[j].name {
+			return components[i].name < components[j].name
+		}
+		return components[i].repo < components[j].repo
+	})
+	sort.Slice(rules, func(i, j int) bool {
+		if rules[i].id != rules[j].id {
+			return rules[i].id < rules[j].id
+		}
+		return rules[i].repo < rules[j].repo
+	})
+	return components, rules
+}
+
+// splitRepoPrefix reads a label-prefixed target in a multi-repo snapshot:
+// alpha-api/internal/x.go is internal/x.go in alpha-api. Longest label first,
+// so golf-ui/ is not read as golf. A single-repository target is left alone —
+// its first segment is a directory, not a label.
+func splitRepoPrefix(store *facts.Store, target string) (string, string, bool) {
+	labels := store.RepoLabels()
+	if len(labels) < 2 {
+		return "", "", false
+	}
+	sort.Slice(labels, func(i, j int) bool { return len(labels[i]) > len(labels[j]) })
+	for _, l := range labels {
+		if strings.HasPrefix(target, l+"/") {
+			return l, strings.TrimPrefix(target, l+"/"), true
+		}
+	}
+	return "", "", false
 }
 
 // notChecked is the reason a rule's form cannot be evaluated over the loaded

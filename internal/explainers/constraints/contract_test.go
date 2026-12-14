@@ -507,3 +507,105 @@ func TestContractFor_EveryFormTheEvaluatorRefusesIsMarked(t *testing.T) {
 		}
 	}
 }
+
+// multiRepoContractStore is the issue's two repositories: alpha-api declares
+// api-core over internal/**, beta-web (which has no internal/) declares
+// b-internal over the same pattern, and both declare a component named shared
+// with different rules.
+func multiRepoContractStore() *facts.Store {
+	store := facts.NewStore()
+	comp := func(repo, name, match string) facts.Fact {
+		f := componentIntent(name, match)
+		f.Repo = repo
+		f.Props["source"] = "enola-intent.yaml"
+		return f
+	}
+	rule := func(repo, id, forbid, to string) facts.Fact {
+		f := ruleIntent(id, forbid, to, "imports", "declared in "+repo)
+		f.Repo = repo
+		return f
+	}
+	store.Add(
+		comp("alpha-api", "api-core", "internal/**"),
+		comp("alpha-api", "server", "cmd/**"),
+		comp("beta-web", "b-internal", "internal/**"),
+		comp("beta-web", "lib", "src/**"),
+		comp("alpha-api", "shared", "internal/**"),
+		comp("beta-web", "shared", "internal/**"),
+		rule("alpha-api", "core-not-server", "api-core", "server"),
+		rule("beta-web", "b-internal-not-lib", "b-internal", "lib"),
+		rule("alpha-api", "alpha-shared-rule", "shared", "server"),
+		rule("beta-web", "beta-shared-rule", "shared", "lib"),
+		facts.Fact{Kind: facts.KindModule, Name: "alpha-api/internal/api", File: "alpha-api/internal/api/handler.go", Repo: "alpha-api", RepoPrefixed: true},
+		facts.Fact{Kind: facts.KindModule, Name: "beta-web/src/lib", File: "beta-web/src/lib/util.ts", Repo: "beta-web", RepoPrefixed: true},
+	)
+	return store
+}
+
+func bindingKeys(bindings []ComponentBinding) []string {
+	keys := make([]string, 0, len(bindings))
+	for _, b := range bindings {
+		keys = append(keys, b.Repo+"/"+b.Component)
+	}
+	return keys
+}
+
+// TestContractFor_MultiRepoNamesDeclaringRepository: an unattributable target
+// is answered per repository, each binding naming its repo — never an
+// unlabelled union — and a same-name collision shows both declarations with
+// only their own repository's rules.
+func TestContractFor_MultiRepoNamesDeclaringRepository(t *testing.T) {
+	bindings, declared := ContractFor(multiRepoContractStore(), "internal/api/handler.go")
+	if !declared {
+		t.Fatal("components are declared, the contract was asked")
+	}
+	want := []string{"alpha-api/api-core", "beta-web/b-internal", "alpha-api/shared", "beta-web/shared"}
+	got := bindingKeys(bindings)
+	if len(got) != len(want) {
+		t.Fatalf("bindings = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("bindings = %v, want %v (name, then repo order)", got, want)
+		}
+	}
+	for _, b := range bindings {
+		if b.Component != "shared" {
+			continue
+		}
+		if len(b.Rules) != 1 || b.Rules[0].Because != "declared in "+b.Repo {
+			t.Errorf("shared binding from %s rules = %+v, want only its own repository's rule", b.Repo, b.Rules)
+		}
+	}
+}
+
+// TestContractFor_MultiRepoScopedAndPrefixed: repo= and the label-prefixed
+// target both scope to one repository; the prefixed form must not come back
+// empty (it used to render components: null).
+func TestContractFor_MultiRepoScopedAndPrefixed(t *testing.T) {
+	store := multiRepoContractStore()
+	want := []string{"alpha-api/api-core", "alpha-api/shared"}
+	for name, bindings := range map[string][]ComponentBinding{
+		"repo arg": mustContract(t, store, "internal/api/handler.go", "alpha-api"),
+		"prefixed": mustContract(t, store, "alpha-api/internal/api/handler.go", ""),
+	} {
+		got := bindingKeys(bindings)
+		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+			t.Errorf("%s bindings = %v, want %v", name, got, want)
+		}
+	}
+	// An unbound target in a declared snapshot is an empty list, not null.
+	bindings, declared := ContractFor(store, "elsewhere/free.go")
+	if !declared || bindings == nil || len(bindings) != 0 {
+		t.Errorf("unbound = %+v, %v; want declared empty non-nil", bindings, declared)
+	}
+}
+
+func mustContract(t *testing.T, store *facts.Store, target, repo string) []ComponentBinding {
+	t.Helper()
+	bindings, declared := ContractForRepo(store, target, repo)
+	if !declared {
+		t.Fatal("components are declared, the contract was asked")
+	}
+	return bindings
+}

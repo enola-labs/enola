@@ -6,6 +6,7 @@
   "components": [
     {
       "component": "pkg-a",
+      "repo": "go_sample",
       "source": "enola-intent.yaml",
       "rules": [
         {

@@ -276,6 +276,9 @@ type component struct {
 	recipe      string
 	instance    string
 	role        string
+	// repo is the repository whose declaration compiled this component, ""
+	// when the snapshot does not attribute it (a cluster-level declaration).
+	repo string
 }
 
 // predicated reports whether the component selects by what facts carry rather
@@ -334,6 +337,8 @@ type rule struct {
 	growth                    int
 	owns                      map[string]string
 	exempt                    []intent.ConstraintExemption
+	// repo is the repository whose declaration compiled this rule, as on component.
+	repo string
 }
 
 func (r rule) advisory() bool { return r.mode == "advisory" }
@@ -409,6 +414,7 @@ func decodeComponent(f facts.Fact) component {
 		recipe:      f.PropString("recipe"),
 		instance:    f.PropString("instance"),
 		role:        f.PropString("role"),
+		repo:        f.Repo,
 	}
 	return c
 }
@@ -417,6 +423,7 @@ func decodeComponent(f facts.Fact) component {
 // verdicts.
 func decodeRule(f facts.Fact) rule {
 	r := rule{
+		repo:             f.Repo,
 		id:               f.PropString("rule"),
 		mode:             f.PropString("mode"),
 		recipe:           f.PropString("recipe"),
