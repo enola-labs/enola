@@ -11,8 +11,11 @@ import (
 // the diff: Buildkite markdown grouped by file, or GitHub workflow commands.
 // Findings without a position are counted at the end, never placed, so a
 // module-level finding stays in the summary instead of being pinned to a
-// line nobody wrote. link is an optional base URL of the pull request's files
-// view; with it each Buildkite entry links the line in the diff.
+// line nobody wrote. Baseline-side findings are counted the same way: their
+// line is the baseline's, and pinning them to the current tree at that line
+// points at whatever sits there today. link is an optional base URL of the
+// pull request's files view; with it each Buildkite entry links the line in
+// the diff.
 func (v Verdict) Annotations(host Host, link string) ([]byte, error) {
 	switch host {
 	case HostBuildkite:
@@ -45,7 +48,7 @@ func (v Verdict) buildkiteAnnotations(link string) string {
 	file := ""
 	placedCount, unplaced := 0, 0
 	for _, p := range v.placements() {
-		if !p.located || p.bucket.name == "resolved" {
+		if !p.located || p.bucket.baseline {
 			unplaced++
 			continue
 		}
@@ -95,7 +98,7 @@ func (v Verdict) githubAnnotations() string {
 	var sb strings.Builder
 	unplaced := 0
 	for _, p := range v.placements() {
-		if !p.located || p.bucket.name == "resolved" {
+		if !p.located || p.bucket.baseline {
 			unplaced++
 			continue
 		}

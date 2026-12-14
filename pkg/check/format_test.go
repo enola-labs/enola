@@ -223,3 +223,58 @@ func TestWrite_IsDeterministicAndTextAndJSONUnchanged(t *testing.T) {
 		t.Fatal("unknown host accepted")
 	}
 }
+
+// Silenced, undeclared and unattributed findings are baseline-side like
+// resolved ones: their line is the baseline's, so SARIF gives them no region
+// and the annotation writers do not pin them to the current tree at that
+// line. A suppressed finding is current-side and keeps its position.
+func TestBaselineBuckets_CarryNoRegionOrAnnotation(t *testing.T) {
+	v := Verdict{
+		Status:       StatusClean,
+		Suppressed:   []facts.Insight{placedInsight("constraints", "Constraint r violated: Now#render", "app/models/now.rb", 4)},
+		Silenced:     []facts.Insight{placedInsight("constraints", "Constraint r violated: Silenced#render", "app/models/silenced.rb", 4)},
+		Undeclared:   []facts.Insight{placedInsight("constraints", "Constraint r violated: Undeclared#render", "app/models/undeclared.rb", 4)},
+		Unattributed: []facts.Insight{placedInsight("constraints", "Constraint r violated: Unattributed#render", "app/models/unattributed.rb", 4)},
+		Resolved:     []facts.Insight{placedInsight("constraints", "Constraint r violated: Resolved#render", "app/models/resolved.rb", 4)},
+	}
+	out, err := v.SARIF(Tool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Runs []struct {
+			Results []struct {
+				Locations  []json.RawMessage
+				Properties struct{ Bucket string }
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	for _, r := range doc.Runs[0].Results {
+		if r.Properties.Bucket == "suppressed" {
+			if len(r.Locations) != 1 {
+				t.Fatalf("a suppressed (current-side) finding keeps its region: %s", out)
+			}
+			continue
+		}
+		if len(r.Locations) != 0 {
+			t.Fatalf("baseline-side bucket %q must carry no region: %s", r.Properties.Bucket, out)
+		}
+	}
+	for _, host := range []Host{HostBuildkite, HostGitHub} {
+		ann, err := v.Annotations(host, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{"silenced.rb", "undeclared.rb", "unattributed.rb", "resolved.rb"} {
+			if strings.Contains(string(ann), file) {
+				t.Fatalf("%s annotations must not place a baseline-side finding on %s:\n%s", host, file, ann)
+			}
+		}
+		if !strings.Contains(string(ann), "now.rb") {
+			t.Fatalf("%s annotations must still place the suppressed finding:\n%s", host, ann)
+		}
+	}
+}
