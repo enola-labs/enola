@@ -283,3 +283,36 @@ _ = [1: someLocalName]
 		t.Errorf("table: calls %v, want Sources/App.home", got)
 	}
 }
+
+// A function referenced as a tuple element, qualified or bare (labelled or not), is a
+// use of it, as an array element is: a table of named columns. A local of the
+// function's name in a tuple stays the local, and a parenthesized value calls nothing.
+func TestFunctionValueAsTupleElementRecordsUse(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/columns.swift": `
+enum Decomposition {
+    static func arrival(_ x: Int) -> Int { x + 1 }
+    static func service(_ x: Int) -> Int { x * 2 }
+    static func shadowed(_ x: Int) -> Int { x }
+    static func paren(_ x: Int) -> Int { x }
+    static func columns() -> [(String, (Int) -> Int)] {
+        [("arrival", Decomposition.arrival), (label: "service", fn: service)]
+    }
+    static func locals() -> (Int, Int) {
+        let shadowed = 1
+        let paren = 2
+        return (shadowed, (paren))
+    }
+}
+`,
+	})
+	got := valueCallTargets(t, ff, "Sources/App.Decomposition.columns")
+	for _, want := range []string{"Sources/App.Decomposition.arrival", "Sources/App.Decomposition.service"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("columns: calls %v, want %s", got, want)
+		}
+	}
+	if got := valueCallTargets(t, ff, "Sources/App.Decomposition.locals"); len(got) != 0 {
+		t.Errorf("locals: calls %v, want none through locals", got)
+	}
+}

@@ -4780,7 +4780,9 @@ import (
 // binds to the constraint's requirement, as a call on a value of it does.
 // v925: Swift: a deinit's and a subscript's member calls bind through the
 // receiver's type (stored property, parameter), as a method's do.
-const cacheVersion = "v925"
+// v926: Swift: a function referenced as a tuple element is a use of it, as an
+// array element is.
+const cacheVersion = "v926"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

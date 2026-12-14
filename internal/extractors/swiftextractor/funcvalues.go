@@ -89,6 +89,7 @@ var swiftValueFields = map[string][]string{
 	"value_argument":             {"value"},
 	"dictionary_literal":         {"value"},
 	"array_literal":              {"element"},
+	"tuple_expression":           {"value"}, // ("arrival", Decomposition.arrival)
 	"property_declaration":       {"value"},
 	"assignment":                 {"result"},
 	"infix_expression":           {"lhs", "rhs"},
