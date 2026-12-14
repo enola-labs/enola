@@ -4789,7 +4789,10 @@ import (
 // when the grammar reads the receiver as a type (Storage<Int>.f() as an
 // operand), and when it reads two comparisons for _Box<T>.f() or
 // Outer.Box<T>.f().
-const cacheVersion = "v928"
+// v929: Swift: in a test file, a call through a typealias the file declares
+// (Filter.f() with typealias Filter = Bloom<Int>) is a test reference to the
+// aliased type's member.
+const cacheVersion = "v929"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

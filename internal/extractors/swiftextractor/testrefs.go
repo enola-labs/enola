@@ -126,7 +126,7 @@ func swiftTestRefsFromFile(src []byte, relFile string) []facts.Fact {
 
 	root := tree.RootNode()
 	c := &swiftTestRefCollector{src: src, seen: map[string]bool{},
-		declared: map[string]bool{}, declaredTypes: map[string]bool{}}
+		declared: map[string]bool{}, declaredTypes: map[string]bool{}, aliases: map[string]string{}}
 	c.collectDeclared(root)
 	c.walk(root)
 	if len(c.seen) == 0 {
@@ -169,6 +169,10 @@ type swiftTestRefCollector struct {
 	// declaredTypes is the subset of declared that names a type. Only a type can be
 	// a receiver the file owns: `TestCredential.make()` is the test's own call.
 	declaredTypes map[string]bool
+	// aliases maps a typealias the file declares to the type it stands for, when that
+	// is a type written by name (`typealias Filter = Bloom<Int>` is Bloom). A call
+	// through the alias, `Filter.make()`, is a call on that type.
+	aliases map[string]string
 }
 
 func (c *swiftTestRefCollector) collectDeclared(n *sitter.Node) {
@@ -179,6 +183,13 @@ func (c *swiftTestRefCollector) collectDeclared(n *sitter.Node) {
 		if name := n.ChildByFieldName("name"); name != nil && kindOf(name) == "type_identifier" {
 			c.declared[nodeText(name, c.src)] = true
 			c.declaredTypes[nodeText(name, c.src)] = true
+			if kindOf(n) == "typealias_declaration" {
+				if v := n.ChildByFieldName("value"); v != nil && kindOf(v) == "user_type" {
+					if last := lastTypeIdentifier(v); last != nil {
+						c.aliases[nodeText(name, c.src)] = nodeText(last, c.src)
+					}
+				}
+			}
 		}
 	case "function_declaration":
 		if name := n.ChildByFieldName("name"); name != nil && kindOf(name) == "simple_identifier" {
@@ -230,6 +241,9 @@ func (c *swiftTestRefCollector) add(name string) {
 // A harness receiver or a type the file declares drops all of it: see
 // swiftTestHarnessNames.
 func (c *swiftTestRefCollector) addMember(recv, member string, call bool) {
+	if target, ok := c.aliases[recv]; ok && !c.declaredTypes[target] {
+		recv = target // `Filter.make()` through `typealias Filter = Bloom<Int>`
+	}
 	if strings.HasPrefix(recv, "$") {
 		// A closure's shorthand argument: a call through it is still a call.
 		if call && !c.ignoredName(member) {
