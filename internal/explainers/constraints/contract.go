@@ -120,12 +120,12 @@ func ContractForRepo(store *facts.Store, target, repo string) ([]ComponentBindin
 	// declared in that repository match.
 	prefixed := target
 	if repo == "" {
-		if label, rel, ok := splitRepoPrefix(store, target); ok {
-			repo, target = label, rel
+		if _, rel, ok := splitRepoPrefix(store, target); ok {
+			target = rel
 		}
 	} else {
 		target = strings.TrimPrefix(target, repo+"/")
-		if prefixed == target && repo != "" {
+		if prefixed == target {
 			prefixed = repo + "/" + target
 		}
 	}
