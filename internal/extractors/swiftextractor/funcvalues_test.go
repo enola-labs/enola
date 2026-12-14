@@ -316,3 +316,67 @@ enum Decomposition {
 		t.Errorf("locals: calls %v, want none through locals", got)
 	}
 }
+
+// A bare call of a closure parameter or a local closure calls the value: it records
+// no call, so no declaration of that name is credited. A nested function is still
+// called, and so is a free function no local shadows.
+func TestCallOfBoundValueRecordsNoCall(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/finish.swift": `
+func completion() {}
+func refresh() {}
+func finish(completion: () -> Void) { completion() }
+func local() {
+    let handler = { print(1) }
+    handler()
+}
+func nested() {
+    func step() {}
+    step()
+    refresh()
+}
+func retrier(_ n: Int) -> Int? { n }
+func loader() -> () -> Void { {} }
+func shadowedLater() -> Int? {
+    guard let retrier = retrier(1) else { return nil }
+    let loader = loader()
+    loader()
+    return retrier
+}
+final class Monitor {
+    var waiting: (() -> Void)?
+    func session(_ s: Int, waiting task: Int) { waiting?() }
+}
+func closureParam(items: [() -> Void]) {
+    items.forEach { refresh in refresh() }
+    refresh()
+}
+`,
+	})
+	if got := valueCallTargets(t, ff, "Sources/App.finish"); len(got) != 0 {
+		t.Errorf("finish calls %v, want none: completion is its parameter", got)
+	}
+	if got := valueCallTargets(t, ff, "Sources/App.local"); slices.Contains(got, "Sources/App.handler") {
+		t.Errorf("local calls %v, want no handler", got)
+	}
+	got := valueCallTargets(t, ff, "Sources/App.nested")
+	if !slices.Contains(got, "Sources/App.refresh") {
+		t.Errorf("nested calls %v, want refresh", got)
+	}
+	// A binding is visible after its declaration: its own initializer calls the
+	// function of its name. The later call of the local calls the value.
+	got = valueCallTargets(t, ff, "Sources/App.shadowedLater")
+	for _, want := range []string{"Sources/App.retrier", "Sources/App.loader"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("shadowedLater calls %v, want %s", got, want)
+		}
+	}
+	// A parameter binds its internal name, not its argument label.
+	if got := valueCallTargets(t, ff, "Sources/App.Monitor.session"); !slices.Contains(got, "Sources/App.Monitor.waiting") {
+		t.Errorf("Monitor.session calls %v, want the waiting property", got)
+	}
+	// A closure parameter is visible in its closure only.
+	if got := valueCallTargets(t, ff, "Sources/App.closureParam"); !slices.Contains(got, "Sources/App.refresh") {
+		t.Errorf("closureParam calls %v, want refresh outside the closure", got)
+	}
+}

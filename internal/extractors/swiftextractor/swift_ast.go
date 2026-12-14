@@ -86,7 +86,10 @@ type astWalker struct {
 	localTypes map[string]string
 	// boundNames caches, per enclosing declaration (by byte range), the names it
 	// binds (funcvalues.go).
-	boundNames map[[2]uint]map[string]bool
+	boundNames map[[2]uint]map[string]int
+	// bindingScopes caches, per enclosing declaration, where each name it binds is
+	// visible (boundValueInScope).
+	bindingScopes map[[2]uint]map[string][]swiftBinding
 
 	// Per-function complexity state, set up by handleFunction around walkForCalls.
 	// metrics is nil outside a function body walk. loopDepth is the current loop
@@ -1806,6 +1809,9 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 				// type's name is bound only where the file sees it (typeuses.go).
 				w.addOwnerEdge(facts.RelNames, name)
 			}
+		} else if w.boundValueInScope(callee, name) && !w.currentMethods()[name] {
+			// `completion()` on a closure parameter or local calls the value, which
+			// is no declaration of the module.
 		} else if target := w.resolveCall(name); target != "" {
 			w.addOwnerEdge(facts.RelCalls, target)
 			w.recordCallMetrics(target, node)

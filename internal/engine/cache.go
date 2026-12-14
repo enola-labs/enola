@@ -4792,7 +4792,9 @@ import (
 // v929: Swift: in a test file, a call through a typealias the file declares
 // (Filter.f() with typealias Filter = Bloom<Int>) is a test reference to the
 // aliased type's member.
-const cacheVersion = "v929"
+// v930: Swift: a bare call of a closure parameter or local (completion()) calls
+// the value and records no call, so no declaration of that name is credited.
+const cacheVersion = "v930"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
