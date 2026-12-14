@@ -42,10 +42,9 @@ func associatedTypeNames(body *sitter.Node, src []byte) []string {
 	return names
 }
 
-// nameAssociatedTypeWitnesses adds a names edge from each conformance (a type, or an
-// extension fact) to the nested types that witness the associated types of a
-// protocol it conforms to.
-func nameAssociatedTypeWitnesses(allFacts []facts.Fact, vis *swiftTypeVisibility, named *swiftNamedTypes) {
+// protocolAssociatedTypes returns each repository protocol's associated types: its
+// own and, transitively, those of the repository protocols it refines.
+func protocolAssociatedTypes(allFacts []facts.Fact, vis *swiftTypeVisibility, named *swiftNamedTypes) map[string][]string {
 	own := map[string][]string{}     // protocol fact name -> the associated types it declares
 	parents := map[string][]string{} // protocol fact name -> the repository protocols it refines
 	for i := range allFacts {
@@ -67,7 +66,7 @@ func nameAssociatedTypeWitnesses(allFacts []facts.Fact, vis *swiftTypeVisibility
 		}
 	}
 	if len(own) == 0 {
-		return
+		return nil
 	}
 	// A protocol has the associated types of the protocols it refines too
 	// (`protocol Derived: Slot` has Slot's Value), and a conformance names only the
@@ -102,6 +101,17 @@ func nameAssociatedTypeWitnesses(allFacts []facts.Fact, vis *swiftTypeVisibility
 		if _, ok := assoc[proto]; !ok {
 			assoc[proto] = a
 		}
+	}
+	return assoc
+}
+
+// nameAssociatedTypeWitnesses adds a names edge from each conformance (a type, or an
+// extension fact) to the nested types that witness the associated types of a
+// protocol it conforms to.
+func nameAssociatedTypeWitnesses(allFacts []facts.Fact, vis *swiftTypeVisibility, named *swiftNamedTypes) {
+	assoc := protocolAssociatedTypes(allFacts, vis, named)
+	if len(assoc) == 0 {
+		return
 	}
 	for i := range allFacts {
 		f := &allFacts[i]
