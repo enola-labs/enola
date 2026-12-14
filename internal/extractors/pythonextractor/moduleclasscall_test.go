@@ -5,8 +5,9 @@ import "testing"
 // A classmethod called through the module that holds the class
 // (`chart.ChartDAO.find_all()` after `from app.daos import chart`) is the same
 // call as through the class imported by name, including a member the class
-// inherits. A receiver nothing binds, or a local hiding the module's name,
-// records no edge.
+// inherits. Only the exact `mod.Cls` receiver is: a longer chain through the
+// class, a receiver nothing binds, or a local hiding the module's name records
+// no edge.
 func TestModuleClassMethodCall(t *testing.T) {
 	ff := extractPyRepo(t, map[string]string{
 		"app/__init__.py":      "",
@@ -65,6 +66,18 @@ def shadowed(chart):
 
 def stream():
     return sys.stdout.flush()
+
+
+def via_module_longer_chain():
+    return chart.ChartDAO.objects.filter()
+
+
+def via_class_nested():
+    return ChartDAO.Nested.method()
+
+
+def via_class_const():
+    return ChartDAO.Config.VALUE.format()
 `,
 	})
 	for _, name := range []string{"via_module", "via_module_alias", "via_class"} {
@@ -82,6 +95,13 @@ def stream():
 	// An attribute of a module is not a class in it.
 	if f := pySym(t, ff, "app/user.stream"); len(callTargets(f)) != 0 {
 		t.Errorf("stream calls %v, want none", callTargets(f))
+	}
+	// A longer chain names a member of the class, not the class: binding it
+	// would invent a target that does not exist.
+	for _, name := range []string{"via_module_longer_chain", "via_class_nested", "via_class_const"} {
+		if f := pySym(t, ff, "app/user."+name); len(callTargets(f)) != 0 {
+			t.Errorf("%s calls %v, want none", name, callTargets(f))
+		}
 	}
 	for _, name := range []string{"unknown", "shadowed"} {
 		f := pySym(t, ff, "app/user."+name)

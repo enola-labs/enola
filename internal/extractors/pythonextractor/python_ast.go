@@ -3144,10 +3144,13 @@ func (w *pyWalker) fullModulePath(obj string) string {
 	// Longest prefix first, down to the first segment alone: that is the bound
 	// name of a module a from-import brought in (`chart` in `chart.ChartDAO`).
 	// That last step is only for a class reached through the module, so the
-	// segment after it must read as one: `sys.stdout` is an attribute of a
-	// module, not a class in it, and binding it would guess.
+	// receiver must be exactly `mod.Cls`: the first name a module, the second
+	// reading as a class. A longer chain (`mod.Cls.objects`, `Cls.Inner.CONST`)
+	// names a member of the class, not the class, and binding it would invent
+	// a target that does not exist; `sys.stdout` is an attribute of a module,
+	// not a class in it, and binding it would guess.
 	for cut := len(obj); cut > 0; cut = strings.LastIndexByte(obj[:cut], '.') {
-		if cut == len(head) && !pyCapitalized(firstSeg(obj[cut+1:])) {
+		if cut == len(head) && (strings.Count(obj, ".") != 1 || !pyCapitalized(obj[cut+1:]) || !w.boundModuleName(head)) {
 			return ""
 		}
 		if t := w.importMap[obj[:cut]]; t != "" {
@@ -3158,6 +3161,26 @@ func (w *pyWalker) fullModulePath(obj string) string {
 		}
 	}
 	return ""
+}
+
+// boundModuleName says whether the name an import bound is a module, as
+// opposed to a class or function imported by name. A target that is a file
+// in this repo is a module; one whose parent is, is a symbol in that module.
+// Otherwise the bound name's own case is the tell, as elsewhere: modules read
+// lowercase, classes imported by name do not.
+func (w *pyWalker) boundModuleName(head string) bool {
+	t := w.importMap[head]
+	if t == "" {
+		return false
+	}
+	slash := strings.ReplaceAll(t, ".", "/")
+	if w.fileModules[slash] || w.fileModules[slash+"/__init__"] {
+		return true
+	}
+	if i := strings.LastIndexByte(slash, '/'); i >= 0 && (w.fileModules[slash[:i]] || w.fileModules[slash[:i]+"/__init__"]) {
+		return false
+	}
+	return !pyCapitalized(head)
 }
 
 // emitImplementorCalls emits additional RelCalls edges to all concrete classes
