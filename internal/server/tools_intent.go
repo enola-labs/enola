@@ -119,10 +119,9 @@ const (
 func (s *Server) registerConstraintsForTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "constraints_for",
-		Description: "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components that contain it, every rule binding those components (in words, with its because: and mode), and the violations whose evidence names it: " +
-			"the snapshot's law, with generated_at and any drift (plan_check reads the working tree's). " +
-			"Guidance rules (steering, not law) come with their advice, mode, and prior-art exemplars marked present, absent or unmeasured. " +
-			"The file may not exist yet: it is matched against component patterns. Matching is exact and fail-closed, like the constraints explainer's. Returns JSON.",
+		Description: "The pre-edit contract for a file or fact; ask BEFORE editing. Returns the constraint components containing it (each naming its declaring repo), every rule binding them (words, because:, mode), and violations naming it: " +
+			"the snapshot's law, with generated_at and drift. Guidance rules carry advice, mode, and exemplar presence. " +
+			"The file may not exist yet. Matching is exact and fail-closed. Repo/prefixed target locates the file; serviceless components declared elsewhere still apply, labelled.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args constraintsForArgs) (*mcp.CallToolResult, any, error) {
 		store := s.eng.Store()
 		if store.Count() == 0 {
@@ -131,18 +130,65 @@ func (s *Server) registerConstraintsForTool() {
 		if args.Target == "" {
 			return errorResult("target is required"), nil, nil
 		}
-		target := s.normalizeToRelative(args.Target)
-		bindings, declared := constraints.ContractFor(store, target)
+		target := filepath.ToSlash(s.normalizeToRelative(args.Target))
+		repo, target, err := s.constraintsScope(target, args.Repo)
+		if err != nil {
+			return errorResult(err.Error()), nil, nil
+		}
+		bindings, declared := constraints.ContractForRepo(store, target, repo)
 		if !declared {
 			return textResult("No constraint components are compiled into this snapshot — the contract was not asked. " +
 				"Components and rules are declared in enola-intent.yaml or under enola/constraints/ (or a cluster config's intent: entry), never on a page, and compile at snapshot time; see docs/CONSTRAINTS.md."), nil, nil
 		}
-		resp := constraintsForResponse{Target: target, Snapshot: s.constraintsProvenance(), Components: bindings}
+		resp := constraintsForResponse{Target: target, Repo: repo, Snapshot: s.constraintsProvenance(), Components: bindings}
 		if snap := s.eng.Snapshot(); snap != nil {
 			resp.Violations = constraints.ViolationsReferencing(snap.Insights, target)
 		}
 		return jsonResultCapped(resp, args.MaxTokens)
 	})
+}
+
+// constraintsScope resolves which repository a constraints_for target file
+// is in, as planTarget does for plan_check: repo names it outright, a
+// label-prefixed target names it by prefix, and the two disagreeing is
+// refused rather than guessed. The attribution only locates the file — a
+// serviceless component another repository declared still applies to it, as
+// the explainer enforces it, and stays in the answer under its repo label.
+// With neither, the answer is per declaring repository — never an unlabelled
+// union, and a prefixed target never reads as "no rule governs this file".
+func (s *Server) constraintsScope(target, repo string) (string, string, error) {
+	repos := s.eng.RepoPaths()
+	if len(repos) <= 1 {
+		if repo != "" {
+			for label := range repos {
+				if repo != label {
+					return "", "", fmt.Errorf("repo %q is not in this snapshot; its repository is %s", repo, label)
+				}
+			}
+		}
+		return repo, strings.TrimPrefix(target, repo+"/"), nil
+	}
+	labels := make([]string, 0, len(repos))
+	for l := range repos {
+		labels = append(labels, l)
+	}
+	sort.Strings(labels)
+	if repo != "" {
+		if _, ok := repos[repo]; !ok {
+			return "", "", fmt.Errorf("repo %q is not in this snapshot; its repositories are %s", repo, strings.Join(labels, ", "))
+		}
+	}
+	byLength := append([]string(nil), labels...)
+	sort.Slice(byLength, func(i, j int) bool { return len(byLength[i]) > len(byLength[j]) })
+	for _, l := range byLength {
+		if strings.HasPrefix(target, l+"/") {
+			if repo != "" && repo != l {
+				return "", "", fmt.Errorf("target %q is in %s but repo is %q; pass one or the other", target, l, repo)
+			}
+			return l, strings.TrimPrefix(target, l+"/"), nil
+		}
+	}
+	return repo, target, nil
 }
 
 // registerPlanCheckTool registers the plan_check tool.
@@ -358,7 +404,8 @@ type governingIntentArgs struct {
 
 // constraintsForArgs are the arguments for the constraints_for tool.
 type constraintsForArgs struct {
-	Target    string `json:"target" jsonschema:"A repo-relative file path (it may not exist yet) or an exact fact name."`
+	Target    string `json:"target" jsonschema:"Repo-relative or label-prefixed file path (may not exist yet) or exact fact name."`
+	Repo      string `json:"repo,omitempty" jsonschema:"Repo label of the file's repository."`
 	MaxTokens int    `json:"max_tokens,omitempty" jsonschema:"Approximate token cap on the output. Default: none."`
 }
 
@@ -377,6 +424,7 @@ type planCheckArgs struct {
 // before the components so a capped answer still carries it.
 type constraintsForResponse struct {
 	Target     string                         `json:"target"`
+	Repo       string                         `json:"repo,omitempty"`
 	Snapshot   plan.SnapshotInfo              `json:"snapshot"`
 	Components []constraints.ComponentBinding `json:"components"`
 	Violations []facts.Insight                `json:"violations,omitempty"`
