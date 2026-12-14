@@ -1826,6 +1826,12 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 			w.addTentativeMethodCall(name)
 			w.noteTypedCall(lastDotComponent(w.enclosingType()), name)
 		}
+	case isNav && isCapitalized(root) && w.boundOf(root) != root && isRootOnlyTarget(callee, root, w.src):
+		// T.build() on a generic parameter `<T: Construction>`: a static call on a
+		// type conforming to the constraint binds as a call on a value of it does
+		// (generics.go), to the requirement.
+		w.noteStatedReceiverCall(w.boundOf(root), name)
+		w.recordCallMetrics(root+"."+name, node)
 	case isNav && isCapitalized(root) && !isSystemType(root):
 		// AppComposition.shared.makeRepo(), Config.make(), Self.make().run(): the
 		// root type is named, not called; the call is to the member at the end of
@@ -2260,6 +2266,16 @@ func calleeInfo(callee *sitter.Node, src []byte) (name string, isNav bool, root 
 
 // staticReceiver returns the type a callee's receiver names when the receiver is a
 // type written as such, `Type` or `Outer.Type`: its last component; "" otherwise.
+// isRootOnlyTarget reports a member call written directly on root, `T.build()`, not
+// through a chain (`T.shared.build()`), whose member is not root's.
+func isRootOnlyTarget(callee *sitter.Node, root string, src []byte) bool {
+	target := callee.ChildByFieldName("target")
+	if target == nil {
+		target = firstNamedChild(callee)
+	}
+	return target != nil && kindOf(target) == "simple_identifier" && nodeText(target, src) == root
+}
+
 func staticReceiver(target *sitter.Node, src []byte) string {
 	if target == nil {
 		return ""

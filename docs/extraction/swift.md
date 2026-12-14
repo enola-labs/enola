@@ -250,7 +250,8 @@ the call is a framework call and binds to no class or struct member of the same 
 
 A value typed by a generic parameter is a value of its constraint: in
 `func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
-`class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.
+`class Interceptor<A: Store>`, a call on it binds as a call on `Store` does. A static call
+on the parameter itself, `T.build()`, binds the same way, to the requirement `Store.build`.
 
 ## Calls into Kotlin
 

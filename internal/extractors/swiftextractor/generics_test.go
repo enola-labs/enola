@@ -36,3 +36,35 @@ final class Interceptor<Auth: Store> {
 		t.Errorf("shadow calls %v, want its own parameter's bound", got)
 	}
 }
+
+// A static call on a generic parameter, `T.build()`, is a static call on a type
+// conforming to its constraint and binds to the requirement, as a call on a value
+// does. An unconstrained parameter binds nothing.
+func TestSwiftStaticCallOnAGenericParameterBindsThroughItsConstraint(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Package.swift": requirementsManifest,
+		"Sources/Lib/L.swift": `public protocol Maker { static func build() -> Int; static var shared: Maker { get } }
+public struct A: Maker {
+  public static func build() -> Int { 1 }
+  public static var shared: Maker { A() }
+}
+public struct B: Maker {
+  public static func build() -> Int { 2 }
+  public static var shared: Maker { B() }
+}
+public struct Other { public static func build() -> Int { 3 } }
+func param<T: Maker>(_: T.Type) -> Int { T.build() }
+func clause<T>(_: T.Type) -> Int where T: Maker { T.build() }
+struct Holder<M: Maker> { func run() -> Int { M.build() } }
+func free<T>(_: T.Type) -> Int { T.build() }
+`,
+	})
+	for _, fn := range []string{"Sources/Lib.param", "Sources/Lib.clause", "Sources/Lib.Holder.run"} {
+		if got := freeCallTargets(ff, fn); !slices.Equal(got, []string{"Sources/Lib.Maker.build"}) {
+			t.Errorf("%s calls %v, want the requirement", fn, got)
+		}
+	}
+	if got := freeCallTargets(ff, "Sources/Lib.free"); len(got) != 0 {
+		t.Errorf("free calls %v, want nothing for an unconstrained parameter", got)
+	}
+}

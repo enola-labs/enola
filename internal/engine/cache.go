@@ -4776,7 +4776,9 @@ import (
 // it can only be an @objc member.
 // v923: Swift: a conformance names the witnesses of associated types declared
 // on the protocols its protocol refines, transitively.
-const cacheVersion = "v923"
+// v924: Swift: a static call on a generic parameter (T.build() with T: Store)
+// binds to the constraint's requirement, as a call on a value of it does.
+const cacheVersion = "v924"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
