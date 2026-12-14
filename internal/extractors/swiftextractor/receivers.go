@@ -472,6 +472,48 @@ func (w *astWalker) noteRootedCall(callee *sitter.Node, root, method string) {
 	w.out[idx].SetProp(propRootedCalls, append(notes, call))
 }
 
+// noteLocalRootedCall records a member call on a local constant read from a chain
+// rooted at a type, `let center = NotificationCenter.default` then
+// `center.addObserver(…)`, as the call written out would be:
+// `NotificationCenter.default.addObserver(…)`, a framework call where the
+// repository does not declare the root (resolveRootedCalls). It reports whether
+// the call was noted.
+func (w *astWalker) noteLocalRootedCall(callee *sitter.Node, method string) bool {
+	target := callee.ChildByFieldName("target")
+	if target == nil || kindOf(target) != "simple_identifier" {
+		return false
+	}
+	decl := w.localBinding(callee, nodeText(target, w.src))
+	if decl == nil || findChildByKind(decl, "type_annotation") != nil {
+		return false
+	}
+	if vb := findChildByKind(decl, "value_binding_pattern"); vb == nil || !strings.HasPrefix(nodeText(vb, w.src), "let") {
+		return false // a var may hold anything later
+	}
+	v := decl.ChildByFieldName("value")
+	if v == nil || (kindOf(v) != "navigation_expression" && kindOf(v) != "call_expression") {
+		return false
+	}
+	root := navigationRoot(v, w.src)
+	if !isCapitalized(root) || root == "Self" || w.boundOf(root) != root || genericParamInScope(v, root, w.src) {
+		return false
+	}
+	via := chainMembers(v, w.src)
+	if len(via) == 0 {
+		return false // `let x = Type()` is a construction, typed by propertyType
+	}
+	if method == "" || isCapitalized(method) || swiftBuiltins[method] || swiftIterators[method] || swiftCheapMethods[method] {
+		return true // as noteRootedCall: such a name records nothing
+	}
+	idx := w.currentOwner()
+	if idx < 0 {
+		return true
+	}
+	notes, _ := w.out[idx].PropAny(propRootedCalls).([]swiftRootedCall)
+	w.out[idx].SetProp(propRootedCalls, append(notes, swiftRootedCall{root: root, via: via, method: method}))
+	return true
+}
+
 // chainMembers returns the member names a receiver chain passes through, from the
 // outermost in: `af` for SecPolicy.af, `make` and `shared` for Repo.shared.make().
 func chainMembers(node *sitter.Node, src []byte) []string {

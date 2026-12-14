@@ -111,6 +111,7 @@ var versionCoverage = map[int][]string{
 	928: {"TestSwiftStaticCallOnSpecializedGenericType"},
 	929: {"TestSwiftTestRefsCallThroughTypealias"},
 	930: {"TestCallOfBoundValueRecordsNoCall"},
+	931: {"TestSwiftCallOnLocalReadFromATypeChain"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

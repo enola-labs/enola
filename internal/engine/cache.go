@@ -4794,7 +4794,10 @@ import (
 // aliased type's member.
 // v930: Swift: a bare call of a closure parameter or local (completion()) calls
 // the value and records no call, so no declaration of that name is credited.
-const cacheVersion = "v930"
+// v931: Swift: a member call on a let read from a chain rooted at a type (let
+// center = NotificationCenter.default) is noted as the rooted call written out,
+// so a framework value binds no repository class's method of the name.
+const cacheVersion = "v931"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

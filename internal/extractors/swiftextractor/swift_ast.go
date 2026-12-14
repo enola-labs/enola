@@ -1873,6 +1873,9 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 		case typ == "" && w.noteExtendedMemberCall(callee, name):
 			// A property the extended type declares elsewhere: typed in
 			// resolveTypedCalls.
+		case typ == "" && w.noteLocalRootedCall(callee, name):
+			// A local read from a type's chain: the call written out
+			// (resolveRootedCalls).
 		default:
 			if !w.typedReceiversOnly {
 				w.addTentativeMethodCall(name)

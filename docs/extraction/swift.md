@@ -247,7 +247,15 @@ alone.
 A local or stored property with no annotation has the type it is constructed from, with or
 without type arguments: after `let box = Box<Int>(value: 1)` a call on `box` binds to
 `Box`'s method. When no Swift source declares the type (`NSCache<NSString, AnyObject>()`),
-the call is a framework call and binds to no class or struct member of the same name.
+the call is a framework call and binds to no class or struct member of the same name. So is
+a call on a `let` read from a chain rooted at such a type: after
+`let center = NotificationCenter.default`, `center.addObserver(…)` is
+`NotificationCenter.default.addObserver(…)` written out. A `var`, which may hold another
+value later, is not followed this way.
+
+A bare call of a parameter, closure parameter or local, `completion()`, calls the value and
+records no call. The binding is read lexically: in `guard let retrier = retrier(for: r)` the
+call is the function's, and a parameter binds its internal name, not its argument label.
 
 A value typed by a generic parameter is a value of its constraint: in
 `func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
@@ -307,6 +315,11 @@ evaluate.
 - **Unmatched initializer labels.** A construction whose labels match none of a type's
   several inits (a defaulted parameter left out, a trailing closure) keeps the
   `instantiates` edge alone. `Outer.Inner.init(…)` binds the rooted type, not the init.
+- **Dead code matches unresolved calls by name.** A call the extractor cannot bind keeps
+  its bare name (`addObserver`), and the dead-code detector counts it as a use of every
+  repository member of that name, and of the types declaring one, as for .NET. Unused code
+  that shares a name with such a call is not reported. The extractor binds or drops what
+  it can (framework values above, calls of locals), so fewer names stay bare.
 - **Non-function requirements.** A protocol's property, subscript and init requirements are
   not symbols.
 - **Xcode build settings.** `.xcconfig` files are not read; a module name built from

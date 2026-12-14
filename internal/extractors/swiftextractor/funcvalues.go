@@ -256,6 +256,7 @@ func (w *astWalker) boundValueInScope(node *sitter.Node, name string) bool {
 type swiftBinding struct {
 	from, to uint
 	fn       bool
+	decl     *sitter.Node // the `let`/`var` declaring it, for a local
 }
 
 // valueScopes returns the bindings of the declaration enclosing node, cached.
@@ -319,8 +320,12 @@ func collectScopes(n, root *sitter.Node, src []byte, out map[string][]swiftBindi
 					collectBoundIdentifiers(c, src, names)
 				}
 			}
+			decl := n
+			if kindOf(n) != "property_declaration" {
+				decl = nil
+			}
 			for name := range names {
-				out[name] = append(out[name], swiftBinding{from: n.EndByte(), to: block.EndByte()})
+				out[name] = append(out[name], swiftBinding{from: n.EndByte(), to: block.EndByte(), decl: decl})
 			}
 		}
 	}
@@ -597,4 +602,20 @@ func valueRefSet(f *facts.Fact) map[string]bool {
 		out[r] = true
 	}
 	return out
+}
+
+// localBinding returns the innermost local declaration of name visible at node, or
+// nil when a parameter, a nested function or nothing this places binds it there.
+func (w *astWalker) localBinding(node *sitter.Node, name string) *sitter.Node {
+	at := node.StartByte()
+	var best *swiftBinding
+	for i, b := range w.valueScopes(node)[name] {
+		if b.from <= at && at < b.to && (best == nil || b.from > best.from) {
+			best = &w.valueScopes(node)[name][i]
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return best.decl
 }
