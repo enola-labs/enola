@@ -4803,7 +4803,10 @@ import (
 // v933: Python: a workflow contract records each step in workflow_steps (index,
 // line, step_id, target, resolution resolved/unresolved/ambiguous/self, sorted
 // candidates); a workflow none of whose steps resolves is still a file_ref.
-const cacheVersion = "v933"
+// v934: Kotlin: a soft keyword used as a name that the grammar reads as a stray
+// modifier (open[c] = x, private.size, suspend += 1) is reparsed as a name, so the
+// class around it is no longer lost.
+const cacheVersion = "v934"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -21,8 +21,9 @@ import (
 var recoveryRewrites = []func([]byte) ([]byte, bool){rewriteNewSyntax, separateSameLineCloses, separatePropertyTails}
 
 // reparseRecovered returns the best of tree and parses of src with each recovery
-// rewrite written in, each applied on top of the last one kept. A parse is kept
-// only when it has fewer errors. The trees not returned are closed.
+// rewrite written in, each applied on top of the last one kept, and then with the
+// soft keywords the parse refused as names rewritten (reparseStrayKeywords). A parse
+// is kept only when it has fewer errors. The trees not returned are closed.
 func reparseRecovered(parser *sitter.Parser, src []byte, tree *sitter.Tree) *sitter.Tree {
 	cur := src
 	for _, rewrite := range recoveryRewrites {
@@ -43,6 +44,9 @@ func reparseRecovered(parser *sitter.Parser, src []byte, tree *sitter.Tree) *sit
 			continue
 		}
 		again.Close()
+	}
+	if tree.RootNode().HasError() {
+		tree, _ = reparseStrayKeywords(parser, cur, tree) // softkeyword.go
 	}
 	return tree
 }
