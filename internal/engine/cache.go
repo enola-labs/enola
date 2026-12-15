@@ -4809,7 +4809,9 @@ import (
 // v935: Kotlin: a kotlin:parse extraction fact counts the files read whole and
 // names in parsed_with_errors the ones whose tree kept an error node, so the census
 // lists them as partial.
-const cacheVersion = "v935"
+// v936: Kotlin: a line after a property that uses get or set as a name (set = set
+// or bit, get[i] = 1, set += j) is a statement, not the property's accessor.
+const cacheVersion = "v936"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
