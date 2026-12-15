@@ -123,7 +123,7 @@ With `--hooks` the same target installs `.opencode/plugin/enola.js`. opencode ha
 
 The plugin works with opencode 1.4 and later, including 2.x. From version 2, opencode puts MCP servers behind Code Mode by default, where there is no `enola_explore` tool, only an `execute` tool whose JavaScript calls `tools.enola.explore(...)`, and models told to call enola's tools by name report that enola is not installed. The plugin therefore turns Code Mode off for enola's servers when opencode starts, unless you set `codemode` on the server entry yourself, in which case your setting stays and the system prompt says where the tools are. It does this at runtime rather than in `opencode.json` because older opencode 1.x releases refuse to start on a `codemode` key they do not know. Without `--hooks` the instructions explain Code Mode instead.
 
-**Pi** - nothing to register. Pi has no MCP client, so `enola install --targets pi` writes an extension, `.pi/extensions/enola.js` (or `~/.pi/agent/extensions/enola.js` with `--global`), that is the client: at session start it launches enola's MCP server and registers every tool with Pi as `enola_<tool>` (`enola_explore`, `enola_impact_analysis`, ...), and tells the model those names in the system prompt. It is written on every install, not only with `--hooks`, since without it Pi has no enola tools at all. The extension runs the enola binary that installed it, by absolute path, so re-run `enola install` if you move the binary.
+**Pi** - nothing to register. Pi has no MCP client, so `enola install --targets pi` writes an extension, `.pi/extensions/enola.js` (or `~/.pi/agent/extensions/enola.js` with `--global`), that is the client: at session start it launches enola's MCP server and registers every tool with Pi as `enola_<tool>` (`enola_explore`, `enola_impact_analysis`, ...), and tells the model those names in the system prompt. It is written on every install, not only with `--hooks`, since without it Pi has no enola tools at all. The extension runs the enola binary that installed it, by absolute path (or a bare `enola` a team committed, see [`--hooks`](#closing-the-loop-automatically-----hooks)), so re-run `enola install` if you move the binary.
 
 Pi loads a project's extensions only once the project is trusted: accept Pi's trust prompt, run `/trust`, or start it with `pi --approve`. Until then it still reads `AGENTS.md` but has none of the tools. A global install needs no trust.
 
@@ -752,6 +752,8 @@ It is deliberately opt-in and deliberately quiet:
 - **It merges into your config.** Your existing hooks, permissions and settings are preserved; `uninstall` removes exactly enola's entries and nothing else.
 
 The hooks shell out to `enola hook session-start` and `enola hook stop`, which is what you'll see in `.claude/settings.json` (or Codex's `hooks.json`), pinned to the absolute path of the binary you installed with. You never run them yourself.
+
+If your team commits that file, replace the path with a bare `enola`: `enola install`, `enola install --check` and `enola doctor` keep it as long as `enola` on your PATH resolves to the binary running them. The path is pinned because an older `enola` earlier on PATH does not know the `hook` command and would hang every agent turn. That case is still reported as out of date, and the next `enola install` writes the absolute path back.
 
 Codex additionally requires you to approve a new hook once before it will run it - inside Codex, run `/hooks`. That's a Codex requirement, not something `enola install` can do for you.
 
