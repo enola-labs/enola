@@ -4803,7 +4803,19 @@ import (
 // v933: Python: a workflow contract records each step in workflow_steps (index,
 // line, step_id, target, resolution resolved/unresolved/ambiguous/self, sorted
 // candidates); a workflow none of whose steps resolves is still a file_ref.
-const cacheVersion = "v933"
+// v934: Kotlin: a soft keyword used as a name that the grammar reads as a stray
+// modifier (open[c] = x, private.size, suspend += 1) is reparsed as a name, so the
+// class around it is no longer lost.
+// v935: Kotlin: a kotlin:parse extraction fact counts the files read whole and
+// names in parsed_with_errors the ones whose tree kept an error node, so the census
+// lists them as partial.
+// v936: Kotlin: a line after a property that uses get or set as a name (set = set
+// or bit, get[i] = 1, set += j) is a statement, not the property's accessor.
+// v937: Java/Kotlin: Axon @Aggregate/@Saga are Spring stereotypes, Axon message
+// handlers and @Autowired/@Inject methods are framework_registered (imported from
+// their package), and Spring application/bootstrap config values name classes
+// (file_ref, Java/Kotlin/Scala).
+const cacheVersion = "v937"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -117,3 +117,43 @@ func TestExplicitBackingFieldKeepsClass(t *testing.T) {
 		}
 	}
 }
+
+// A local or property named get or set that starts a line after a property keeps its
+// class: the grammar alone reads `set = set or bit` after `val bit = …` as the
+// property's setter and loses the class (okhttp's http2 Settings).
+func TestGetSetAsNameAfterPropertyKeepsClass(t *testing.T) {
+	src := "package app\n" +
+		"class Settings {\n" +
+		"    private var set: Int = 0\n" +
+		"    private val get = IntArray(4)\n" +
+		"    fun mark(id: Int) {\n" +
+		"        val bit = 1 shl id\n" +
+		"        set = set or bit\n" +
+		"        val i = 0\n" +
+		"        get[i] = 1\n" +
+		"        val j = 1\n" +
+		"        set += j\n" +
+		"    }\n" +
+		"    fun after() = mark(1)\n" +
+		"}\n"
+	all := extractAST(t, src, false)
+	for _, name := range []string{"pkg.Settings", "pkg.Settings.mark", "pkg.Settings.after"} {
+		if _, ok := findFact(all, name); !ok {
+			t.Fatalf("no %s in %v", name, symbolNames(all))
+		}
+	}
+
+	// Accessors, and names that only begin with get or set, are left alone.
+	for _, keep := range []string{
+		"var size: Int = 0\n    set\n",
+		"var size: Int = 0\n    private set\n",
+		"val name: String\n    get() = \"x\"\n",
+		"val x = 1\n    settings.load()\n",
+		"val x = 1\n    getter = 2\n",
+		"val x = 1\n    set == 2\n",
+	} {
+		if got, changed := separatePropertyTails([]byte(keep)); changed {
+			t.Errorf("rewrote %q to %q", keep, got)
+		}
+	}
+}

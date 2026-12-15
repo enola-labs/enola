@@ -9,6 +9,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
+	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -132,11 +133,16 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 
 	// The detected flags above are read-only, and the per-file extractors are
 	// pure, so parse in parallel and merge in file order for deterministic output.
-	perFileFacts := parallel.MapFiles(ctx, kotlinFiles, func(relFile string) []facts.Fact {
+	type fileResult struct {
+		facts  []facts.Fact
+		read   bool // the file was read and parsed
+		inPart bool // its tree held an error node after recovery
+	}
+	perFile := parallel.MapFiles(ctx, kotlinFiles, func(relFile string) fileResult {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
 			clilog.Warnf("[kotlin-extractor] error reading %s: %v", relFile, err)
-			return nil
+			return fileResult{}
 		}
 		// A test declares fake endpoints to exercise the client; they are not
 		// routes the app calls or serves.
@@ -148,13 +154,22 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 		if jvmsrc.IsTestSource(relFile) {
 			index = testIndex
 		}
-		return extractFileWithClients(src, relFile, isAndroid, sourceRoot, basePackage, index, declaredNames, clients)
+		ff, inPart := extractFileWithClients(src, relFile, isAndroid, sourceRoot, basePackage, index, declaredNames, clients)
+		return fileResult{facts: ff, read: true, inPart: inPart}
 	})
 
 	modules := make(map[string]bool)
-	for i, ff := range perFileFacts {
-		allFacts = append(allFacts, ff...)
+	readWhole := 0
+	var readInPart []string
+	for i, r := range perFile {
+		allFacts = append(allFacts, r.facts...)
 		modules[factpath.Dir(kotlinFiles[i])] = true
+		switch {
+		case r.inPart:
+			readInPart = append(readInPart, kotlinFiles[i])
+		case r.read:
+			readWhole++
+		}
 	}
 
 	// Calls on a receiver of declared type become edges, and supertypes written by
@@ -199,6 +214,11 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 
 	// Modules whose build ships them as an artifact others depend on.
 	jvmsrc.MarkPublished(repoPath, files, allFacts)
+
+	// The files the parser read only in part, which the census lists as partial.
+	if fact, ok := extcoverage.ParseFact(repoPath, "kotlin", readWhole, readInPart); ok {
+		allFacts = append(allFacts, fact)
+	}
 
 	return allFacts, nil
 }

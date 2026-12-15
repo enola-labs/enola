@@ -67,6 +67,25 @@ func Fact(repoPath, name, edgeType string, resolved int, unresolved map[string]i
 	}, true
 }
 
+// ParseFact accounts for the files of one language the parser read whole and the
+// ones whose tree still held an error node, naming the latter in
+// facts.PropParsedWithErrors, so a graph that lacks what such a file declares says
+// so instead of reading as complete.
+func ParseFact(repoPath, language string, whole int, inPart []string) (facts.Fact, bool) {
+	unresolved := map[string]int{}
+	if len(inPart) > 0 {
+		unresolved["tree_sitter_error_node"] = len(inPart)
+	}
+	fact, ok := Fact(repoPath, language+":parse", language+"_file", whole, unresolved)
+	if !ok || len(inPart) == 0 {
+		return fact, ok
+	}
+	sorted := append([]string(nil), inPart...)
+	sort.Strings(sorted)
+	fact.SetProp(facts.PropParsedWithErrors, sorted)
+	return fact, true
+}
+
 // extractorOf reads the extractor's name off the fact name, which is written
 // "<extractor>:<surface>" — "ruby:routes", "typescript:templates".
 func extractorOf(name string) string {

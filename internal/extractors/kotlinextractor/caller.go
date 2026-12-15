@@ -31,13 +31,15 @@ var kotlinCallerGrammar = callsite.Grammar{
 
 // extractFileWithClients is extractFileAST for the extractor's own path: it walks the
 // file, appends the client routes the regex passes found in it, and names each
-// call's calling function while the tree is still open.
+// call's calling function while the tree is still open. It also reports whether the
+// tree, after recovery, still held an error node: what follows one may be unread.
 func extractFileWithClients(src []byte, relFile string, isAndroid bool, sourceRoot, basePackage string,
-	packageIndex, declaredNames map[string]string, clients []facts.Fact) []facts.Fact {
-	out := clients // what the file yields when the grammar cannot be loaded, as before
+	packageIndex, declaredNames map[string]string, clients []facts.Fact) (out []facts.Fact, inPart bool) {
+	out = clients // what the file yields when the grammar cannot be loaded, as before
 	withTree(src, relFile, isAndroid, sourceRoot, basePackage, packageIndex, declaredNames, func(root *sitter.Node, walked []facts.Fact) {
 		out = append(walked, clients...)
 		callsite.Attribute(kotlinCallerGrammar, root, out)
+		inPart = root.HasError()
 	})
-	return out
+	return out, inPart
 }

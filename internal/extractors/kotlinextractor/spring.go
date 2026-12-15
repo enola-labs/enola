@@ -59,6 +59,13 @@ func (w *astWalker) addSpringProps(f *facts.Fact, symbolKind string, annotations
 				return
 			}
 		}
+		for _, s := range jvmsrc.AxonStereotypes {
+			if containsAnnotation(annotations, s.Annotation) && w.fromPackage(s.Annotation, jvmsrc.AxonPackage) {
+				f.SetProp("framework", "spring")
+				f.SetProp("component", s.Role)
+				return
+			}
+		}
 	}
 	if symbolKind == facts.SymbolInterface {
 		for _, st := range supertypes {
@@ -117,6 +124,23 @@ var springListenerHandlers = []string{"KafkaHandler", "RabbitHandler"}
 // springAdviceAnnotations are the AspectJ advice and pointcut annotations Spring
 // AOP reads off an @Aspect class.
 var springAdviceAnnotations = []string{"Pointcut", "Before", "After", "AfterReturning", "AfterThrowing", "Around"}
+
+// containerCalled reports whether a method carries an annotation the container
+// calls it through that this file imports from the container's own package: an
+// Axon message handler, or an injection method (@Autowired, @Inject).
+func (w *astWalker) containerCalled(annotations []string) bool {
+	for _, a := range jvmsrc.AxonHandlers {
+		if containsAnnotation(annotations, a) && w.fromPackage(a, jvmsrc.AxonPackage) {
+			return true
+		}
+	}
+	for _, m := range jvmsrc.InjectionMethods {
+		if containsAnnotation(annotations, m.Annotation) && w.fromPackage(m.Annotation, m.Package) {
+			return true
+		}
+	}
+	return false
+}
 
 func containsAnyAnnotation(annotations []string, names []string) bool {
 	return slices.ContainsFunc(names, func(a string) bool { return containsAnnotation(annotations, a) })
@@ -367,7 +391,8 @@ func (w *astWalker) springMethod(f *facts.Fact, modifiers *sitter.Node, annotati
 		f.SetProp("framework_registered", true)
 		f.SetProp(facts.PropFrameworkCallback, true)
 	case containsAnyAnnotation(annotations, springBeanHostCalls) ||
-		(s.listener && containsAnyAnnotation(annotations, springListenerHandlers)):
+		(s.listener && containsAnyAnnotation(annotations, springListenerHandlers)) ||
+		w.containerCalled(annotations):
 		if s.beanHost {
 			f.SetProp("framework_registered", true)
 		} else {

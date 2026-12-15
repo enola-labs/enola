@@ -369,6 +369,58 @@ var springListenerClasses = []string{"KafkaListener", "RabbitListener"}
 
 var springListenerHandlers = []string{"KafkaHandler", "RabbitHandler"}
 
+// classifyAxon tags a class carrying one of Axon's Spring stereotypes, imported from
+// Axon, with the role it takes, unless a Spring stereotype already gave it one.
+func (w *astWalker) classifyAxon(f *facts.Fact, annotations []javaAnnotation) {
+	if f.PropString("component") != "" || f.PropAny("symbol_kind") != facts.SymbolClass {
+		return
+	}
+	for _, s := range jvmsrc.AxonStereotypes {
+		if hasAnnotation(annotations, s.Annotation) && w.importedFrom(s.Annotation, jvmsrc.AxonPackage) {
+			f.SetProp("framework", "spring")
+			f.SetProp("component", s.Role)
+			return
+		}
+	}
+}
+
+// containerCalled reports whether a method carries an annotation the container calls
+// it through, imported from the container's own package: an Axon message handler, or
+// an injection method (@Autowired, @Inject). An injected constructor is not one: it
+// is how the container instantiates the class, which the class's stereotype and its
+// injects edges already account for. An Axon @CommandHandler constructor is a
+// handler: it creates the aggregate from the command.
+func (w *astWalker) containerCalled(annotations []javaAnnotation, constructor bool) bool {
+	for _, a := range jvmsrc.AxonHandlers {
+		if hasAnnotation(annotations, a) && w.importedFrom(a, jvmsrc.AxonPackage) {
+			return true
+		}
+	}
+	if constructor {
+		return false
+	}
+	for _, m := range jvmsrc.InjectionMethods {
+		if hasAnnotation(annotations, m.Annotation) && w.importedFrom(m.Annotation, m.Package) {
+			return true
+		}
+	}
+	return false
+}
+
+// importedFrom reports whether the file imports simple from a package under
+// prefix, by its name or through a wildcard. A name imported from elsewhere is not.
+func (w *astWalker) importedFrom(simple, prefix string) bool {
+	if q, ok := w.importMap[simple]; ok {
+		return strings.HasPrefix(q, prefix)
+	}
+	for _, wc := range w.wildcards {
+		if strings.HasPrefix(wc+".", prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // springCalledMethod marks a method Spring calls and the application does not,
 // given the scope of its class: a @Bean factory on a class Spring scans, an
 // @ExceptionHandler on an advice or a controller, an advice or pointcut on an
@@ -379,12 +431,17 @@ var springListenerHandlers = []string{"KafkaHandler", "RabbitHandler"}
 // An entry method on a class Spring does not scan may still run on a bean that
 // inherits it, which only the repository-wide pass can tell
 // (jvmsrc.ResolveSpringEntryMeta).
-func springCalledMethod(f *facts.Fact, rs *routeScope, annotations []javaAnnotation) {
+//
+// containerCalled says the method carries an annotation the container calls it
+// through, imported from the container's package (astWalker.containerCalled): it
+// counts as an entry annotation.
+func springCalledMethod(f *facts.Fact, rs *routeScope, annotations []javaAnnotation, containerCalled bool) {
 	if rs == nil {
 		return
 	}
 	entry := hasAnnotation(annotations, springBeanHostCalls...) ||
-		(rs.listenerHost && hasAnnotation(annotations, springListenerHandlers...))
+		(rs.listenerHost && hasAnnotation(annotations, springListenerHandlers...)) ||
+		containerCalled
 	switch {
 	case rs.springBeanHost && hasAnnotation(annotations, "Bean"):
 		f.SetProp("di_provider", true)

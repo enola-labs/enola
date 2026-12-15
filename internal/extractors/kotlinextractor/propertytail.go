@@ -96,6 +96,12 @@ func applyPropertyTail(src, out []byte, start int, last byte, prevLine []byte) b
 		}
 		out[j-1] = ';'
 		return true
+	case bytes.HasPrefix(rest, []byte("get")) || bytes.HasPrefix(rest, []byte("set")):
+		if j == start || !endsStatement(last) || !usedAsName(rest[3:]) {
+			return false
+		}
+		out[j-1] = ';'
+		return true
 	case bytes.HasPrefix(rest, []byte("field")):
 		k := 5
 		for k < len(rest) && (rest[k] == ' ' || rest[k] == '\t') {
@@ -109,6 +115,27 @@ func applyPropertyTail(src, out []byte, start int, last byte, prevLine []byte) b
 		}
 		copy(out[j:j+5], "     ")
 		return true
+	}
+	return false
+}
+
+// usedAsName reports whether what follows a get or set at the start of a line makes
+// it a name, which no accessor is followed by: an assignment, an index, a member
+// access or an operator assignment (`set = set or bit`, `get[0]`, `set += 1`).
+func usedAsName(after []byte) bool {
+	after = bytes.TrimLeft(after, " \t")
+	if len(after) == 0 {
+		return false
+	}
+	switch after[0] {
+	case '=':
+		return len(after) == 1 || after[1] != '='
+	case '[', '.':
+		return true
+	case '+', '-', '*', '/', '%':
+		return len(after) > 1 && (after[1] == '=' || after[1] == after[0] && after[0] != '*' && after[0] != '/' && after[0] != '%')
+	case '?', '!':
+		return len(after) > 1 && (after[1] == '.' || after[0] == '!' && after[1] == '!')
 	}
 	return false
 }
