@@ -4811,7 +4811,11 @@ import (
 // lists them as partial.
 // v936: Kotlin: a line after a property that uses get or set as a name (set = set
 // or bit, get[i] = 1, set += j) is a statement, not the property's accessor.
-const cacheVersion = "v936"
+// v937: Java/Kotlin: Axon @Aggregate/@Saga are Spring stereotypes, Axon message
+// handlers and @Autowired/@Inject methods are framework_registered (imported from
+// their package), and Spring application/bootstrap config values name classes
+// (file_ref, Java/Kotlin/Scala).
+const cacheVersion = "v937"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -17,6 +17,10 @@ import (
 //     files, properties whose values are comma-separated classes.
 //   - META-INF/spring/<annotation>.imports: Spring Boot's auto-configurations, a
 //     class per line.
+//   - application[-<profile>] and bootstrap[-<profile>] .properties, .yml and .yaml:
+//     Spring Boot's configuration, whose values can name a class Spring loads
+//     (`spring.jpa.properties.hibernate.dialect: com.example.Dialect`). Only values
+//     count: a key such as `logging.level.com.example.Service` names a logger.
 
 // RegistrationFile reports whether a file registers classes by name. A Spring file in
 // a test source set wires the tests' own context, and is not one.
@@ -28,8 +32,27 @@ func RegistrationFile(relFile string) bool {
 }
 
 func springRegistrationFile(relFile string) bool {
-	return springFactoriesFile(relFile) ||
+	return springFactoriesFile(relFile) || springConfigFile(relFile) ||
 		strings.Contains(relFile, "META-INF/spring/") && strings.HasSuffix(relFile, ".imports")
+}
+
+// springConfigFile reports whether a file is a Spring Boot configuration file:
+// application or bootstrap, with or without a profile, as properties or YAML.
+func springConfigFile(relFile string) bool {
+	base := relFile[strings.LastIndexByte(relFile, '/')+1:]
+	ext := filepath.Ext(base)
+	switch ext {
+	case ".properties", ".yml", ".yaml":
+	default:
+		return false
+	}
+	stem := strings.TrimSuffix(base, ext)
+	for _, name := range []string{"application", "bootstrap"} {
+		if stem == name || strings.HasPrefix(stem, name+"-") {
+			return true
+		}
+	}
+	return false
 }
 
 func springFactoriesFile(relFile string) bool {
@@ -107,6 +130,17 @@ func RegisteredClasses(relFile string, src []byte) []string {
 			out = append(out, name)
 		}
 	}
+	if springConfigFile(relFile) {
+		for _, value := range configValues(relFile, string(src)) {
+			for _, item := range strings.Split(strings.Trim(value, "[] "), ",") {
+				item = strings.Trim(strings.TrimSpace(item), `"'`)
+				if fqn, ok := QualifiedClassName(item); ok {
+					add(fqn)
+				}
+			}
+		}
+		return out
+	}
 	if springFactoriesFile(relFile) {
 		for _, line := range propertyLines(string(src)) {
 			// The key is the extension point, not a class the file registers.
@@ -128,6 +162,37 @@ func RegisteredClasses(relFile string, src []byte) []string {
 			line = line[i+1:] // Dubbo's "key=class"
 		}
 		add(line)
+	}
+	return out
+}
+
+// configValues returns the values of a Spring configuration file: what follows the
+// first `=` or `:` of a properties line, and what follows a YAML key's `: ` or a
+// list item's `- `. Comments are dropped.
+func configValues(relFile, src string) []string {
+	var out []string
+	if strings.HasSuffix(relFile, ".properties") {
+		for _, line := range propertyLines(src) {
+			if i := strings.IndexAny(line, "=:"); i >= 0 {
+				out = append(out, strings.TrimSpace(line[i+1:]))
+			}
+		}
+		return out
+	}
+	for _, line := range strings.Split(src, "\n") {
+		if i := strings.Index(line, " #"); i >= 0 {
+			line = line[:i]
+		}
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "" || line[0] == '#':
+		case strings.HasPrefix(line, "- "):
+			out = append(out, strings.TrimSpace(line[2:]))
+		default:
+			if i := strings.Index(line, ": "); i >= 0 {
+				out = append(out, strings.TrimSpace(line[i+2:]))
+			}
+		}
 	}
 	return out
 }

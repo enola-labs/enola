@@ -797,6 +797,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	// and may emit a companion storage fact.
 	supers := w.supertypeSimpleNames(node)
 	classifyComponent(&f, name, annotations, supers)
+	w.classifyAxon(&f, annotations) // spring.go
 	if sf := detectJpaStorage(name, annotations, w.relFile, int(node.StartPosition().Row)+1, w.dir); sf != nil {
 		w.out = append(w.out, *sf)
 	}
@@ -1057,7 +1058,8 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 		props["io_direct"] = true
 		props["performs_io"] = true
 	}
-	springCalledMethod(&w.out[ownerIdx], w.currentRoute(), annotations)
+	springCalledMethod(&w.out[ownerIdx], w.currentRoute(), annotations,
+		w.containerCalled(annotations, kindOf(node) == "constructor_declaration"))
 	w.jmhMethod(ownerIdx, annotations) // jmh.go
 	w.metrics, w.loopDepth = savedMetrics, savedDepth
 	w.scalingDepth, w.repeatDepth = savedScaling, savedRepeat

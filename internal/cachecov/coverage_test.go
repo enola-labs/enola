@@ -117,6 +117,7 @@ var versionCoverage = map[int][]string{
 	934: {"TestSoftKeywordLocalKeepsEnclosingClass", "TestSoftKeywordStatementFormsKeepClass", "TestSoftKeywordRealModifiersKept"},
 	935: {"TestKotlinFileReadInPartIsReported"},
 	936: {"TestGetSetAsNameAfterPropertyKeepsClass"},
+	937: {"TestAxonHandlersAndInjectionMethodsAreRegistered", "TestRegisteredClasses"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
