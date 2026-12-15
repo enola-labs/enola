@@ -127,6 +127,9 @@ final class Repo {
     static let shared = Repo()
     func fetch() -> Int { 1 }
 }
+final class RunLoopBox {
+    func performExpired() {}
+}
 `,
 		"Sources/App/main.swift": `
 import Foundation
@@ -138,6 +141,10 @@ func load() -> Int {
     let repo = Repo.shared
     return repo.fetch()
 }
+func perform(_ info: UnsafeMutableRawPointer) {
+    let box = Unmanaged<RunLoopBox>.fromOpaque(info).takeUnretainedValue()
+    box.performExpired()
+}
 `,
 	})
 	if got := freeCallTargets(ff, "Sources/App.listen"); len(got) != 0 {
@@ -145,5 +152,9 @@ func load() -> Int {
 	}
 	if got := freeCallTargets(ff, "Sources/App.load"); !slices.Contains(got, "Sources/App.Repo.fetch") {
 		t.Errorf("load calls %v, want Repo.fetch", got)
+	}
+	// A specialized root can hand back its argument: Unmanaged<T> gives a T.
+	if got := freeCallTargets(ff, "Sources/App.perform"); !slices.Contains(got, "Sources/App.RunLoopBox.performExpired") {
+		t.Errorf("perform calls %v, want RunLoopBox.performExpired", got)
 	}
 }

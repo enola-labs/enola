@@ -4797,7 +4797,10 @@ import (
 // v931: Swift: a member call on a let read from a chain rooted at a type (let
 // center = NotificationCenter.default) is noted as the rooted call written out,
 // so a framework value binds no repository class's method of the name.
-const cacheVersion = "v931"
+// v932: Swift: a binding of the same-named value (guard let x, let x = self.x)
+// does not shadow it; a local read through a specialized root (Unmanaged<T>) is
+// not a framework receiver
+const cacheVersion = "v932"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -346,6 +346,23 @@ func shadowedLater() -> Int? {
 final class Monitor {
     var waiting: (() -> Void)?
     func session(_ s: Int, waiting task: Int) { waiting?() }
+    func unwrapped() {
+        guard let waiting else { return }
+        waiting()
+    }
+    func explicit() {
+        guard let waiting = waiting else { return }
+        waiting()
+    }
+    func made() -> (() -> Void)? { nil }
+    func replaced() {
+        guard let waiting = made() else { return }
+        waiting()
+    }
+    func copied() {
+        let waiting = self.waiting
+        waiting?()
+    }
 }
 func closureParam(items: [() -> Void]) {
     items.forEach { refresh in refresh() }
@@ -374,6 +391,15 @@ func closureParam(items: [() -> Void]) {
 	// A parameter binds its internal name, not its argument label.
 	if got := valueCallTargets(t, ff, "Sources/App.Monitor.session"); !slices.Contains(got, "Sources/App.Monitor.waiting") {
 		t.Errorf("Monitor.session calls %v, want the waiting property", got)
+	}
+	// A binding of the same-named value calls that value.
+	for _, fn := range []string{"Sources/App.Monitor.unwrapped", "Sources/App.Monitor.explicit", "Sources/App.Monitor.copied"} {
+		if got := valueCallTargets(t, ff, fn); !slices.Contains(got, "Sources/App.Monitor.waiting") {
+			t.Errorf("%s calls %v, want the waiting property", fn, got)
+		}
+	}
+	if got := valueCallTargets(t, ff, "Sources/App.Monitor.replaced"); slices.Contains(got, "Sources/App.Monitor.waiting") {
+		t.Errorf("Monitor.replaced calls %v, want no waiting: the local holds another value", got)
 	}
 	// A closure parameter is visible in its closure only.
 	if got := valueCallTargets(t, ff, "Sources/App.closureParam"); !slices.Contains(got, "Sources/App.refresh") {

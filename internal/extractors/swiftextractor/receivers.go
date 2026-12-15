@@ -498,6 +498,9 @@ func (w *astWalker) noteLocalRootedCall(callee *sitter.Node, method string) bool
 	if !isCapitalized(root) || root == "Self" || w.boundOf(root) != root || genericParamInScope(v, root, w.src) {
 		return false
 	}
+	if head, _, _ := strings.Cut(nodeText(v, w.src), "."); strings.Contains(head, "<") {
+		return false // Unmanaged<T>.fromOpaque(p).takeUnretainedValue() is a T
+	}
 	via := chainMembers(v, w.src)
 	if len(via) == 0 {
 		return false // `let x = Type()` is a construction, typed by propertyType

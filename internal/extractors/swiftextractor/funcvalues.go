@@ -313,9 +313,22 @@ func collectScopes(n, root *sitter.Node, src []byte, out map[string][]swiftBindi
 				c := n.Child(i)
 				switch {
 				case kindOf(c) == "pattern":
-					addIdentifiers(c, src, names)
+					if !rebindsItself(nodeText(c, src), n.ChildByFieldName("value"), src) {
+						addIdentifiers(c, src, names)
+					}
 				case n.FieldNameForChild(uint32(i)) == "bound_identifier":
-					bindValue(names, nodeText(c, src))
+					var value *sitter.Node
+					j := i + 1
+					for j < n.ChildCount() && !n.Child(j).IsNamed() {
+						j++ // the `=`
+					}
+					if next := n.Child(j); next != nil && n.FieldNameForChild(uint32(j)) == "condition" && kindOf(next) != "value_binding_pattern" {
+						value = next
+					}
+					// No value is the shorthand `guard let x`, which unwraps x itself.
+					if value != nil && !rebindsItself(nodeText(c, src), value, src) {
+						bindValue(names, nodeText(c, src))
+					}
 				default:
 					collectBoundIdentifiers(c, src, names)
 				}
@@ -332,6 +345,17 @@ func collectScopes(n, root *sitter.Node, src []byte, out map[string][]swiftBindi
 	for i := uint(0); i < n.ChildCount(); i++ {
 		collectScopes(n.Child(i), root, src, out)
 	}
+}
+
+// rebindsItself reports a binding that holds the same-named value it shadows:
+// `guard let x`, `let x = x`, `let x = self.x`. Calling it calls that value, so it
+// shadows nothing. A property with no value at all is not one.
+func rebindsItself(name string, value *sitter.Node, src []byte) bool {
+	if value == nil {
+		return false
+	}
+	v := nodeText(value, src)
+	return v == name || v == "self."+name
 }
 
 // collectBoundIdentifiers adds the names a guard's condition binds
