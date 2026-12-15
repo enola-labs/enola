@@ -71,11 +71,17 @@ func (w *astWalker) handleMemberBody(node *sitter.Node) {
 	w.noteTypeUsesIn(node)
 	saved := w.typedReceiversOnly
 	w.typedReceiversOnly = true
+	// A receiver's type is read from the locals and parameters in scope and from the
+	// type's stored properties, which need the scope set as an init's is: without it
+	// `deinit { control.release() }` recorded nothing.
+	savedLocals := w.localTypes
+	w.bindParameters(node)
 	for _, kind := range []string{"computed_property", "function_body"} {
 		if body := findChildByKind(node, kind); body != nil {
 			w.walkForCalls(body)
 		}
 	}
+	w.localTypes = savedLocals
 	w.typedReceiversOnly = saved
 }
 

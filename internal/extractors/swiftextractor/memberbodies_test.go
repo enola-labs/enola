@@ -76,6 +76,47 @@ final class Store {
 	}
 }
 
+// A deinit's or a subscript's member call on a stored property, or on a subscript's
+// parameter, binds through the receiver's type, inferred or written out, as a
+// method's does. A receiver of no known type still binds nothing by bare name.
+func TestSwiftDeinitAndSubscriptMemberCallsBindThroughReceiverType(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Handle.swift": `
+final class Control {
+    func cancelOnDrop() {}
+    func release() {}
+    func lookup() -> Int { 0 }
+    func unrelated() {}
+}
+final class Handle {
+    let control = Control()
+    deinit { control.cancelOnDrop() }
+}
+final class Lease {
+    let control: Control = Control()
+    deinit { control.release() }
+    subscript(c: Control) -> Int { c.lookup() }
+}
+final class Loose {
+    var thing: Any?
+    deinit { (thing as AnyObject).unrelated() }
+}
+`,
+	})
+	if calls := swCalls(t, ff, "Sources/App.Handle"); !slices.Contains(calls, "Sources/App.Control.cancelOnDrop") {
+		t.Errorf("Handle calls %v, want Control.cancelOnDrop", calls)
+	}
+	calls := swCalls(t, ff, "Sources/App.Lease")
+	for _, want := range []string{"Sources/App.Control.release", "Sources/App.Control.lookup"} {
+		if !slices.Contains(calls, want) {
+			t.Errorf("Lease calls %v, want %s", calls, want)
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.Loose"); slices.Contains(calls, "Sources/App.Control.unrelated") {
+		t.Errorf("Loose calls %v: an untyped receiver must not bind by name", calls)
+	}
+}
+
 // In a newly walked body, a member call on a receiver of no stated repository
 // type binds nothing by bare name: `values.decode(...)` is the decoding
 // container's, not the one repository method named decode. A call on a receiver

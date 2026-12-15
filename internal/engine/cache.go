@@ -4772,7 +4772,35 @@ import (
 // v921: Python: a method called through a module attribute (`mod.Cls.method()`
 // after `from pkg import mod`) is recorded as the class's member, as through
 // the class imported by name.
-const cacheVersion = "v921"
+// v922: Swift: a #selector operand is not shadowed by a local of the same name;
+// it can only be an @objc member.
+// v923: Swift: a conformance names the witnesses of associated types declared
+// on the protocols its protocol refines, transitively.
+// v924: Swift: a static call on a generic parameter (T.build() with T: Store)
+// binds to the constraint's requirement, as a call on a value of it does.
+// v925: Swift: a deinit's and a subscript's member calls bind through the
+// receiver's type (stored property, parameter), as a method's do.
+// v926: Swift: a function referenced as a tuple element is a use of it, as an
+// array element is.
+// v927: Swift: an implicit member in an unlabeled argument (paint(.pulsing(4)),
+// paint(.init(raw:))) binds through the parameter in the same place among the
+// unlabeled ones.
+// v928: Swift: a static call on a specialized generic type binds to its method
+// when the grammar reads the receiver as a type (Storage<Int>.f() as an
+// operand), and when it reads two comparisons for _Box<T>.f() or
+// Outer.Box<T>.f().
+// v929: Swift: in a test file, a call through a typealias the file declares
+// (Filter.f() with typealias Filter = Bloom<Int>) is a test reference to the
+// aliased type's member.
+// v930: Swift: a bare call of a closure parameter or local (completion()) calls
+// the value and records no call, so no declaration of that name is credited.
+// v931: Swift: a member call on a let read from a chain rooted at a type (let
+// center = NotificationCenter.default) is noted as the rooted call written out,
+// so a framework value binds no repository class's method of the name.
+// v932: Swift: a binding of the same-named value (guard let x, let x = self.x)
+// does not shadow it; a local read through a specialized root (Unmanaged<T>) is
+// not a framework receiver
+const cacheVersion = "v932"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

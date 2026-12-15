@@ -89,6 +89,7 @@ var swiftValueFields = map[string][]string{
 	"value_argument":             {"value"},
 	"dictionary_literal":         {"value"},
 	"array_literal":              {"element"},
+	"tuple_expression":           {"value"}, // ("arrival", Decomposition.arrival)
 	"property_declaration":       {"value"},
 	"assignment":                 {"result"},
 	"infix_expression":           {"lhs", "rhs"},
@@ -145,7 +146,10 @@ func (w *astWalker) noteOperand(c *sitter.Node, selector bool) {
 	switch kindOf(c) {
 	case "simple_identifier":
 		name := nodeText(c, w.src)
-		if !isValueName(name) || w.boundInScope(c, name) {
+		// A #selector's operand must be an @objc method, property or initializer,
+		// which a local never is, so a local of the same name does not shadow it:
+		// `let form = NSButton(…, action: #selector(form))` selects the method.
+		if !isValueName(name) || (!selector && w.boundInScope(c, name)) {
 			return
 		}
 		w.addValueNote(swiftValueNote{typ: lastDotComponent(w.enclosingType()), name: name, dir: w.dir, selector: selector})
@@ -221,6 +225,172 @@ var swiftTypeBodies = map[string]bool{
 // Lexical scope is not followed; a name bound anywhere in the declaration counts,
 // which can only lose an edge.
 func (w *astWalker) boundInScope(node *sitter.Node, name string) bool {
+	return w.boundIn(node)[name] != boundNone
+}
+
+// boundValueInScope reports whether a call of name at node calls a value bound
+// there: a parameter of the function or closure it sits in, or a local declared by
+// an earlier statement of a block it sits in. Unlike boundInScope this follows
+// lexical scope, because a wrong answer here loses a call: in
+// `guard let retrier = retrier(for: r)` the call is the method's. A nested
+// function of the name in scope is a declaration and is called. A binding whose
+// scope this does not place (an if, for or case pattern) does not count.
+func (w *astWalker) boundValueInScope(node *sitter.Node, name string) bool {
+	if w.boundIn(node)[name] == boundNone {
+		return false
+	}
+	at := node.StartByte()
+	value := false
+	for _, b := range w.valueScopes(node)[name] {
+		if b.from <= at && at < b.to {
+			if b.fn {
+				return false
+			}
+			value = true
+		}
+	}
+	return value
+}
+
+// swiftBinding is where one name is visible as a value or a nested function.
+type swiftBinding struct {
+	from, to uint
+	fn       bool
+	decl     *sitter.Node // the `let`/`var` declaring it, for a local
+}
+
+// valueScopes returns the bindings of the declaration enclosing node, cached.
+func (w *astWalker) valueScopes(node *sitter.Node) map[string][]swiftBinding {
+	root := node
+	for p := node.Parent(); p != nil && !swiftTypeBodies[kindOf(p)]; p = p.Parent() {
+		root = p
+	}
+	key := [2]uint{root.StartByte(), root.EndByte()}
+	if b, ok := w.bindingScopes[key]; ok {
+		return b
+	}
+	out := map[string][]swiftBinding{}
+	collectScopes(root, root, w.src, out)
+	if w.bindingScopes == nil {
+		w.bindingScopes = map[[2]uint]map[string][]swiftBinding{}
+	}
+	w.bindingScopes[key] = out
+	return out
+}
+
+func collectScopes(n, root *sitter.Node, src []byte, out map[string][]swiftBinding) {
+	switch kindOf(n) {
+	case "parameter":
+		// Visible in the whole function, init or subscript that declares it, by its
+		// internal name: in `taskIsWaitingForConnectivity task: T` the label binds
+		// nothing, and `taskIsWaitingForConnectivity?(…)` calls the property.
+		if fn, name := n.Parent(), n.ChildByFieldName("name"); fn != nil && name != nil {
+			out[nodeText(name, src)] = append(out[nodeText(name, src)], swiftBinding{from: fn.StartByte(), to: fn.EndByte()})
+		}
+	case "lambda_parameter":
+		if lam := ancestorOfKind(n, "lambda_literal"); lam != nil {
+			for i := uint(0); i < n.ChildCount(); i++ {
+				if c := n.Child(i); kindOf(c) == "simple_identifier" {
+					name := nodeText(c, src)
+					out[name] = append(out[name], swiftBinding{from: lam.StartByte(), to: lam.EndByte()})
+				}
+			}
+		}
+	case "function_declaration":
+		if n != root {
+			if name := n.ChildByFieldName("name"); name != nil {
+				if block := n.Parent(); block != nil {
+					out[nodeText(name, src)] = append(out[nodeText(name, src)], swiftBinding{from: block.StartByte(), to: block.EndByte(), fn: true})
+				}
+			}
+		}
+	case "property_declaration", "guard_statement":
+		// `let x = …` and `guard let x = … else {}`: visible after the statement,
+		// to the end of its block.
+		if block := n.Parent(); block != nil && kindOf(block) == "statements" {
+			names := map[string]int{}
+			for i := uint(0); i < n.ChildCount(); i++ {
+				c := n.Child(i)
+				switch {
+				case kindOf(c) == "pattern":
+					if !rebindsItself(nodeText(c, src), n.ChildByFieldName("value"), src) {
+						addIdentifiers(c, src, names)
+					}
+				case n.FieldNameForChild(uint32(i)) == "bound_identifier":
+					var value *sitter.Node
+					j := i + 1
+					for j < n.ChildCount() && !n.Child(j).IsNamed() {
+						j++ // the `=`
+					}
+					if next := n.Child(j); next != nil && n.FieldNameForChild(uint32(j)) == "condition" && kindOf(next) != "value_binding_pattern" {
+						value = next
+					}
+					// No value is the shorthand `guard let x`, which unwraps x itself.
+					if value != nil && !rebindsItself(nodeText(c, src), value, src) {
+						bindValue(names, nodeText(c, src))
+					}
+				default:
+					collectBoundIdentifiers(c, src, names)
+				}
+			}
+			decl := n
+			if kindOf(n) != "property_declaration" {
+				decl = nil
+			}
+			for name := range names {
+				out[name] = append(out[name], swiftBinding{from: n.EndByte(), to: block.EndByte(), decl: decl})
+			}
+		}
+	}
+	for i := uint(0); i < n.ChildCount(); i++ {
+		collectScopes(n.Child(i), root, src, out)
+	}
+}
+
+// rebindsItself reports a binding that holds the same-named value it shadows:
+// `guard let x`, `let x = x`, `let x = self.x`. Calling it calls that value, so it
+// shadows nothing. A property with no value at all is not one.
+func rebindsItself(name string, value *sitter.Node, src []byte) bool {
+	if value == nil {
+		return false
+	}
+	v := nodeText(value, src)
+	return v == name || v == "self."+name
+}
+
+// collectBoundIdentifiers adds the names a guard's condition binds
+// (`guard let x = …`), without entering closures in it.
+func collectBoundIdentifiers(n *sitter.Node, src []byte, out map[string]int) {
+	if k := kindOf(n); k == "lambda_literal" || k == "statements" {
+		return // a closure's, or the else block's, own bindings
+	}
+	for i := uint(0); i < n.ChildCount(); i++ {
+		c := n.Child(i)
+		if n.FieldNameForChild(uint32(i)) == "bound_identifier" {
+			bindValue(out, nodeText(c, src))
+		}
+		collectBoundIdentifiers(c, src, out)
+	}
+}
+
+func ancestorOfKind(n *sitter.Node, kind string) *sitter.Node {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if kindOf(p) == kind {
+			return p
+		}
+	}
+	return nil
+}
+
+// How a name is bound in a declaration. A name both a value and a nested function
+// counts as a function, which can only keep an edge.
+const (
+	boundNone = iota
+	boundValue
+	boundFunc
+)
+
+func (w *astWalker) boundIn(node *sitter.Node) map[string]int {
 	root := node
 	for p := node.Parent(); p != nil && !swiftTypeBodies[kindOf(p)]; p = p.Parent() {
 		root = p
@@ -228,24 +398,24 @@ func (w *astWalker) boundInScope(node *sitter.Node, name string) bool {
 	key := [2]uint{root.StartByte(), root.EndByte()}
 	bound, ok := w.boundNames[key]
 	if !ok {
-		bound = map[string]bool{}
+		bound = map[string]int{}
 		collectBound(root, root, w.src, bound)
 		if w.boundNames == nil {
-			w.boundNames = map[[2]uint]map[string]bool{}
+			w.boundNames = map[[2]uint]map[string]int{}
 		}
 		w.boundNames[key] = bound
 	}
-	return bound[name]
+	return bound
 }
 
 // collectBound adds the names n binds: parameters, closure parameters, pattern
 // identifiers, if/guard/while bindings and nested function names.
-func collectBound(n, root *sitter.Node, src []byte, out map[string]bool) {
+func collectBound(n, root *sitter.Node, src []byte, out map[string]int) {
 	switch kindOf(n) {
 	case "parameter", "lambda_parameter":
 		for i := uint(0); i < n.ChildCount(); i++ {
 			if c := n.Child(i); kindOf(c) == "simple_identifier" {
-				out[nodeText(c, src)] = true
+				bindValue(out, nodeText(c, src))
 			}
 		}
 	case "pattern":
@@ -254,23 +424,29 @@ func collectBound(n, root *sitter.Node, src []byte, out map[string]bool) {
 	case "function_declaration":
 		if n != root {
 			if name := n.ChildByFieldName("name"); name != nil {
-				out[nodeText(name, src)] = true
+				out[nodeText(name, src)] = boundFunc
 			}
 		}
 	}
 	for i := uint(0); i < n.ChildCount(); i++ {
 		c := n.Child(i)
 		if n.FieldNameForChild(uint32(i)) == "bound_identifier" {
-			out[nodeText(c, src)] = true
+			bindValue(out, nodeText(c, src))
 		}
 		collectBound(c, root, src, out)
 	}
 }
 
+func bindValue(out map[string]int, name string) {
+	if out[name] == boundNone {
+		out[name] = boundValue
+	}
+}
+
 // addIdentifiers adds every simple identifier under n.
-func addIdentifiers(n *sitter.Node, src []byte, out map[string]bool) {
+func addIdentifiers(n *sitter.Node, src []byte, out map[string]int) {
 	if kindOf(n) == "simple_identifier" {
-		out[nodeText(n, src)] = true
+		bindValue(out, nodeText(n, src))
 		return
 	}
 	for i := uint(0); i < n.ChildCount(); i++ {
@@ -450,4 +626,20 @@ func valueRefSet(f *facts.Fact) map[string]bool {
 		out[r] = true
 	}
 	return out
+}
+
+// localBinding returns the innermost local declaration of name visible at node, or
+// nil when a parameter, a nested function or nothing this places binds it there.
+func (w *astWalker) localBinding(node *sitter.Node, name string) *sitter.Node {
+	at := node.StartByte()
+	var best *swiftBinding
+	for i, b := range w.valueScopes(node)[name] {
+		if b.from <= at && at < b.to && (best == nil || b.from > best.from) {
+			best = &w.valueScopes(node)[name][i]
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return best.decl
 }

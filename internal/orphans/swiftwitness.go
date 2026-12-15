@@ -99,6 +99,13 @@ var swiftProtocolRequirements = map[string]map[string]bool{
 	"WKExtensionDelegate":                                   methodSet("applicationDidFinishLaunching", "applicationDidBecomeActive", "applicationWillResignActive", "handle"),
 	"ASAuthorizationControllerPresentationContextProviding": methodSet("presentationAnchor"),
 	"ASWebAuthenticationPresentationContextProviding":       methodSet("presentationAnchor"),
+	// AppKit sources, destinations and validation, which name no delegating object.
+	"NSDraggingSource":              methodSet("draggingSession", "ignoreModifierKeys"),
+	"NSDraggingDestination":         methodSet("draggingEntered", "draggingUpdated", "draggingExited", "prepareForDragOperation", "performDragOperation", "concludeDragOperation", "draggingEnded", "updateDraggingItemsForDrag", "wantsPeriodicDraggingUpdates"),
+	"NSMenuItemValidation":          methodSet("validateMenuItem"),
+	"NSToolbarItemValidation":       methodSet("validateToolbarItem"),
+	"NSUserInterfaceValidations":    methodSet("validateUserInterfaceItem"),
+	"NSFilePromiseProviderDelegate": methodSet("filePromiseProvider", "operationQueue"),
 	// Server-side Swift packages: swift-metrics, swift-distributed-tracing,
 	// swift-service-lifecycle, swift-testing traits.
 	"MetricsFactory": methodSet("makeCounter", "makeFloatingPointCounter", "makeMeter", "makeRecorder", "makeTimer",
@@ -144,6 +151,18 @@ var swiftAssociatedTypes = map[string]map[string]bool{
 	"FormatStyle":                methodSet("FormatInput", "FormatOutput"),
 	"ParseableFormatStyle":       methodSet("FormatInput", "FormatOutput", "Strategy"),
 	"Reducer":                    methodSet("State", "Action"),
+	// The literal protocols: the compiler converts a literal through the type each
+	// names, so nothing in source does. A protocol lists the types of those it
+	// refines, since a conformance names only the protocol it writes.
+	"ExpressibleByIntegerLiteral":                 methodSet("IntegerLiteralType"),
+	"ExpressibleByFloatLiteral":                   methodSet("FloatLiteralType"),
+	"ExpressibleByBooleanLiteral":                 methodSet("BooleanLiteralType"),
+	"ExpressibleByUnicodeScalarLiteral":           methodSet("UnicodeScalarLiteralType"),
+	"ExpressibleByExtendedGraphemeClusterLiteral": methodSet("ExtendedGraphemeClusterLiteralType", "UnicodeScalarLiteralType"),
+	"ExpressibleByStringLiteral":                  methodSet("StringLiteralType", "ExtendedGraphemeClusterLiteralType", "UnicodeScalarLiteralType"),
+	"ExpressibleByStringInterpolation":            methodSet("StringInterpolation", "StringLiteralType", "ExtendedGraphemeClusterLiteralType", "UnicodeScalarLiteralType"),
+	"ExpressibleByArrayLiteral":                   methodSet("ArrayLiteralElement"),
+	"ExpressibleByDictionaryLiteral":              methodSet("Key", "Value"),
 	// SwiftUI's representables: the wrapped view or controller, and the
 	// coordinator makeCoordinator returns.
 	"UIViewRepresentable":           methodSet("UIViewType", "Coordinator"),

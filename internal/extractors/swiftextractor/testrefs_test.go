@@ -205,3 +205,37 @@ func TestSwiftExtractTestRefsEmitsOnlyTestRefFacts(t *testing.T) {
 		t.Errorf("harness superclass recorded: %+v", f.Relations)
 	}
 }
+
+// A call through a typealias the test file declares is a call on the type it
+// stands for: `Filter.fromTestAlias()` with `typealias Filter = Bloom<Int>` uses
+// Bloom's member. An alias of the file's own fake stays the file's own, and the
+// alias's name vouches for no production symbol of that name.
+func TestSwiftTestRefsCallThroughTypealias(t *testing.T) {
+	got := swiftTestRefTargets(t, "Tests/LibTests/BloomTests.swift", `
+import Lib
+import Testing
+
+final class FakeStore { static func seeded() -> FakeStore { FakeStore() } }
+
+struct BloomTests {
+    private typealias Filter = Bloom<Int>
+    private typealias Store = FakeStore
+
+    @Test func throughAlias() {
+        let value = Filter.fromTestAlias()
+        let store = Store.seeded()
+        #expect(value == 3)
+    }
+}
+`)
+	for _, want := range []string{"Bloom", "fromTestAlias", "Bloom.fromTestAlias"} {
+		if !got[want] {
+			t.Errorf("refs %v, want %s", sortedTargets(got), want)
+		}
+	}
+	for _, bad := range []string{"Filter", "Filter.fromTestAlias", "Store", "seeded", "FakeStore.seeded"} {
+		if got[bad] {
+			t.Errorf("refs %v: %s is the test's own", sortedTargets(got), bad)
+		}
+	}
+}

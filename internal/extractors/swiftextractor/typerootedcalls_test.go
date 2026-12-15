@@ -114,3 +114,47 @@ final class Remote {
 		t.Error("a dependency points back at the directory that names the types")
 	}
 }
+
+// A member call on a local constant read from a chain rooted at a type is the call
+// written out: on a framework type's value (`NotificationCenter.default`) it binds
+// no repository class's method of its name, however many declare one; on a
+// repository type's chain it binds as before.
+func TestSwiftCallOnLocalReadFromATypeChain(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Unused.swift": `
+final class EntryRegistry { func addObserver(_ cb: @escaping () -> Void) -> Int { 1 } }
+final class Repo {
+    static let shared = Repo()
+    func fetch() -> Int { 1 }
+}
+final class RunLoopBox {
+    func performExpired() {}
+}
+`,
+		"Sources/App/main.swift": `
+import Foundation
+func listen() {
+    let center = NotificationCenter.default
+    _ = center.addObserver(forName: .init("ping"), object: nil, queue: nil) { _ in }
+}
+func load() -> Int {
+    let repo = Repo.shared
+    return repo.fetch()
+}
+func perform(_ info: UnsafeMutableRawPointer) {
+    let box = Unmanaged<RunLoopBox>.fromOpaque(info).takeUnretainedValue()
+    box.performExpired()
+}
+`,
+	})
+	if got := freeCallTargets(ff, "Sources/App.listen"); len(got) != 0 {
+		t.Errorf("listen calls %v, want none: addObserver is NotificationCenter's", got)
+	}
+	if got := freeCallTargets(ff, "Sources/App.load"); !slices.Contains(got, "Sources/App.Repo.fetch") {
+		t.Errorf("load calls %v, want Repo.fetch", got)
+	}
+	// A specialized root can hand back its argument: Unmanaged<T> gives a T.
+	if got := freeCallTargets(ff, "Sources/App.perform"); !slices.Contains(got, "Sources/App.RunLoopBox.performExpired") {
+		t.Errorf("perform calls %v, want RunLoopBox.performExpired", got)
+	}
+}

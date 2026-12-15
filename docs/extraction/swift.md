@@ -25,7 +25,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `@_cdecl("x")`, or `@_silgen_name("x")` with a body | `framework_registered`, `c_symbol=x` | props |
 | a call to a bodiless `@_silgen_name("x")` declaration | `calls` the function that exports `x` | relation |
 | an operator function, a `@resultBuilder` type's `build…` methods, a type's `callAsFunction`, a `…StringInterpolation` type's `appendInterpolation` | `framework_registered` (the compiler enters them) | props |
-| `.map(Self.normalise)` | `calls` the method, listed in `value_refs` | relation |
+| `.map(Self.normalise)`, `[f]`, `("label", f)` | `calls` the method, listed in `value_refs` | relation |
 | `Digest(3)` where `Digest` is a function, not a type | `calls` the function, by the rule a lowercase call follows | relation |
 | `clock()` inside a type whose stored property `clock` holds a closure | `calls` the property `Type.clock` | relation |
 | `Lib.compute(1)`, `Swift.max(1, 2)` | `calls Sources/Lib.compute`; the module name is no callee | relation |
@@ -233,10 +233,13 @@ conformance names the protocol's declaration (`implements Sources/Lib.Store`); a
 protocol stays as written. A requirement a protocol extension implements by default is that
 implementation's symbol. Dead-code analysis does not report a requirement on its own, as it
 does not report an override.
+A conformance also names the nested types that witness the protocol's associated types
+(`typealias Value = Int`), including those declared on a protocol it refines, at any depth.
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
 call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
-whose type the context states (a return type, a parameter, a property) do the same;
+whose type the context states (a return type, a parameter, labelled or not, a property) do
+the same, and so does a static factory written that way (`paint(.pulsing(4))`);
 `self.init(…)` calls the enclosing type's init and `super.init(…)` the superclass's. A type
 with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
 alone.
@@ -244,11 +247,20 @@ alone.
 A local or stored property with no annotation has the type it is constructed from, with or
 without type arguments: after `let box = Box<Int>(value: 1)` a call on `box` binds to
 `Box`'s method. When no Swift source declares the type (`NSCache<NSString, AnyObject>()`),
-the call is a framework call and binds to no class or struct member of the same name.
+the call is a framework call and binds to no class or struct member of the same name. So is
+a call on a `let` read from a chain rooted at such a type: after
+`let center = NotificationCenter.default`, `center.addObserver(…)` is
+`NotificationCenter.default.addObserver(…)` written out. A `var`, which may hold another
+value later, is not followed this way.
+
+A bare call of a parameter, closure parameter or local, `completion()`, calls the value and
+records no call. The binding is read lexically: in `guard let retrier = retrier(for: r)` the
+call is the function's, and a parameter binds its internal name, not its argument label.
 
 A value typed by a generic parameter is a value of its constraint: in
 `func f<T: Store>(_ s: T)`, `where T: Store`, or a stored property of
-`class Interceptor<A: Store>`, a call on it binds as a call on `Store` does.
+`class Interceptor<A: Store>`, a call on it binds as a call on `Store` does. A static call
+on the parameter itself, `T.build()`, binds the same way, to the requirement `Store.build`.
 
 ## Calls into Kotlin
 
@@ -295,13 +307,19 @@ evaluate.
 
 - **Runtime-composed URLs.** A path assembled from a computed property with no literal
   binding is not guessed.
-- **Objective-C interop.** `@objc` selectors and bridged call sites are not traced, and a
-  Swift call into an Objective-C target is not bound (a C target's is).
+- **Objective-C interop.** Bridged call sites are not traced, and a Swift call into an
+  Objective-C target is not bound (a C target's is). A `#selector` operand is recorded as
+  a use of the method it names.
 - **Metal names composed at run time.** A name built by interpolation, stored in a property
   first, or chosen by an expression (`name ?? fallback`) is not followed to its shader.
 - **Unmatched initializer labels.** A construction whose labels match none of a type's
   several inits (a defaulted parameter left out, a trailing closure) keeps the
   `instantiates` edge alone. `Outer.Inner.init(…)` binds the rooted type, not the init.
+- **Dead code matches unresolved calls by name.** A call the extractor cannot bind keeps
+  its bare name (`addObserver`), and the dead-code detector counts it as a use of every
+  repository member of that name, and of the types declaring one, as for .NET. Unused code
+  that shares a name with such a call is not reported. The extractor binds or drops what
+  it can (framework values above, calls of locals), so fewer names stay bare.
 - **Non-function requirements.** A protocol's property, subscript and init requirements are
   not symbols.
 - **Xcode build settings.** `.xcconfig` files are not read; a module name built from

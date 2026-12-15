@@ -472,6 +472,51 @@ func (w *astWalker) noteRootedCall(callee *sitter.Node, root, method string) {
 	w.out[idx].SetProp(propRootedCalls, append(notes, call))
 }
 
+// noteLocalRootedCall records a member call on a local constant read from a chain
+// rooted at a type, `let center = NotificationCenter.default` then
+// `center.addObserver(…)`, as the call written out would be:
+// `NotificationCenter.default.addObserver(…)`, a framework call where the
+// repository does not declare the root (resolveRootedCalls). It reports whether
+// the call was noted.
+func (w *astWalker) noteLocalRootedCall(callee *sitter.Node, method string) bool {
+	target := callee.ChildByFieldName("target")
+	if target == nil || kindOf(target) != "simple_identifier" {
+		return false
+	}
+	decl := w.localBinding(callee, nodeText(target, w.src))
+	if decl == nil || findChildByKind(decl, "type_annotation") != nil {
+		return false
+	}
+	if vb := findChildByKind(decl, "value_binding_pattern"); vb == nil || !strings.HasPrefix(nodeText(vb, w.src), "let") {
+		return false // a var may hold anything later
+	}
+	v := decl.ChildByFieldName("value")
+	if v == nil || (kindOf(v) != "navigation_expression" && kindOf(v) != "call_expression") {
+		return false
+	}
+	root := navigationRoot(v, w.src)
+	if !isCapitalized(root) || root == "Self" || w.boundOf(root) != root || genericParamInScope(v, root, w.src) {
+		return false
+	}
+	if head, _, _ := strings.Cut(nodeText(v, w.src), "."); strings.Contains(head, "<") {
+		return false // Unmanaged<T>.fromOpaque(p).takeUnretainedValue() is a T
+	}
+	via := chainMembers(v, w.src)
+	if len(via) == 0 {
+		return false // `let x = Type()` is a construction, typed by propertyType
+	}
+	if method == "" || isCapitalized(method) || swiftBuiltins[method] || swiftIterators[method] || swiftCheapMethods[method] {
+		return true // as noteRootedCall: such a name records nothing
+	}
+	idx := w.currentOwner()
+	if idx < 0 {
+		return true
+	}
+	notes, _ := w.out[idx].PropAny(propRootedCalls).([]swiftRootedCall)
+	w.out[idx].SetProp(propRootedCalls, append(notes, swiftRootedCall{root: root, via: via, method: method}))
+	return true
+}
+
 // chainMembers returns the member names a receiver chain passes through, from the
 // outermost in: `af` for SecPolicy.af, `make` and `shared` for Repo.shared.make().
 func chainMembers(node *sitter.Node, src []byte) []string {
@@ -583,7 +628,7 @@ func (w *astWalker) noteMetatype(nav *sitter.Node) {
 
 // noteGenericMetatype records a member read through a specialized generic type,
 // `Box<T>.self` or `Box<T>.make(for:)`, which the grammar parses as two comparisons:
-// `Box < (T > .self)`. Read that way it names Box, and its type argument where that
+// `Box < (T > .self)`, also for `_Box<T>` and `Outer.Box<T>`. Read that way it names Box, and its type argument where that
 // is a type; the call binds to Box's method. Two chained comparisons do not compile
 // in Swift, so the shape is never a real comparison.
 func (w *astWalker) noteGenericMetatype(cmp *sitter.Node) {
@@ -591,8 +636,18 @@ func (w *astWalker) noteGenericMetatype(cmp *sitter.Node) {
 		return
 	}
 	lhs, op, inner := cmp.ChildByFieldName("lhs"), cmp.ChildByFieldName("op"), cmp.ChildByFieldName("rhs")
-	if lhs == nil || op == nil || inner == nil || kindOf(lhs) != "simple_identifier" ||
-		nodeText(op, w.src) != "<" || kindOf(inner) != "comparison_expression" {
+	if lhs == nil || op == nil || inner == nil || nodeText(op, w.src) != "<" || kindOf(inner) != "comparison_expression" {
+		return
+	}
+	// The generic type: `Box`, or the last component of `Outer.Box`.
+	typ := ""
+	switch kindOf(lhs) {
+	case "simple_identifier":
+		typ = strings.Trim(nodeText(lhs, w.src), "`")
+	case "navigation_expression":
+		typ = staticReceiver(lhs, w.src)
+	}
+	if typ == "" {
 		return
 	}
 	arg, op2, member := inner.ChildByFieldName("lhs"), inner.ChildByFieldName("op"), inner.ChildByFieldName("rhs")
@@ -616,12 +671,15 @@ func (w *astWalker) noteGenericMetatype(cmp *sitter.Node) {
 		return
 	}
 	for _, id := range []*sitter.Node{lhs, arg} {
+		if kindOf(id) != "simple_identifier" {
+			continue // a qualified type is named by its path (noteStaticPath)
+		}
 		name := strings.Trim(nodeText(id, w.src), "`")
 		if isTypeName(name) && !isSystemType(name) && !genericParamInScope(cmp, name, w.src) {
 			w.addOwnerEdge(facts.RelNames, name)
 		}
 	}
-	if typ := strings.Trim(nodeText(lhs, w.src), "`"); call != "" && isCapitalized(typ) && !isSystemType(typ) {
+	if call != "" && isTypeName(typ) && !isSystemType(typ) && !genericParamInScope(cmp, typ, w.src) {
 		w.noteTypedCall(typ, call)
 	}
 }

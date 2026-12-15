@@ -2,6 +2,7 @@ package swiftextractor
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -54,11 +55,13 @@ func operatorCallee(callee *sitter.Node, src []byte) *sitter.Node {
 //	self = .ipv4(host: h, port: p)                        // the enclosing type
 //	server.address = .unix(path: p)                       // the property's type
 //	respond(to: r, advertising: .basic(realm: r))         // the parameter's type
+//	paint(.pulsing(4))                                     // an unlabeled parameter's
 //
 // A property is typed by its annotation in its own type, or, written through
 // another receiver, by the one type every repository property of that name states.
 // A parameter is typed by the one type every repository function of the called name
-// states for that label. It binds to the static or class method of that type whose
+// states for that label, an unlabeled argument by its place among the unlabeled
+// parameters (`paint(.pulsing(4))`). It binds to the static or class method of that type whose
 // parameters take the labels the call writes, in order (one with a default may be
 // left out); not when several types of that name declare one, and never to the
 // method the call is written in. Anything else is not recorded.
@@ -96,14 +99,24 @@ func noteDeclaredTypes(f *facts.Fact, modifierText string, fn *sitter.Node, src 
 		f.SetProp(propStaticLabels, append([]string{}, labels...))
 	}
 	types := map[string]string{}
-	k := 0
+	k, unlabeled := 0, 0
 	for i := uint(0); i < fn.ChildCount(); i++ {
 		p := fn.Child(i)
 		if kindOf(p) != "parameter" {
 			continue
 		}
-		if t := statedType(parameterTypeNode(p), src); t != "" && k < len(labels) && labels[k] != "_" {
-			types[labels[k]] = t
+		// An unlabeled parameter is keyed by its place among the unlabeled ones,
+		// `_0`, `_1`, as an unlabeled argument is (implicitContext).
+		key := ""
+		if k < len(labels) {
+			key = labels[k]
+			if key == "_" {
+				key = unlabeledKey(unlabeled)
+				unlabeled++
+			}
+		}
+		if t := statedType(parameterTypeNode(p), src); t != "" && key != "" {
+			types[key] = t
 		}
 		k++
 	}
@@ -223,7 +236,9 @@ func (w *astWalker) implicitContext(call *sitter.Node, n *swiftImplicitCall) {
 			label = strings.TrimSuffix(nodeText(l, w.src), ":")
 		}
 		if label == "_" {
-			return
+			// `paint(.pulsing(4))`: the parameter in the same place among the
+			// unlabeled ones.
+			label = unlabeledKey(unlabeledIndex(args, p))
 		}
 		switch callee := operatorCallee(firstNamedChild(outer), w.src); kindOf(callee) {
 		case "simple_identifier":
@@ -236,6 +251,27 @@ func (w *astWalker) implicitContext(call *sitter.Node, n *swiftImplicitCall) {
 		}
 		n.label = label
 	}
+}
+
+// unlabeledKey names the i-th unlabeled parameter or argument of a call.
+func unlabeledKey(i int) string { return "_" + strconv.Itoa(i) }
+
+// unlabeledIndex returns how many unlabeled arguments come before arg in args.
+func unlabeledIndex(args, arg *sitter.Node) int {
+	n := 0
+	for i := uint(0); i < args.ChildCount(); i++ {
+		c := args.Child(i)
+		if kindOf(c) != "value_argument" {
+			continue
+		}
+		if c.StartByte() == arg.StartByte() {
+			break
+		}
+		if c.ChildByFieldName("name") == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // tupleTarget returns the target an element of a tuple assigned to a tuple of

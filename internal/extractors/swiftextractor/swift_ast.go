@@ -86,7 +86,10 @@ type astWalker struct {
 	localTypes map[string]string
 	// boundNames caches, per enclosing declaration (by byte range), the names it
 	// binds (funcvalues.go).
-	boundNames map[[2]uint]map[string]bool
+	boundNames map[[2]uint]map[string]int
+	// bindingScopes caches, per enclosing declaration, where each name it binds is
+	// visible (boundValueInScope).
+	bindingScopes map[[2]uint]map[string][]swiftBinding
 
 	// Per-function complexity state, set up by handleFunction around walkForCalls.
 	// metrics is nil outside a function body walk. loopDepth is the current loop
@@ -1806,6 +1809,9 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 				// type's name is bound only where the file sees it (typeuses.go).
 				w.addOwnerEdge(facts.RelNames, name)
 			}
+		} else if w.boundValueInScope(callee, name) && !w.currentMethods()[name] {
+			// `completion()` on a closure parameter or local calls the value, which
+			// is no declaration of the module.
 		} else if target := w.resolveCall(name); target != "" {
 			w.addOwnerEdge(facts.RelCalls, target)
 			w.recordCallMetrics(target, node)
@@ -1826,6 +1832,12 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 			w.addTentativeMethodCall(name)
 			w.noteTypedCall(lastDotComponent(w.enclosingType()), name)
 		}
+	case isNav && isCapitalized(root) && w.boundOf(root) != root && isRootOnlyTarget(callee, root, w.src):
+		// T.build() on a generic parameter `<T: Construction>`: a static call on a
+		// type conforming to the constraint binds as a call on a value of it does
+		// (generics.go), to the requirement.
+		w.noteStatedReceiverCall(w.boundOf(root), name)
+		w.recordCallMetrics(root+"."+name, node)
 	case isNav && isCapitalized(root) && !isSystemType(root):
 		// AppComposition.shared.makeRepo(), Config.make(), Self.make().run(): the
 		// root type is named, not called; the call is to the member at the end of
@@ -1861,6 +1873,9 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 		case typ == "" && w.noteExtendedMemberCall(callee, name):
 			// A property the extended type declares elsewhere: typed in
 			// resolveTypedCalls.
+		case typ == "" && w.noteLocalRootedCall(callee, name):
+			// A local read from a type's chain: the call written out
+			// (resolveRootedCalls).
 		default:
 			if !w.typedReceiversOnly {
 				w.addTentativeMethodCall(name)
@@ -2260,6 +2275,16 @@ func calleeInfo(callee *sitter.Node, src []byte) (name string, isNav bool, root 
 
 // staticReceiver returns the type a callee's receiver names when the receiver is a
 // type written as such, `Type` or `Outer.Type`: its last component; "" otherwise.
+// isRootOnlyTarget reports a member call written directly on root, `T.build()`, not
+// through a chain (`T.shared.build()`), whose member is not root's.
+func isRootOnlyTarget(callee *sitter.Node, root string, src []byte) bool {
+	target := callee.ChildByFieldName("target")
+	if target == nil {
+		target = firstNamedChild(callee)
+	}
+	return target != nil && kindOf(target) == "simple_identifier" && nodeText(target, src) == root
+}
+
 func staticReceiver(target *sitter.Node, src []byte) string {
 	if target == nil {
 		return ""
@@ -2267,6 +2292,11 @@ func staticReceiver(target *sitter.Node, src []byte) string {
 	switch kindOf(target) {
 	case "simple_identifier":
 		if name := nodeText(target, src); isCapitalized(name) && !isSystemType(name) {
+			return name
+		}
+	case "user_type":
+		// `Storage<Int>.make()`, parsed as a specialized type: the generic type's name.
+		if name := userTypeBase(target, src); isTypeName(name) && !isSystemType(name) {
 			return name
 		}
 	case "navigation_expression":
@@ -2318,10 +2348,24 @@ walk:
 	switch kindOf(cur) {
 	case "self_expression":
 		return "self"
-	case "simple_identifier", "identifier", "type_identifier", "user_type":
+	case "simple_identifier", "identifier", "type_identifier":
 		return nodeText(cur, src)
+	case "user_type":
+		return userTypeBase(cur, src)
 	}
 	return ""
+}
+
+// userTypeBase returns the name a user_type writes without its type arguments, the
+// last component of a qualified one: `Storage<Int>` is Storage, `Outer.Box<T>` Box.
+func userTypeBase(n *sitter.Node, src []byte) string {
+	name := ""
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if c := n.Child(i); kindOf(c) == "type_identifier" {
+			name = nodeText(c, src)
+		}
+	}
+	return name
 }
 
 func isCapitalized(s string) bool {
