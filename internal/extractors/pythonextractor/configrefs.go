@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -73,9 +74,10 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		}
 		return readConfigFile(file, src)
 	})
-	contracts := contractsByName(configFiles, parsed)
+	declarers := contractDeclarers(configFiles, parsed)
 	referenced := make(map[string]bool)
 	perFile := make([][]facts.Relation, len(configFiles))
+	stepRecords := make([][]map[string]any, len(configFiles))
 	for i, file := range configFiles {
 		seen := make(map[string]bool)
 		var rels []facts.Relation
@@ -100,9 +102,15 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 				rels = append(rels, facts.Relation{Kind: facts.RelCalls, Target: target})
 			}
 		}
-		for _, node := range parsed[i].steps {
-			target, ok := contracts[node]
-			if !ok || target == file || seen[target] {
+		for _, step := range parsed[i].steps {
+			candidates := declarers[step.node]
+			record := workflowStepRecord(step, file, candidates)
+			stepRecords[i] = append(stepRecords[i], record)
+			if record[workflowStepResolution] != workflowStepResolved {
+				continue
+			}
+			target := candidates[0]
+			if seen[target] {
 				continue
 			}
 			seen[target] = true
@@ -113,23 +121,75 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	}
 	var out []facts.Fact
 	for i, file := range configFiles {
-		if len(perFile[i]) == 0 && !referenced[file] {
+		if len(perFile[i]) == 0 && !referenced[file] && len(stepRecords[i]) == 0 {
 			continue
 		}
-		// A contract a workflow runs is a node of its own even when it names no code.
+		// A contract a workflow runs is a node of its own even when it names no code,
+		// and a workflow is one even when none of its steps resolves.
+		props := map[string]any{"language": "python", "reference_source": "configuration"}
+		if len(stepRecords[i]) > 0 {
+			props[propWorkflowSteps] = stepRecords[i]
+		}
 		out = append(out, facts.Fact{Kind: facts.KindFileRef, Name: file, File: file, Line: 1,
-			Props: map[string]any{"language": "python", "reference_source": "configuration"}, Relations: perFile[i]})
+			Props: props, Relations: perFile[i]})
 	}
 	return out
 }
 
 // configFile is what one configuration file contributes: the values that may name
-// Python entry points and, for a node contract, the name it declares and the node
-// names its workflow steps run.
+// Python entry points and, for a node contract, the name it declares and the
+// workflow steps that run other contracts by name.
 type configFile struct {
 	values   []string
 	contract string
-	steps    []string
+	steps    []workflowStep
+}
+
+// workflowStep is one execution_graph node naming the contract it runs.
+type workflowStep struct {
+	index int    // position in execution_graph.nodes
+	line  int    // line of the step_config.node value
+	id    string // node_id, when the step declares one
+	node  string // step_config.node as written
+}
+
+// propWorkflowSteps records every step of a workflow, resolved or not. A step's
+// target is a reference by the contract's schema, so a miss is a fact about the
+// repository: no contract declares the name, several do, or the step runs the
+// workflow itself. Relations alone cannot say which.
+const (
+	propWorkflowSteps      = "workflow_steps"
+	workflowStepResolution = "resolution"
+	workflowStepResolved   = "resolved"
+	workflowStepUnresolved = "unresolved"
+	workflowStepAmbiguous  = "ambiguous"
+	workflowStepSelf       = "self"
+)
+
+// workflowStepRecord describes how one step resolved. candidates are every
+// contract in this snapshot declaring the step's name, sorted; unresolved means
+// none here, which cannot tell a misspelling from a contract in another repository.
+func workflowStepRecord(step workflowStep, file string, candidates []string) map[string]any {
+	resolution := workflowStepUnresolved
+	switch {
+	case len(candidates) > 1:
+		resolution = workflowStepAmbiguous
+	case len(candidates) == 1 && candidates[0] == file:
+		resolution = workflowStepSelf
+	case len(candidates) == 1:
+		resolution = workflowStepResolved
+	}
+	record := map[string]any{
+		"index":                step.index,
+		"line":                 step.line,
+		"target":               step.node,
+		workflowStepResolution: resolution,
+		"candidates":           append([]string{}, candidates...),
+	}
+	if step.id != "" {
+		record["step_id"] = step.id
+	}
+	return record
 }
 
 func readConfigFile(file string, src []byte) configFile {
@@ -145,23 +205,18 @@ func readConfigFile(file string, src []byte) configFile {
 	return configFile{values: configuredPythonValues(file, src)}
 }
 
-// contractsByName maps the name each node contract declares to its file. A name two
-// contracts declare is left out: a step naming it could run either.
-func contractsByName(files []string, parsed []configFile) map[string]string {
-	out := make(map[string]string)
-	dup := make(map[string]bool)
+// contractDeclarers maps the name each node contract declares to the files
+// declaring it, sorted. A name with several files links nowhere: a step naming it
+// could run any of them.
+func contractDeclarers(files []string, parsed []configFile) map[string][]string {
+	out := make(map[string][]string)
 	for i, cf := range parsed {
-		if cf.contract == "" {
-			continue
+		if cf.contract != "" {
+			out[cf.contract] = append(out[cf.contract], files[i])
 		}
-		if _, ok := out[cf.contract]; ok {
-			dup[cf.contract] = true
-			continue
-		}
-		out[cf.contract] = files[i]
 	}
-	for name := range dup {
-		delete(out, name)
+	for _, declared := range out {
+		slices.Sort(declared)
 	}
 	return out
 }
@@ -171,7 +226,7 @@ func contractsByName(files []string, parsed []configFile) map[string]string {
 // workflow_coordination.workflow_definition.execution_graph.nodes, each step's
 // step_config.node: the name of the contract that step runs. Only that path is read,
 // so a `node:` value anywhere else names nothing.
-func contractNodeRefs(root *yaml.Node) (string, []string) {
+func contractNodeRefs(root *yaml.Node) (string, []workflowStep) {
 	doc := root
 	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
 		doc = doc.Content[0]
@@ -184,11 +239,12 @@ func contractNodeRefs(root *yaml.Node) (string, []string) {
 	for _, key := range []string{"workflow_coordination", "workflow_definition", "execution_graph", "nodes"} {
 		graph = yamlKey(graph, key)
 	}
-	var steps []string
+	var steps []workflowStep
 	if graph != nil && graph.Kind == yaml.SequenceNode {
-		for _, step := range graph.Content {
-			if node := yamlScalar(yamlKey(yamlKey(step, "step_config"), "node")); node != "" {
-				steps = append(steps, node)
+		for i, step := range graph.Content {
+			value := yamlKey(yamlKey(step, "step_config"), "node")
+			if node := yamlScalar(value); node != "" {
+				steps = append(steps, workflowStep{index: i, line: value.Line, id: yamlScalar(yamlKey(step, "node_id")), node: node})
 			}
 		}
 	}

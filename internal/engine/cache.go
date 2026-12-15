@@ -4800,7 +4800,10 @@ import (
 // v932: Swift: a binding of the same-named value (guard let x, let x = self.x)
 // does not shadow it; a local read through a specialized root (Unmanaged<T>) is
 // not a framework receiver
-const cacheVersion = "v932"
+// v933: Python: a workflow contract records each step in workflow_steps (index,
+// line, step_id, target, resolution resolved/unresolved/ambiguous/self, sorted
+// candidates); a workflow none of whose steps resolves is still a file_ref.
+const cacheVersion = "v933"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
