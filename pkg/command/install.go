@@ -4,7 +4,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/config"
@@ -76,16 +78,16 @@ func (r *Runner) Install(args []string, remove bool) {
 	}
 
 	opts := install.Options{
-		Scope:       install.ScopeLocal,
-		RepoDir:     repoDir,
-		HomeDir:     home,
-		Hooks:       *hooks && !remove,
-		DryRun:      *dryRun,
-		HookCommand: hookBinary(),
+		Scope:   install.ScopeLocal,
+		RepoDir: repoDir,
+		HomeDir: home,
+		Hooks:   *hooks && !remove,
+		DryRun:  *dryRun,
 	}
 	if *global {
 		opts.Scope = install.ScopeGlobal
 	}
+	opts.HookCommand = hookCommandFor(opts)
 	// A re-run keeps what the first run set up, so `enola install` alone is the whole
 	// instruction after an upgrade. Without this a plain re-run over a --hooks install
 	// rewrote the instructions without the hooks note and switched Pi's hooks off, while
@@ -457,6 +459,36 @@ func hookBinary() string {
 	return exe
 }
 
+// hookCommandFor is the command the hooks in o's scope should invoke: hookBinary, unless
+// enola's entries there already invoke a bare "enola" and PATH resolves that name to
+// this same binary. Such a command is kept, so a team can commit its hook config without
+// one member's path in it, and neither `install` nor `install --check` fights it. The
+// case hookBinary guards against, a different enola first on PATH, still gets the
+// absolute path and still counts as drift.
+func hookCommandFor(o install.Options) string {
+	exe := hookBinary()
+	if slices.Contains(install.InstalledHookCommands(o), "enola") && bareEnolaIs(exe) {
+		return "enola"
+	}
+	return exe
+}
+
+// bareEnolaIs reports whether a bare "enola" resolves through PATH, after symlinks, to
+// exe, the path hookBinary returned.
+func bareEnolaIs(exe string) bool {
+	found, err := exec.LookPath("enola")
+	if err != nil {
+		return false
+	}
+	if abs, err := filepath.Abs(found); err == nil {
+		found = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(found); err == nil {
+		found = resolved
+	}
+	return found == strings.Trim(exe, `"`)
+}
+
 // wrap breaks text into lines of at most width characters, on word boundaries. The hook
 // descriptions come from the installer rather than being written for this layout, so
 // they have to be laid out here instead of being hand-fitted at their source.
@@ -486,7 +518,7 @@ func (r *Runner) installFatal(format string, args ...any) {
 // with the options that run would use: this binary in the hooks, and a folder of
 // repositories treated as one. installed is false when nothing of enola's is there.
 func installDrift(scope install.Scope, repoDir, home string) (changed []install.Result, installed bool, err error) {
-	o := install.Options{Scope: scope, RepoDir: repoDir, HomeDir: home, HookCommand: hookBinary()}
+	o := install.Options{Scope: scope, RepoDir: repoDir, HomeDir: home}
 	if scope == install.ScopeGlobal {
 		if home == "" {
 			return nil, false, nil
@@ -494,6 +526,7 @@ func installDrift(scope install.Scope, repoDir, home string) (changed []install.
 	} else {
 		o.FolderOfRepos = workspace.IsFolderOfRepos(repoDir)
 	}
+	o.HookCommand = hookCommandFor(o)
 	return install.Drift(o)
 }
 

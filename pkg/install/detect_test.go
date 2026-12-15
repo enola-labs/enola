@@ -3,6 +3,7 @@ package install
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -208,5 +209,28 @@ func TestDrift_SeesABlockInAUserFile(t *testing.T) {
 	c.Targets = nil
 	if got, err := InstalledTargets(c); err != nil || strings.Join(got, ",") != "claude" {
 		t.Errorf("claude-only install: installed targets %v (err %v), want claude", got, err)
+	}
+}
+
+// TestInstalledHookCommands_ReadsEveryWriter: each writer of the hook command is read
+// back as written, so a bare "enola" a team committed is found in whichever file holds it.
+func TestInstalledHookCommands_ReadsEveryWriter(t *testing.T) {
+	for _, target := range []string{"claude", "codex", "pi", "opencode"} {
+		t.Run(target, func(t *testing.T) {
+			o := opts(t, true)
+			o.Targets = []string{target}
+			if got := InstalledHookCommands(o); got != nil {
+				t.Fatalf("nothing installed: %q", got)
+			}
+			for _, cmd := range []string{"/opt/enola/bin/enola", "enola"} {
+				o.HookCommand = cmd
+				if _, err := Install(o); err != nil {
+					t.Fatal(err)
+				}
+				if got := InstalledHookCommands(o); !slices.Equal(got, []string{cmd}) {
+					t.Errorf("installed with %q, read back %q", cmd, got)
+				}
+			}
+		})
 	}
 }

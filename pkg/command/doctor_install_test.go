@@ -141,3 +141,61 @@ func TestFolderHooksRan(t *testing.T) {
 		t.Errorf("folder hooks that ran are not reported: %q", got)
 	}
 }
+
+// A bare "enola" a team committed is kept, and is not drift, while PATH resolves it to
+// this binary; a different enola first on PATH, the case the absolute path guards
+// against, still gets the path and is still drift. An absolute path is never turned
+// into a bare name.
+func TestHookCommandFor_KeepsBareEnolaOnlyWhenPathResolvesToThisBinary(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	exe := strings.Trim(hookBinary(), `"`)
+
+	self, other := t.TempDir(), t.TempDir()
+	if err := os.Symlink(exe, filepath.Join(self, "enola")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "enola"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	o := install.Options{Scope: install.ScopeLocal, RepoDir: repo, HomeDir: home, Hooks: true,
+		Targets: []string{"claude"}, HookCommand: "enola"}
+	if _, err := install.Install(o); err != nil {
+		t.Fatal(err)
+	}
+	drift := func() []install.Result {
+		t.Helper()
+		rs, _, err := installDrift(install.ScopeLocal, repo, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rs
+	}
+
+	t.Setenv("PATH", self)
+	if got := hookCommandFor(o); got != "enola" {
+		t.Errorf("bare enola resolving to this binary: hook command %q, want enola", got)
+	}
+	if rs := drift(); len(rs) != 0 {
+		t.Errorf("bare enola resolving to this binary is reported as drift: %v", rs)
+	}
+
+	t.Setenv("PATH", other)
+	if got := hookCommandFor(o); got != hookBinary() {
+		t.Errorf("another enola first on PATH: hook command %q, want %q", got, hookBinary())
+	}
+	if rs := drift(); len(rs) != 1 || !strings.HasSuffix(rs[0].Path, filepath.Join(".claude", "settings.json")) {
+		t.Errorf("another enola first on PATH is not drift in settings.json: %v", rs)
+	}
+
+	o.HookCommand = hookBinary()
+	if _, err := install.Install(o); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", self)
+	if got := hookCommandFor(o); got != hookBinary() {
+		t.Errorf("an absolute path became %q", got)
+	}
+}
