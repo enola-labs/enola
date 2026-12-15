@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -69,6 +71,83 @@ func jsonHasEnolaHook(path string) bool {
 	return walk(doc.Hooks)
 }
 
+// InstalledHookCommands returns the binaries enola's own entries in o's scope invoke, as
+// written: the Claude Code and Codex hook commands without their `hook <sub>` suffix,
+// Pi's extension and opencode's MCP registration. Nil when none is there. The installer
+// reads it to keep a bare `enola` a team committed, instead of replacing it with one
+// user's absolute path.
+func InstalledHookCommands(o Options) []string {
+	var out []string
+	add := func(cmd string) {
+		cmd = strings.TrimSpace(cmd)
+		if cmd != "" && !slices.Contains(out, cmd) {
+			out = append(out, cmd)
+		}
+	}
+	for _, path := range []string{filepath.Join(claudeDir(o), "settings.json"), filepath.Join(codexDir(o), "hooks.json")} {
+		for _, cmd := range jsonEnolaHookCommands(path) {
+			if bin, _, ok := strings.Cut(cmd, " hook "); ok {
+				add(bin)
+			}
+		}
+	}
+	root, _ := piRoot(o)
+	if data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(PiExtensionFile))); err == nil {
+		if m := piCommandLine.FindSubmatch(data); m != nil {
+			var cmd string
+			if json.Unmarshal(m[1], &cmd) == nil {
+				add(cmd)
+			}
+		}
+	}
+	if path, skip := opencodeConfigPath(o); skip == "" {
+		if e := opencodeExistingServer(path, opencodeServerName(o)); e != nil && opencodeOwnsServer(e, opencodeServerName(o)) {
+			add(opencodeServerCommand(e))
+		}
+	}
+	return out
+}
+
+// piCommandLine is the line piExtensionSource fills in with the JSON-quoted binary.
+var piCommandLine = regexp.MustCompile(`(?m)^const ENOLA = (".*")$`)
+
+// jsonEnolaHookCommands returns the command of every entry enola owns under the hooks
+// object of the JSON file at path, walked like jsonHasEnolaHook.
+func jsonEnolaHookCommands(path string) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Hooks any `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	var out []string
+	var walk func(any)
+	walk = func(n any) {
+		switch t := n.(type) {
+		case map[string]any:
+			if isEnolaEntry(t) {
+				if cmd, ok := t["command"].(string); ok {
+					out = append(out, cmd)
+				}
+				return
+			}
+			for _, c := range t {
+				walk(c)
+			}
+		case []any:
+			for _, c := range t {
+				walk(c)
+			}
+		}
+	}
+	walk(doc.Hooks)
+	return out
+}
+
 // InstalledTargets returns the targets that have something enola wrote in o's scope, in
 // TargetNames order. Each is asked through its own uninstall, as a dry run, so this
 // agrees with what `enola uninstall` would remove. A file the uninstall would update
@@ -100,8 +179,10 @@ func InstalledTargets(o Options) ([]string, error) {
 // install wrote them, so a narrowed install is not reported as behind for the targets
 // it left out. Nil, with installed false, when nothing of enola's is in this scope.
 //
-// o.HookCommand should be the running binary: a hook or extension that invokes another
-// path is drift too, since `enola install` would rewrite it.
+// o.HookCommand should be what `enola install` would write: the running binary, or a
+// bare "enola" the command package keeps because PATH resolves it to that binary. A hook
+// or extension that invokes anything else is drift too, since `enola install` would
+// rewrite it.
 func Drift(o Options) (changed []Result, installed bool, err error) {
 	targets, err := InstalledTargets(o)
 	if err != nil || len(targets) == 0 {
