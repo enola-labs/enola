@@ -279,7 +279,7 @@ func (e *RubyExtractor) Extract(ctx context.Context, repoPath string, files []st
 	if fact, ok := callCoverageFact(repoPath, resolvedCalls, unresolvedCalls); ok {
 		allFacts = append(allFacts, fact)
 	}
-	if fact, ok := partialParseFact(repoPath, readWhole, readInPart); ok {
+	if fact, ok := extcoverage.ParseFact(repoPath, "ruby", readWhole, readInPart); ok {
 		allFacts = append(allFacts, fact)
 	}
 	if fact, ok := extcoverage.Fact(repoPath, "ruby:http-client", "ruby_client_path_parameter", clientDerived, clientMisses); ok {
@@ -535,22 +535,4 @@ func countResolvedCalls(all []facts.Fact) (int, map[string]int) {
 		}
 	}
 	return resolved, unresolved
-}
-
-// partialParseFact accounts for the Ruby files the parser read whole and the
-// ones whose tree held an error node, naming the latter, so a graph that lacks
-// what such a file declares says so instead of reading as complete.
-func partialParseFact(repoPath string, whole int, inPart []string) (facts.Fact, bool) {
-	unresolved := map[string]int{}
-	if len(inPart) > 0 {
-		unresolved["tree_sitter_error_node"] = len(inPart)
-	}
-	fact, ok := extcoverage.Fact(repoPath, "ruby:parse", "ruby_file", whole, unresolved)
-	if !ok || len(inPart) == 0 {
-		return fact, ok
-	}
-	sorted := append([]string(nil), inPart...)
-	sort.Strings(sorted)
-	fact.SetProp(facts.PropParsedWithErrors, sorted)
-	return fact, true
 }

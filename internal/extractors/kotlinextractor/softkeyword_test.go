@@ -1,9 +1,12 @@
 package kotlinextractor
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 	kotlin "github.com/tree-sitter-grammars/tree-sitter-kotlin/bindings/go"
 )
@@ -136,4 +139,40 @@ func parseKotlinForTest(t *testing.T, src []byte) (*sitter.Parser, *sitter.Tree)
 		t.Fatal(err)
 	}
 	return parser, parser.Parse(src, nil)
+}
+
+// A file whose tree still holds an error node after recovery is named in the
+// extraction fact's parsed_with_errors, so the census lists it as partial; a file the
+// recovery reads whole is not.
+func TestKotlinFileReadInPartIsReported(t *testing.T) {
+	dir, rel := writeKotlinRepo(t, map[string]string{
+		"src/main/kotlin/app/Planner.kt": "package app\n" +
+			"class Planner {\n" +
+			"    fun plan(cuts: List<String>) {\n" +
+			"        val open = mutableMapOf<String, String>()\n" +
+			"        for (c in cuts) { open[c] = c }\n" +
+			"    }\n" +
+			"}\n",
+		"src/main/kotlin/app/Broken.kt": "package app\n" +
+			"class Broken {\n" +
+			"    fun f( {\n" +
+			"}\n",
+	})
+	all, err := New().Extract(context.Background(), dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parse *facts.Fact
+	for i := range all {
+		if all[i].Kind == facts.KindExtraction && all[i].Name == "kotlin:parse" {
+			parse = &all[i]
+		}
+	}
+	if parse == nil {
+		t.Fatal("no kotlin:parse extraction fact")
+	}
+	got, _ := parse.PropAny(facts.PropParsedWithErrors).([]string)
+	if want := []string{"src/main/kotlin/app/Broken.kt"}; !slices.Equal(got, want) {
+		t.Errorf("parsed_with_errors = %v, want %v", got, want)
+	}
 }

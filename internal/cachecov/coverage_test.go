@@ -115,6 +115,7 @@ var versionCoverage = map[int][]string{
 	932: {"TestCallOfBoundValueRecordsNoCall"},
 	933: {"TestWorkflowStepsRecordHowEachStepResolved", "TestWorkflowWhoseStepsAllMissIsStillANode"},
 	934: {"TestSoftKeywordLocalKeepsEnclosingClass", "TestSoftKeywordStatementFormsKeepClass", "TestSoftKeywordRealModifiersKept"},
+	935: {"TestKotlinFileReadInPartIsReported"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

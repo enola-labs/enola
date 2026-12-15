@@ -4806,7 +4806,10 @@ import (
 // v934: Kotlin: a soft keyword used as a name that the grammar reads as a stray
 // modifier (open[c] = x, private.size, suspend += 1) is reparsed as a name, so the
 // class around it is no longer lost.
-const cacheVersion = "v934"
+// v935: Kotlin: a kotlin:parse extraction fact counts the files read whole and
+// names in parsed_with_errors the ones whose tree kept an error node, so the census
+// lists them as partial.
+const cacheVersion = "v935"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
