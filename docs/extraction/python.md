@@ -159,6 +159,18 @@ arrays can also name entry points. Configuration references must resolve to a
 symbol present in the snapshot. Prose, YAML keys, interpolated paths, missing
 symbols and external modules do not become configuration reference edges.
 
+A YAML node contract (top-level `name` and `node_type`) whose
+`workflow_coordination.workflow_definition.execution_graph.nodes` steps name
+other contracts by `step_config.node` `depends_on` each contract it runs. A step
+links only when exactly one other contract in the snapshot declares that name.
+Every step, linked or not, is recorded in the workflow's `workflow_steps` prop:
+`index` (position in `nodes`), `line`, `step_id` (the `node_id`, when given),
+`target` as written, `resolution` and the sorted `candidates` declaring the name.
+`resolution` is `resolved`, `ambiguous` (several contracts declare the name, all
+listed), `self` (the workflow runs itself) or `unresolved` (no contract in this
+snapshot declares it: a misspelling and a contract in another repository look
+the same). A workflow none of whose steps resolves still has a `file_ref`.
+
 Markdown document and heading symbols remain in the architectural graph but are
 excluded from dead-code candidates and their population. Public APIs still need
 external-consumer and compatibility checks before removal.

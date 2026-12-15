@@ -2,6 +2,7 @@ package pythonextractor
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -253,4 +254,81 @@ workflow_coordination:
 	if len(got) != 2 || len(got["a/contract.yaml"]) != 0 || !slices.Equal(got["b/contract.yaml"], want["b/contract.yaml"]) {
 		t.Errorf("file_refs = %v, want %v", got, want)
 	}
+}
+
+func TestWorkflowStepsRecordHowEachStepResolved(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"nodes/check/contract.yaml", "nodes/flow/contract.yaml", "nodes/twin_b/contract.yaml", "nodes/twin_a/contract.yaml"}
+	writePy(t, repo, files[0], "name: check\nnode_type: EFFECT\n")
+	writePy(t, repo, files[1], `name: flow
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - node_id: a
+          step_config: {node: check}
+        - description: no step_config
+        - step_config: {node: check}
+        - node_id: c
+          step_config: {node: flow}
+        - node_id: d
+          step_config: {node: twin}
+        - node_id: e
+          step_config: {node: elsewhere}
+`)
+	writePy(t, repo, files[2], "name: twin\nnode_type: EFFECT\n")
+	writePy(t, repo, files[3], "name: twin\nnode_type: EFFECT\n")
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flow facts.Fact
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == "nodes/flow/contract.yaml" {
+			flow = f
+		}
+	}
+	got, _ := flow.PropAny(propWorkflowSteps).([]map[string]any)
+	twins := []string{"nodes/twin_a/contract.yaml", "nodes/twin_b/contract.yaml"}
+	want := []map[string]any{
+		{"index": 0, "line": 8, "step_id": "a", "target": "check", "resolution": "resolved", "candidates": []string{"nodes/check/contract.yaml"}},
+		{"index": 2, "line": 10, "target": "check", "resolution": "resolved", "candidates": []string{"nodes/check/contract.yaml"}},
+		{"index": 3, "line": 12, "step_id": "c", "target": "flow", "resolution": "self", "candidates": []string{"nodes/flow/contract.yaml"}},
+		{"index": 4, "line": 14, "step_id": "d", "target": "twin", "resolution": "ambiguous", "candidates": twins},
+		{"index": 5, "line": 16, "step_id": "e", "target": "elsewhere", "resolution": "unresolved", "candidates": []string{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("workflow_steps =\n%v\nwant\n%v", got, want)
+	}
+	// Recording a step changes no relation: the ambiguous, self and unresolved steps
+	// still link nowhere, and the repeated step is one edge.
+	if rels := relsByKind(flow, facts.RelDependsOn); !slices.Equal(rels, []string{"nodes/check/contract.yaml"}) {
+		t.Errorf("flow depends on %v, want only the check contract", rels)
+	}
+}
+
+func TestWorkflowWhoseStepsAllMissIsStillANode(t *testing.T) {
+	repo := t.TempDir()
+	writePy(t, repo, "flow/contract.yaml", `name: flow
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: missing_check}
+`)
+	ff, err := New().Extract(context.Background(), repo, []string{"flow/contract.yaml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == "flow/contract.yaml" {
+			if steps, _ := f.PropAny(propWorkflowSteps).([]map[string]any); len(steps) != 1 || steps[0]["resolution"] != "unresolved" {
+				t.Errorf("workflow_steps = %v", f.PropAny(propWorkflowSteps))
+			}
+			return
+		}
+	}
+	t.Error("a workflow none of whose steps resolves has no file_ref, so its misses are unreadable")
 }
