@@ -4821,7 +4821,10 @@ import (
 // v939: Swift: an implicit member written as an enum case's payload,
 // .orphan(referencedBy: .x()) or .lone(.x()), binds through the case's associated
 // value type, the case written implicitly or with its type.
-const cacheVersion = "v939"
+// v940: Swift: an implicit member typed by an array's element type binds: an
+// element of a literal a [T] annotation, local or stored property types, and the
+// value passed to append/insert or added with += on one.
+const cacheVersion = "v940"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

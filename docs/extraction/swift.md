@@ -238,8 +238,20 @@ A conformance also names the nested types that witness the protocol's associated
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
 call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
-whose type the context states (a return type, a parameter, labelled or not, a property) do
-the same, and so does a static factory written that way (`paint(.pulsing(4))`);
+whose type the context states do the same, and so does a static factory written that way
+(`paint(.pulsing(4))`). The context states it through:
+
+- a return type or a property's annotation;
+- a function's parameter, labelled or not;
+- an init's parameter, `Window(pane: .make())`: the init the call's labels pick, or, for a
+  type that declares none, the memberwise init, whose parameter is the stored property of
+  that label;
+- an enum case's associated value, `.orphan(referencedBy: .make())` or `.lone(.make())`,
+  the case written implicitly or with its type;
+- an array's element type: an element of a literal assigned to a `[T]` or `Array<T>`
+  annotation, local or stored property, and the value passed to `append` or `insert` on
+  one, or added with `+= [ … ]`.
+
 `self.init(…)` calls the enclosing type's init and `super.init(…)` the superclass's. A type
 with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
 alone.

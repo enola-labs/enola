@@ -283,6 +283,19 @@ func (w *astWalker) implicitContext(call *sitter.Node, n *swiftImplicitCall) {
 			}
 			n.prop = swiftNavigationMember(t, w.src)
 		}
+	case "array_literal":
+		// `var out: [Element] = [.member()]`, `out = [.member()]`, `out += [...]`:
+		// an element of a literal the array type of its destination states.
+		switch q := p.Parent(); kindOf(q) {
+		case "property_declaration":
+			if v := q.ChildByFieldName("value"); v != nil && v.StartByte() == p.StartByte() {
+				n.typ = w.annotatedElementType(q)
+			}
+		case "assignment":
+			if r := q.ChildByFieldName("result"); r != nil && r.StartByte() == p.StartByte() {
+				n.typ = w.elementTypeOf(firstNamedChild(q.ChildByFieldName("target")))
+			}
+		}
 	case "value_argument":
 		args := p.Parent()
 		if args == nil || kindOf(args) != "value_arguments" || args.Parent() == nil {
@@ -300,6 +313,21 @@ func (w *astWalker) implicitContext(call *sitter.Node, n *swiftImplicitCall) {
 			// `paint(.pulsing(4))`: the parameter in the same place among the
 			// unlabeled ones.
 			label = unlabeledKey(unlabeledIndex(args, p))
+		}
+		// `out.append(.member())`, `out.insert(.member(), at: 0)`: the element an
+		// array the receiver is stated to be takes.
+		if callee := firstNamedChild(outer); label == unlabeledKey(0) && kindOf(callee) == "navigation_expression" {
+			switch swiftNavigationMember(callee, w.src) {
+			case "append", "insert":
+				recv := callee.ChildByFieldName("target")
+				if recv == nil {
+					recv = firstNamedChild(callee)
+				}
+				if et := w.elementTypeOf(recv); et != "" {
+					n.typ = et
+					return
+				}
+			}
 		}
 		switch callee := operatorCallee(firstNamedChild(outer), w.src); kindOf(callee) {
 		case "simple_identifier":

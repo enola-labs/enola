@@ -320,3 +320,66 @@ func sameBaseName() -> Violation { .orphan(id: 3, referencedBy: .read(worker: "s
 		}
 	}
 }
+
+// An implicit member typed by an array's element type binds: in a literal the
+// annotation types, and passed to append, insert or += on a value whose stated type
+// is an array (bughunt 426).
+func TestSwiftImplicitMemberTypedByArrayElement(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Element.swift": `
+struct Element {
+    let n: Int
+    static func inLiteral(_ n: Int) -> Element { Element(n: n) }
+    static func appended(_ n: Int) -> Element { Element(n: n) }
+    static func inserted(_ n: Int) -> Element { Element(n: n) }
+    static func concatenated(_ n: Int) -> Element { Element(n: n) }
+    static func reassigned(_ n: Int) -> Element { Element(n: n) }
+    static func generic(_ n: Int) -> Element { Element(n: n) }
+    static func member(_ n: Int) -> Element { Element(n: n) }
+    static func param(_ n: Int) -> Element { Element(n: n) }
+    static func shadowed(_ n: Int) -> Element { Element(n: n) }
+}
+struct Other {
+    static func shadowed(_ n: Int) -> Other { Other() }
+}
+struct Holder {
+    var items: [Element] = []
+    mutating func add() { items.append(.member(1)); self.items += [.member(2)] }
+}
+func collect() -> [Int] {
+    var out: [Element] = [.inLiteral(2)]
+    out.append(.appended(3))
+    out.insert(.inserted(4), at: 0)
+    out += [.concatenated(5)]
+    out = [.reassigned(6)]
+    let more: Array<Element> = [.generic(7)]
+    return (out + more).map(\.n)
+}
+func fill(_ into: inout [Element]) { into.append(.param(1)) }
+func shadow(other: [Other]) {
+    var out: [Element] = []
+    out.removeAll()
+    if true {
+        var out = other
+        out.append(.shadowed(1))
+    }
+}
+`,
+	})
+	for fn, wants := range map[string][]string{
+		"Sources/App.collect": {"Sources/App.Element.inLiteral", "Sources/App.Element.appended", "Sources/App.Element.inserted",
+			"Sources/App.Element.concatenated", "Sources/App.Element.reassigned", "Sources/App.Element.generic"},
+		"Sources/App.Holder.add": {"Sources/App.Element.member"},
+		"Sources/App.fill":       {"Sources/App.Element.param"},
+	} {
+		calls := swCalls(t, ff, fn)
+		for _, want := range wants {
+			if !slices.Contains(calls, want) {
+				t.Errorf("%s calls %v, want %s", fn, calls, want)
+			}
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.shadow"); slices.Contains(calls, "Sources/App.Element.shadowed") {
+		t.Errorf("shadow calls %v: the inner out is not stated an [Element]", calls)
+	}
+}
