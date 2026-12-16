@@ -16,6 +16,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | an Xcode framework target | a module with `xcode_target`, `xcode_type`, `module_role` | `module` |
 | an Xcode app target | **several** modules, one per source directory | `module` |
 | `class`, `struct`, `enum`, `protocol` | a symbol with `symbol_kind`, `final`, `enum` | `symbol` |
+| a `struct` of stored properties with no method, subscript, operator or computed `body`, in its body or any extension | `data_holder`, which spares its package the "extract interfaces" advice | prop |
 | a method | a symbol with `receiver`, `async`, `override` | `symbol` |
 | a protocol's function requirement | a method symbol with `requirement=true`, `receiver` the protocol | `symbol` |
 | `init(value:)` | a method symbol `Type.init(value:)` | `symbol` |

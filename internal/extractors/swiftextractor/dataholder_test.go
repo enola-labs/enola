@@ -25,6 +25,10 @@ public struct Extended {
 public struct Empty {
     public init() {}
 }
+public struct Gallery: View {
+    let title: String
+    var body: some View { Text(title) }
+}
 public final class Box {
     public let n: Int
     public init(n: Int) { self.n = n }
@@ -42,6 +46,7 @@ extension Extended {
 		"Sources/Core.Extended": false,
 		"Sources/Core.Empty":    false,
 		"Sources/Core.Box":      false,
+		"Sources/Core.Gallery":  false,
 	} {
 		f, ok := findFact(ff, name)
 		if !ok {

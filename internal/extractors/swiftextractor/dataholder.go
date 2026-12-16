@@ -19,8 +19,10 @@ const propDataHolder = "data_holder"
 // isSwiftDataHolderBody reports whether a struct body declares stored state and no
 // behaviour: at least one stored property, and no method, subscript or operator.
 // An init only sets the state up, and a computed property only reads it, so neither
-// counts as behaviour; nor does a nested type, whose members are its own.
-func isSwiftDataHolderBody(body *sitter.Node) bool {
+// counts as behaviour; nor does a nested type, whose members are its own. The one
+// computed property that is behaviour is `body`: SwiftUI's View, Scene, App and
+// Commands render through it, so a view's state is the input to that, not a value.
+func isSwiftDataHolderBody(body *sitter.Node, src []byte) bool {
 	if body == nil {
 		return false
 	}
@@ -32,6 +34,8 @@ func isSwiftDataHolderBody(body *sitter.Node) bool {
 		case "property_declaration":
 			if findChildByKind(c, "computed_property") == nil {
 				hasState = true
+			} else if swiftPropertyName(c, src) == "body" {
+				return false
 			}
 		}
 	}
@@ -59,4 +63,16 @@ func unmarkExtendedDataHolders(allFacts []facts.Fact) {
 			f.DelProp(propDataHolder)
 		}
 	}
+}
+
+// swiftPropertyName is the name a property_declaration binds, or "".
+func swiftPropertyName(decl *sitter.Node, src []byte) string {
+	pat := decl.ChildByFieldName("name")
+	if pat == nil {
+		return ""
+	}
+	if id := pat.ChildByFieldName("bound_identifier"); id != nil {
+		return nodeText(id, src)
+	}
+	return ""
 }

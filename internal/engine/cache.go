@@ -4832,7 +4832,9 @@ import (
 // reference by labels, Resp.init(entries:), reads its labels.
 // v943: SwiftPM: a library target no declared product exports, that only test
 // code depends on, is test code (module_role test) whatever its name says.
-const cacheVersion = "v943"
+// v944: Swift: a struct with a computed `body` (a SwiftUI View, Scene, App or
+// Commands) is not a data_holder: body is how it renders.
+const cacheVersion = "v944"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
