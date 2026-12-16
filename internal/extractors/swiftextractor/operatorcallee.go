@@ -89,6 +89,11 @@ type swiftImplicitCall struct {
 	prop   string
 	fn     string
 	label  string
+	// ctor is the type an enclosing construction `Window(pane: .member())` names,
+	// and ctorLabels that construction's argument labels: the parameter is one of
+	// the init those labels pick, or of the memberwise init.
+	ctor       string
+	ctorLabels []string
 }
 
 // noteDeclaredTypes records, on a function, its static-ness and its parameters'
@@ -98,6 +103,14 @@ func noteDeclaredTypes(f *facts.Fact, modifierText string, fn *sitter.Node, src 
 	if isTypeMember(modifierText, fn) {
 		f.SetProp(propStaticLabels, append([]string{}, labels...))
 	}
+	if types := parameterTypes(fn, labels, src); len(types) > 0 {
+		f.SetProp(propParamTypes, types)
+	}
+}
+
+// parameterTypes maps each parameter of fn, a function or an init, to the type it
+// states: by its label, an unlabeled one by its place among the unlabeled ones.
+func parameterTypes(fn *sitter.Node, labels []string, src []byte) map[string]string {
 	types := map[string]string{}
 	k, unlabeled := 0, 0
 	for i := uint(0); i < fn.ChildCount(); i++ {
@@ -120,9 +133,7 @@ func noteDeclaredTypes(f *facts.Fact, modifierText string, fn *sitter.Node, src 
 		}
 		k++
 	}
-	if len(types) > 0 {
-		f.SetProp(propParamTypes, types)
-	}
+	return types
 }
 
 // notePropertyType records the type a property states.
@@ -146,7 +157,7 @@ func (w *astWalker) noteImplicitCall(member string, call *sitter.Node) {
 	}
 	n := swiftImplicitCall{member: member, labels: callArgumentLabels(call, w.src)}
 	w.implicitContext(call, &n)
-	if n.typ == "" && n.prop == "" && n.fn == "" {
+	if n.typ == "" && n.prop == "" && n.fn == "" && n.ctor == "" {
 		return
 	}
 	notes, _ := w.out[idx].PropAny(propImplicitCalls).([]swiftImplicitCall)
@@ -247,7 +258,16 @@ func (w *astWalker) implicitContext(call *sitter.Node, n *swiftImplicitCall) {
 			n.fn = swiftNavigationMember(callee, w.src)
 		}
 		if isCapitalized(n.fn) {
-			n.fn = "" // a constructor: its parameters are an init's
+			// A construction, `Window(pane: .member())`: its parameters are an init's.
+			n.ctor, n.fn = n.fn, ""
+		} else if n.fn == "init" && kindOf(firstNamedChild(outer)) == "navigation_expression" {
+			// `Window.init(pane: .member())`, the same construction written out.
+			if recv := firstNamedChild(firstNamedChild(outer)); recv != nil && isCapitalized(lastDotComponent(nodeText(recv, w.src))) {
+				n.ctor, n.fn = lastDotComponent(nodeText(recv, w.src)), ""
+			}
+		}
+		if n.ctor != "" {
+			n.ctorLabels = callArgumentLabels(outer, w.src)
 		}
 		n.label = label
 	}
@@ -352,6 +372,10 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 	static := map[string][][]string{} // overloads share a name
 	propTypes := map[string]map[string]bool{}
 	paramTypes := map[string]map[string]bool{} // "fn label"
+	ctors := ctorParams{
+		inits:  map[string]map[string]string{},
+		stored: map[string]map[string]string{},
+	}
 	for i := range allFacts {
 		f := &allFacts[i]
 		short := lastDotComponent(f.Name)
@@ -361,11 +385,21 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 		}
 		if t, ok := f.PropAny(propStatedType).(string); ok {
 			addType(propTypes, short, t)
+			if owner := ownerOf(f.Name); owner != "" {
+				if ctors.stored[owner] == nil {
+					ctors.stored[owner] = map[string]string{}
+				}
+				ctors.stored[owner][short] = t
+			}
 			f.DelProp(propStatedType)
 		}
 		if types, ok := f.PropAny(propParamTypes).(map[string]string); ok {
-			for label, t := range types {
-				addType(paramTypes, short+" "+label, t)
+			if isInitName(short) {
+				ctors.inits[f.Name] = types
+			} else {
+				for label, t := range types {
+					addType(paramTypes, short+" "+label, t)
+				}
 			}
 			f.DelProp(propParamTypes)
 		}
@@ -377,6 +411,7 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 			inits[ownerOf(f.Name)] = append(inits[ownerOf(f.Name)], f.Name)
 		}
 	}
+	ctors.owners = inits
 	for i := range allFacts {
 		f := &allFacts[i]
 		notes, ok := f.PropAny(propImplicitCalls).([]swiftImplicitCall)
@@ -387,7 +422,7 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 		methods := index.forFile(f.File).methods
 		for _, n := range notes {
 			if n.member == "init" {
-				bindImplicitInit(f, n, propTypes, paramTypes, inits)
+				bindImplicitInit(f, n, propTypes, paramTypes, ctors, inits)
 				continue
 			}
 			typ := n.typ
@@ -397,6 +432,8 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 				typ = onlyType(propTypes[n.prop])
 			case n.fn != "":
 				typ = onlyType(paramTypes[n.fn+" "+n.label])
+			case n.ctor != "":
+				typ = ctors.paramType(n)
 			}
 			if typ == "" {
 				continue
@@ -424,7 +461,7 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 // bindImplicitInit binds `.init(…)` to an init of the type its context states: the
 // one type of that name declaring inits, its init of the call's labels, else its
 // only init. It instantiates the type too.
-func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes map[string]map[string]bool, inits map[string][]string) {
+func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes map[string]map[string]bool, ctors ctorParams, inits map[string][]string) {
 	typ := n.typ
 	switch {
 	case typ != "":
@@ -432,6 +469,8 @@ func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes 
 		typ = onlyType(propTypes[n.prop])
 	case n.fn != "":
 		typ = onlyType(paramTypes[n.fn+" "+n.label])
+	case n.ctor != "":
+		typ = ctors.paramType(n)
 	}
 	owner := initOwnerNamed(inits, typ)
 	if owner == "" {
@@ -453,6 +492,68 @@ func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes 
 	if !f.HasRelation(facts.RelCalls, target) {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: target})
 	}
+}
+
+// ctorParams types the parameters of constructions: inits holds each init fact's
+// parameter types, stored the stated types of each type's stored properties (the
+// memberwise init's parameters), owners each type's declared inits.
+type ctorParams struct {
+	inits  map[string]map[string]string
+	stored map[string]map[string]string
+	owners map[string][]string
+}
+
+// paramType is the type the parameter n is passed to states, in the construction
+// n.ctor(…): the init of the type of that simple name its labels pick, or, for a
+// type that declares none, the stored property of the label. "" when the type's
+// name is not one type's or no one init takes those labels.
+func (c ctorParams) paramType(n swiftImplicitCall) string {
+	if owner := initOwnerNamed(c.owners, n.ctor); owner != "" {
+		init := ""
+		if exact := owner + "." + initName(n.ctorLabels); slices.Contains(c.owners[owner], exact) {
+			init = exact
+		} else {
+			for _, cand := range c.owners[owner] {
+				if labelsAccept(initLabels(lastDotComponent(cand)), n.ctorLabels) {
+					if init != "" {
+						return ""
+					}
+					init = cand
+				}
+			}
+		}
+		return c.inits[init][n.label]
+	}
+	// No declared init: the memberwise one, whose labels are the stored properties.
+	found := ""
+	for owner := range c.stored {
+		if lastDotComponent(owner) != n.ctor {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = owner
+	}
+	if found == "" {
+		return ""
+	}
+	for owner := range c.owners {
+		if lastDotComponent(owner) == n.ctor {
+			return "" // a type of that name declares inits: no memberwise one
+		}
+	}
+	return c.stored[found][n.label]
+}
+
+// initLabels returns the argument labels an init's short name states:
+// init(_:count:) is ["_", "count"].
+func initLabels(short string) []string {
+	inner := strings.TrimSuffix(strings.TrimPrefix(short, "init("), ")")
+	if inner == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(inner, ":"), ":")
 }
 
 func addType(m map[string]map[string]bool, key, t string) {

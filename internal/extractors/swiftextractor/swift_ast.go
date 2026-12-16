@@ -1543,6 +1543,9 @@ func (w *astWalker) typeInitFact(node *sitter.Node, labels []string) int {
 			{Kind: facts.RelDeclares, Target: w.dir},
 		},
 	})
+	if types := parameterTypes(node, labels, w.src); len(types) > 0 {
+		w.out[len(w.out)-1].SetProp(propParamTypes, types)
+	}
 	return len(w.out) - 1
 }
 

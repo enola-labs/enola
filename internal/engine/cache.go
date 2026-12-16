@@ -4815,7 +4815,10 @@ import (
 // handlers and @Autowired/@Inject methods are framework_registered (imported from
 // their package), and Spring application/bootstrap config values name classes
 // (file_ref, Java/Kotlin/Scala).
-const cacheVersion = "v937"
+// v938: Swift: an implicit member passed to an initializer, Window(pane: .x()),
+// binds through the parameter of the init its labels pick, or of the memberwise
+// init (a stored property's stated type) when the type declares none.
+const cacheVersion = "v938"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -221,3 +221,52 @@ func ambiguous() { play(.pulsing(3)) }
 		}
 	}
 }
+
+// An implicit member passed to an initializer binds through the init's parameter,
+// declared or memberwise, as it does through a function's (bughunt 424).
+func TestSwiftImplicitMemberInInitializerArgument(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Pane.swift": `
+struct Pane {
+    let n: Int
+    static func toInit(_ n: Int) -> Pane { Pane(n: n) }
+    static func toMemberwise(_ n: Int) -> Pane { Pane(n: n) }
+    static func toUnlabeled(_ n: Int) -> Pane { Pane(n: n) }
+    static func toOverload(_ n: Int) -> Pane { Pane(n: n) }
+}
+struct Tone {
+    static func toOverload(_ n: Int) -> Tone { Tone() }
+}
+struct Window {
+    let pane: Pane
+    init(pane: Pane, title: String) { self.pane = pane }
+    init(_ pane: Pane) { self.pane = pane }
+}
+struct Frame {
+    init(content: Pane) {}
+    init(content: Tone, extra: Int) {}
+}
+struct Sheet {
+    let pane: Pane
+    var title: String = ""
+}
+func initializer() -> Int { Window(pane: .toInit(3), title: "w").pane.n }
+func unlabeled() -> Int { Window(.toUnlabeled(1)).pane.n }
+func memberwise() -> Int { Sheet(pane: .toMemberwise(4)).pane.n }
+func byLabels() { _ = Frame(content: .toOverload(1)) }
+`,
+	})
+	for fn, want := range map[string]string{
+		"Sources/App.initializer": "Sources/App.Pane.toInit",
+		"Sources/App.unlabeled":   "Sources/App.Pane.toUnlabeled",
+		"Sources/App.memberwise":  "Sources/App.Pane.toMemberwise",
+		"Sources/App.byLabels":    "Sources/App.Pane.toOverload",
+	} {
+		if calls := swCalls(t, ff, fn); !slices.Contains(calls, want) {
+			t.Errorf("%s calls %v, want %s", fn, calls, want)
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.byLabels"); slices.Contains(calls, "Sources/App.Tone.toOverload") {
+		t.Errorf("byLabels calls %v: init(content:) takes a Pane", calls)
+	}
+}
