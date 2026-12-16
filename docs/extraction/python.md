@@ -174,6 +174,17 @@ Every node contract has a `file_ref` carrying the name it declares in
 `contract_name`, even one that names no code and that nothing in its repository
 runs, so a step in another repository can be matched to it.
 
+A node contract may declare its handler by separate keys of one mapping instead of
+`module:Class` notation: `handler: {module, class}`, `handler: {module, name}` or
+`handler_routing.handlers[].handler: {module, name}`. The contract `calls`
+`module.class` when that is a symbol in the snapshot, one edge per distinct class.
+Keys are paired only within one mapping, and the same keys under any other mapping
+(`input_model`, for example) name no handler. Every such mapping is recorded in the
+contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,
+`class`, `resolution` and, when resolved, `target`. `resolution` is `resolved`,
+`unresolved` (no module, no class, or no such symbol) or `ambiguous` (`class` and
+`name` both written and different, recorded in `name`; it links neither).
+
 Markdown document and heading symbols remain in the architectural graph but are
 excluded from dead-code candidates and their population. Public APIs still need
 external-consumer and compatibility checks before removal.

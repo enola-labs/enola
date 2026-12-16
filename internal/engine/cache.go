@@ -4837,7 +4837,12 @@ import (
 // v945: Python: every node contract (top-level name and node_type) is a file_ref
 // carrying the name it declares in contract_name, even one that names no code and
 // that nothing in its repository runs.
-const cacheVersion = "v945"
+// v946: Python: a node contract's handler declared by separate keys of one mapping
+// (handler.{module,class|name}, handler_routing.handlers[].handler.{module,name})
+// calls module.class when that is a snapshot symbol; every such mapping is recorded
+// in handler_refs (path, line, module, class, name when it disagrees, resolution,
+// target).
+const cacheVersion = "v946"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

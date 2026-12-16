@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -374,4 +375,122 @@ workflow_coordination:
 		}
 	}
 	t.Error("a workflow none of whose steps resolves has no file_ref, so its misses are unreadable")
+}
+
+// The OmniNode handler fixtures: HandlerScore in toy/handlers.py and a decoy of
+// the same name in toy/other.py, with the contract declaring its handler in each
+// of the shapes a node contract uses.
+func TestContractHandlerDeclaredByModuleAndClassLinks(t *testing.T) {
+	const (
+		root    = "handler:\n  module: toy.handlers\n  class: HandlerScore\n"
+		routes  = "handler_routing:\n  routing_strategy: operation_match\n"
+		entry   = "  handlers:\n    - operation: score\n      handler:\n        name: HandlerScore\n        module: toy.handlers\n"
+		def     = "  default_handler: toy.handlers:HandlerScore\n"
+		want    = "src/toy/handlers.HandlerScore"
+		nothing = ""
+	)
+	cases := []struct {
+		name, block, link string
+	}{
+		{"root", root, want},
+		{"root_name", strings.Replace(root, "class:", "name:", 1), want},
+		{"route", routes + entry, want},
+		{"both", root + routes + entry, want},
+		{"both_plus_default", root + routes + entry + def, want},
+		{"scalar_only", routes + def, want},
+		{"missing_class", strings.ReplaceAll(root, "HandlerScore", "Absent"), nothing},
+		{"missing_module", strings.ReplaceAll(root, "toy.handlers", "toy.absent"), nothing},
+		{"unrelated", strings.Replace(root, "handler:", "notes:", 1), nothing},
+		{"input_model", strings.Replace(root, "handler:", "input_model:", 1), nothing},
+		{"separate_entries", routes + "  handlers:\n    - operation: first\n      handler:\n        name: HandlerScore\n    - operation: second\n      handler:\n        module: toy.handlers\n", nothing},
+		{"class_and_name_disagree", "handler:\n  module: toy.handlers\n  class: HandlerScore\n  name: Other\n", nothing},
+		{"class_and_name_agree", "handler:\n  module: toy.handlers\n  class: HandlerScore\n  name: HandlerScore\n", want},
+		{"not_a_contract", root, nothing}, // the header below drops node_type
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			header := "name: score\nnode_type: compute\n"
+			if tc.name == "not_a_contract" {
+				header = "name: score\n"
+			}
+			files := []string{"pyproject.toml", "src/toy/__init__.py", "src/toy/handlers.py", "src/toy/other.py", "src/toy/nodes/score/contract.yaml"}
+			writePy(t, repo, files[0], "[project]\nname = \"toy\"\n")
+			writePy(t, repo, files[1], "")
+			writePy(t, repo, files[2], "class HandlerScore:\n    pass\n")
+			writePy(t, repo, files[3], "class HandlerScore:\n    pass\n")
+			writePy(t, repo, files[4], header+tc.block)
+			ff, err := New().Extract(context.Background(), repo, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range ff {
+				if f.Kind == facts.KindFileRef && f.File == files[4] {
+					got = append(got, relsByKind(f, facts.RelCalls)...)
+				}
+			}
+			var wantLinks []string
+			if tc.link != "" {
+				wantLinks = []string{tc.link}
+			}
+			if !slices.Equal(got, wantLinks) {
+				t.Errorf("calls = %v, want %v", got, wantLinks)
+			}
+		})
+	}
+}
+
+func TestContractHandlerRefsRecordHowEachResolved(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"pkg/__init__.py", "pkg/handlers.py", "nodes/score/contract.yaml"}
+	writePy(t, repo, files[0], "")
+	writePy(t, repo, files[1], "class HandlerScore:\n    pass\nclass HandlerOther:\n    pass\n")
+	writePy(t, repo, files[2], `name: score
+node_type: compute
+handler:
+  module: pkg.handlers
+  class: HandlerScore
+handler_routing:
+  handlers:
+    - operation: a
+      handler: {module: pkg.handlers, name: HandlerScore}
+    - operation: b
+      handler: {module: pkg.handlers, name: Missing}
+    - operation: c
+      handler: {name: HandlerOther}
+    - operation: d
+      handler: {module: pkg.handlers, class: HandlerScore, name: HandlerOther}
+    - operation: e
+      handler: pkg.handlers:HandlerOther
+`)
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract facts.Fact
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == files[2] {
+			contract = f
+		}
+	}
+	got, _ := contract.PropAny(propHandlerRefs).([]map[string]any)
+	want := []map[string]any{
+		{"path": "handler", "line": 4, "module": "pkg.handlers", "class": "HandlerScore", "resolution": "resolved", "target": "pkg/handlers.HandlerScore"},
+		{"path": "handler_routing.handlers[0].handler", "line": 9, "module": "pkg.handlers", "class": "HandlerScore", "resolution": "resolved", "target": "pkg/handlers.HandlerScore"},
+		{"path": "handler_routing.handlers[1].handler", "line": 11, "module": "pkg.handlers", "class": "Missing", "resolution": "unresolved"},
+		{"path": "handler_routing.handlers[2].handler", "line": 13, "module": "", "class": "HandlerOther", "resolution": "unresolved"},
+		{"path": "handler_routing.handlers[3].handler", "line": 15, "module": "pkg.handlers", "class": "HandlerScore", "name": "HandlerOther", "resolution": "ambiguous"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("handler_refs =\n%v\nwant\n%v", got, want)
+	}
+	// One link per distinct target: the scalar factory form still links through the
+	// value walk, the two declarations of HandlerScore are one edge, and the
+	// ambiguous mapping links neither of its classes on its own account.
+	rels := relsByKind(contract, facts.RelCalls)
+	slices.Sort(rels)
+	if !slices.Equal(rels, []string{"pkg/handlers.HandlerOther", "pkg/handlers.HandlerScore"}) {
+		t.Errorf("calls = %v", rels)
+	}
 }

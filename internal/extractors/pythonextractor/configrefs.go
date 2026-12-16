@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -77,6 +78,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	declarers := contractDeclarers(configFiles, parsed)
 	perFile := make([][]facts.Relation, len(configFiles))
 	stepRecords := make([][]map[string]any, len(configFiles))
+	handlerRecords := make([][]map[string]any, len(configFiles))
 	for i, file := range configFiles {
 		seen := make(map[string]bool)
 		var rels []facts.Relation
@@ -97,6 +99,22 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 				target = local
 			}
 			if !seen[target] {
+				seen[target] = true
+				rels = append(rels, facts.Relation{Kind: facts.RelCalls, Target: target})
+			}
+		}
+		// A handler declared by separate keys names its class only as the pair; the
+		// value walk above sees each half alone and links neither.
+		for _, h := range parsed[i].handlers {
+			record := handlerRecord(h, func(path string) string {
+				if target, keep := resolveDottedTarget(path, fileIdx, roots, fileDir(file), reexports, symbols); keep && symbols[target] {
+					return target
+				}
+				return ""
+			})
+			handlerRecords[i] = append(handlerRecords[i], record)
+			target, _ := record["target"].(string)
+			if target != "" && !seen[target] {
 				seen[target] = true
 				rels = append(rels, facts.Relation{Kind: facts.RelCalls, Target: target})
 			}
@@ -132,6 +150,9 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		if len(stepRecords[i]) > 0 {
 			props[propWorkflowSteps] = stepRecords[i]
 		}
+		if len(handlerRecords[i]) > 0 {
+			props[propHandlerRefs] = handlerRecords[i]
+		}
 		out = append(out, facts.Fact{Kind: facts.KindFileRef, Name: file, File: file, Line: 1,
 			Props: props, Relations: perFile[i]})
 	}
@@ -145,6 +166,7 @@ type configFile struct {
 	values   []string
 	contract string
 	steps    []workflowStep
+	handlers []handlerRef
 }
 
 // workflowStep is one execution_graph node naming the contract it runs.
@@ -161,6 +183,7 @@ type workflowStep struct {
 // workflow itself. Relations alone cannot say which.
 const (
 	propContractName       = "contract_name"
+	propHandlerRefs        = "handler_refs"
 	propWorkflowSteps      = "workflow_steps"
 	workflowStepResolution = "resolution"
 	workflowStepResolved   = "resolved"
@@ -202,8 +225,8 @@ func readConfigFile(file string, src []byte) configFile {
 		if yaml.Unmarshal(src, &root) != nil {
 			return configFile{}
 		}
-		name, steps := contractNodeRefs(&root)
-		return configFile{values: yamlStringValues(&root), contract: name, steps: steps}
+		name, steps, handlers := contractNodeRefs(&root)
+		return configFile{values: yamlStringValues(&root), contract: name, steps: steps, handlers: handlers}
 	}
 	return configFile{values: configuredPythonValues(file, src)}
 }
@@ -228,15 +251,16 @@ func contractDeclarers(files []string, parsed []configFile) map[string][]string 
 // `name` and `node_type`. It returns the declared name and, from
 // workflow_coordination.workflow_definition.execution_graph.nodes, each step's
 // step_config.node: the name of the contract that step runs. Only that path is read,
-// so a `node:` value anywhere else names nothing.
-func contractNodeRefs(root *yaml.Node) (string, []workflowStep) {
+// so a `node:` value anywhere else names nothing. It also returns the handlers the
+// contract declares by separate keys.
+func contractNodeRefs(root *yaml.Node) (string, []workflowStep, []handlerRef) {
 	doc := root
 	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
 		doc = doc.Content[0]
 	}
 	name := yamlScalar(yamlKey(doc, "name"))
 	if name == "" || yamlScalar(yamlKey(doc, "node_type")) == "" {
-		return "", nil
+		return "", nil, nil
 	}
 	graph := doc
 	for _, key := range []string{"workflow_coordination", "workflow_definition", "execution_graph", "nodes"} {
@@ -251,7 +275,82 @@ func contractNodeRefs(root *yaml.Node) (string, []workflowStep) {
 			}
 		}
 	}
-	return name, steps
+	return name, steps, contractHandlers(doc)
+}
+
+// handlerRef is a handler a node contract declares by separate keys of one
+// mapping: module plus class, or module plus name.
+type handlerRef struct {
+	path   string // where the mapping is: handler, or handler_routing.handlers[i].handler
+	line   int
+	module string
+	class  string // class, or name when class is absent
+	name   string // name, only when class is written too and differs from it
+}
+
+// contractHandlers reads the handler mappings a node contract declares: the root
+// `handler` and each `handler_routing.handlers[].handler`. A key is only ever paired
+// with the other keys of its own mapping, and a mapping anywhere else
+// (input_model: {module, class}) declares no handler.
+func contractHandlers(doc *yaml.Node) []handlerRef {
+	var out []handlerRef
+	if ref, ok := handlerMapping(yamlKey(doc, "handler"), "handler"); ok {
+		out = append(out, ref)
+	}
+	routes := yamlKey(yamlKey(doc, "handler_routing"), "handlers")
+	if routes != nil && routes.Kind == yaml.SequenceNode {
+		for i, entry := range routes.Content {
+			path := "handler_routing.handlers[" + strconv.Itoa(i) + "].handler"
+			if ref, ok := handlerMapping(yamlKey(entry, "handler"), path); ok {
+				out = append(out, ref)
+			}
+		}
+	}
+	return out
+}
+
+func handlerMapping(m *yaml.Node, path string) (handlerRef, bool) {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return handlerRef{}, false
+	}
+	module, class, name := yamlScalar(yamlKey(m, "module")), yamlScalar(yamlKey(m, "class")), yamlScalar(yamlKey(m, "name"))
+	if module == "" && class == "" && name == "" {
+		return handlerRef{}, false
+	}
+	ref := handlerRef{path: path, line: m.Line, module: module, class: class}
+	switch {
+	case class == "":
+		ref.class = name
+	case name != "" && name != class:
+		ref.name = name
+	}
+	return ref, true
+}
+
+// handlerRecord describes how one declared handler resolved. resolve returns the
+// snapshot symbol a dotted path names, or "". Only module.class as a whole is
+// looked up: a class with no module, or a module with no class, names nothing, and
+// a mapping whose class and name disagree is ambiguous and links neither.
+func handlerRecord(h handlerRef, resolve func(string) string) map[string]any {
+	record := map[string]any{
+		"path":   h.path,
+		"line":   h.line,
+		"module": h.module,
+		"class":  h.class,
+	}
+	resolution := workflowStepUnresolved
+	switch {
+	case h.name != "":
+		record["name"] = h.name
+		resolution = workflowStepAmbiguous
+	case h.module != "" && h.class != "" && configuredPythonPath.MatchString(h.module) && configuredPythonPath.MatchString(h.class):
+		if target := resolve(h.module + "." + h.class); target != "" {
+			record["target"] = target
+			resolution = workflowStepResolved
+		}
+	}
+	record[workflowStepResolution] = resolution
+	return record
 }
 
 func yamlKey(n *yaml.Node, key string) *yaml.Node {
