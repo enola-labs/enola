@@ -21,7 +21,7 @@
       "line": 43,
       "repo": "go_sample",
       "exported": true,
-      "note": "referenced only by test code — remove it together with the tests that call it, or find the production caller they stand in for"
+      "note": "public API that only tests call: is it intended API, kept and tested on purpose, or a leftover? Keep it if it is meant to be used; otherwise remove it together with its tests"
     },
     {
       "name": "example.com/gosample/pkg/a.GetPath",
@@ -57,7 +57,7 @@
       "line": 37,
       "repo": "go_sample",
       "exported": false,
-      "note": "referenced only by test code — remove it together with the tests that call it, or find the production caller they stand in for"
+      "note": "referenced only by test code, and not public: likely a leftover. Remove it together with the tests that call it, or find the production caller they stand in for"
     }
   ],
   "total": 5,

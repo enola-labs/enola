@@ -445,7 +445,7 @@ func (s *Server) registerCoverageReportTool() {
 func (s *Server) registerQueryInsightsTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "query_insights",
-		Description: "Findings the explainers computed during generate_snapshot: the direct answer to \"which routes are unused?\", \"where are the dependency cycles?\", \"which modules are god-classes?\". Prefer it to hand-diffing query_facts results. " +
+		Description: "Findings the explainers computed during generate_snapshot: the direct answer to \"which routes are unused?\", \"where are the dependency cycles?\", \"which symbols are most depended upon?\". Prefer it to hand-diffing query_facts results. " +
 			"Each insight has its explainer, a confidence (below 1 is a candidate to verify, not a verdict), evidence and suggested actions. " +
 			"Route and cross-repo findings (unused-routes, crossrepo, coverage) appear only in multi-repo snapshots of a backend plus its clients. " +
 			"Less obvious explainers: " + explainerHintList() + ".",

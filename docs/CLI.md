@@ -166,7 +166,7 @@ The snapshot gives your agent all 25 tools (`enola --list`) plus a summary at
 
 > "Draw me a mermaid diagram of the module dependencies from the snapshot."
 
-> "Where are the architectural risks - dependency cycles, layer violations, god classes with high fan-in, call-graph hotspots, complexity outliers, or modules buried deep in the dependency chain?"
+> "Where are the architectural risks - dependency cycles, layer violations, the most depended-upon symbols, call-graph hotspots, complexity outliers, or modules buried deep in the dependency chain?"
 
 > "Which modules have the largest public surface? We're trying to tighten up what's exported."
 
@@ -332,14 +332,14 @@ The argument is a **repository** when it is a directory and a **config file** wh
 - **Architecture** - detected pattern with confidence, cyclic dependencies, layer violations, cross-repo edges
 - **Impact analysis (hotspots)** - top modules ranked by fan-in + fan-out coupling, with criticality tier and blast radius
 - **Package metrics** - Ca, Ce, instability, abstractness and average distance from the main sequence, with the most depended-upon package. Directly after Impact analysis because both read the same import edges: Ca IS the fan-in
-- **Code health** - per-explainer findings with their top offenders: god classes (high fan-in symbols), call-graph hotspots, deep dependency chains, large public surfaces, and complexity outliers
+- **Code health** - per-explainer findings with their top offenders: the most depended-upon symbols (high fan-in), call-graph hotspots, deep dependency chains, large public surfaces, and complexity outliers
 - **Dead code** - how many symbols nothing references, split by confidence tier and, separately, by class and visibility, over the population the analyzer actually examines rather than every symbol in the snapshot
 - **Performance** - functions analyzed, findings by severity and kind, the Big-O of those that state one, the nesting depth of the rest, and the worst few with their locations. The full set is `analyze_performance`
 - **Vendored candidates** - directories that look like in-tree copies of another project, so you can decide whether to exclude them. Nothing is excluded on your behalf; the section is absent when there is nothing to report
 
 Every finding carries a confidence score. Proof-class findings reach `1.0`: dependency
 cycles, `intent` set differences, violations of a declared layer order, and breaches of
-declared constraints. Heuristics such as god classes and complexity outliers stay below
+declared constraints. Heuristics such as high fan-in symbols and complexity outliers stay below
 `1.0`. The analyses use graph algorithms and repository-relative statistics, including
 Tarjan's SCC, longest-path and mean+2σ outlier tests. The same source, enola version and
 configuration produce the same report. The vocabulary is defined in
@@ -438,7 +438,7 @@ Impact analysis (hotspots)
     task-sdk/src/airflow/sdk/execut…     186      166 high     755
 
 Code health
-  god classes (high fan-in)     25
+  most depended-upon symbols (high fan-in)     25
     dev/breeze/src/airflow_breeze/utils/console… 409 dependents
     providers/google/src/airflow/providers/goog… 339 dependents
     providers/amazon/src/airflow/providers/amaz… 224 dependents

@@ -14,7 +14,7 @@ func filledReport() *Report {
 		// Enough of the surrounding report for the neighbouring headings to render,
 		// since placement relative to them is what the ordering test checks.
 		Hotspots:   []Hotspot{{Module: "internal/facts", FanIn: 251, FanOut: 2, Criticality: "high", BlastRadius: 95}},
-		CodeHealth: []FindingGroup{{Label: "god classes (high fan-in)", Count: 25}},
+		CodeHealth: []FindingGroup{{Label: "most depended-upon symbols (high fan-in)", Count: 25}},
 		PackageMetrics: &metrics.Summary{
 			Analyzed: 117, Typeless: 32, AvgI: 0.5, AvgD: 0.49,
 			OffMain: 6, PainfulDistance: 0.7, MinPainfulTypes: 3, RigidCaFloor: 5,

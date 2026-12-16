@@ -100,7 +100,7 @@
       },
       {
         "symbol": "example.com/gosample/pkg/a.helper",
-        "detail": "referenced only by test code — remove it together with the tests that call it, or find the production caller they stand in for"
+        "detail": "referenced only by test code, and not public: likely a leftover. Remove it together with the tests that call it, or find the production caller they stand in for"
       }
     ],
     "suggested_actions": [
@@ -122,11 +122,11 @@
       },
       {
         "symbol": "example.com/gosample/pkg/a.Gamma",
-        "detail": "referenced only by test code — remove it together with the tests that call it, or find the production caller they stand in for"
+        "detail": "public API that only tests call: is it intended API, kept and tested on purpose, or a leftover? Keep it if it is meant to be used; otherwise remove it together with its tests"
       }
     ],
     "suggested_actions": [
-      "Confirm no production caller exists outside the snapshot, then remove the symbol together with the tests that call it"
+      "Decide whether this is intended API: keep it if so; otherwise confirm no caller exists outside the snapshot, then remove it together with its tests"
     ]
   }
 ]

@@ -524,7 +524,7 @@ func TestCompute_CodeHealth_DigitsInNames(t *testing.T) {
 	if d := byLabel["large public surfaces"].Top[0]; d.Name != "pkg/oauth2" || d.Detail != "40/44 (91%)" {
 		t.Errorf("surface with digit name: got name=%q detail=%q, want pkg/oauth2 / '40/44 (91%%)'", d.Name, d.Detail)
 	}
-	if d := byLabel["god classes (high fan-in)"].Top[0]; d.Name != "pkg/x.Base64Encoder" || d.Detail != "18 dependents" {
+	if d := byLabel["most depended-upon symbols (high fan-in)"].Top[0]; d.Name != "pkg/x.Base64Encoder" || d.Detail != "18 dependents" {
 		t.Errorf("god-class with digit name: got name=%q detail=%q", d.Name, d.Detail)
 	}
 	if d := byLabel["deep dependency chains"].Top[0]; d.Name != "pkg/utf8" || d.Detail != "depth 9" {
@@ -559,11 +559,11 @@ func TestCompute_CodeHealth_RouteGroupsInNames(t *testing.T) {
 		byLabel[g.Label] = g
 	}
 	for label, want := range map[string][2]string{
-		"call-graph hotspots":       {"src/app/(group)/step2.run", "fan-in 30 / out 12"},
-		"large public surfaces":     {"src/app/(v2)/step3", "40/44 (91%)"},
-		"god classes (high fan-in)": {"src/app/(group)/step2.load", "18 dependents"},
-		"deep dependency chains":    {"app/(use-page-wrapper)/apps/(homepage)/step2", "depth 15"},
-		"complexity outliers":       {"src/app/(group)/step2.wizard", "complexity 83"},
+		"call-graph hotspots":                      {"src/app/(group)/step2.run", "fan-in 30 / out 12"},
+		"large public surfaces":                    {"src/app/(v2)/step3", "40/44 (91%)"},
+		"most depended-upon symbols (high fan-in)": {"src/app/(group)/step2.load", "18 dependents"},
+		"deep dependency chains":                   {"app/(use-page-wrapper)/apps/(homepage)/step2", "depth 15"},
+		"complexity outliers":                      {"src/app/(group)/step2.wizard", "complexity 83"},
 	} {
 		g := byLabel[label]
 		if len(g.Top) == 0 {
@@ -607,7 +607,7 @@ func TestCompute_CodeHealth(t *testing.T) {
 
 	// Fixed display order, only non-empty groups present.
 	wantOrder := []string{
-		"god classes (high fan-in)",
+		"most depended-upon symbols (high fan-in)",
 		"call-graph hotspots",
 		"deep dependency chains",
 		"large public surfaces",
@@ -624,7 +624,7 @@ func TestCompute_CodeHealth(t *testing.T) {
 		byLabel[g.Label] = g
 	}
 
-	god := byLabel["god classes (high fan-in)"]
+	god := byLabel["most depended-upon symbols (high fan-in)"]
 	if god.Count != 6 {
 		t.Errorf("god-class count: got %d, want 6", god.Count)
 	}
@@ -652,7 +652,7 @@ func TestRender_CodeHealth(t *testing.T) {
 	out := computeCodeHealth(t).Render()
 	for _, want := range []string{
 		"Code health",
-		"god classes (high fan-in)",
+		"most depended-upon symbols (high fan-in)",
 		"pkg/x.SymA",
 		"90 dependents",
 		"complexity outliers",

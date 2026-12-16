@@ -201,17 +201,18 @@ func (e *GodClassExplainer) Explain(ctx context.Context, store *facts.Store) ([]
 			// Title format is parsed by pkg/explain (Code health section); keep stable.
 			Title: fmt.Sprintf("High fan-in symbol: %s (%d dependents)", c.fact.Name, c.fanIn),
 			Description: fmt.Sprintf(
-				"%q is depended upon by %d other symbols — well above the repo average. "+
-					"High fan-in concentrates change risk: edits here ripple across many call sites, "+
-					"and it often indicates a missing or overly broad abstraction.",
+				"%q is depended upon by %d other symbols, well above the repo average. "+
+					"High fan-in concentrates change risk: edits here ripple across many call sites. "+
+					"Fan-in measures how widely it is used, not what it does: shared vocabulary "+
+					"(a value type, its constructor) is meant to be used everywhere, while a broad "+
+					"service with many unrelated callers may be an abstraction that grew too wide.",
 				c.fact.Name, c.fanIn,
 			),
 			Confidence: confidence(float64(c.fanIn), threshold),
 			Evidence:   evidence,
 			Actions: []string{
-				"Split the symbol along distinct responsibilities its callers use",
-				"Introduce narrower interfaces so callers depend only on what they need",
 				"Stabilize its public contract to limit churn for dependents",
+				"If callers use unrelated parts of it, split it along those parts or give them narrower interfaces",
 			},
 		})
 	}

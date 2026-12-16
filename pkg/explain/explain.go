@@ -370,7 +370,7 @@ func Compute(eng Source) *Report {
 		// Code-health groups, assembled in a fixed display order. Each accumulates
 		// its count and (up to topPerGroup) top offenders; insights arrive already
 		// severity-sorted within each explainer, so first-seen == top.
-		godClass := &FindingGroup{Label: "god classes (high fan-in)", Source: "god-class"}
+		godClass := &FindingGroup{Label: "most depended-upon symbols (high fan-in)", Source: "god-class"}
 		hotspots := &FindingGroup{Label: "call-graph hotspots", Source: "hotspots"}
 		deepChains := &FindingGroup{Label: "deep dependency chains", Source: "dependency-depth"}
 		surfaces := &FindingGroup{Label: "large public surfaces", Source: "exported-surface"}
