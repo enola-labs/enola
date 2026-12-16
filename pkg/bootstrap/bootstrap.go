@@ -96,6 +96,7 @@ import (
 	"github.com/enola-labs/enola/internal/linkers/binders/unmatchedroutes"
 	"github.com/enola-labs/enola/internal/linkers/binders/vendoredspecs"
 	"github.com/enola-labs/enola/internal/linkers/binders/warehouselineage"
+	"github.com/enola-labs/enola/internal/linkers/binders/workflowsteps"
 	"github.com/enola-labs/enola/internal/linkers/binders/workloadsource"
 	deploymentsignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/deployment"
 	graphqlsignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/graphqlsig"
@@ -103,6 +104,7 @@ import (
 	importsignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/imports"
 	kafkasignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/kafka"
 	sharedcodesignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/sharedcode"
+	workflowsignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/workflow"
 	"github.com/enola-labs/enola/internal/linkers/vocab"
 	"github.com/enola-labs/enola/internal/metrics"
 	"github.com/enola-labs/enola/internal/orphans"
@@ -652,6 +654,7 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	eng.RegisterBinder(workloadsource.New())
 	eng.RegisterBinder(releaseaddresses.New())
 	eng.RegisterBinder(deployedcode.New())
+	eng.RegisterBinder(workflowsteps.New())
 	eng.RegisterBinder(stimulusresolver.New())
 	eng.RegisterBinder(vendoredspecs.New())
 	eng.RegisterBinder(openapiimpl.New())
@@ -670,6 +673,7 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	eng.RegisterCrossRepoSignal(kafkasignal.New(linkVocab))
 	eng.RegisterCrossRepoSignal(graphqlsignal.New())
 	eng.RegisterCrossRepoSignal(deploymentsignal.New())
+	eng.RegisterCrossRepoSignal(workflowsignal.New())
 	eng.RegisterCrossRepoSignal(sharedcodesignal.New(linkVocab))
 
 	// Register all OSS explainers

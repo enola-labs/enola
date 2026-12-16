@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -216,15 +217,58 @@ workflow_coordination:
 	if got := relsByKind(flow, facts.RelDependsOn); !slices.Equal(got, []string{"nodes/check/contract.yaml"}) {
 		t.Errorf("flow depends on %v, want only the check contract", got)
 	}
-	// The check contract keeps its handler reference; the notify contract names no
-	// code and nothing runs it, so it has no file_ref.
+	// The check contract keeps its handler reference. The notify contract names no
+	// code and nothing runs it: it is a node with no relations. A document without
+	// node_type is no contract and gets nothing.
 	if !targets(refs["nodes/check/contract.yaml"])["pkg/handler.Handler"] {
 		t.Errorf("check contract lost its handler: %+v", refs["nodes/check/contract.yaml"].Relations)
 	}
-	for _, file := range []string{"nodes/notify/contract.yaml", "deploy/values.yaml", "nodes/twin_a/contract.yaml"} {
-		if f, ok := refs[file]; ok {
-			t.Errorf("%s: unexpected file_ref %+v", file, f.Relations)
+	for _, file := range []string{"nodes/notify/contract.yaml", "nodes/twin_a/contract.yaml"} {
+		if f, ok := refs[file]; !ok || len(f.Relations) != 0 {
+			t.Errorf("%s: want a file_ref with no relations, got %v %+v", file, ok, f.Relations)
 		}
+	}
+	if f, ok := refs["deploy/values.yaml"]; ok {
+		t.Errorf("deploy/values.yaml: unexpected file_ref %+v", f.Relations)
+	}
+}
+
+func TestEveryNodeContractRecordsItsDeclaredName(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"nodes/alone/contract.yaml", "nodes/flow/contract.yaml", "deploy/values.yaml", "pkg/handler.py", "nodes/coded/contract.yaml"}
+	writePy(t, repo, files[0], "name: node_alone\nnode_type: EFFECT\n")
+	writePy(t, repo, files[1], `name: flow
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: somewhere_else}
+`)
+	writePy(t, repo, files[2], "name: values\nhandler: pkg.handler:Handler\n")
+	writePy(t, repo, files[3], "class Handler: pass\n")
+	writePy(t, repo, files[4], "name: coded\nnode_type: COMPUTE\nhandler_routing:\n  default_handler: pkg.handler:Handler\n")
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.PropAny("reference_source") == "configuration" {
+			got[f.File] = f.PropAny(propContractName)
+		}
+	}
+	// A contract nothing runs and that names no code still declares a name another
+	// repository's workflow can run it by; a plain YAML file that names code is a
+	// file_ref without one.
+	want := map[string]any{
+		"nodes/alone/contract.yaml": "node_alone",
+		"nodes/flow/contract.yaml":  "flow",
+		"nodes/coded/contract.yaml": "coded",
+		"deploy/values.yaml":        nil,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("contract names = %v, want %v", got, want)
 	}
 }
 
@@ -331,4 +375,201 @@ workflow_coordination:
 		}
 	}
 	t.Error("a workflow none of whose steps resolves has no file_ref, so its misses are unreadable")
+}
+
+// The OmniNode handler fixtures: HandlerScore in toy/handlers.py and a decoy of
+// the same name in toy/other.py, with the contract declaring its handler in each
+// of the shapes a node contract uses.
+func TestContractHandlerDeclaredByModuleAndClassLinks(t *testing.T) {
+	const (
+		root    = "handler:\n  module: toy.handlers\n  class: HandlerScore\n"
+		routes  = "handler_routing:\n  routing_strategy: operation_match\n"
+		entry   = "  handlers:\n    - operation: score\n      handler:\n        name: HandlerScore\n        module: toy.handlers\n"
+		def     = "  default_handler: toy.handlers:HandlerScore\n"
+		want    = "src/toy/handlers.HandlerScore"
+		nothing = ""
+	)
+	cases := []struct {
+		name, block, link string
+	}{
+		{"root", root, want},
+		{"root_name", strings.Replace(root, "class:", "name:", 1), want},
+		{"route", routes + entry, want},
+		{"both", root + routes + entry, want},
+		{"both_plus_default", root + routes + entry + def, want},
+		{"scalar_only", routes + def, want},
+		{"missing_class", strings.ReplaceAll(root, "HandlerScore", "Absent"), nothing},
+		{"missing_module", strings.ReplaceAll(root, "toy.handlers", "toy.absent"), nothing},
+		{"unrelated", strings.Replace(root, "handler:", "notes:", 1), nothing},
+		{"input_model", strings.Replace(root, "handler:", "input_model:", 1), nothing},
+		{"separate_entries", routes + "  handlers:\n    - operation: first\n      handler:\n        name: HandlerScore\n    - operation: second\n      handler:\n        module: toy.handlers\n", nothing},
+		{"class_and_name_disagree", "handler:\n  module: toy.handlers\n  class: HandlerScore\n  name: Other\n", nothing},
+		{"class_and_name_agree", "handler:\n  module: toy.handlers\n  class: HandlerScore\n  name: HandlerScore\n", want},
+		{"not_a_contract", root, nothing}, // the header below drops node_type
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			header := "name: score\nnode_type: compute\n"
+			if tc.name == "not_a_contract" {
+				header = "name: score\n"
+			}
+			files := []string{"pyproject.toml", "src/toy/__init__.py", "src/toy/handlers.py", "src/toy/other.py", "src/toy/nodes/score/contract.yaml"}
+			writePy(t, repo, files[0], "[project]\nname = \"toy\"\n")
+			writePy(t, repo, files[1], "")
+			writePy(t, repo, files[2], "class HandlerScore:\n    pass\n")
+			writePy(t, repo, files[3], "class HandlerScore:\n    pass\n")
+			writePy(t, repo, files[4], header+tc.block)
+			ff, err := New().Extract(context.Background(), repo, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range ff {
+				if f.Kind == facts.KindFileRef && f.File == files[4] {
+					got = append(got, relsByKind(f, facts.RelCalls)...)
+				}
+			}
+			var wantLinks []string
+			if tc.link != "" {
+				wantLinks = []string{tc.link}
+			}
+			if !slices.Equal(got, wantLinks) {
+				t.Errorf("calls = %v, want %v", got, wantLinks)
+			}
+		})
+	}
+}
+
+func TestContractHandlerRefsRecordHowEachResolved(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"pkg/__init__.py", "pkg/handlers.py", "nodes/score/contract.yaml"}
+	writePy(t, repo, files[0], "")
+	writePy(t, repo, files[1], "class HandlerScore:\n    pass\nclass HandlerOther:\n    pass\n")
+	writePy(t, repo, files[2], `name: score
+node_type: compute
+handler:
+  module: pkg.handlers
+  class: HandlerScore
+handler_routing:
+  handlers:
+    - operation: a
+      handler: {module: pkg.handlers, name: HandlerScore}
+    - operation: b
+      handler: {module: pkg.handlers, name: Missing}
+    - operation: c
+      handler: {name: HandlerOther}
+    - operation: d
+      handler: {module: pkg.handlers, class: HandlerScore, name: HandlerOther}
+    - operation: e
+      handler: pkg.handlers:HandlerOther
+`)
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract facts.Fact
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == files[2] {
+			contract = f
+		}
+	}
+	got, _ := contract.PropAny(propHandlerRefs).([]map[string]any)
+	want := []map[string]any{
+		{"path": "handler", "line": 4, "module": "pkg.handlers", "class": "HandlerScore", "resolution": "resolved", "target": "pkg/handlers.HandlerScore"},
+		{"path": "handler_routing.handlers[0].handler", "line": 9, "module": "pkg.handlers", "class": "HandlerScore", "resolution": "resolved", "target": "pkg/handlers.HandlerScore"},
+		{"path": "handler_routing.handlers[1].handler", "line": 11, "module": "pkg.handlers", "class": "Missing", "resolution": "unresolved"},
+		{"path": "handler_routing.handlers[2].handler", "line": 13, "module": "", "class": "HandlerOther", "resolution": "unresolved"},
+		{"path": "handler_routing.handlers[3].handler", "line": 15, "module": "pkg.handlers", "class": "HandlerScore", "name": "HandlerOther", "resolution": "ambiguous"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("handler_refs =\n%v\nwant\n%v", got, want)
+	}
+	// One link per distinct target: the scalar factory form still links through the
+	// value walk, the two declarations of HandlerScore are one edge, and the
+	// ambiguous mapping links neither of its classes on its own account.
+	rels := relsByKind(contract, facts.RelCalls)
+	slices.Sort(rels)
+	if !slices.Equal(rels, []string{"pkg/handlers.HandlerOther", "pkg/handlers.HandlerScore"}) {
+		t.Errorf("calls = %v", rels)
+	}
+}
+
+// A step's record names the contracts in a directory called exactly what the step
+// runs that declare another name, apart from its candidates: a rename that kept the
+// directory. The hint never changes resolution, candidates or links.
+func TestWorkflowStepNamesARenamedDirectoryAsAHint(t *testing.T) {
+	flow := `name: flow
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: status_check}
+`
+	cases := []struct {
+		name       string
+		contracts  map[string]string // file -> declared name ("" for a YAML that is no contract)
+		resolution string
+		candidates []string
+		hints      []map[string]any
+	}{
+		{"original", map[string]string{"nodes/status_check/contract.yaml": "status_check"},
+			"resolved", []string{"nodes/status_check/contract.yaml"}, nil},
+		{"renamed", map[string]string{"nodes/status_check/contract.yaml": "service_status"},
+			"unresolved", []string{}, []map[string]any{{"path": "nodes/status_check/contract.yaml", "declares": "service_status"}}},
+		{"collision", map[string]string{"nodes/status_check/contract.yaml": "service_status", "nodes/status_copy/contract.yaml": "status_check"},
+			"resolved", []string{"nodes/status_copy/contract.yaml"}, []map[string]any{{"path": "nodes/status_check/contract.yaml", "declares": "service_status"}}},
+		{"duplicate", map[string]string{"nodes/status_check/contract.yaml": "status_check", "nodes/status_copy/contract.yaml": "status_check"},
+			"ambiguous", []string{"nodes/status_check/contract.yaml", "nodes/status_copy/contract.yaml"}, nil},
+		{"prefix_is_no_match", map[string]string{"nodes/node_status_check/contract.yaml": "other"},
+			"unresolved", []string{}, nil},
+		{"no_contract_in_directory", map[string]string{"deploy/status_check/values.yaml": ""},
+			"unresolved", []string{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			files := []string{"nodes/flow/contract.yaml"}
+			writePy(t, repo, files[0], flow)
+			for file, name := range tc.contracts {
+				body := "name: " + name + "\nnode_type: EFFECT\n"
+				if name == "" {
+					body = "name: values\n"
+				}
+				writePy(t, repo, file, body)
+				files = append(files, file)
+			}
+			slices.Sort(files)
+			ff, err := New().Extract(context.Background(), repo, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got facts.Fact
+			for _, f := range ff {
+				if f.Kind == facts.KindFileRef && f.File == "nodes/flow/contract.yaml" {
+					got = f
+				}
+			}
+			steps, _ := got.PropAny(propWorkflowSteps).([]map[string]any)
+			if len(steps) != 1 {
+				t.Fatalf("workflow_steps = %v", got.PropAny(propWorkflowSteps))
+			}
+			step := steps[0]
+			if step["resolution"] != tc.resolution || !reflect.DeepEqual(step["candidates"], tc.candidates) {
+				t.Errorf("resolution %v candidates %v, want %v %v", step["resolution"], step["candidates"], tc.resolution, tc.candidates)
+			}
+			hints, _ := step[workflowStepDirectoryHints].([]map[string]any)
+			if !reflect.DeepEqual(hints, tc.hints) {
+				t.Errorf("directory_hints = %v, want %v", hints, tc.hints)
+			}
+			var wantLinks []string
+			if tc.resolution == "resolved" {
+				wantLinks = tc.candidates
+			}
+			if rels := relsByKind(got, facts.RelDependsOn); !slices.Equal(rels, wantLinks) {
+				t.Errorf("depends_on = %v, want %v", rels, wantLinks)
+			}
+		})
+	}
 }

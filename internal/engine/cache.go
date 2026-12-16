@@ -4834,7 +4834,18 @@ import (
 // code depends on, is test code (module_role test) whatever its name says.
 // v944: Swift: a struct with a computed `body` (a SwiftUI View, Scene, App or
 // Commands) is not a data_holder: body is how it renders.
-const cacheVersion = "v944"
+// v945: Python: every node contract (top-level name and node_type) is a file_ref
+// carrying the name it declares in contract_name, even one that names no code and
+// that nothing in its repository runs.
+// v946: Python: a node contract's handler declared by separate keys of one mapping
+// (handler.{module,class|name}, handler_routing.handlers[].handler.{module,name})
+// calls module.class when that is a snapshot symbol; every such mapping is recorded
+// in handler_refs (path, line, module, class, name when it disagrees, resolution,
+// target).
+// v947: Python: a workflow step's record lists in directory_hints each node contract
+// in a directory named exactly what the step runs that declares another name (path,
+// declares); a hint changes no resolution, candidate or relation.
+const cacheVersion = "v947"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

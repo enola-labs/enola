@@ -169,7 +169,29 @@ Every step, linked or not, is recorded in the workflow's `workflow_steps` prop:
 `resolution` is `resolved`, `ambiguous` (several contracts declare the name, all
 listed), `self` (the workflow runs itself) or `unresolved` (no contract in this
 snapshot declares it: a misspelling and a contract in another repository look
-the same). A workflow none of whose steps resolves still has a `file_ref`.
+the same here). A workflow none of whose steps resolves still has a `file_ref`.
+In a multi-repo snapshot each unresolved step is looked up among the contracts the
+other repositories declare and recorded in `cross_repo_steps`, which tells the two
+apart ([facts schema](../schema/facts.md#test_ref--file_ref)).
+A step's record also lists, in `directory_hints`, each node contract in a directory
+named exactly what the step runs that declares another name (`path`, `declares`):
+the trace a rename leaves when the directory keeps the old name. A hint is for a
+reviewer. It is not a candidate and changes no resolution or link; the key is absent
+when there is no hint.
+Every node contract has a `file_ref` carrying the name it declares in
+`contract_name`, even one that names no code and that nothing in its repository
+runs, so a step in another repository can be matched to it.
+
+A node contract may declare its handler by separate keys of one mapping instead of
+`module:Class` notation: `handler: {module, class}`, `handler: {module, name}` or
+`handler_routing.handlers[].handler: {module, name}`. The contract `calls`
+`module.class` when that is a symbol in the snapshot, one edge per distinct class.
+Keys are paired only within one mapping, and the same keys under any other mapping
+(`input_model`, for example) name no handler. Every such mapping is recorded in the
+contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,
+`class`, `resolution` and, when resolved, `target`. `resolution` is `resolved`,
+`unresolved` (no module, no class, or no such symbol) or `ambiguous` (`class` and
+`name` both written and different, recorded in `name`; it links neither).
 
 Markdown document and heading symbols remain in the architectural graph but are
 excluded from dead-code candidates and their population. Public APIs still need

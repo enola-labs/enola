@@ -408,6 +408,19 @@ post-link binder that writes its `exercises` relations: `test_http_calls`
 those no loaded route answers; a bare `/` is never matched, since a test's root is
 the base URL it was given.
 
+A YAML node contract's `file_ref` carries the name it declares in `contract_name`,
+and a workflow contract's records how each step resolved in `workflow_steps`
+([Python extraction](../extraction/python.md)). In a multi-repo snapshot the
+pre-link workflow-steps binder looks up every step its own repository left
+`unresolved` among the contracts the other repositories declare, and records it in
+`cross_repo_steps`: `index`, `line`, `step_id`, `target`, `resolution` (`resolved`
+when exactly one other repository declares the name, `ambiguous` when several do,
+`unresolved` when none does) and `candidates`, each a `{repo, path}`. A resolved
+step adds a `depends_on` to that contract's `file_ref` and a cross-repo dependency
+`via` `workflow`, sampled in `workflow_step_samples`. `workflow_steps` is never
+rewritten, and a contract the workflow's own repository declares always wins. The
+revision of each repository is its `git.commit` in `members.json`.
+
 ## Relation kinds
 
 | Kind | Meaning |
@@ -486,6 +499,7 @@ edge was established.
 | `shared_symbols` | two repos declaring the same exported symbols — evidence of shared code, not a call |
 | `object-storage` | one repo writes objects to a bucket path another reads (declared seams; no linker measures it yet) |
 | `deployment` | a deployment repo's release runs the code of another repo (the Application's `deploys_repo`) |
+| `workflow` | a workflow contract's step runs a node contract only another repo declares (the workflow's `cross_repo_steps`) |
 
 ## Descriptive props
 

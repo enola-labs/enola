@@ -43,6 +43,7 @@
     "storage-clients",
     "release-addresses",
     "deployed-code",
+    "workflow-steps",
     "vendored-specs",
     "openapi-impl",
     "generated-clients",

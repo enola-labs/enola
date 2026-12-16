@@ -1,0 +1,5 @@
+name: probe
+node_type: EFFECT_GENERIC
+handler:
+  module: pipeline.handlers.probe
+  class: HandlerProbe

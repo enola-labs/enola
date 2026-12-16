@@ -1,0 +1,24 @@
+name: gate
+node_type: ORCHESTRATOR_GENERIC
+handler_routing:
+  handlers:
+    - operation: run
+      handler:
+        module: pipeline.handlers.gate
+        name: HandlerGate
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - node_id: check
+          step_config:
+            node: probe
+        - node_id: publish
+          step_config:
+            node: node_publish
+        - node_id: report
+          step_config:
+            node: report
+        - node_id: typo
+          step_config:
+            node: node_publsh

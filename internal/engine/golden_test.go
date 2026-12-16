@@ -258,6 +258,13 @@ var fixtures = []fixture{
 	// loaded repository carries deploys_repo, which the linker turns into a deployment
 	// edge.
 	{name: "argocd_deploy_multirepo", subRepos: []string{"gitops", "billing-api"}},
+	// workflow-steps: a workflow contract's step that its own repository leaves
+	// unresolved resolves to the contract the other loaded repository declares
+	// (cross_repo_steps, a depends_on across repositories, a workflow edge), while a
+	// misspelt step stays unresolved in both. Handlers declared as module plus class
+	// or name link their classes, and a directory that kept an old contract name is a
+	// hint on the step that names it.
+	{name: "workflow_contracts_multirepo", subRepos: []string{"pipeline", "catalog"}},
 	// stimulus-resolver: an ERB data-action grounds on the controller's toggle method,
 	// and the action naming a method the controller lacks stays unresolved.
 	{name: "stimulus_sample", subRepos: []string{"."}},

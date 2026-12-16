@@ -48,6 +48,15 @@ const (
 	PropMessagingRole = "messaging_role"
 	// PropMessagingOperation normalizes protocol/spec vocabulary to publish/subscribe.
 	PropMessagingOperation = "messaging_operation"
+	// PropContractName is the name a node contract declares, on its file_ref: what a
+	// workflow step in any repository runs it by.
+	PropContractName = "contract_name"
+	// PropWorkflowSteps records, on a workflow contract's file_ref, how each step
+	// resolved inside its own repository.
+	PropWorkflowSteps = "workflow_steps"
+	// PropCrossRepoSteps records, in a multi-repo snapshot, how each step its own
+	// repository left unresolved resolved against the other repositories.
+	PropCrossRepoSteps = "cross_repo_steps"
 )
 
 // Messaging operation values shared by contract and code extractors. AsyncAPI
@@ -151,6 +160,9 @@ const (
 	// program one of its releases runs (an image built from it, a namespace named
 	// for it): the code a GitOps change deploys.
 	ViaDeployment = "deployment"
+	// ViaWorkflow is a workflow contract's edge to the repository declaring a contract
+	// one of its steps runs by name.
+	ViaWorkflow = "workflow"
 )
 
 // AllViaKinds is every registered via value, for intent-declaration validation
@@ -165,6 +177,7 @@ var AllViaKinds = map[string]bool{
 	ViaSharedSymbols: true,
 	ViaObjectStorage: true,
 	ViaDeployment:    true,
+	ViaWorkflow:      true,
 }
 
 // Package ecosystems — the `ecosystem` prop a declared external dependency
