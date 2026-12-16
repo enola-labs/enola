@@ -395,3 +395,25 @@ func TestTestOnlyNoteAsksAboutPublicAPI(t *testing.T) {
 		t.Errorf("helper action %q", a)
 	}
 }
+
+// Code the configuration declares test or tooling (code_role) is a test source,
+// as a SwiftPM test target is: what only it calls is test-only, and it is never a
+// production candidate itself (bughunt 432).
+func TestDeclaredRoleCodeIsATestSource(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"core.used","file":"src/core/core.go","props":{"symbol_kind":"function"}}
+{"kind":"symbol","name":"core.onlyTooling","file":"src/core/core.go","props":{"symbol_kind":"function"}}
+{"kind":"symbol","name":"app.main","file":"cmd/app/main.go","props":{"symbol_kind":"function","framework_registered":true},"relations":[{"kind":"calls","target":"core.used"}]}
+{"kind":"symbol","name":"release.run","file":"tools/release/main.go","props":{"symbol_kind":"function","code_role":"tooling"},"relations":[{"kind":"calls","target":"core.onlyTooling"}]}
+{"kind":"symbol","name":"release.unused","file":"tools/release/main.go","props":{"symbol_kind":"function","code_role":"tooling"}}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o, ok := got["core.onlyTooling"]; !ok || o.Class != classTestOnly {
+		t.Errorf("core.onlyTooling = %+v (reported %v), want test-only", o, ok)
+	}
+	for _, name := range []string{"release.run", "release.unused", "core.used"} {
+		if o, ok := got[name]; ok {
+			t.Errorf("%s reported as %s, want not reported", name, o.Class)
+		}
+	}
+}

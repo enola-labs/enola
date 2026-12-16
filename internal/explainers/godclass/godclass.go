@@ -133,7 +133,7 @@ func (e *GodClassExplainer) Explain(ctx context.Context, store *facts.Store) ([]
 		// test-sourced EDGES instead was prototyped against the corpus and rewrites
 		// the production report rather than de-noising it — on python/superset it
 		// collapses the threshold from 17.23 to 4.82 and churns 40 hotspot findings.
-		if facts.IsTestPath(s.File) {
+		if facts.IsTestPath(s.File) || facts.IsNonProductionCode(&s) {
 			continue
 		}
 		// Generated code (an API client, protobuf stubs) is not maintained by hand: a

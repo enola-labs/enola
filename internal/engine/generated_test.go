@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/config"
@@ -152,5 +153,55 @@ func TestVendoredConfigFlagsFactsAndKeepsThem(t *testing.T) {
 		if got != want {
 			t.Errorf("%s vendored = %v, want %v", name, got, want)
 		}
+	}
+}
+
+// A path `roles:` names keeps its facts and carries the role: code_role on each
+// fact, module_role on its module, overriding the extractor's (bughunt 432).
+func TestRolesConfigMarksFactsAndModules(t *testing.T) {
+	dir := t.TempDir()
+	writeDeep(t, dir, "src/core/core.c", "int core_add(int a, int b) { return a + b; }\n")
+	writeDeep(t, dir, "tools/release/release.c", "int core_add(int a, int b);\nint release(void) { return core_add(1, 2); }\n")
+	writeDeep(t, dir, "proof/lab/lab.c", "int core_add(int a, int b);\nint prove(void) { return core_add(3, 4); }\n")
+
+	cfg := config.Default()
+	cfg.Roles = map[string][]string{"tooling": {"tools/**"}, "test": {"proof"}}
+	eng, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterExtractor(cppextractor.New())
+	if _, err := eng.GenerateSnapshot(context.Background(), dir, false); err != nil {
+		t.Fatalf("GenerateSnapshot: %v", err)
+	}
+	roles, modRoles := map[string]string{}, map[string]string{}
+	for _, f := range eng.Store().All() {
+		switch f.Kind {
+		case facts.KindSymbol:
+			roles[f.Name] = f.PropString(facts.PropCodeRole)
+		case facts.KindModule:
+			modRoles[f.Name] = f.PropString(facts.PropModuleRole)
+		}
+	}
+	for name, want := range map[string]string{"tools/release.release": "tooling", "proof/lab.prove": "test", "src/core.core_add": ""} {
+		if got, ok := roles[name]; !ok || got != want {
+			t.Errorf("%s code_role = %q (present %v), want %q; all %v", name, got, ok, want, roles)
+		}
+	}
+	for name, want := range map[string]string{"tools/release": "tooling", "proof/lab": "test"} {
+		if got := modRoles[name]; got != want {
+			t.Errorf("module %s module_role = %q, want %q; all %v", name, got, want, modRoles)
+		}
+	}
+	if modRoles["src/core"] == "test" || modRoles["src/core"] == "tooling" {
+		t.Errorf("src/core took a role: %q", modRoles["src/core"])
+	}
+}
+
+func TestRolesConfigRejectsUnknownRole(t *testing.T) {
+	cfg := config.Default()
+	cfg.Roles = map[string][]string{"proof": {"proof/**"}}
+	if err := cfg.Normalize(); err == nil || !strings.Contains(err.Error(), `unknown role "proof"`) {
+		t.Errorf("Normalize = %v, want an unknown role error", err)
 	}
 }

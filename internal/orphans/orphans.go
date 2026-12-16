@@ -1488,7 +1488,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	recordRefs := func(f facts.Fact, si *symInput) {
 		// A symbol declared in test code (when tests are indexed at all) is a test
 		// source: what it calls is test use, not production use.
-		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f) || testTargets.contains(f.Repo, f.File), f.File)
+		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f) || testTargets.contains(f.Repo, f.File) || facts.IsNonProductionCode(&f), f.File)
 		for _, r := range f.Relations {
 			switch {
 			case r.Kind == facts.RelDeclares && si != nil && si.Package == "":
@@ -1562,7 +1562,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if si == nil {
 			_, isClaimed := claimed[f.Name]
 			si = &symInput{Name: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Claimed: isClaimed,
-				ProjectSource: projects.ownSource(&f), TestTarget: testTargets.contains(f.Repo, f.File)}
+				ProjectSource: projects.ownSource(&f), TestTarget: testTargets.contains(f.Repo, f.File) || facts.IsNonProductionCode(&f)}
 			if mp := modulePaths[f.Repo]; mp != "" && strings.HasSuffix(f.File, ".go") {
 				si.ImportName = goImportName(f.Name, mp)
 			}

@@ -96,6 +96,14 @@ type Config struct {
 	// out, as they leave out generated code. A glob naming a directory covers the
 	// files beneath it.
 	Vendored []string `yaml:"vendored,omitempty"`
+	// Roles names paths holding code that never ships, by the role it plays: `test`
+	// (test support, fault injection, proof harnesses) or `tooling` (release, build
+	// and CI tools). Like Vendored, their files are indexed and their facts kept, so
+	// calls from them resolve; the facts carry code_role, the modules module_role,
+	// and findings about production code (dead code, complexity, hotspots, high
+	// fan-in, performance, package metrics) leave them out. What only they call counts
+	// as called from tests. A glob naming a directory covers the files beneath it.
+	Roles map[string][]string `yaml:"roles,omitempty"`
 	// RespectGitignore leaves out what git ignores in a repository (untracked files
 	// the repository's own .gitignore files name; per-machine excludes are not
 	// applied). Nil means on. A tracked file is indexed even when a pattern matches it: git versions it.
@@ -1036,6 +1044,11 @@ func (c *Config) Normalize() error {
 
 	if err := providerspec.Validate(c.Providers); err != nil {
 		return err
+	}
+	for role := range c.Roles {
+		if role != facts.ModuleRoleTest && role != facts.ModuleRoleTooling {
+			return fmt.Errorf("roles: unknown role %q: use test or tooling", role)
+		}
 	}
 
 	clientspec.Normalize(c.Clients)

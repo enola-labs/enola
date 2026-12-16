@@ -234,6 +234,20 @@ func IsForeignCode(f *Fact) bool {
 	return f.PropBool("generated") || f.PropBool(PropVendored)
 }
 
+// PropCodeRole is the role the configuration's `roles:` gives the file a fact was
+// read from: ModuleRoleTest or ModuleRoleTooling, code that never ships.
+const PropCodeRole = "code_role"
+
+// IsNonProductionCode reports whether the configuration declared f's file test or
+// tooling code. Findings about production code leave such facts out.
+func IsNonProductionCode(f *Fact) bool {
+	switch f.PropString(PropCodeRole) {
+	case ModuleRoleTest, ModuleRoleTooling:
+		return true
+	}
+	return false
+}
+
 // IsDocument reports whether f is a Markdown page or section. Prose is indexed so
 // it can be queried, but it is not code: it calls nothing, nothing calls it, and
 // the dependency graph leaves it out, or a README naming a package would read as

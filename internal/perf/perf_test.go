@@ -2729,6 +2729,9 @@ func TestAnalyzeSkipsModulesTaggedTest(t *testing.T) {
 	}
 	add("Sources/Core.pairs", "Sources/Core/Core.swift", "Sources/Core")
 	add("Sources/CoreTestSupport.pairs", "Sources/CoreTestSupport/Fakes.swift", "Sources/CoreTestSupport")
+	store.Add(facts.Fact{Kind: facts.KindSymbol, Name: "Tools/Release.pairs", File: "Tools/Release/main.swift", Line: 3,
+		Props: map[string]any{"language": "swift", "symbol_kind": "func", "loop_depth": 2,
+			"scaling_loop_depth": 2, "loops_over_param": true, "code_role": "tooling"}})
 	got := map[string]bool{}
 	for _, f := range Analyze(store) {
 		got[f.Symbol] = true
@@ -2738,5 +2741,8 @@ func TestAnalyzeSkipsModulesTaggedTest(t *testing.T) {
 	}
 	if got["Sources/CoreTestSupport.pairs"] {
 		t.Errorf("the test-support target's function is reported as production")
+	}
+	if got["Tools/Release.pairs"] {
+		t.Errorf("a function the config declares tooling is reported as production")
 	}
 }

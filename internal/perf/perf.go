@@ -810,7 +810,7 @@ func collect(store *facts.Store) (funcs []funcInfo, routeHandlers, assoc map[str
 	}
 
 	for f := range store.OfKind(facts.KindSymbol) {
-		testCode := isTestPath(f.File) || inTestModule(&f)
+		testCode := isTestPath(f.File) || inTestModule(&f) || facts.IsNonProductionCode(&f)
 		for _, m := range stringSliceProp(f.Props, propIOMembers) {
 			if !testCode {
 				funcs = append(funcs, funcInfo{Port: true, Name: f.Name + "." + m, File: f.File, Line: f.Line, Repo: f.Repo, PerformsIO: true})

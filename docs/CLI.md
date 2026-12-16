@@ -84,6 +84,17 @@ curl -fsSL https://raw.githubusercontent.com/enola-labs/enola/main/mcp-arch.yaml
 
 Third-party code copied into your own source tree is worth naming: the bundled ignore list covers where dependencies conventionally live — `vendor/`, `node_modules/`, `Pods/` — but not a library vendored into `src/`, whose unused API then reads as your dead code. List it under `vendored:` and its files stay in the graph, so your calls into it still resolve and `impact` runs through it, while dead code, complexity, hotspots and the other findings about your own code leave it out. `ignore:` drops it from the graph altogether, and the calls into it with it. The `vendored-candidates` explainer reports the ones it can recognise, each with the glob to paste.
 
+Code that never ships but is not a test file by its name or path is worth naming too: fault-injection targets, proof harnesses, release and build tools. List it under `roles:`, as `test` or `tooling`. Like `vendored:`, its files stay in the graph and the calls from them still resolve; the facts carry `code_role` and the modules `module_role`, which overrides what a build file says. Findings about production code (dead code, complexity, hotspots, high fan-in symbols, performance, package metrics) leave it out, and what only it calls is reported as test-only rather than as used:
+
+```yaml
+roles:
+  test:
+    - "Sources/*FaultInjection/**"
+    - "Packages/ProofLab/**"
+  tooling:
+    - "Tools/**"
+```
+
 The [`examples/`](../examples/) directory has ready-made per-language and multi-repo starting points, and [`examples/full.yaml`](../examples/full.yaml) documents every option. For the full field reference and defaults, see **[ARCHITECTURE.md → Configuration](../ARCHITECTURE.md#configuration)**.
 
 ### Connect it to your agent
