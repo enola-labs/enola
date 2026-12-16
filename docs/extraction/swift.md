@@ -16,6 +16,7 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | an Xcode framework target | a module with `xcode_target`, `xcode_type`, `module_role` | `module` |
 | an Xcode app target | **several** modules, one per source directory | `module` |
 | `class`, `struct`, `enum`, `protocol` | a symbol with `symbol_kind`, `final`, `enum` | `symbol` |
+| a `struct` of stored properties with no method, subscript, operator or computed `body`, in its body or any extension | `data_holder`, which spares its package the "extract interfaces" advice | prop |
 | a method | a symbol with `receiver`, `async`, `override` | `symbol` |
 | a protocol's function requirement | a method symbol with `requirement=true`, `receiver` the protocol | `symbol` |
 | `init(value:)` | a method symbol `Type.init(value:)` | `symbol` |
@@ -58,8 +59,10 @@ count as production coupling.
 A library target whose name says it supports tests (ending in `Testing`, `TestHelpers`,
 `TestSupport` or `TestUtils`, as `VaporTesting` or `LibTestSupport`) is `module_role=test`
 too, wherever the manifest puts its directory, and dead-code analysis reads every file of a
-test-role target as test code. A test-only library whose name does not say so stays
-production: only the tests calling it keep its code alive, so it reads as test-only.
+test-role target as test code. So is a library target that no declared product exports and
+that only test code depends on, whatever its name. A manifest that declares no products, or
+builds its products in code, infers nothing: such a library stays production, and when only
+the tests calling it keep its code alive, it reads as test-only.
 
 An `import` that `Package.swift` also declares is one dependency fact, filed at the import.
 A dependency the manifest declares and no file of the target imports is kept, since the
@@ -237,9 +240,23 @@ A conformance also names the nested types that witness the protocol's associated
 (`typealias Value = Int`), including those declared on a protocol it refines, at any depth.
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
-call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
-whose type the context states (a return type, a parameter, labelled or not, a property) do
-the same, and so does a static factory written that way (`paint(.pulsing(4))`);
+call writes, else the type's only init when the call leaves out only labels it may (a
+defaulted parameter, a trailing closure). `String(x)` does not call an extension's
+`init(urlQueryFragmentValue:)`. `Box.init(value: 1)` and an implicit `.init(value:)`
+whose type the context states do the same, and so does a static factory written that way
+(`paint(.pulsing(4))`). The context states it through:
+
+- a return type or a property's annotation;
+- a function's parameter, labelled or not;
+- an init's parameter, `Window(pane: .make())`: the init the call's labels pick, or, for a
+  type that declares none, the memberwise init, whose parameter is the stored property of
+  that label;
+- an enum case's associated value, `.orphan(referencedBy: .make())` or `.lone(.make())`,
+  the case written implicitly or with its type;
+- an array's element type: an element of a literal assigned to a `[T]` or `Array<T>`
+  annotation, local or stored property, and the value passed to `append` or `insert` on
+  one, or added with `+= [ … ]`.
+
 `self.init(…)` calls the enclosing type's init and `super.init(…)` the superclass's. A type
 with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
 alone.

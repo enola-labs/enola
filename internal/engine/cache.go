@@ -4815,7 +4815,26 @@ import (
 // handlers and @Autowired/@Inject methods are framework_registered (imported from
 // their package), and Spring application/bootstrap config values name classes
 // (file_ref, Java/Kotlin/Scala).
-const cacheVersion = "v937"
+// v938: Swift: an implicit member passed to an initializer, Window(pane: .x()),
+// binds through the parameter of the init its labels pick, or of the memberwise
+// init (a stored property's stated type) when the type declares none.
+// v939: Swift: an implicit member written as an enum case's payload,
+// .orphan(referencedBy: .x()) or .lone(.x()), binds through the case's associated
+// value type, the case written implicitly or with its type.
+// v940: Swift: an implicit member typed by an array's element type binds: an
+// element of a literal a [T] annotation, local or stored property types, and the
+// value passed to append/insert or added with += on one.
+// v941: Swift: a struct of stored state and no method, subscript or operator, in
+// its body or any extension, is a data_holder.
+// v942: Swift: a construction falls back to the type's only init only when the
+// labels it writes can call it (String(x) no longer calls an extension's
+// init(urlQueryFragmentValue:)), and instantiates the type when none does; a
+// reference by labels, Resp.init(entries:), reads its labels.
+// v943: SwiftPM: a library target no declared product exports, that only test
+// code depends on, is test code (module_role test) whatever its name says.
+// v944: Swift: a struct with a computed `body` (a SwiftUI View, Scene, App or
+// Commands) is not a data_holder: body is how it renders.
+const cacheVersion = "v944"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

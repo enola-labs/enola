@@ -84,7 +84,10 @@ the entities the claim is about. There are twenty-four, and they fall into six k
   a construct the compiler rejects outright, and both endpoints are emitted
   deterministically by the extractors, so the verdict runs at 1.0 like the others.
 - **Outlier tests.** `god-class`, `hotspots` and `complexity-outliers` compute a
-  distribution over your repository and flag what sits above `mean + 2σ`.
+  distribution over your repository and flag what sits above `mean + 2σ`. `god-class` keeps
+  its key, but what it measures is fan-in alone, so it reports the most depended-upon
+  symbols: shared vocabulary such as a value type and its constructor lands there as
+  readily as an abstraction that grew too broad.
 - **Graph shape.** `dependency-depth` measures the longest transitive import chain;
   `exported-surface` flags large modules that export nearly everything; `import-closure`
   measures what a Python package executes when it is imported, and which of its own
@@ -220,7 +223,7 @@ the entities the claim is about. There are twenty-four, and they fall into six k
 What each one computes, every threshold it uses and what it deliberately ignores is in
 [ARCHITECTURE.md → Insights](../ARCHITECTURE.md#insights-explainers). The distinction
 that matters here is smaller and blunter: **four of the twenty-four prove something. The
-other twenty estimate.** A cycle is a fact about your import graph. A god class is an opinion
+other twenty estimate.** A cycle is a fact about your import graph. A high fan-in outlier is an opinion
 about your repository, expressed as a number, and reasonable people can disagree with
 it.
 
@@ -305,8 +308,8 @@ breaches of declared constraints, and types deriving from a `final` type
 (`final-inheritance`). Heuristic findings are capped below `1.0`.
 
 Eligibility is not enforcement. A finding fails the build only when `--fail-on` names
-its explainer. Lowering `--min-confidence` can include advisory findings such as god
-classes, deep dependency chains, large exported surfaces and complexity outliers when a
+its explainer. Lowering `--min-confidence` can include advisory findings such as high
+fan-in symbols, deep dependency chains, large exported surfaces and complexity outliers when a
 team deliberately chooses to enforce them.
 
 ### Why a finding list stops at fifty

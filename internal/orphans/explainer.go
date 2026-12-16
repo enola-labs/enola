@@ -189,7 +189,7 @@ func orphansToInsights(orphans []Orphan) []facts.Insight {
 					"snapshot first.", o.Kind, o.Name, o.Confidence),
 				Confidence: conf,
 				Evidence:   ev,
-				Actions:    []string{"Confirm no production caller exists outside the snapshot, then remove the symbol together with the tests that call it"},
+				Actions:    []string{testOnlyAction(o)},
 			})
 			continue
 		}
@@ -214,4 +214,14 @@ func orphansToInsights(orphans []Orphan) []facts.Insight {
 		})
 	}
 	return out
+}
+
+// testOnlyAction is what to do about a test-only candidate: for public API, decide
+// whether it is meant to be kept; for anything else, remove it with its tests once no
+// caller outside the snapshot turns up.
+func testOnlyAction(o Orphan) string {
+	if o.Exported {
+		return "Decide whether this is intended API: keep it if so; otherwise confirm no caller exists outside the snapshot, then remove it together with its tests"
+	}
+	return "Confirm no production caller exists outside the snapshot, then remove the symbol together with the tests that call it"
 }

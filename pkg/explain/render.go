@@ -6,6 +6,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/metrics"
 	"github.com/enola-labs/enola/internal/perf"
+	"github.com/enola-labs/enola/pkg/plain"
 )
 
 // Render returns the human-readable report as a single string, ready to print to
@@ -109,8 +110,14 @@ func (r *Report) Render() string {
 		}
 	} else if r.Architecture != "" {
 		kv(&b, "Pattern", fmt.Sprintf("%s (%.0f%% confidence)", r.Architecture, r.ArchConfidence*100))
+	} else if r.DeclaredRules > 0 {
+		kv(&b, "Pattern", "declared as rules, no layer order")
 	} else {
 		kv(&b, "Pattern", "(none detected)")
+	}
+	if r.DeclaredRules > 0 {
+		kv(&b, "Declared rules", declaredRulesText(r))
+		countRow(&b, "rule breaches", r.RuleBreaches)
 	}
 	countRow(&b, "cyclic dependencies", r.Cycles)
 	// One tangle of 13 directories is one cycle; the rows below say how large the
@@ -284,4 +291,17 @@ func bucketLine(bs []perf.Bucket) string {
 		parts = append(parts, fmt.Sprintf("%s %d", b.Label, b.Count))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// declaredRulesText says how many rules a repository declares, over how many
+// components, and where: "23 rules over 11 components (enola-intent.yaml)".
+func declaredRulesText(r *Report) string {
+	text := plain.Plural(r.DeclaredRules, "rule", "rules")
+	if r.DeclaredComponents > 0 {
+		text += " over " + plain.Plural(r.DeclaredComponents, "component", "components")
+	}
+	if len(r.RuleFiles) > 0 {
+		text += " (" + strings.Join(r.RuleFiles, ", ") + ")"
+	}
+	return text
 }

@@ -32,7 +32,9 @@ Dependencies
   internal                    4
 
 Architecture
-  Pattern:             (none detected)
+  Pattern:             declared as rules, no layer order
+  Declared rules:      1 rule over 2 components (enola-intent.yaml)
+  rule breaches               1
   cyclic dependencies         1
     packages in them          2
   layer violations            0

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -213,6 +214,48 @@ func (e *Engine) markVendoredFacts(startIdx int) {
 	})
 	if marked > 0 {
 		log.Printf("[engine] flagged %d facts from %d vendored file(s)", marked, files)
+	}
+}
+
+// markRoleFacts gives the facts read from a path the configuration's `roles:` names
+// that role: code_role on every fact, and module_role on a module, where it overrides
+// what the extractor read from a build file, since the project states it outright. A
+// module's file is its directory, which `Dir/**` matches only through what is in it.
+// Roles are applied in sorted order, so a path two roles name takes the last.
+func (e *Engine) markRoleFacts(startIdx int) {
+	if len(e.cfg.Roles) == 0 {
+		return
+	}
+	roles := make([]string, 0, len(e.cfg.Roles))
+	for r := range e.cfg.Roles {
+		roles = append(roles, r)
+	}
+	sort.Strings(roles)
+	marked := 0
+	for _, role := range roles {
+		set := pathglob.Compile(e.cfg.Roles[role])
+		cache := map[string]bool{}
+		under := func(file string) bool {
+			v, seen := cache[file]
+			if !seen {
+				v = underGlob(set, file) || underGlob(set, file+"/_")
+				cache[file] = v
+			}
+			return v
+		}
+		e.store.UpdateRange(startIdx, func(f *facts.Fact) {
+			if f.File == "" || !under(f.File) {
+				return
+			}
+			f.SetProp(facts.PropCodeRole, role)
+			if f.Kind == facts.KindModule {
+				f.SetProp(facts.PropModuleRole, role)
+			}
+			marked++
+		})
+	}
+	if marked > 0 {
+		log.Printf("[engine] gave %d facts a declared role", marked)
 	}
 }
 

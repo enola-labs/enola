@@ -59,6 +59,12 @@ exit: 0
   "storage": 0,
   "storage_distinct": 0,
   "storage_references": 0,
+  "declared_rules": 1,
+  "declared_components": 2,
+  "rule_files": [
+    "enola-intent.yaml"
+  ],
+  "rule_breaches": 1,
   "cyclic_dependencies": 1,
   "cycle_members": 2,
   "cycle_level": "packages",

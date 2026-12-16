@@ -91,7 +91,80 @@ func (w *astWalker) bindParameters(fn *sitter.Node) {
 		if t := statedType(parameterTypeNode(p), w.src); t != "" {
 			w.localTypes[nodeText(name, w.src)] = t
 		}
+		if et := arrayElementType(parameterTypeNode(p), w.src); et != "" {
+			w.localTypes[elemKey(nodeText(name, w.src))] = et
+		}
 	}
+}
+
+// elemKey is the key under which localTypes and memberTypes hold the element type
+// of a name whose stated type is an array, `[T]`. No Swift name starts with "[",
+// so it cannot meet a name's own key.
+func elemKey(name string) string { return "[]" + name }
+
+// arrayElementType reduces a written array type, `[T]`, `[T]?`, `Array<T>` or
+// `inout [T]`, to the simple name of its element type; "" for any other type, a
+// dictionary and a nested array among them.
+func arrayElementType(node *sitter.Node, src []byte) string {
+	if node == nil {
+		return ""
+	}
+	t := strings.TrimSpace(nodeText(node, src))
+	t = strings.TrimSpace(strings.TrimPrefix(t, "inout "))
+	t = strings.TrimRight(t, "?!")
+	inner := ""
+	switch {
+	case strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]"):
+		inner = t[1 : len(t)-1]
+	case strings.HasPrefix(t, "Array<") && strings.HasSuffix(t, ">"):
+		inner = strings.TrimSuffix(strings.TrimPrefix(t, "Array<"), ">")
+	case strings.HasPrefix(t, "ContiguousArray<") && strings.HasSuffix(t, ">"):
+		inner = strings.TrimSuffix(strings.TrimPrefix(t, "ContiguousArray<"), ">")
+	}
+	inner = strings.TrimSpace(inner)
+	if inner == "" || strings.ContainsAny(inner, "[](<>:,?!") || strings.Contains(inner, " ") {
+		return ""
+	}
+	if name := extractTypeName(inner); isTypeName(name) {
+		return name
+	}
+	return ""
+}
+
+// annotatedElementType is the element type a let or var's annotation states, "" when
+// it states no array.
+func (w *astWalker) annotatedElementType(prop *sitter.Node) string {
+	if ta := findChildByKind(prop, "type_annotation"); ta != nil {
+		return arrayElementType(firstTypeNode(ta), w.src)
+	}
+	return ""
+}
+
+// elementTypeOf is the element type of the array a value written as a name or a
+// member of self is stated to be. A local or parameter of that name shadows the
+// enclosing type's property even when it states no array.
+func (w *astWalker) elementTypeOf(target *sitter.Node) string {
+	switch kindOf(target) {
+	case "simple_identifier":
+		name := nodeText(target, w.src)
+		if et, ok := w.localTypes[elemKey(name)]; ok {
+			return et
+		}
+		if _, ok := w.localTypes[name]; ok {
+			return ""
+		}
+		return w.memberTypes[elemKey(name)]
+	case "navigation_expression":
+		inner := target.ChildByFieldName("target")
+		if inner == nil {
+			inner = firstNamedChild(target)
+		}
+		if inner == nil || kindOf(inner) != "self_expression" && nodeText(inner, w.src) != "self" {
+			return ""
+		}
+		return w.memberTypes[elemKey(swiftNavigationMember(target, w.src))]
+	}
+	return ""
 }
 
 // propertyType returns a let or var's name and the type it states: its annotation, or
@@ -141,6 +214,7 @@ func (w *astWalker) constructedType(v *sitter.Node) string {
 func (w *astWalker) bindLocal(prop *sitter.Node) {
 	if name, t := w.propertyType(prop); name != "" {
 		w.localTypes[name] = t
+		w.localTypes[elemKey(name)] = w.annotatedElementType(prop)
 	}
 }
 
@@ -212,11 +286,15 @@ func (w *astWalker) applyBindings(binds []conditionBinding) func() {
 	}
 	saved := map[string]prev{}
 	for _, b := range binds {
-		if _, ok := saved[b.name]; !ok {
-			t, had := w.localTypes[b.name]
-			saved[b.name] = prev{t, had}
+		// A bound name is no array the walk knows of: its element key is cleared too.
+		for _, key := range []string{b.name, elemKey(b.name)} {
+			if _, ok := saved[key]; !ok {
+				t, had := w.localTypes[key]
+				saved[key] = prev{t, had}
+			}
 		}
 		w.localTypes[b.name] = b.typ
+		w.localTypes[elemKey(b.name)] = ""
 	}
 	return func() {
 		for name, p := range saved {
@@ -238,6 +316,8 @@ func (w *astWalker) memberTypesOf(body *sitter.Node) map[string]string {
 		if c := body.Child(i); kindOf(c) == "property_declaration" {
 			if name, t := w.propertyType(c); name != "" && t != "" {
 				out[name] = t
+			} else if et := w.annotatedElementType(c); name != "" && et != "" {
+				out[elemKey(name)] = et
 			}
 		}
 	}

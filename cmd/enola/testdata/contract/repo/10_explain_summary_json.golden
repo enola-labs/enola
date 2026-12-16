@@ -17,8 +17,8 @@ exit: 0
       "certainty": "certain"
     },
     {
-      "text": "enola recognised no common way of organising the folders.",
-      "certainty": "likely"
+      "text": "The project writes down rules on which parts of its code may use which (1 rule, in enola-intent.yaml), and enola checks the code against them.",
+      "certainty": "certain"
     }
   ],
   "health": {
@@ -26,6 +26,10 @@ exit: 0
     "items": [
       {
         "text": "1 circular dependency: a group of 2 packages that depend on each other in a loop, so none of them can be changed or tested on its own.",
+        "certainty": "certain"
+      },
+      {
+        "text": "1 place where code breaks a rule the project declares.",
         "certainty": "certain"
       }
     ]

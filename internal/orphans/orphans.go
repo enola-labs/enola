@@ -1405,8 +1405,10 @@ func classify(syms []symInput, refSources refIndex, opts options) []Orphan {
 		switch {
 		case len(sym.ReachedDynamically) > 0:
 			o.Note = dynamicLookupNote(sym.ReachedDynamically)
+		case class == classTestOnly && sym.Exported:
+			o.Note = testOnlyAPINote
 		case class == classTestOnly:
-			o.Note = "referenced only by test code — remove it together with the tests that call it, or find the production caller they stand in for"
+			o.Note = testOnlyHelperNote
 		case sym.Exported:
 			o.Note = "exported — may be used outside this snapshot; verify before removal"
 		}
@@ -1414,6 +1416,15 @@ func classify(syms []symInput, refSources refIndex, opts options) []Orphan {
 	}
 	return out
 }
+
+// The notes on a test-only candidate ask a question rather than prescribe removal.
+// Public API with tests and no production caller yet is often kept on purpose: the
+// other half of a symmetric API, a library's surface. A non-public member only tests
+// reach is more likely a leftover, so it says so.
+const (
+	testOnlyAPINote    = "public API that only tests call: is it intended API, kept and tested on purpose, or a leftover? Keep it if it is meant to be used; otherwise remove it together with its tests"
+	testOnlyHelperNote = "referenced only by test code, and not public: likely a leftover. Remove it together with the tests that call it, or find the production caller they stand in for"
+)
 
 // dynamicLookupNote says where a computed namespace lookup may read the symbol.
 func dynamicLookupNote(from []string) string {
@@ -1477,7 +1488,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	recordRefs := func(f facts.Fact, si *symInput) {
 		// A symbol declared in test code (when tests are indexed at all) is a test
 		// source: what it calls is test use, not production use.
-		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f) || testTargets.contains(f.Repo, f.File), f.File)
+		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f) || testTargets.contains(f.Repo, f.File) || facts.IsNonProductionCode(&f), f.File)
 		for _, r := range f.Relations {
 			switch {
 			case r.Kind == facts.RelDeclares && si != nil && si.Package == "":
@@ -1551,7 +1562,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if si == nil {
 			_, isClaimed := claimed[f.Name]
 			si = &symInput{Name: f.Name, File: f.File, Line: f.Line, Repo: f.Repo, Claimed: isClaimed,
-				ProjectSource: projects.ownSource(&f), TestTarget: testTargets.contains(f.Repo, f.File)}
+				ProjectSource: projects.ownSource(&f), TestTarget: testTargets.contains(f.Repo, f.File) || facts.IsNonProductionCode(&f)}
 			if mp := modulePaths[f.Repo]; mp != "" && strings.HasSuffix(f.File, ".go") {
 				si.ImportName = goImportName(f.Name, mp)
 			}

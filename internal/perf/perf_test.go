@@ -2712,3 +2712,37 @@ func TestAnalyze_CompoundedEvidenceNamesTheChain(t *testing.T) {
 		t.Errorf("a one-call nest keeps its short evidence; got %q", c.Evidence)
 	}
 }
+
+// A function in a module the build file makes test code is not a production
+// finding, though its path has no test segment (bughunt 428).
+func TestAnalyzeSkipsModulesTaggedTest(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		facts.Fact{Kind: facts.KindModule, Name: "Sources/Core", File: "Sources/Core", Props: map[string]any{"module_role": "production"}},
+		facts.Fact{Kind: facts.KindModule, Name: "Sources/CoreTestSupport", File: "Sources/CoreTestSupport", Props: map[string]any{"module_role": "test"}},
+	)
+	add := func(name, file, module string) {
+		store.Add(facts.Fact{Kind: facts.KindSymbol, Name: name, File: file, Line: 3,
+			Props: map[string]any{"language": "swift", "symbol_kind": "func", "loop_depth": 2,
+				"scaling_loop_depth": 2, "loops_over_param": true},
+			Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: module}}})
+	}
+	add("Sources/Core.pairs", "Sources/Core/Core.swift", "Sources/Core")
+	add("Sources/CoreTestSupport.pairs", "Sources/CoreTestSupport/Fakes.swift", "Sources/CoreTestSupport")
+	store.Add(facts.Fact{Kind: facts.KindSymbol, Name: "Tools/Release.pairs", File: "Tools/Release/main.swift", Line: 3,
+		Props: map[string]any{"language": "swift", "symbol_kind": "func", "loop_depth": 2,
+			"scaling_loop_depth": 2, "loops_over_param": true, "code_role": "tooling"}})
+	got := map[string]bool{}
+	for _, f := range Analyze(store) {
+		got[f.Symbol] = true
+	}
+	if !got["Sources/Core.pairs"] {
+		t.Fatalf("no finding for the production function; got %v", got)
+	}
+	if got["Sources/CoreTestSupport.pairs"] {
+		t.Errorf("the test-support target's function is reported as production")
+	}
+	if got["Tools/Release.pairs"] {
+		t.Errorf("a function the config declares tooling is reported as production")
+	}
+}

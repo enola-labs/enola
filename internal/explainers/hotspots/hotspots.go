@@ -110,7 +110,7 @@ func (e *HotspotExplainer) Explain(ctx context.Context, store *facts.Store) ([]f
 		// KINDS (and RelInstantiates edges), but a Swift/Kotlin/Python test file is indexed as an ordinary symbol
 		// fact, so it needs a path gate too (GAP-XL-15). Candidate-only: the score and
 		// the outlier distribution stay whole.
-		if facts.IsTestPath(s.File) {
+		if facts.IsTestPath(s.File) || facts.IsNonProductionCode(&s) {
 			continue
 		}
 		// Generated code (an API client, protobuf stubs) is not maintained by hand: a

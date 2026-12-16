@@ -71,7 +71,7 @@ func (e *ComplexityExplainer) Explain(ctx context.Context, store *facts.Store) (
 		// C/C++, PHP, Rust) that average otherwise includes every trivial linear test
 		// method, which depresses the mean, compresses sigma and over-reports real
 		// functions against scaffolding.
-		if facts.IsTestPath(s.File) {
+		if facts.IsTestPath(s.File) || facts.IsNonProductionCode(&s) {
 			continue
 		}
 		// Generated code is not maintained by hand, and a generated decoder's

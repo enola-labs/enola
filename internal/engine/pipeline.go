@@ -395,6 +395,7 @@ func (e *Engine) extract(r *snapshotRun) error {
 	// while f.File is still resolvable against repoPath.
 	e.markGeneratedFacts(r.srcRoot, r.preCount)
 	e.markVendoredFacts(r.preCount)
+	e.markRoleFacts(r.preCount)
 	e.hashSymbolBodies(r.srcRoot, r.preCount)
 
 	// Always set Repo on newly extracted facts so the repo filter works

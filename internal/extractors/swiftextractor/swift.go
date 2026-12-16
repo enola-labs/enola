@@ -230,6 +230,7 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	resolveInitCalls(allFacts)
 	nameAssociatedTypeWitnesses(allFacts, vis, named)
 	markSynthesizedCodingKeys(allFacts)
+	unmarkExtendedDataHolders(allFacts)
 
 	// Bind the walker's tentative bare-short-name member-call edges to concrete
 	// project methods (or drop stdlib/framework calls). Runs after

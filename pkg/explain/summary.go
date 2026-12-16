@@ -198,6 +198,16 @@ func layout(r *Report) plain.Item {
 		}
 	}
 	best, conf := r.Architecture, r.ArchConfidence
+	if best == "" && r.DeclaredRules > 0 {
+		where := ""
+		if len(r.RuleFiles) > 0 {
+			where = ", in " + plain.AndList(r.RuleFiles)
+		}
+		return plain.Item{
+			Text:      "The project writes down rules on which parts of its code may use which (" + plain.Plural(r.DeclaredRules, "rule", "rules") + where + "), and enola checks the code against them.",
+			Certainty: plain.Certain,
+		}
+	}
 	if best == "" {
 		return plain.Item{Text: "enola recognised no common way of organising the folders.", Certainty: plain.Likely}
 	}
@@ -230,6 +240,12 @@ func health(r *Report) Health {
 			Text: plain.Plural(r.LayerViolations, "place where", "places where") +
 				" code depends on a layer it should not, for example low-level code reaching up into the parts that use it.",
 			Certainty: c,
+		})
+	}
+	if r.RuleBreaches > 0 {
+		items = append(items, plain.Item{
+			Text:      plain.Plural(r.RuleBreaches, "place where", "places where") + " code breaks a rule the project declares.",
+			Certainty: plain.Certain,
 		})
 	}
 	if len(items) > 0 {

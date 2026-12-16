@@ -76,6 +76,17 @@ func computeConfigHash(cfg *config.Config) string {
 	if len(cfg.Vendored) > 0 {
 		writeSortedSection("vendored", cfg.Vendored)
 	}
+	// The same for roles, one section per role in sorted order.
+	if len(cfg.Roles) > 0 {
+		roles := make([]string, 0, len(cfg.Roles))
+		for r := range cfg.Roles {
+			roles = append(roles, r)
+		}
+		sort.Strings(roles)
+		for _, r := range roles {
+			writeSortedSection("roles."+r, cfg.Roles[r])
+		}
+	}
 	// Written only when switched off, so a snapshot taken under the default keeps the
 	// hash it had before the setting existed.
 	if !cfg.GitignoreEnabled() {

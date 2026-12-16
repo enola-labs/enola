@@ -367,3 +367,53 @@ func TestPrivateMemberUseFromAnotherFileIsNoUseOfItsType(t *testing.T) {
 		t.Errorf("a public member's test use is test use of its class: want %s, got %+v", classTestOnly, o)
 	}
 }
+
+// A public member only tests call is asked about, not told to go: it is often
+// intended API kept and tested on purpose. A non-public one is the likely leftover
+// (bughunt 429).
+func TestTestOnlyNoteAsksAboutPublicAPI(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"Lib.rotr","file":"lib/bits.rb","props":{"symbol_kind":"method","exported":true}}
+{"kind":"symbol","name":"Lib.scratch","file":"lib/bits.rb","props":{"symbol_kind":"method","exported":false}}
+{"kind":"test_ref","name":"spec/bits_spec.rb","file":"spec/bits_spec.rb","relations":[{"kind":"calls","target":"Lib.rotr"},{"kind":"calls","target":"Lib.scratch"}]}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	api, helper := got["Lib.rotr"], got["Lib.scratch"]
+	if api.Class != classTestOnly || helper.Class != classTestOnly {
+		t.Fatalf("classes %q %q, want test-only both", api.Class, helper.Class)
+	}
+	if !strings.Contains(api.Note, "intended API") || strings.HasPrefix(api.Note, "referenced only") {
+		t.Errorf("public API note %q must ask whether it is intended", api.Note)
+	}
+	if !strings.Contains(helper.Note, "likely a leftover") {
+		t.Errorf("helper note %q must call it a likely leftover", helper.Note)
+	}
+	if a := testOnlyAction(api); !strings.HasPrefix(a, "Decide whether") {
+		t.Errorf("public API action %q", a)
+	}
+	if a := testOnlyAction(helper); !strings.HasPrefix(a, "Confirm no production caller") {
+		t.Errorf("helper action %q", a)
+	}
+}
+
+// Code the configuration declares test or tooling (code_role) is a test source,
+// as a SwiftPM test target is: what only it calls is test-only, and it is never a
+// production candidate itself (bughunt 432).
+func TestDeclaredRoleCodeIsATestSource(t *testing.T) {
+	jsonl := `{"kind":"symbol","name":"core.used","file":"src/core/core.go","props":{"symbol_kind":"function"}}
+{"kind":"symbol","name":"core.onlyTooling","file":"src/core/core.go","props":{"symbol_kind":"function"}}
+{"kind":"symbol","name":"app.main","file":"cmd/app/main.go","props":{"symbol_kind":"function","framework_registered":true},"relations":[{"kind":"calls","target":"core.used"}]}
+{"kind":"symbol","name":"release.run","file":"tools/release/main.go","props":{"symbol_kind":"function","code_role":"tooling"},"relations":[{"kind":"calls","target":"core.onlyTooling"}]}
+{"kind":"symbol","name":"release.unused","file":"tools/release/main.go","props":{"symbol_kind":"function","code_role":"tooling"}}
+`
+	syms, refs := collectFromJSONL(t, jsonl)
+	got := orphansByName(classify(syms, refs, options{Mode: "both", Visibility: "all"}))
+	if o, ok := got["core.onlyTooling"]; !ok || o.Class != classTestOnly {
+		t.Errorf("core.onlyTooling = %+v (reported %v), want test-only", o, ok)
+	}
+	for _, name := range []string{"release.run", "release.unused", "core.used"} {
+		if o, ok := got[name]; ok {
+			t.Errorf("%s reported as %s, want not reported", name, o.Class)
+		}
+	}
+}

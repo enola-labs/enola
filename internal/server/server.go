@@ -205,7 +205,7 @@ func newServer(eng *engine.Engine, cfg *config.Config, sc *ServeConfig) (*Server
 		"A text search finds where a name is written and misses a package that reaches X through another, a call through an interface, and a function passed as a value. " +
 		"If your client lists these tools as deferred (Claude Code: names only until loaded), and only then, load them before answering such a question, for example with ToolSearch select:mcp__enola__generate_snapshot,mcp__enola__impact_analysis,mcp__enola__traverse,mcp__enola__query_facts,mcp__enola__explore,mcp__enola__query_insights,mcp__enola__touched. " +
 		startHint(cfg) + " Then use explore, query_facts, show_symbol, traverse, find_path and impact_analysis for structure and change impact; " +
-		"query_insights for the findings explainers already computed (cycles, layer violations, unused routes, god-classes, hotspots and more) instead of re-deriving them; " +
+		"query_insights for the findings explainers already computed (cycles, layer violations, unused routes, high fan-in symbols, hotspots and more) instead of re-deriving them; " +
 		"governing_intent, when knowledge pages are compiled in (enola_intent), for which pages govern which code. " +
 		"To verify a change: generate_snapshot, set_baseline, edit, generate_snapshot, diff_snapshot. diff_snapshot reports only what changed, never pre-existing state, so prefer it over re-reading files. " +
 		"Backend routes no client calls need a multi-repo snapshot of the backend plus its clients, then query_insights(explainer='unused-routes') or query_facts(kind=route, prop=unmatched_by_clients, prop_value=true). " +

@@ -550,6 +550,18 @@ func callArgumentLabels(call *sitter.Node, src []byte) []string {
 		if kindOf(a) != "value_argument" {
 			continue
 		}
+		// `Resp.init(entries:count:)`, a reference to a function by its labels, is
+		// one argument holding each label as a reference_specifier and no value.
+		var refs []string
+		for j := uint(0); j < a.ChildCount(); j++ {
+			if a.FieldNameForChild(uint32(j)) == "reference_specifier" {
+				refs = append(refs, strings.TrimSuffix(nodeText(a.Child(j), src), ":"))
+			}
+		}
+		if len(refs) > 0 {
+			labels = append(labels, refs...)
+			continue
+		}
 		if lbl := a.ChildByFieldName("name"); lbl != nil {
 			labels = append(labels, strings.TrimSuffix(nodeText(lbl, src), ":"))
 		} else {
@@ -922,6 +934,9 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	}
 
 	body := typeBody(node)
+	if keyword == "struct" && isSwiftDataHolderBody(body, w.src) {
+		f.SetProp(propDataHolder, true)
+	}
 	if sig, published := computeSignature(body, w.src); sig != "" || len(published) > 0 {
 		if sig != "" {
 			f.SetProp("signature", sig)
@@ -1218,6 +1233,7 @@ func (w *astWalker) walkTypeBody(body *sitter.Node, iosComponent string) {
 			w.handleTypeAlias(c)
 		case "enum_entry":
 			w.noteTypeUsesIn(c)
+			w.noteCaseTypes(c)
 		}
 		w.stampConditional(before)
 	}
@@ -1543,6 +1559,9 @@ func (w *astWalker) typeInitFact(node *sitter.Node, labels []string) int {
 			{Kind: facts.RelDeclares, Target: w.dir},
 		},
 	})
+	if types := parameterTypes(node, labels, w.src); len(types) > 0 {
+		w.out[len(w.out)-1].SetProp(propParamTypes, types)
+	}
 	return len(w.out) - 1
 }
 

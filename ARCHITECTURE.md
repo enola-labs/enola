@@ -464,7 +464,7 @@ The `summary` mode also surfaces a `## Flags` section tallying notable boolean p
 
 ### `query_insights` — "what did the analysis find?"
 
-Returns the architectural findings the explainers computed during `generate_snapshot` — the first-class way to ask "which routes are unused?", "where are the cycles?", "which modules are god-classes?" instead of re-deriving them from raw facts. Each insight carries a title, the explainer that produced it ([`Insight.Source`](internal/facts/model.go)), a description, a confidence (`1.0` = structural fact, below = heuristic candidate), evidence (files/symbols/routes), and suggested actions. All explainers populate insights, but route/cross-repo findings (`unused-routes`, `crossrepo`, `coverage`) only appear for multi-repo (append-mode) snapshots.
+Returns the architectural findings the explainers computed during `generate_snapshot` — the first-class way to ask "which routes are unused?", "where are the cycles?", "which symbols are most depended upon?" instead of re-deriving them from raw facts. Each insight carries a title, the explainer that produced it ([`Insight.Source`](internal/facts/model.go)), a description, a confidence (`1.0` = structural fact, below = heuristic candidate), evidence (files/symbols/routes), and suggested actions. All explainers populate insights, but route/cross-repo findings (`unused-routes`, `crossrepo`, `coverage`) only appear for multi-repo (append-mode) snapshots.
 
 | Parameter | Description |
 |-----------|-------------|

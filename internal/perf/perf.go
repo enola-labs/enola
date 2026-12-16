@@ -790,9 +790,29 @@ func collect(store *facts.Store) (funcs []funcInfo, routeHandlers, assoc map[str
 		}
 	}
 
+	// Modules a build file makes test code (module_role: test, an SPM test-support
+	// target, a Gradle test source set) are not production however their path reads:
+	// `Sources/CoreTestSupport` has no test segment. The path rule below covers the
+	// languages that tag no role.
+	testModules := map[string]bool{}
+	for m := range store.OfKind(facts.KindModule) {
+		if role, _ := m.PropAny(facts.PropModuleRole).(string); role == facts.ModuleRoleTest {
+			testModules[m.Name] = true
+		}
+	}
+	inTestModule := func(f *facts.Fact) bool {
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelDeclares && testModules[r.Target] {
+				return true
+			}
+		}
+		return false
+	}
+
 	for f := range store.OfKind(facts.KindSymbol) {
+		testCode := isTestPath(f.File) || inTestModule(&f) || facts.IsNonProductionCode(&f)
 		for _, m := range stringSliceProp(f.Props, propIOMembers) {
-			if !isTestPath(f.File) {
+			if !testCode {
 				funcs = append(funcs, funcInfo{Port: true, Name: f.Name + "." + m, File: f.File, Line: f.Line, Repo: f.Repo, PerformsIO: true})
 			}
 		}
@@ -806,7 +826,7 @@ func collect(store *facts.Store) (funcs []funcInfo, routeHandlers, assoc map[str
 		if sk != facts.SymbolFunc && sk != facts.SymbolMethod && !hasComplexityMetrics(f.Props) {
 			continue
 		}
-		if facts.IsForeignCode(&f) || mcputil.IsGeneratedPath(f.File) || isTestPath(f.File) || isIgnoredPath(f.File) {
+		if facts.IsForeignCode(&f) || mcputil.IsGeneratedPath(f.File) || testCode || isIgnoredPath(f.File) {
 			continue
 		}
 		pkg := ""

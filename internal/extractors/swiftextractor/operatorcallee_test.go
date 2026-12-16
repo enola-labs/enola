@@ -221,3 +221,165 @@ func ambiguous() { play(.pulsing(3)) }
 		}
 	}
 }
+
+// An implicit member passed to an initializer binds through the init's parameter,
+// declared or memberwise, as it does through a function's (bughunt 424).
+func TestSwiftImplicitMemberInInitializerArgument(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Pane.swift": `
+struct Pane {
+    let n: Int
+    static func toInit(_ n: Int) -> Pane { Pane(n: n) }
+    static func toMemberwise(_ n: Int) -> Pane { Pane(n: n) }
+    static func toUnlabeled(_ n: Int) -> Pane { Pane(n: n) }
+    static func toOverload(_ n: Int) -> Pane { Pane(n: n) }
+}
+struct Tone {
+    static func toOverload(_ n: Int) -> Tone { Tone() }
+}
+struct Window {
+    let pane: Pane
+    init(pane: Pane, title: String) { self.pane = pane }
+    init(_ pane: Pane) { self.pane = pane }
+}
+struct Frame {
+    init(content: Pane) {}
+    init(content: Tone, extra: Int) {}
+}
+struct Sheet {
+    let pane: Pane
+    var title: String = ""
+}
+func initializer() -> Int { Window(pane: .toInit(3), title: "w").pane.n }
+func unlabeled() -> Int { Window(.toUnlabeled(1)).pane.n }
+func memberwise() -> Int { Sheet(pane: .toMemberwise(4)).pane.n }
+func byLabels() { _ = Frame(content: .toOverload(1)) }
+`,
+	})
+	for fn, want := range map[string]string{
+		"Sources/App.initializer": "Sources/App.Pane.toInit",
+		"Sources/App.unlabeled":   "Sources/App.Pane.toUnlabeled",
+		"Sources/App.memberwise":  "Sources/App.Pane.toMemberwise",
+		"Sources/App.byLabels":    "Sources/App.Pane.toOverload",
+	} {
+		if calls := swCalls(t, ff, fn); !slices.Contains(calls, want) {
+			t.Errorf("%s calls %v, want %s", fn, calls, want)
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.byLabels"); slices.Contains(calls, "Sources/App.Tone.toOverload") {
+		t.Errorf("byLabels calls %v: init(content:) takes a Pane", calls)
+	}
+}
+
+// An implicit member written as an enum case's payload binds through the case's
+// associated value, labelled or not, the case written implicitly or with its type
+// (bughunt 425).
+func TestSwiftImplicitMemberInEnumCasePayload(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Site.swift": `
+enum Site {
+    case read(name: String, position: Int)
+    static func labelled(worker: String) -> Site { .read(name: worker, position: -1) }
+    static func unlabelled(worker: String) -> Site { .read(name: worker, position: -2) }
+    static func qualified(worker: String) -> Site { .read(name: worker, position: -3) }
+    static func second(worker: String) -> Site { .read(name: worker, position: -5) }
+    static func read(worker: String) -> Site { .read(name: worker, position: -4) }
+}
+enum Tone {
+    static func labelled(worker: String) -> Tone { Tone.x }
+    case x
+}
+enum Violation {
+    case orphan(id: Int, referencedBy: Site)
+    case lone(Site), pair(Int, Site)
+}
+func labelled() -> Violation { .orphan(id: 1, referencedBy: .labelled(worker: "l")) }
+func unlabelled() -> Violation { .lone(.unlabelled(worker: "u")) }
+func qualified() -> Violation { Violation.orphan(id: 2, referencedBy: .qualified(worker: "q")) }
+func second() -> Violation { .pair(1, .second(worker: "s")) }
+func sameBaseName() -> Violation { .orphan(id: 3, referencedBy: .read(worker: "s")) }
+`,
+	})
+	for fn, want := range map[string]string{
+		"Sources/App.labelled":     "Sources/App.Site.labelled",
+		"Sources/App.unlabelled":   "Sources/App.Site.unlabelled",
+		"Sources/App.qualified":    "Sources/App.Site.qualified",
+		"Sources/App.second":       "Sources/App.Site.second",
+		"Sources/App.sameBaseName": "Sources/App.Site.read",
+	} {
+		if calls := swCalls(t, ff, fn); !slices.Contains(calls, want) {
+			t.Errorf("%s calls %v, want %s", fn, calls, want)
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.labelled"); slices.Contains(calls, "Sources/App.Tone.labelled") {
+		t.Errorf("labelled calls %v: the payload is a Site", calls)
+	}
+	for _, f := range ff {
+		if _, ok := f.Props[propCaseParamTypes]; ok {
+			t.Errorf("%s keeps %s: it must not leave the extractor", f.Name, propCaseParamTypes)
+		}
+	}
+}
+
+// An implicit member typed by an array's element type binds: in a literal the
+// annotation types, and passed to append, insert or += on a value whose stated type
+// is an array (bughunt 426).
+func TestSwiftImplicitMemberTypedByArrayElement(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Element.swift": `
+struct Element {
+    let n: Int
+    static func inLiteral(_ n: Int) -> Element { Element(n: n) }
+    static func appended(_ n: Int) -> Element { Element(n: n) }
+    static func inserted(_ n: Int) -> Element { Element(n: n) }
+    static func concatenated(_ n: Int) -> Element { Element(n: n) }
+    static func reassigned(_ n: Int) -> Element { Element(n: n) }
+    static func generic(_ n: Int) -> Element { Element(n: n) }
+    static func member(_ n: Int) -> Element { Element(n: n) }
+    static func param(_ n: Int) -> Element { Element(n: n) }
+    static func shadowed(_ n: Int) -> Element { Element(n: n) }
+}
+struct Other {
+    static func shadowed(_ n: Int) -> Other { Other() }
+}
+struct Holder {
+    var items: [Element] = []
+    mutating func add() { items.append(.member(1)); self.items += [.member(2)] }
+}
+func collect() -> [Int] {
+    var out: [Element] = [.inLiteral(2)]
+    out.append(.appended(3))
+    out.insert(.inserted(4), at: 0)
+    out += [.concatenated(5)]
+    out = [.reassigned(6)]
+    let more: Array<Element> = [.generic(7)]
+    return (out + more).map(\.n)
+}
+func fill(_ into: inout [Element]) { into.append(.param(1)) }
+func shadow(other: [Other]) {
+    var out: [Element] = []
+    out.removeAll()
+    if true {
+        var out = other
+        out.append(.shadowed(1))
+    }
+}
+`,
+	})
+	for fn, wants := range map[string][]string{
+		"Sources/App.collect": {"Sources/App.Element.inLiteral", "Sources/App.Element.appended", "Sources/App.Element.inserted",
+			"Sources/App.Element.concatenated", "Sources/App.Element.reassigned", "Sources/App.Element.generic"},
+		"Sources/App.Holder.add": {"Sources/App.Element.member"},
+		"Sources/App.fill":       {"Sources/App.Element.param"},
+	} {
+		calls := swCalls(t, ff, fn)
+		for _, want := range wants {
+			if !slices.Contains(calls, want) {
+				t.Errorf("%s calls %v, want %s", fn, calls, want)
+			}
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.shadow"); slices.Contains(calls, "Sources/App.Element.shadowed") {
+		t.Errorf("shadow calls %v: the inner out is not stated an [Element]", calls)
+	}
+}
