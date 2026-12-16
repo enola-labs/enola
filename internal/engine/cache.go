@@ -4830,7 +4830,9 @@ import (
 // labels it writes can call it (String(x) no longer calls an extension's
 // init(urlQueryFragmentValue:)), and instantiates the type when none does; a
 // reference by labels, Resp.init(entries:), reads its labels.
-const cacheVersion = "v942"
+// v943: SwiftPM: a library target no declared product exports, that only test
+// code depends on, is test code (module_role test) whatever its name says.
+const cacheVersion = "v943"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

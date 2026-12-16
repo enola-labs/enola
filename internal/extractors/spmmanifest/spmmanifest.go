@@ -43,6 +43,9 @@ type Target struct {
 	Sources       []string
 	Exclude       []string
 	PublicHeaders string
+	// TestOnly marks a library target that ships in no product and that only test
+	// code depends on: test support whatever its name says.
+	TestOnly bool
 }
 
 // Contains reports whether the files directly in dir (repo-relative) can belong to
@@ -91,8 +94,9 @@ func (t Target) IsTest() bool { return t.Kind == KindTest }
 // IsTestCode reports a target of test code: a test target, or a library whose name
 // says it supports tests (VaporTesting, LibTestSupport), wherever the manifest puts
 // its directory.
+// A library no product exports and only test code depends on is test code too.
 func (t Target) IsTestCode() bool {
-	return t.IsTest() || t.Kind == KindTarget && facts.IsSPMTestSupportTargetName(t.Name)
+	return t.IsTest() || t.TestOnly || t.Kind == KindTarget && facts.IsSPMTestSupportTargetName(t.Name)
 }
 
 // Dep is one element of a target's `dependencies:` array.
@@ -159,7 +163,90 @@ func targets(root *sitter.Node, src []byte, manifestRel string) (Manifest, bool)
 		seen[t.Name] = true
 		m.Targets = append(m.Targets, t)
 	}
+	if exported, ok := productTargets(root, pkgCall, args, src); ok {
+		markTestOnly(m.Targets, exported)
+	}
 	return m, true
+}
+
+// productTargets is the set of target names the manifest's products export. ok is
+// false when the products are not all known: none declared (a package that says
+// nothing about what ships, whose libraries may be the code its tests test), a
+// `products:` value that is not an array literal, or products added to the
+// Package binding later.
+func productTargets(root, pkgCall, args *sitter.Node, src []byte) (map[string]bool, bool) {
+	exported := map[string]bool{}
+	if v := argValue(args, "products", src); v != nil {
+		if kindOf(v) != "array_literal" {
+			return nil, false
+		}
+		for _, p := range arrayElements(v) {
+			if kindOf(p) != "call_expression" {
+				return nil, false
+			}
+			pArgs := callValueArguments(p)
+			names := argStrings(pArgs, "targets", src)
+			if tv := argValue(pArgs, "targets", src); tv != nil && (kindOf(tv) != "array_literal" || len(names) != len(arrayElements(tv))) {
+				return nil, false
+			}
+			for _, n := range names {
+				exported[n] = true
+			}
+		}
+	}
+	if binding := packageBinding(pkgCall, src); binding != "" && mentionsMember(root, binding, "products", src) {
+		return nil, false
+	}
+	return exported, len(exported) > 0
+}
+
+// markTestOnly sets TestOnly on every library target that no product exports and
+// that has dependents, all of them test code. A dependent marked here counts as
+// test code for the targets it depends on, so the marking runs to a fixpoint.
+func markTestOnly(ts []Target, exported map[string]bool) {
+	for changed := true; changed; {
+		changed = false
+		for i := range ts {
+			t := &ts[i]
+			if t.Kind != KindTarget || t.TestOnly || exported[t.Name] {
+				continue
+			}
+			dependents, prod := 0, false
+			for _, d := range ts {
+				for _, dep := range d.Deps {
+					if dep.External || dep.Name != t.Name {
+						continue
+					}
+					dependents++
+					if !d.IsTestCode() {
+						prod = true
+					}
+				}
+			}
+			if dependents > 0 && !prod {
+				t.TestOnly = true
+				changed = true
+			}
+		}
+	}
+}
+
+// mentionsMember reports whether `<binding>.<member>` appears anywhere under node.
+func mentionsMember(node *sitter.Node, binding, member string, src []byte) bool {
+	if node == nil {
+		return false
+	}
+	if kindOf(node) == "navigation_expression" && navigationSuffix(node, src) == member {
+		if base := node.ChildByFieldName("target"); base != nil && kindOf(base) == "simple_identifier" && text(base, src) == binding {
+			return true
+		}
+	}
+	for i := uint(0); i < uint(node.ChildCount()); i++ {
+		if mentionsMember(node.Child(i), binding, member, src) {
+			return true
+		}
+	}
+	return false
 }
 
 // targetOf reads one `.target(...)`-style element of a targets array.
