@@ -76,6 +76,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		return readConfigFile(file, src)
 	})
 	declarers := contractDeclarers(configFiles, parsed)
+	byDir := contractsByDirectory(configFiles, parsed)
 	perFile := make([][]facts.Relation, len(configFiles))
 	stepRecords := make([][]map[string]any, len(configFiles))
 	handlerRecords := make([][]map[string]any, len(configFiles))
@@ -122,6 +123,9 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		for _, step := range parsed[i].steps {
 			candidates := declarers[step.node]
 			record := workflowStepRecord(step, file, candidates)
+			if hints := directoryHints(byDir[step.node], step.node); len(hints) > 0 {
+				record[workflowStepDirectoryHints] = hints
+			}
 			stepRecords[i] = append(stepRecords[i], record)
 			if record[workflowStepResolution] != workflowStepResolved {
 				continue
@@ -190,6 +194,8 @@ const (
 	workflowStepUnresolved = "unresolved"
 	workflowStepAmbiguous  = "ambiguous"
 	workflowStepSelf       = "self"
+
+	workflowStepDirectoryHints = "directory_hints"
 )
 
 // workflowStepRecord describes how one step resolved. candidates are every
@@ -243,6 +249,41 @@ func contractDeclarers(files []string, parsed []configFile) map[string][]string 
 	}
 	for _, declared := range out {
 		slices.Sort(declared)
+	}
+	return out
+}
+
+// declaredContract is a node contract and the name it declares.
+type declaredContract struct {
+	path, name string
+}
+
+// contractsByDirectory maps the name of the directory holding each node contract to
+// the contracts there, sorted by path.
+func contractsByDirectory(files []string, parsed []configFile) map[string][]declaredContract {
+	out := make(map[string][]declaredContract)
+	for i, cf := range parsed {
+		if cf.contract != "" {
+			dir := filepath.Base(fileDir(files[i]))
+			out[dir] = append(out[dir], declaredContract{path: files[i], name: cf.contract})
+		}
+	}
+	for _, list := range out {
+		slices.SortFunc(list, func(a, b declaredContract) int { return strings.Compare(a.path, b.path) })
+	}
+	return out
+}
+
+// directoryHints names the contracts in a directory called exactly what a step runs
+// that declare another name: the trace a rename leaves when the directory keeps the
+// old name. A hint is for a reader. It is no candidate, so it never changes how the
+// step resolves or what it links.
+func directoryHints(inDir []declaredContract, target string) []map[string]any {
+	var out []map[string]any
+	for _, c := range inDir {
+		if c.name != target {
+			out = append(out, map[string]any{"path": c.path, "declares": c.name})
+		}
 	}
 	return out
 }

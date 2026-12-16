@@ -4842,7 +4842,10 @@ import (
 // calls module.class when that is a snapshot symbol; every such mapping is recorded
 // in handler_refs (path, line, module, class, name when it disagrees, resolution,
 // target).
-const cacheVersion = "v946"
+// v947: Python: a workflow step's record lists in directory_hints each node contract
+// in a directory named exactly what the step runs that declares another name (path,
+// declares); a hint changes no resolution, candidate or relation.
+const cacheVersion = "v947"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

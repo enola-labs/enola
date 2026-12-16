@@ -494,3 +494,82 @@ handler_routing:
 		t.Errorf("calls = %v", rels)
 	}
 }
+
+// A step's record names the contracts in a directory called exactly what the step
+// runs that declare another name, apart from its candidates: a rename that kept the
+// directory. The hint never changes resolution, candidates or links.
+func TestWorkflowStepNamesARenamedDirectoryAsAHint(t *testing.T) {
+	flow := `name: flow
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: status_check}
+`
+	cases := []struct {
+		name       string
+		contracts  map[string]string // file -> declared name ("" for a YAML that is no contract)
+		resolution string
+		candidates []string
+		hints      []map[string]any
+	}{
+		{"original", map[string]string{"nodes/status_check/contract.yaml": "status_check"},
+			"resolved", []string{"nodes/status_check/contract.yaml"}, nil},
+		{"renamed", map[string]string{"nodes/status_check/contract.yaml": "service_status"},
+			"unresolved", []string{}, []map[string]any{{"path": "nodes/status_check/contract.yaml", "declares": "service_status"}}},
+		{"collision", map[string]string{"nodes/status_check/contract.yaml": "service_status", "nodes/status_copy/contract.yaml": "status_check"},
+			"resolved", []string{"nodes/status_copy/contract.yaml"}, []map[string]any{{"path": "nodes/status_check/contract.yaml", "declares": "service_status"}}},
+		{"duplicate", map[string]string{"nodes/status_check/contract.yaml": "status_check", "nodes/status_copy/contract.yaml": "status_check"},
+			"ambiguous", []string{"nodes/status_check/contract.yaml", "nodes/status_copy/contract.yaml"}, nil},
+		{"prefix_is_no_match", map[string]string{"nodes/node_status_check/contract.yaml": "other"},
+			"unresolved", []string{}, nil},
+		{"no_contract_in_directory", map[string]string{"deploy/status_check/values.yaml": ""},
+			"unresolved", []string{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			files := []string{"nodes/flow/contract.yaml"}
+			writePy(t, repo, files[0], flow)
+			for file, name := range tc.contracts {
+				body := "name: " + name + "\nnode_type: EFFECT\n"
+				if name == "" {
+					body = "name: values\n"
+				}
+				writePy(t, repo, file, body)
+				files = append(files, file)
+			}
+			slices.Sort(files)
+			ff, err := New().Extract(context.Background(), repo, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got facts.Fact
+			for _, f := range ff {
+				if f.Kind == facts.KindFileRef && f.File == "nodes/flow/contract.yaml" {
+					got = f
+				}
+			}
+			steps, _ := got.PropAny(propWorkflowSteps).([]map[string]any)
+			if len(steps) != 1 {
+				t.Fatalf("workflow_steps = %v", got.PropAny(propWorkflowSteps))
+			}
+			step := steps[0]
+			if step["resolution"] != tc.resolution || !reflect.DeepEqual(step["candidates"], tc.candidates) {
+				t.Errorf("resolution %v candidates %v, want %v %v", step["resolution"], step["candidates"], tc.resolution, tc.candidates)
+			}
+			hints, _ := step[workflowStepDirectoryHints].([]map[string]any)
+			if !reflect.DeepEqual(hints, tc.hints) {
+				t.Errorf("directory_hints = %v, want %v", hints, tc.hints)
+			}
+			var wantLinks []string
+			if tc.resolution == "resolved" {
+				wantLinks = tc.candidates
+			}
+			if rels := relsByKind(got, facts.RelDependsOn); !slices.Equal(rels, wantLinks) {
+				t.Errorf("depends_on = %v, want %v", rels, wantLinks)
+			}
+		})
+	}
+}

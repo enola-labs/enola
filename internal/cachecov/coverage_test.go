@@ -127,6 +127,7 @@ var versionCoverage = map[int][]string{
 	944: {"TestSwiftStructOfStoredStateIsADataHolder"},
 	945: {"TestEveryNodeContractRecordsItsDeclaredName"},
 	946: {"TestContractHandlerDeclaredByModuleAndClassLinks", "TestContractHandlerRefsRecordHowEachResolved"},
+	947: {"TestWorkflowStepNamesARenamedDirectoryAsAHint"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},
