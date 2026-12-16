@@ -212,6 +212,10 @@
     "ts_test_exercises_sample": {
       "input": "1e8056ba2519558553817df2e7202565d3688a6a2c77cd3008f82139e865da8e",
       "facts": "1fe4348f9b6ee0275d9bf613dcc0663c44be377dc7dc5ae2a046b4754b91309e"
+    },
+    "workflow_contracts_multirepo": {
+      "input": "4e9fc7288e38cce8f0e7e3c1fd3b1d9101f68618572c69108e4c02c4c5f51c1b",
+      "facts": "2ff0da6f286b4b479ee056cf7dd8669bfa46437360ad2e49cd445585b1f46fed"
     }
   }
 }

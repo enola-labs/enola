@@ -186,9 +186,9 @@ type workflowStep struct {
 // repository: no contract declares the name, several do, or the step runs the
 // workflow itself. Relations alone cannot say which.
 const (
-	propContractName       = "contract_name"
+	propContractName       = facts.PropContractName
 	propHandlerRefs        = "handler_refs"
-	propWorkflowSteps      = "workflow_steps"
+	propWorkflowSteps      = facts.PropWorkflowSteps
 	workflowStepResolution = "resolution"
 	workflowStepResolved   = "resolved"
 	workflowStepUnresolved = "unresolved"

@@ -228,6 +228,9 @@ var (
 	// files that matched: "Name: a/file.go:12 <-> b/file.go:9". A repository declaring
 	// the name more than once leaves only the matching declaration to cite.
 	BucketSharedFiles = Bucket{Name: "shared_files", CountProp: "shared_file_count", SamplesProp: "shared_files"}
+	// BucketWorkflowSteps holds the workflow steps by which one repository's contract
+	// runs a contract another declares: "workflow/contract.yaml#index -> name".
+	BucketWorkflowSteps = Bucket{Name: "workflow_steps", CountProp: "workflow_step_count", SamplesProp: "workflow_step_samples"}
 
 	// BucketParamEndpoints holds the endpoints of an HTTP edge that matched only because a
 	// server path parameter absorbed a literal client segment (the opt-in

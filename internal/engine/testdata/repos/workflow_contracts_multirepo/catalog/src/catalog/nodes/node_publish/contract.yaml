@@ -1,0 +1,5 @@
+name: node_publish
+node_type: ORCHESTRATOR_GENERIC
+handler:
+  module: catalog.handlers.publish
+  name: HandlerPublish

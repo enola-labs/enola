@@ -169,7 +169,10 @@ Every step, linked or not, is recorded in the workflow's `workflow_steps` prop:
 `resolution` is `resolved`, `ambiguous` (several contracts declare the name, all
 listed), `self` (the workflow runs itself) or `unresolved` (no contract in this
 snapshot declares it: a misspelling and a contract in another repository look
-the same). A workflow none of whose steps resolves still has a `file_ref`.
+the same here). A workflow none of whose steps resolves still has a `file_ref`.
+In a multi-repo snapshot each unresolved step is looked up among the contracts the
+other repositories declare and recorded in `cross_repo_steps`, which tells the two
+apart ([facts schema](../schema/facts.md#test_ref--file_ref)).
 A step's record also lists, in `directory_hints`, each node contract in a directory
 named exactly what the step runs that declares another name (`path`, `declares`):
 the trace a rename leaves when the directory keeps the old name. A hint is for a
