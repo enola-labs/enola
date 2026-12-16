@@ -7,6 +7,37 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.9 — 2026-12-16
+
+**Swift calls bound through implicit members and witnesses, Kotlin read past its soft keywords, and a project open to contributors**
+
+- Swift: an implicit member binds through the parameter it is passed to, labeled or
+  not, through an enum case payload and through an array element type. Static calls on
+  a generic parameter or a specialized generic type, `deinit` and subscript member calls,
+  and a call on a `let` read from a type's chain bind too. A bare call of a closure
+  parameter or local records no call, a `#selector` operand is not shadowed by a local,
+  and a function referenced as a tuple element is used. Witnesses cover AppKit drag and
+  validation, literal protocols and associated types inherited through refined protocols.
+- Findings: a Swift struct of stored state and no behaviour is a data holder, and a
+  SwiftUI view is not. A target only tests depend on is test code, the `roles:` config
+  marks test and tooling code that never ships, and perf leaves out modules the build
+  file tags as test. Orphans and the most depended-upon symbols ask about public API, and
+  `explain` reports declared components and rules even with no layer order.
+- Kotlin and JVM: a soft keyword the grammar left as a stray modifier is reparsed as a
+  name, a `get` or `set` line after a property is a statement, and files the parser read
+  only in part are named. Axon handlers and stereotypes, injection methods and Spring
+  config values are entry points.
+- Python and PHP: a method called through a module attribute (`mod.Cls.method()`) is
+  recorded, and each workflow step records how it resolved. Laravel route names carry the
+  name prefixes of every enclosing group.
+- CLI and MCP: `check` no longer quotes the current file for findings that sit on the
+  baseline side, `constraints_for` names the repository that declares a rule and is
+  scoped by repository, and `enola install` keeps a bare `enola` hook command when PATH
+  resolves it to the same binary.
+- Contributing: an AI policy, AGENTS.md, a security policy, issue forms, a PR template and
+  a `/take` claim workflow.
+- Engine: cache version is v944, so existing caches re-extract.
+
 ## v0.5.8 — 2026-12-13
 
 **The tests a change has to run, flows that start where Spring and Python start them, and a welcome screen at the terminal**
