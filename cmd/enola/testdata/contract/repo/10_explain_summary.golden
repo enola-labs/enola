@@ -11,11 +11,13 @@ What this is
   functions and types.
   Serves no HTTP endpoint enola could find. enola found no database or other
   data store.
-  enola recognised no common way of organising the folders. (likely)
+  The project writes down rules on which parts of its code may use which (1
+  rule, in enola-intent.yaml), and enola checks the code against them.
 
 Structure: needs attention
   1 circular dependency: a group of 2 packages that depend on each other in a
   loop, so none of them can be changed or tested on its own.
+  1 place where code breaks a rule the project declares.
 
 Start reading here
   example.com/gosample.main  (main.go:10)
