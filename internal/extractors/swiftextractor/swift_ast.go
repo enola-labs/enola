@@ -1218,6 +1218,7 @@ func (w *astWalker) walkTypeBody(body *sitter.Node, iosComponent string) {
 			w.handleTypeAlias(c)
 		case "enum_entry":
 			w.noteTypeUsesIn(c)
+			w.noteCaseTypes(c)
 		}
 		w.stampConditional(before)
 	}

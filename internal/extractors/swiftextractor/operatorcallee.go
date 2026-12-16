@@ -74,10 +74,60 @@ const propImplicitCalls = "swift_implicit_calls"
 // function, the type each argument label states. They are for resolveImplicitCalls
 // alone and do not leave the extractor.
 const (
-	propStaticLabels = "swift_static_labels"
-	propStatedType   = "swift_stated_type"
-	propParamTypes   = "swift_param_types"
+	propStaticLabels   = "swift_static_labels"
+	propStatedType     = "swift_stated_type"
+	propParamTypes     = "swift_param_types"
+	propCaseParamTypes = "swift_case_param_types"
 )
+
+// noteCaseTypes records, on the enum that declares entry, the type each case's
+// associated values state, keyed "case label" as a function's parameters are keyed
+// "function label": `case orphan(id: Int, referencedBy: Site)` gives
+// "orphan referencedBy" Site, `case lone(Site)` gives "lone _0" Site.
+func (w *astWalker) noteCaseTypes(entry *sitter.Node) {
+	idx := w.currentOwner()
+	if idx < 0 {
+		return
+	}
+	types, _ := w.out[idx].PropAny(propCaseParamTypes).(map[string]string)
+	caseName := ""
+	for i := uint(0); i < entry.ChildCount(); i++ {
+		c := entry.Child(i)
+		switch entry.FieldNameForChild(uint32(i)) {
+		case "name":
+			caseName = nodeText(c, w.src)
+		case "data_contents":
+			if caseName == "" || kindOf(c) != "enum_type_parameters" {
+				continue
+			}
+			label, unlabeled := "", 0
+			for j := uint(0); j < c.ChildCount(); j++ {
+				p := c.Child(j)
+				if c.FieldNameForChild(uint32(j)) != "name" {
+					if kindOf(p) == "simple_identifier" {
+						label = nodeText(p, w.src)
+					}
+					continue
+				}
+				key := label
+				if key == "" || key == "_" {
+					key = unlabeledKey(unlabeled)
+					unlabeled++
+				}
+				if t := statedType(p, w.src); t != "" {
+					if types == nil {
+						types = map[string]string{}
+					}
+					types[caseName+" "+key] = t
+				}
+				label = ""
+			}
+		}
+	}
+	if len(types) > 0 {
+		w.out[idx].SetProp(propCaseParamTypes, types)
+	}
+}
 
 // swiftImplicitCall is one `.member(...)` call, the argument labels it writes, and
 // where its type comes from: typ when the walk read it, else the property it is
@@ -256,6 +306,11 @@ func (w *astWalker) implicitContext(call *sitter.Node, n *swiftImplicitCall) {
 			n.fn = nodeText(callee, w.src)
 		case "navigation_expression":
 			n.fn = swiftNavigationMember(callee, w.src)
+		case "prefix_expression":
+			// `.orphan(referencedBy: .member())`: an enum case, or a static method,
+			// itself written as an implicit member. Its parameters are typed by name
+			// as a function's are, a case's by its associated values.
+			n.fn = implicitMember(callee, w.src)
 		}
 		if isCapitalized(n.fn) {
 			// A construction, `Window(pane: .member())`: its parameters are an init's.
@@ -392,6 +447,12 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 				ctors.stored[owner][short] = t
 			}
 			f.DelProp(propStatedType)
+		}
+		if types, ok := f.PropAny(propCaseParamTypes).(map[string]string); ok {
+			for key, t := range types {
+				addType(paramTypes, key, t)
+			}
+			f.DelProp(propCaseParamTypes)
 		}
 		if types, ok := f.PropAny(propParamTypes).(map[string]string); ok {
 			if isInitName(short) {

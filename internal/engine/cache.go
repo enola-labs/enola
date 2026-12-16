@@ -4818,7 +4818,10 @@ import (
 // v938: Swift: an implicit member passed to an initializer, Window(pane: .x()),
 // binds through the parameter of the init its labels pick, or of the memberwise
 // init (a stored property's stated type) when the type declares none.
-const cacheVersion = "v938"
+// v939: Swift: an implicit member written as an enum case's payload,
+// .orphan(referencedBy: .x()) or .lone(.x()), binds through the case's associated
+// value type, the case written implicitly or with its type.
+const cacheVersion = "v939"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

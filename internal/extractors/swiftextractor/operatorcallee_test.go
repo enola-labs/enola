@@ -270,3 +270,53 @@ func byLabels() { _ = Frame(content: .toOverload(1)) }
 		t.Errorf("byLabels calls %v: init(content:) takes a Pane", calls)
 	}
 }
+
+// An implicit member written as an enum case's payload binds through the case's
+// associated value, labelled or not, the case written implicitly or with its type
+// (bughunt 425).
+func TestSwiftImplicitMemberInEnumCasePayload(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Sources/App/Site.swift": `
+enum Site {
+    case read(name: String, position: Int)
+    static func labelled(worker: String) -> Site { .read(name: worker, position: -1) }
+    static func unlabelled(worker: String) -> Site { .read(name: worker, position: -2) }
+    static func qualified(worker: String) -> Site { .read(name: worker, position: -3) }
+    static func second(worker: String) -> Site { .read(name: worker, position: -5) }
+    static func read(worker: String) -> Site { .read(name: worker, position: -4) }
+}
+enum Tone {
+    static func labelled(worker: String) -> Tone { Tone.x }
+    case x
+}
+enum Violation {
+    case orphan(id: Int, referencedBy: Site)
+    case lone(Site), pair(Int, Site)
+}
+func labelled() -> Violation { .orphan(id: 1, referencedBy: .labelled(worker: "l")) }
+func unlabelled() -> Violation { .lone(.unlabelled(worker: "u")) }
+func qualified() -> Violation { Violation.orphan(id: 2, referencedBy: .qualified(worker: "q")) }
+func second() -> Violation { .pair(1, .second(worker: "s")) }
+func sameBaseName() -> Violation { .orphan(id: 3, referencedBy: .read(worker: "s")) }
+`,
+	})
+	for fn, want := range map[string]string{
+		"Sources/App.labelled":     "Sources/App.Site.labelled",
+		"Sources/App.unlabelled":   "Sources/App.Site.unlabelled",
+		"Sources/App.qualified":    "Sources/App.Site.qualified",
+		"Sources/App.second":       "Sources/App.Site.second",
+		"Sources/App.sameBaseName": "Sources/App.Site.read",
+	} {
+		if calls := swCalls(t, ff, fn); !slices.Contains(calls, want) {
+			t.Errorf("%s calls %v, want %s", fn, calls, want)
+		}
+	}
+	if calls := swCalls(t, ff, "Sources/App.labelled"); slices.Contains(calls, "Sources/App.Tone.labelled") {
+		t.Errorf("labelled calls %v: the payload is a Site", calls)
+	}
+	for _, f := range ff {
+		if _, ok := f.Props[propCaseParamTypes]; ok {
+			t.Errorf("%s keeps %s: it must not leave the extractor", f.Name, propCaseParamTypes)
+		}
+	}
+}
