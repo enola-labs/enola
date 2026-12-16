@@ -1,5 +1,5 @@
 {
-  "cache_version": "v940",
+  "cache_version": "v941",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -103,7 +103,7 @@
     },
     "kotlin_swift_multirepo": {
       "input": "781b7ffd11cfbea70d7adae2093143e7fc5d41d5aa327b992be572ba4820bd67",
-      "facts": "ae19959e36da35666f326d23711d42387d2dd19f46175b6c1632d7444466129a"
+      "facts": "a579aaf3d7337dee197e28e60973a893b41498762adaa81ab81ac732e0cadc4f"
     },
     "multirepo": {
       "input": "3ccb1225fa144283b74bfcda8bf201ca8babc5ce97b48c0fa9b68328bed756ea",

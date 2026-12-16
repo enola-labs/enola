@@ -121,6 +121,7 @@ var versionCoverage = map[int][]string{
 	938: {"TestSwiftImplicitMemberInInitializerArgument"},
 	939: {"TestSwiftImplicitMemberInEnumCasePayload"},
 	940: {"TestSwiftImplicitMemberTypedByArrayElement"},
+	941: {"TestSwiftStructOfStoredStateIsADataHolder"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

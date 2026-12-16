@@ -922,6 +922,9 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 	}
 
 	body := typeBody(node)
+	if keyword == "struct" && isSwiftDataHolderBody(body) {
+		f.SetProp(propDataHolder, true)
+	}
 	if sig, published := computeSignature(body, w.src); sig != "" || len(published) > 0 {
 		if sig != "" {
 			f.SetProp("signature", sig)

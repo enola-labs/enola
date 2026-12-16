@@ -4824,7 +4824,9 @@ import (
 // v940: Swift: an implicit member typed by an array's element type binds: an
 // element of a literal a [T] annotation, local or stored property types, and the
 // value passed to append/insert or added with += on one.
-const cacheVersion = "v940"
+// v941: Swift: a struct of stored state and no method, subscript or operator, in
+// its body or any extension, is a data_holder.
+const cacheVersion = "v941"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
