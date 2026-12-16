@@ -75,7 +75,6 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		return readConfigFile(file, src)
 	})
 	declarers := contractDeclarers(configFiles, parsed)
-	referenced := make(map[string]bool)
 	perFile := make([][]facts.Relation, len(configFiles))
 	stepRecords := make([][]map[string]any, len(configFiles))
 	for i, file := range configFiles {
@@ -114,19 +113,22 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 				continue
 			}
 			seen[target] = true
-			referenced[target] = true
 			rels = append(rels, facts.Relation{Kind: facts.RelDependsOn, Target: target})
 		}
 		perFile[i] = rels
 	}
 	var out []facts.Fact
 	for i, file := range configFiles {
-		if len(perFile[i]) == 0 && !referenced[file] && len(stepRecords[i]) == 0 {
+		if len(perFile[i]) == 0 && parsed[i].contract == "" {
 			continue
 		}
-		// A contract a workflow runs is a node of its own even when it names no code,
-		// and a workflow is one even when none of its steps resolves.
+		// A node contract is a node of its own even when it names no code and nothing
+		// runs it: the name it declares is what a step in this repository or another
+		// one runs it by, and a workflow is one even when none of its steps resolves.
 		props := map[string]any{"language": "python", "reference_source": "configuration"}
+		if parsed[i].contract != "" {
+			props[propContractName] = parsed[i].contract
+		}
 		if len(stepRecords[i]) > 0 {
 			props[propWorkflowSteps] = stepRecords[i]
 		}
@@ -158,6 +160,7 @@ type workflowStep struct {
 // repository: no contract declares the name, several do, or the step runs the
 // workflow itself. Relations alone cannot say which.
 const (
+	propContractName       = "contract_name"
 	propWorkflowSteps      = "workflow_steps"
 	workflowStepResolution = "resolution"
 	workflowStepResolved   = "resolved"

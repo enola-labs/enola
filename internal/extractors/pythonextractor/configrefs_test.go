@@ -216,15 +216,58 @@ workflow_coordination:
 	if got := relsByKind(flow, facts.RelDependsOn); !slices.Equal(got, []string{"nodes/check/contract.yaml"}) {
 		t.Errorf("flow depends on %v, want only the check contract", got)
 	}
-	// The check contract keeps its handler reference; the notify contract names no
-	// code and nothing runs it, so it has no file_ref.
+	// The check contract keeps its handler reference. The notify contract names no
+	// code and nothing runs it: it is a node with no relations. A document without
+	// node_type is no contract and gets nothing.
 	if !targets(refs["nodes/check/contract.yaml"])["pkg/handler.Handler"] {
 		t.Errorf("check contract lost its handler: %+v", refs["nodes/check/contract.yaml"].Relations)
 	}
-	for _, file := range []string{"nodes/notify/contract.yaml", "deploy/values.yaml", "nodes/twin_a/contract.yaml"} {
-		if f, ok := refs[file]; ok {
-			t.Errorf("%s: unexpected file_ref %+v", file, f.Relations)
+	for _, file := range []string{"nodes/notify/contract.yaml", "nodes/twin_a/contract.yaml"} {
+		if f, ok := refs[file]; !ok || len(f.Relations) != 0 {
+			t.Errorf("%s: want a file_ref with no relations, got %v %+v", file, ok, f.Relations)
 		}
+	}
+	if f, ok := refs["deploy/values.yaml"]; ok {
+		t.Errorf("deploy/values.yaml: unexpected file_ref %+v", f.Relations)
+	}
+}
+
+func TestEveryNodeContractRecordsItsDeclaredName(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"nodes/alone/contract.yaml", "nodes/flow/contract.yaml", "deploy/values.yaml", "pkg/handler.py", "nodes/coded/contract.yaml"}
+	writePy(t, repo, files[0], "name: node_alone\nnode_type: EFFECT\n")
+	writePy(t, repo, files[1], `name: flow
+node_type: ORCHESTRATOR
+workflow_coordination:
+  workflow_definition:
+    execution_graph:
+      nodes:
+        - step_config: {node: somewhere_else}
+`)
+	writePy(t, repo, files[2], "name: values\nhandler: pkg.handler:Handler\n")
+	writePy(t, repo, files[3], "class Handler: pass\n")
+	writePy(t, repo, files[4], "name: coded\nnode_type: COMPUTE\nhandler_routing:\n  default_handler: pkg.handler:Handler\n")
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.PropAny("reference_source") == "configuration" {
+			got[f.File] = f.PropAny(propContractName)
+		}
+	}
+	// A contract nothing runs and that names no code still declares a name another
+	// repository's workflow can run it by; a plain YAML file that names code is a
+	// file_ref without one.
+	want := map[string]any{
+		"nodes/alone/contract.yaml": "node_alone",
+		"nodes/flow/contract.yaml":  "flow",
+		"nodes/coded/contract.yaml": "coded",
+		"deploy/values.yaml":        nil,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("contract names = %v, want %v", got, want)
 	}
 }
 

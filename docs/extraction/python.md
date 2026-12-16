@@ -170,6 +170,9 @@ Every step, linked or not, is recorded in the workflow's `workflow_steps` prop:
 listed), `self` (the workflow runs itself) or `unresolved` (no contract in this
 snapshot declares it: a misspelling and a contract in another repository look
 the same). A workflow none of whose steps resolves still has a `file_ref`.
+Every node contract has a `file_ref` carrying the name it declares in
+`contract_name`, even one that names no code and that nothing in its repository
+runs, so a step in another repository can be matched to it.
 
 Markdown document and heading symbols remain in the architectural graph but are
 excluded from dead-code candidates and their population. Public APIs still need

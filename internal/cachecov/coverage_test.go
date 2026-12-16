@@ -125,6 +125,7 @@ var versionCoverage = map[int][]string{
 	942: {"TestSwiftOnlyInitFallbackNeedsCompatibleLabels", "TestSwiftInitReferencedByLabels"},
 	943: {"TestTargetOnlyTestsDependOnIsTestCode"},
 	944: {"TestSwiftStructOfStoredStateIsADataHolder"},
+	945: {"TestEveryNodeContractRecordsItsDeclaredName"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

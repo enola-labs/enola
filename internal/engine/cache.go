@@ -4834,7 +4834,10 @@ import (
 // code depends on, is test code (module_role test) whatever its name says.
 // v944: Swift: a struct with a computed `body` (a SwiftUI View, Scene, App or
 // Commands) is not a data_holder: body is how it renders.
-const cacheVersion = "v944"
+// v945: Python: every node contract (top-level name and node_type) is a file_ref
+// carrying the name it declares in contract_name, even one that names no code and
+// that nothing in its repository runs.
+const cacheVersion = "v945"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
