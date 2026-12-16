@@ -151,7 +151,16 @@ type Report struct {
 	// LayerFiles the files that declare them, so a reader can be told where.
 	DeclaredLayers int      `json:"declared_layers,omitempty"`
 	LayerFiles     []string `json:"layer_files,omitempty"`
-	Cycles         int      `json:"cyclic_dependencies"`
+	// DeclaredRules and DeclaredComponents are the constraint rules and the
+	// components they name that the repository declares, RuleFiles the files that
+	// declare the rules, and RuleBreaches the rule violations the constraints
+	// explainer found. A repository can declare its architecture as rules alone,
+	// with no layer order; reading only layers reported it as declaring nothing.
+	DeclaredRules      int      `json:"declared_rules,omitempty"`
+	DeclaredComponents int      `json:"declared_components,omitempty"`
+	RuleFiles          []string `json:"rule_files,omitempty"`
+	RuleBreaches       int      `json:"rule_breaches,omitempty"`
+	Cycles             int      `json:"cyclic_dependencies"`
 	// CycleMembers is how many modules the cycles span together, CycleLevel what one
 	// is (directories, packages), and FileCycles how many of the cycles have files
 	// importing each other in a loop behind them, out of CycleFilesMeasured where that
@@ -328,20 +337,31 @@ func Compute(eng Source) *Report {
 
 	r.Modules = len(store.ByKind(facts.KindModule))
 
-	layerFiles := map[string]bool{}
+	layerFiles, ruleFiles := map[string]bool{}, map[string]bool{}
 	for _, f := range store.ByKind(facts.KindIntent) {
-		if f.PropString("intent_kind") != "layer" {
-			continue
-		}
-		r.DeclaredLayers++
-		if f.File != "" {
-			layerFiles[f.File] = true
+		switch f.PropString("intent_kind") {
+		case "layer":
+			r.DeclaredLayers++
+			if f.File != "" {
+				layerFiles[f.File] = true
+			}
+		case "component":
+			r.DeclaredComponents++
+		case "rule":
+			r.DeclaredRules++
+			if f.File != "" {
+				ruleFiles[f.File] = true
+			}
 		}
 	}
 	for f := range layerFiles {
 		r.LayerFiles = append(r.LayerFiles, f)
 	}
 	sort.Strings(r.LayerFiles)
+	for f := range ruleFiles {
+		r.RuleFiles = append(r.RuleFiles, f)
+	}
+	sort.Strings(r.RuleFiles)
 
 	// Insight-derived numbers: architecture pattern, cycles, layer violations,
 	// cross-repo edges, plus the code-health explainer groups. Titles are matched
@@ -366,6 +386,8 @@ func Compute(eng Source) *Report {
 				r.addCycle(in.Title)
 			case strings.HasPrefix(in.Title, "Layer violation"):
 				r.LayerViolations++
+			case isRuleBreach(in.Title):
+				r.RuleBreaches++
 			case strings.HasPrefix(in.Title, "Architecture pattern:"):
 				// A repository can produce several of these: one per language cohort,
 				// plus a declared order at 1.00 where the repository states its own.
@@ -824,4 +846,18 @@ func fileDir(file string) string {
 		return "."
 	}
 	return strings.Join(parts[:len(parts)-1], "/")
+}
+
+// isRuleBreach reports whether an insight title is a declared rule's violation, in
+// the constraints explainer's formats: "Constraint <id> violated: …", and the
+// same with "Strict " or "Advisory " before it. An exemption, or a component that
+// matches nothing, is about the declaration and is not a breach.
+func isRuleBreach(title string) bool {
+	for _, p := range []string{"Constraint ", "Strict constraint ", "Advisory constraint "} {
+		if rest, ok := strings.CutPrefix(title, p); ok {
+			id, _, found := strings.Cut(rest, " ")
+			return found && id != "" && strings.HasPrefix(rest[len(id):], " violated: ")
+		}
+	}
+	return false
 }
