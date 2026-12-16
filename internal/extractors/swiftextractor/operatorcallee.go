@@ -549,7 +549,8 @@ func resolveImplicitCalls(allFacts []facts.Fact, index *swiftIndexes) {
 
 // bindImplicitInit binds `.init(…)` to an init of the type its context states: the
 // one type of that name declaring inits, its init of the call's labels, else its
-// only init. It instantiates the type too.
+// only init when the call's labels can call it. It instantiates the type even when
+// no init of its own takes the labels.
 func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes map[string]map[string]bool, ctors ctorParams, inits map[string][]string) {
 	typ := n.typ
 	switch {
@@ -569,16 +570,18 @@ func bindImplicitInit(f *facts.Fact, n swiftImplicitCall, propTypes, paramTypes 
 	switch cands := inits[owner]; {
 	case slices.Contains(cands, owner+"."+initName(n.labels)):
 		target = owner + "." + initName(n.labels)
-	case len(cands) == 1:
+	case len(cands) == 1 && labelsAccept(initLabels(lastDotComponent(cands[0])), n.labels):
 		target = cands[0]
 	}
-	if target == "" || target == f.Name {
+	if target == f.Name {
 		return
 	}
+	// The type is made whichever init runs: one of its own, or, when none takes
+	// the labels, the memberwise init or one the framework declares.
 	if !f.HasRelation(facts.RelInstantiates, owner) {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelInstantiates, Target: owner})
 	}
-	if !f.HasRelation(facts.RelCalls, target) {
+	if target != "" && !f.HasRelation(facts.RelCalls, target) {
 		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: target})
 	}
 }

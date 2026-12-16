@@ -11,7 +11,9 @@ import (
 // walk writes the second edge as `Box.init(value:)`, the type as written and the
 // argument labels; resolveInitCalls binds it once canonicalizeTargets has bound the
 // instantiated type. The init whose labels the call writes binds, else the type's
-// only init (a defaulted parameter, a trailing closure, can leave a label out). A
+// only init when it takes those labels (a defaulted parameter, a trailing closure,
+// can leave a label out; `String(x)` cannot call an extension's
+// `init(urlQueryFragmentValue:)`). A
 // type with no declared init (a memberwise one), a framework type, or several
 // inits none of which matches, keep the instantiates edge alone.
 func resolveInitCalls(allFacts []facts.Fact) {
@@ -63,7 +65,7 @@ func resolveInitCalls(allFacts []facts.Fact) {
 			case q == "":
 			case containsString(cands, q+"."+init):
 				target = q + "." + init
-			case len(cands) == 1:
+			case len(cands) == 1 && labelsAccept(initLabels(lastDotComponent(cands[0])), initLabels(init)):
 				target = cands[0]
 			}
 			if target == "" || f.HasRelation(facts.RelCalls, target) {

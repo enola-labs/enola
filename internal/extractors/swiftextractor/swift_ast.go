@@ -550,6 +550,18 @@ func callArgumentLabels(call *sitter.Node, src []byte) []string {
 		if kindOf(a) != "value_argument" {
 			continue
 		}
+		// `Resp.init(entries:count:)`, a reference to a function by its labels, is
+		// one argument holding each label as a reference_specifier and no value.
+		var refs []string
+		for j := uint(0); j < a.ChildCount(); j++ {
+			if a.FieldNameForChild(uint32(j)) == "reference_specifier" {
+				refs = append(refs, strings.TrimSuffix(nodeText(a.Child(j), src), ":"))
+			}
+		}
+		if len(refs) > 0 {
+			labels = append(labels, refs...)
+			continue
+		}
 		if lbl := a.ChildByFieldName("name"); lbl != nil {
 			labels = append(labels, strings.TrimSuffix(nodeText(lbl, src), ":"))
 		} else {

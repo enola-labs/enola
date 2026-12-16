@@ -4826,7 +4826,11 @@ import (
 // value passed to append/insert or added with += on one.
 // v941: Swift: a struct of stored state and no method, subscript or operator, in
 // its body or any extension, is a data_holder.
-const cacheVersion = "v941"
+// v942: Swift: a construction falls back to the type's only init only when the
+// labels it writes can call it (String(x) no longer calls an extension's
+// init(urlQueryFragmentValue:)), and instantiates the type when none does; a
+// reference by labels, Resp.init(entries:), reads its labels.
+const cacheVersion = "v942"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

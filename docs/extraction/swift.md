@@ -237,7 +237,9 @@ A conformance also names the nested types that witness the protocol's associated
 (`typealias Value = Int`), including those declared on a protocol it refines, at any depth.
 
 `Box(value: 1)` instantiates `Box` and calls `Box.init(value:)`: the init whose labels the
-call writes, else the type's only init. `Box.init(value: 1)` and an implicit `.init(value:)`
+call writes, else the type's only init when the call leaves out only labels it may (a
+defaulted parameter, a trailing closure). `String(x)` does not call an extension's
+`init(urlQueryFragmentValue:)`. `Box.init(value: 1)` and an implicit `.init(value:)`
 whose type the context states do the same, and so does a static factory written that way
 (`paint(.pulsing(4))`). The context states it through:
 
