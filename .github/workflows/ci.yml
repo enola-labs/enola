@@ -130,13 +130,11 @@ jobs:
       - name: Layer gate end to end
         run: go test -count=1 -run TestLayerGate ./internal/engine/...
 
-  # The whole suite on Windows, reported but not yet enforced: the job above runs
-  # the subsets known to pass there, and this one shows what the rest does, so a
-  # package can move into the enforced job once it is green or its exclusion has a
-  # recorded reason.
+  # The whole suite on Windows. Tests that build paths, environments or shell
+  # commands by hand break there first: HOME is USERPROFILE, a path is not absolute
+  # without a drive, JSON and %q double a backslash, and a pipe holds a few KiB.
   windows-full:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - name: Disable line-ending conversion
         run: |
