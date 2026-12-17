@@ -55,3 +55,18 @@ func TestReplaceRoot_MatchesTheEscapedForm(t *testing.T) {
 		t.Errorf("ReplaceRoot = %q, want %q", got, want)
 	}
 }
+
+func TestUnixText_RewritesWindowsWordingOnly(t *testing.T) {
+	for _, tc := range []struct{ goos, in, want string }{
+		{"windows", `  created   .claude\rules\enola.md`, `  created   .claude/rules/enola.md`},
+		{"windows", `.agents\skills     for Codex`, `.agents/skills     for Codex`},
+		{"windows", `(no snapshot: GetFileAttributesEx <TMP>/.enola/facts.jsonl: The system cannot find the path specified.)`,
+			`(no snapshot: stat <TMP>/.enola/facts.jsonl: no such file or directory)`},
+		{"windows", `{"msg":"a\nb"}`, `{"msg":"a\nb"}`},
+		{"linux", `.claude\rules`, `.claude\rules`},
+	} {
+		if got := unixText(tc.goos, tc.in); got != tc.want {
+			t.Errorf("unixText(%s, %q) = %q, want %q", tc.goos, tc.in, got, tc.want)
+		}
+	}
+}

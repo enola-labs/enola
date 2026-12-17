@@ -90,3 +90,31 @@ func JSON(p string) string {
 	b, _ := json.Marshal(p)
 	return string(b)
 }
+
+// UnixText rewrites, on Windows, what differs only by platform in output a golden pins:
+// a relative path written with backslashes, and the system's wording of a missing
+// file. Off Windows out is returned as it is.
+func UnixText(out string) string {
+	return unixText(runtime.GOOS, out)
+}
+
+var (
+	winRelPath  = regexp.MustCompile(`(^|[\s(])(\.?[\w.-]+(?:\\[\w.-]+)+)`)
+	winNotFound = regexp.MustCompile(`(?:GetFileAttributesEx|CreateFile) (\S+): The system cannot find the (?:file|path) specified\.`)
+	winOpen     = regexp.MustCompile(`open (\S+): The system cannot find the (?:file|path) specified\.`)
+)
+
+func unixText(goos, out string) string {
+	if goos != "windows" {
+		return out
+	}
+	out = winNotFound.ReplaceAllString(out, "stat $1: no such file or directory")
+	out = winOpen.ReplaceAllString(out, "open $1: no such file or directory")
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
+		lines[i] = winRelPath.ReplaceAllStringFunc(l, func(m string) string {
+			return strings.ReplaceAll(m, `\`, "/")
+		})
+	}
+	return strings.Join(lines, "\n")
+}

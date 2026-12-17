@@ -80,7 +80,7 @@ func normalize(t *testing.T, out string, roots ...string) string {
 	if cwd, err := os.Getwd(); err == nil {
 		out = testpath.ReplaceRoot(out, cwd, "<CWD>")
 	}
-	out = testpath.SlashTails(out, "<TMP>", "<CWD>")
+	out = testpath.UnixText(testpath.SlashTails(out, "<TMP>", "<CWD>"))
 	for _, n := range contractNormalizers {
 		out = n.re.ReplaceAllString(out, n.with)
 	}

@@ -148,7 +148,7 @@ func (s *cliSession) normalize(out string) string {
 	for _, root := range s.roots {
 		out = testpath.ReplaceRoot(out, root, "<TMP>")
 	}
-	out = testpath.SlashTails(out, "<TMP>", "<BIN>")
+	out = testpath.UnixText(testpath.SlashTails(out, "<TMP>", "<BIN>"))
 	for _, n := range cliNormalizers {
 		out = n.re.ReplaceAllString(out, n.with)
 	}
@@ -324,8 +324,12 @@ func TestCLIContract_Surface(t *testing.T) {
 		cliCase{"serve_no_root", []string{"serve", "--token-file", "tokens-open"}},
 		cliCase{"serve_no_token_file", []string{"serve", "--root", "."}},
 		cliCase{"serve_token_file_missing", []string{"serve", "--root", ".", "--token-file", "no-such-file"}},
-		cliCase{"serve_token_file_readable_by_others", []string{"serve", "--root", ".", "--token-file", "tokens-open"}},
 	)
+	// Windows files carry no group or other permission bits, so there is nothing for
+	// serve to find readable by others.
+	if runtime.GOOS != "windows" {
+		cases = append(cases, cliCase{"serve_token_file_readable_by_others", []string{"serve", "--root", ".", "--token-file", "tokens-open"}})
+	}
 	s.pin(t, cases)
 }
 
@@ -847,6 +851,9 @@ func TestCLIContract_Dashboard(t *testing.T) {
 	}
 
 	// Ctrl-C stops it, and stopping is a clean exit.
+	if runtime.GOOS == "windows" {
+		t.Skip("the page was served; the clean stop is not pinned, because Windows cannot send an interrupt to a child process")
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatalf("interrupting the dashboard: %v", err)
 	}

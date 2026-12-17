@@ -25,7 +25,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join, relative, resolve, dirname } from "node:path";
+import { join, relative, resolve, dirname, sep } from "node:path";
 
 const PROVIDER_VERSION = "0.1.0";
 
@@ -104,7 +104,8 @@ if (!loaded) {
 const perRuleFile = new Map();
 for (const fileResult of loaded.results) {
   const abs = resolve(fileResult.filePath);
-  let file = relative(loaded.base, abs);
+  // Facts name files with forward slashes on every platform.
+  let file = relative(loaded.base, abs).split(sep).join("/");
   if (file.startsWith("..")) file = fileResult.filePath;
   for (const m of fileResult.messages || []) {
     if (!m.ruleId) continue;

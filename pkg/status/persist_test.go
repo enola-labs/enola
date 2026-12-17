@@ -151,7 +151,7 @@ func TestMigratesLegacyFile(t *testing.T) {
 	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	legacy := `{"pid":123,"start_time":"2020-01-01T00:00:00Z","repo_path":"` + repo + `","tool_counts":{"explore":5}}`
+	legacy := `{"pid":123,"start_time":"2020-01-01T00:00:00Z","repo_path":` + testpath.JSON(repo) + `,"tool_counts":{"explore":5}}`
 	if err := os.WriteFile(legacyPath(repo), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestMigrationPreservesLegacyOnWriteFailure(t *testing.T) {
 	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	legacy := `{"pid":123,"start_time":"2020-01-01T00:00:00Z","repo_path":"` + repo + `","tool_counts":{"explore":5}}`
+	legacy := `{"pid":123,"start_time":"2020-01-01T00:00:00Z","repo_path":` + testpath.JSON(repo) + `,"tool_counts":{"explore":5}}`
 	if err := os.WriteFile(legacyPath(repo), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
