@@ -4849,7 +4849,10 @@ import (
 // so a repository holding only node contracts records them.
 // v949: Python: a contract handler naming a module-level `Alias = Class` of the same
 // module links the class; the alias stays no symbol.
-const cacheVersion = "v949"
+// v950: Python: a module-level alias another statement may rebind (del, import, tuple,
+// loop, with or conditional target, global write, later star import), or whose class
+// name is bound more than once before it, is no alias: no handler link, no loop type.
+const cacheVersion = "v950"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
