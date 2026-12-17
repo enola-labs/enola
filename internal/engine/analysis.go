@@ -59,7 +59,10 @@ func (e *Engine) runAnnotators(ctx context.Context) {
 				defer wg.Done()
 				defer func() { <-sem }()
 				t0 := time.Now()
-				applies[i], errs[i] = split.ComputeAnnotations(ctx, e.store)
+				errs[i] = recoverPlugin("annotator", exp.Name(), func() (err error) {
+					applies[i], err = split.ComputeAnnotations(ctx, e.store)
+					return err
+				})
 				log.Printf("[engine] annotator %s computed in %s", exp.Name(), time.Since(t0).Round(time.Millisecond))
 			}()
 		}
@@ -79,11 +82,13 @@ func (e *Engine) runAnnotators(ctx context.Context) {
 	for i, exp := range anns {
 		if apply := applies[i]; apply != nil {
 			log.Printf("[engine] applying annotator: %s", exp.Name())
-			apply()
+			if err := recoverPlugin("annotator", exp.Name(), func() error { apply(); return nil }); err != nil {
+				clilog.Warnf("[engine] %v", err)
+			}
 			continue
 		}
 		log.Printf("[engine] running annotator: %s", exp.Name())
-		if err := exp.(plugin.Annotator).Annotate(ctx, e.store); err != nil {
+		if err := recoverPlugin("annotator", exp.Name(), func() error { return exp.(plugin.Annotator).Annotate(ctx, e.store) }); err != nil {
 			clilog.Warnf("[engine] annotator %s error: %v", exp.Name(), err)
 		}
 	}
@@ -121,11 +126,14 @@ func (e *Engine) runExplainers(ctx context.Context, allNames []string) ([]facts.
 		t0 := time.Now()
 		// An explainer whose evidence includes files no extractor parses gets the
 		// walked names too; see plugin.WalkAware.
-		if wa, ok := exp.(plugin.WalkAware); ok {
-			results[i].insights, results[i].err = wa.ExplainFiles(ctx, e.store, allNames)
-		} else {
-			results[i].insights, results[i].err = exp.Explain(ctx, e.store)
-		}
+		results[i].err = recoverPlugin("explainer", exp.Name(), func() (err error) {
+			if wa, ok := exp.(plugin.WalkAware); ok {
+				results[i].insights, err = wa.ExplainFiles(ctx, e.store, allNames)
+			} else {
+				results[i].insights, err = exp.Explain(ctx, e.store)
+			}
+			return err
+		})
 		log.Printf("[engine] explainer %s ran in %s", exp.Name(), time.Since(t0).Round(time.Millisecond))
 	}
 
