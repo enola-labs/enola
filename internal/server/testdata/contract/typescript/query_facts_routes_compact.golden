@@ -1,0 +1,26 @@
+Filters applied: kind=route
+
+Found 20 results (showing 20):
+
+| Kind | Name | File | Line |
+|------|------|------|------|
+| route | /admin/users | consumer/src/client.ts | 17 |
+| route | /admin/users | consumer/src/client.ts | 46 |
+| route | /admin/users | server/index.js | 19 |
+| route | /admin/users/:id/ban | server/index.js | 20 |
+| route | /admin/users/{}/ban | consumer/src/client.ts | 21 |
+| route | /api/orders/create | consumer/src/ordersClient.ts | 18 |
+| route | /api/orders/create | server/routes/orders.js | 11 |
+| route | /api/orders/list | consumer/src/client.ts | 52 |
+| route | /api/orders/list | consumer/src/ordersClient.ts | 14 |
+| route | /api/orders/list | server/routes/orders.js | 7 |
+| route | /api/reports/daily | server/index.js | 31 |
+| route | /go/:name | server/index.js | 10 |
+| route | /healthcheck | consumer/src/client.ts | 13 |
+| route | /healthcheck | consumer/src/client.ts | 42 |
+| route | /healthcheck | server/index.js | 8 |
+| route | /healthcheck | server/index.js | 9 |
+| route | /not/served/anywhere | consumer/src/client.ts | 36 |
+| route | /webhooks/login | consumer/src/client.ts | 29 |
+| route | /webhooks/login | server/routes/webhooks.js | 13 |
+| route | /webhooks/login | server/routes/webhooks.js | 17 |

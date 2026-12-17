@@ -1,0 +1,11 @@
+{
+  "findings": null,
+  "summary": {
+    "functions_analyzed": 0,
+    "total_findings": 0,
+    "by_severity": {},
+    "by_big_o": {}
+  },
+  "returned": 0,
+  "note": "big_o (recursion, and a call-in-loop whose call sits in one loop) is a deterministic estimate of worst case from parser facts, not a proof. depth (nested-loop, compounded, and a call-in-loop whose call sits in a nest) is a count of nested loops and NOT a complexity: nested loops multiply only when each walks an independent collection. Supports Go, Python, Ruby, Swift, Kotlin, Scala, Dart, TypeScript, Java, C++, and C#. SCALA: a `for … yield` comprehension and flatMap/fold are monadic binds as often as iteration, so they raise loop_depth but NOT scaling depth — a finding over one is downgraded rather than claimed; a combinator applied to an Option is discounted the same way. "
+}

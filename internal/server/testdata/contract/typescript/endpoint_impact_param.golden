@@ -1,0 +1,26 @@
+{
+  "query": "/admin/users/:id/ban",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/admin/users/:id/ban",
+      "handler": "banUser",
+      "file": "server/index.js"
+    }
+  ],
+  "callers": [
+    {
+      "file": "consumer/src/client.ts",
+      "reach_unknown": true,
+      "repo": "consumer",
+      "calls_from": [
+        "src.banUser"
+      ],
+      "calls": [
+        "POST /admin/users/:id/ban"
+      ]
+    }
+  ],
+  "stopped_at": "controller",
+  "summary": "1 route(s) -\u003e 0 controller(s) -\u003e 0 model(s). Called from 1 file(s). Whether any of those calls runs is unknown: no extractor could judge the client code that makes them (a client whose reach enola does not trace, or a library its consumers call). The chain stops at the controller: no class in this repository answers to the handler these routes name, so what they reach is unknown rather than nothing."
+}

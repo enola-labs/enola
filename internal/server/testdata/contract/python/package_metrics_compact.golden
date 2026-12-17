@@ -1,0 +1,7 @@
+Package metrics — 1 package(s) with types (showing 1; 3 type-less hidden):
+
+| Package | N | Ca | Ce | I | A | D |
+|---------|---|----|----|---|---|---|
+| app | 2 | 0 | 1 | 1.00 | 0.00 | 0.00 |
+
+Note: Python: ABCs, Protocols and classes with an @abstractmethod count as abstract.

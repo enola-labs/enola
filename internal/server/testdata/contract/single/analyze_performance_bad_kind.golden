@@ -1,0 +1,2 @@
+[tool error]
+Unknown kind no-such-kind. Kinds: nested-loop, compounded, call-in-loop, recursion, query-loop.

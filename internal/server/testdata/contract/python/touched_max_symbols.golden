@@ -1,0 +1,16 @@
+{
+  "commits": 2,
+  "note": "A nested function with no row of its own counts for the enclosing one.",
+  "ranked_commits": 1,
+  "symbols": 1,
+  "files_ignored": 1,
+  "ranking": [
+    {
+      "id": "02c2de063d7bb435cbe8c28512725913",
+      "name": "app/db.count_users",
+      "symbol_kind": "function",
+      "file": "app/db.py",
+      "count": 1
+    }
+  ]
+}

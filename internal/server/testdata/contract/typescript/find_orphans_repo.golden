@@ -1,0 +1,13 @@
+Orphan symbols — 9 (mode=both):
+
+| Kind | Name | Class | Conf | Location |
+|------|------|-------|------|----------|
+| function | src.createOrderThroughHelper | unreferenced | medium | consumer/src/ordersClient.ts:17 |
+| function | src.health | isolated | medium | consumer/src/client.ts:12 |
+| function | src.listAdminUsers | isolated | medium | consumer/src/client.ts:16 |
+| function | src.listOrders | isolated | medium | consumer/src/client.ts:51 |
+| function | src.listOrdersThroughHelper | unreferenced | medium | consumer/src/ordersClient.ts:13 |
+| function | src.login | isolated | medium | consumer/src/client.ts:28 |
+| function | src.metricsTail | isolated | medium | consumer/src/client.ts:45 |
+| function | src.pollStatus | unreferenced | medium | consumer/src/client.ts:41 |
+| function | src.unknown | isolated | medium | consumer/src/client.ts:35 |

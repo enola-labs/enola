@@ -1,0 +1,26 @@
+### app/lazy.Loader.build
+Kind: method  File: app/lazy.py  Line: 23
+
+```python
+   8│ 
+   9│ from typing import TYPE_CHECKING
+  10│ 
+  11│ if TYPE_CHECKING:
+  12│     from app.models import DataPoint
+  13│ 
+  14│ 
+  15│ def load_store():
+  16│     """Deferred import: the circular-import workaround."""
+  17│     from app.store import Store
+  18│ 
+  19│     return Store()
+  20│ 
+  21│ 
+  22│ class Loader:
+  23│     def build(self):
+  24│         from app.registry import registry
+  25│ 
+  26│         return registry
+  27│ 
+
+```

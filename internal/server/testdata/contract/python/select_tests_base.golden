@@ -1,0 +1,7 @@
+Run the whole suite. There is no command for it: no Go module holds this change, and enola selects only Go tests: run the repository's own test suite.
+
+Widened:
+- all tests: changed app/db.count_users in app/db.py: only Go tests are selected
+- all tests: changed app/db.py: no rule says which tests read it
+
+Note: the change since 563ec1d39397, where this branch left HEAD~1

@@ -1,0 +1,13 @@
+Found **1** insight(s).
+
+### 1. Unused endpoint candidates: 3 of 8 route(s) in server have no caller among loaded clients
+- explainer: unused-routes · confidence: 0.60
+- 3 of server's 8 server route(s) matched no client call site in any loaded repo. These are candidates unused by the loaded clients ONLY — the snapshot cannot see consumers it does not contain (admin/ops scripts, cron jobs, webhooks, third-party API clients, mobile deep links). Verify each against those before removing the endpoint. A further 2 route(s) in server were not assessed at all — page routes, GraphQL operations, routes with no HTTP verb and generic paths, which this pass declines to reason about. They are outside both counts above, and their use is unknown rather than absent. Samples: [GET /api/reports/daily GET /go/:name GET /webhooks/login].
+- evidence (3):
+    - /api/reports/daily server/index.js — GET /api/reports/daily — no loaded client calls this route
+    - /go/:name server/index.js — GET /go/:name — no loaded client calls this route
+    - /webhooks/login server/routes/webhooks.js — GET /webhooks/login — no loaded client calls this route
+- suggested actions:
+    - Verify each candidate against consumers not in the snapshot before removing the endpoint
+    - Append any missing client repo and regenerate to shrink the list to truly-unused routes
+

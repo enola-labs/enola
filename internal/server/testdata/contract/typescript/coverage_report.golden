@@ -1,0 +1,14 @@
+# Coverage Report
+
+Distinguishes genuinely isolated services from those whose outbound edges could not be resolved.
+
+| Service | Classification | Outbound edges | Detected | Resolved | Unresolved | Outside snapshot | External |
+|---|---|---|---|---|---|---|---|
+| consumer | connected | 1 | 10 | 7 | 3 | 0 | 0 |
+| server | isolated | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Open call sites by reason (`unmatched_reason`; `query_insights(explainer="coverage")` says what to do about each, `enola coverage --unresolved` lists them):
+
+- consumer: `generic_path` 2, `path_unknown` 1
+
+`isolated` means no outbound call resolved and none is left open: every detected call site, if any, goes to a third-party host (`External`) or a declared target. A leaf in this snapshot, not a gap in enola's resolution.

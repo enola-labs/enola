@@ -1,0 +1,19 @@
+Orphan symbols — 15 (mode=both):
+
+| Kind | Name | Class | Conf | Location |
+|------|------|-------|------|----------|
+| function | app/api.handler | test-only | high | app/api.py:6 |
+| function | app/consumer.run | unreferenced | high | app/consumer.py:6 |
+| function | app/db.count_users | unreferenced | high | app/db.py:21 |
+| function | app/db.get_path | unreferenced | high | app/db.py:9 |
+| function | app/db.seed | unreferenced | high | app/db.py:15 |
+| class | app/lazy.Loader | unreferenced | medium | app/lazy.py:22 |
+| method | app/lazy.Loader.build | unreferenced | low | app/lazy.py:23 |
+| function | app/lazy.load_store | unreferenced | high | app/lazy.py:15 |
+| function | app/mcp_server.legacy_unregistered_tool | isolated | high | app/mcp_server.py:37 |
+| function | app/pipeline.run | unreferenced | high | app/pipeline.py:12 |
+| function | app/registry.handle | isolated | high | app/registry.py:19 |
+| function | app/routers._dead_helper | isolated | high | app/routers.py:13 |
+| function | app/routers.get_user_router | test-only | high | app/routers.py:18 |
+| function | app/store.make_table | isolated | high | app/store.py:11 |
+| function | app/handlers/sqlalchemy/dialect.describe | isolated | high | app/handlers/sqlalchemy/dialect.py:1 |

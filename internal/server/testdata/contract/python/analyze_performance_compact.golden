@@ -1,0 +1,8 @@
+Performance findings — 1:
+
+| Severity | Risk | Estimate | Kind | Symbol | Location | Traffic |
+|----------|------|----------|------|--------|----------|---------|
+| medium | 0.60 | O(n) | call-in-loop | app/db.get_path | app/db.py:9 |  |
+
+Kinds:
+  call-in-loop: an I/O, database or network call inside a loop, a likely N+1

@@ -1,0 +1,7 @@
+# Impact: /api/orders/list
+
+Endpoints affected: none. No served route's handler reaches this.
+
+No dependents found.
+
+_Stats: 1 visited, max depth 0._

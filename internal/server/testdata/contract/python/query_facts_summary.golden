@@ -1,0 +1,26 @@
+Filters applied: none. No kind, name, file or prop filter was sent, so this is the whole store.
+
+Found **69** matching facts.
+
+## By kind
+
+- symbol: 31
+- dependency: 16
+- file_ref: 16
+- module: 4
+- extraction: 1
+- test_ref: 1
+
+## Top files
+
+- app/lazy.py: 8
+- app/mcp_server.py: 7
+- app/routers.py: 6
+- app/compat.py: 5
+- app/db.py: 5
+- app/registry.py: 5
+- app/api.py: 3
+- app/consumer.py: 3
+- app/handlers/tools/analyze.py: 3
+- app/models.py: 3
+

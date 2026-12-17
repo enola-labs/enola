@@ -1,0 +1,6 @@
+Filters applied: symbol_kind=method
+
+Found 2 results (showing 2):
+
+app/lazy.Loader.build  app/lazy.py:23
+app/models.DataPoint.embeddable_text  app/models.py:5

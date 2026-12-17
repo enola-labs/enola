@@ -1,0 +1,6 @@
+Orphan symbols — 2 (mode=test_only):
+
+| Kind | Name | Class | Conf | Location |
+|------|------|-------|------|----------|
+| function | app/api.handler | test-only | high | app/api.py:6 |
+| function | app/routers.get_user_router | test-only | high | app/routers.py:18 |

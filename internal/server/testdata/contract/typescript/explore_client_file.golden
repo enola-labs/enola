@@ -1,0 +1,31 @@
+# File: consumer/src/client.ts
+
+Total facts: 19
+
+## Symbols (9)
+
+- **src.health** (line 12) [function]
+- **src.listAdminUsers** (line 16) [function]
+- **src.banUser** (line 20) [function]
+- **src.login** (line 28) [function]
+- **src.unknown** (line 35) [function]
+- **src.statusUrl** (line 39) [variable]
+- **src.pollStatus** (line 41) [function]
+- **src.metricsTail** (line 45) [function]
+- **src.listOrders** (line 51) [function]
+
+## Dependencies (1)
+
+- **src -> axios** (line 1)
+
+## Routes (8)
+
+- **/healthcheck** (line 13)
+- **/admin/users** (line 17)
+- **/admin/users/{}/ban** (line 21)
+- **/webhooks/login** (line 29)
+- **/not/served/anywhere** (line 36)
+- **/healthcheck** (line 42)
+- **/admin/users** (line 46)
+- **/api/orders/list** (line 52)
+
