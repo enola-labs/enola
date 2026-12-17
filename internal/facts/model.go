@@ -172,6 +172,15 @@ const PropTargetFile = "target_file"
 // live heap for 13,000 values.
 const PropImportFile = "import_file"
 
+// PropTargetRepos names, for relations of a fact whose targets another repository of
+// a multi-repo snapshot holds, which repository each lands in: a list of
+// {kind, target, repo}. A name alone cannot say it when two repositories hold a file
+// at the same path. The writer resolves those relations' target_id inside the named
+// repository only. Relations equal in kind and target pair with the entries of that
+// kind and target in order, the entries sorted by repository, so two steps resolved to
+// two repositories at one path keep two relations and two ids.
+const PropTargetRepos = "target_repos"
+
 // StorageKindTopic is the storage_kind prop value for a KindStorage fact that
 // represents a messaging topic reference (e.g. a Kafka topic a service produces to
 // or consumes from), as opposed to a database table or object store. The cross-repo

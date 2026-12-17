@@ -22,3 +22,9 @@ workflow_coordination:
         - node_id: typo
           step_config:
             node: node_publsh
+        - node_id: archive
+          step_config:
+            node: node_archive
+        - node_id: index
+          step_config:
+            node: node_index

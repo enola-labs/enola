@@ -1,8 +1,10 @@
 # Python — what enola extracts
 
-Parsed with tree-sitter. Detected by `pyproject.toml`, `setup.py`, `requirements.txt`,
-`Pipfile`, `pytest.ini`, `mypy.ini`, `tox.ini` or `setup.cfg`, at the root or up to three
-levels deep.
+Parsed with tree-sitter. Detected by any `.py` file, by `pyproject.toml`, `setup.py`,
+`requirements.txt`, `Pipfile`, `pytest.ini`, `mypy.ini`, `tox.ini` or `setup.cfg`, or by
+a node contract file named `contract.yaml` or `contract.yml`, at any depth, outside
+`site-packages`, `__pycache__`, `.venv` and `venv`. A repository holding only node
+contracts under other file names has no Python signal, and its contracts are not read.
 
 Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/) ·
 [`python_flask_sample`](../../internal/engine/testdata/repos/python_flask_sample/) ·
@@ -159,6 +161,11 @@ arrays can also name entry points. Configuration references must resolve to a
 symbol present in the snapshot. Prose, YAML keys, interpolated paths, missing
 symbols and external modules do not become configuration reference edges.
 
+A YAML node contract is read where any configuration file is: under a directory the
+ignore globs keep. The default globs drop build output by directory name at any depth,
+`**/build/**` and `**/target/**` among them, so a contract under `src/target/` is not
+read and a step naming it stays unresolved.
+
 A YAML node contract (top-level `name` and `node_type`) whose
 `workflow_coordination.workflow_definition.execution_graph.nodes` steps name
 other contracts by `step_config.node` `depends_on` each contract it runs. A step
@@ -185,7 +192,10 @@ runs, so a step in another repository can be matched to it.
 A node contract may declare its handler by separate keys of one mapping instead of
 `module:Class` notation: `handler: {module, class}`, `handler: {module, name}` or
 `handler_routing.handlers[].handler: {module, name}`. The contract `calls`
-`module.class` when that is a symbol in the snapshot, one edge per distinct class.
+`module.class` when that is a symbol in the snapshot, one edge per distinct class. A
+class named by a module-level alias of the same module (`HandlerOld = HandlerNew`,
+assigned once) links the class it binds, with that class as `target`; an alias of an
+imported class does not resolve.
 Keys are paired only within one mapping, and the same keys under any other mapping
 (`input_model`, for example) name no handler. Every such mapping is recorded in the
 contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,

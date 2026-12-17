@@ -140,3 +140,42 @@ func TestDecodedStepsAndAPathTakenAtHome(t *testing.T) {
 		t.Errorf("depends_on = %v, want none", deps)
 	}
 }
+
+// Two steps resolved to two repositories that hold their contracts at one path keep
+// two links, each placed in its repository by target_repos; binding again adds
+// nothing. A step whose path the workflow's own repository also holds is recorded
+// and not linked, whichever repository declares it.
+func TestStepsResolvedToOnePathInTwoRepositoriesKeepTwoLinks(t *testing.T) {
+	const shared = "src/shared/contract.yaml"
+	for _, order := range [][]string{{"shelf", "studio"}, {"studio", "shelf"}} {
+		store := facts.NewStore()
+		store.Add(
+			workflow("caller", "src/flow/contract.yaml",
+				step(0, "one_remote", "unresolved"),
+				step(1, "second_remote", "unresolved"),
+				step(2, "at_home_path", "unresolved"),
+			),
+			contract("caller", "src/home/contract.yaml", "home"),
+			contract(order[0], shared, map[string]string{"shelf": "one_remote", "studio": "second_remote"}[order[0]]),
+			contract(order[1], shared, map[string]string{"shelf": "one_remote", "studio": "second_remote"}[order[1]]),
+			contract("unrelated", shared, "unrelated"),
+			contract("shelf", "src/home/contract.yaml", "at_home_path"),
+		)
+		for range 2 {
+			if err := New().Bind(context.Background(), store); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := find(t, store, "caller", "src/flow/contract.yaml")
+		if deps := dependsOn(got); !reflect.DeepEqual(deps, []string{shared, shared}) {
+			t.Fatalf("%v: depends_on %v, want the shared path twice", order, deps)
+		}
+		want := []map[string]any{
+			{"kind": facts.RelDependsOn, "target": shared, "repo": "shelf"},
+			{"kind": facts.RelDependsOn, "target": shared, "repo": "studio"},
+		}
+		if placed := Steps(got.PropAny(facts.PropTargetRepos)); !reflect.DeepEqual(placed, want) {
+			t.Fatalf("%v: target_repos %v, want %v", order, placed, want)
+		}
+	}
+}

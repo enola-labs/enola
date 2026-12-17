@@ -41,6 +41,12 @@ var pyMarkers = map[string]bool{
 	"pytest.ini": true, "mypy.ini": true, "tox.ini": true, "setup.cfg": true,
 }
 
+// pyContractNames are the files a node contract is written in. The Python extractor
+// is what reads contracts, and a repository holding only contracts has no other
+// Python signal, so its contracts would never reach the graph. Detection sees names
+// only; a contract.yaml that is no node contract costs one run that emits nothing.
+var pyContractNames = map[string]bool{"contract.yaml": true, "contract.yml": true}
+
 // DetectFiles implements plugin.FileListDetector.
 //
 // Two bounds went away here, not one. The marker search was capped at three levels,
@@ -58,7 +64,7 @@ func (e *PythonExtractor) DetectFiles(_ string, files []string) (bool, error) {
 			continue
 		}
 		name := detectnames.Base(rel)
-		if pyMarkers[name] || strings.HasSuffix(name, ".py") {
+		if pyMarkers[name] || pyContractNames[name] || strings.HasSuffix(name, ".py") {
 			return true, nil
 		}
 	}
@@ -154,6 +160,12 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		}
 		for name, ret := range r.idx.returns {
 			idx.returns[name] = ret
+		}
+		for alias, class := range r.idx.classAliases {
+			if idx.classAliases == nil {
+				idx.classAliases = map[string]string{}
+			}
+			idx.classAliases[alias] = class
 		}
 	}
 	finalizeImplMap(idx)
@@ -267,7 +279,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		})
 	}
 
-	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts)...)
+	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases)...)
 
 	// What the notebooks call, resolved against the production modules.
 	var notebooks []string

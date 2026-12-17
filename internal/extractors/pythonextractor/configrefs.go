@@ -47,7 +47,9 @@ func configuredPythonSymbol(value string) string {
 // Configuration references carry no production symbols or coupling. Require an
 // actual symbol in the snapshot: arbitrary dotted values, prose and external
 // packages must not hide unrelated dead functions through short-name matching.
-func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact) []facts.Fact {
+// classAliases are the module-level `Alias = Class` names of the repository (see
+// pySymbolIndex.classAliases): a handler naming an alias links the class it binds.
+func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact, classAliases map[string]string) []facts.Fact {
 	modules := make(map[string]bool, len(pyFiles))
 	for _, file := range pyFiles {
 		modules[strings.TrimSuffix(file, ".py")] = true
@@ -76,6 +78,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		return readConfigFile(file, src)
 	})
 	declarers := contractDeclarers(configFiles, parsed)
+	aliases := aliasNames(classAliases)
 	byDir := contractsByDirectory(configFiles, parsed)
 	perFile := make([][]facts.Relation, len(configFiles))
 	stepRecords := make([][]map[string]any, len(configFiles))
@@ -110,6 +113,16 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 			record := handlerRecord(h, func(path string) string {
 				if target, keep := resolveDottedTarget(path, fileIdx, roots, fileDir(file), reexports, symbols); keep && symbols[target] {
 					return target
+				}
+				// An alias is no symbol, so it is looked up as one more name, and only
+				// a hit is followed to the class it binds.
+				if len(aliases) == 0 {
+					return ""
+				}
+				if alias, keep := resolveDottedTarget(path, fileIdx, roots, fileDir(file), reexports, aliases); keep {
+					if class := classAliases[alias]; class != "" && symbols[class] {
+						return class
+					}
 				}
 				return ""
 			})
@@ -463,4 +476,13 @@ func configuredPythonValues(file string, src []byte) []string {
 		}
 	}
 	return values
+}
+
+// aliasNames is the set of alias names, for resolving a dotted path against them.
+func aliasNames(classAliases map[string]string) map[string]bool {
+	out := make(map[string]bool, len(classAliases))
+	for alias := range classAliases {
+		out[alias] = true
+	}
+	return out
 }

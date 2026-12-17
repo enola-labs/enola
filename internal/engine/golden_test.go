@@ -264,7 +264,7 @@ var fixtures = []fixture{
 	// misspelt step stays unresolved in both. Handlers declared as module plus class
 	// or name link their classes, and a directory that kept an old contract name is a
 	// hint on the step that names it.
-	{name: "workflow_contracts_multirepo", subRepos: []string{"pipeline", "catalog"}},
+	{name: "workflow_contracts_multirepo", subRepos: []string{"pipeline", "catalog", "archive"}},
 	// stimulus-resolver: an ERB data-action grounds on the controller's toggle method,
 	// and the action naming a method the controller lacks stays unresolved.
 	{name: "stimulus_sample", subRepos: []string{"."}},

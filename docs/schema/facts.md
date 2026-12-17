@@ -417,7 +417,13 @@ pre-link workflow-steps binder looks up every step its own repository left
 when exactly one other repository declares the name, `ambiguous` when several do,
 `unresolved` when none does) and `candidates`, each a `{repo, path}`. A resolved
 step adds a `depends_on` to that contract's `file_ref` and a cross-repo dependency
-`via` `workflow`, sampled in `workflow_step_samples`. `workflow_steps` is never
+`via` `workflow`, sampled in `workflow_step_samples`. The `depends_on` names the
+contract's path; `target_repos`, a list of `{kind, target, repo}` on the workflow,
+names the repository, and its `target_id` resolves in that repository only. Two
+contracts at one path in two repositories are two relations with two ids, paired in
+order with the entries, which are sorted by repository. A step whose contract path the
+workflow's own repository also holds is recorded and not linked, since a reader matching
+by name would land on the local file. `workflow_steps` is never
 rewritten, and a contract the workflow's own repository declares always wins. The
 revision of each repository is its `git.commit` in `members.json`.
 
