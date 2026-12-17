@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testbin"
 )
 
 // This is the check that would have caught the Stop hook never firing, and the only
@@ -141,7 +143,10 @@ func A() string { return "a" + b.B() }
 func buildEnola(ctx context.Context, t *testing.T, work string) string {
 	t.Helper()
 	bin := filepath.Join(work, "enola")
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", bin, "./cmd/enola")
+	cmd, err := testbin.Command(ctx, bin, "./cmd/enola")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd.Dir = filepath.Join("..", "..")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building enola: %v\n%s", err, out)

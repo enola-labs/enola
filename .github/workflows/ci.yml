@@ -26,7 +26,14 @@ jobs:
           GOMODCACHE="$(go env GOMODCACHE)"
           export GOCACHE GOMODCACHE
           sentinel="$(mktemp -d)"
-          HOME="$sentinel" go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...
+          # Every package counts what any test executes in it (-coverpkg), and the
+          # tests that run a built enola count too: internal/testbin instruments that
+          # binary when ENOLA_TEST_COVERDIR is set, and it writes to the same
+          # directory as the test processes, so covdata reads one profile.
+          covdir="$PWD/covdata"
+          mkdir -p "$covdir"
+          HOME="$sentinel" ENOLA_TEST_COVERDIR="$covdir" go test -race -count=1 \
+            -cover -covermode=atomic -coverpkg=./... ./... -args -test.gocoverdir="$covdir"
           if [ -e "$sentinel/.enola" ]; then
             echo "::error::tests wrote to \$HOME/.enola; add a TestMain HOME sandbox to the package"
             find "$sentinel/.enola" -maxdepth 3 | head -20
@@ -35,6 +42,8 @@ jobs:
 
       - name: Coverage summary
         run: |
+          go tool covdata textfmt -i=covdata -o=coverage.out
+          go tool covdata percent -i=covdata > coverage-packages.txt
           # One redirect for the whole block rather than four (shellcheck SC2129),
           # which the actions job below enforces.
           {
@@ -44,11 +53,31 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Coverage floor
+        # Each package listed in .github/coverage-floor.txt must stay at or above its
+        # floor, which is its coverage when the floor was set, less a point for the
+        # few blocks that depend on scheduling. Raise a floor when coverage rises; a
+        # listed package that no longer reports fails, so a rename moves its line.
+        run: |
+          awk '
+            NR == FNR { if ($0 !~ /^#/ && NF == 2) floor[$1] = $2; next }
+            $1 in floor { got[$1] = $3 + 0 }
+            END {
+              bad = 0
+              for (p in floor) {
+                if (!(p in got)) { printf "::error::%s reports no coverage\n", p; bad = 1 }
+                else if (got[p] < floor[p]) { printf "::error::%s coverage %.1f%% is below its floor %.1f%%\n", p, got[p], floor[p]; bad = 1 }
+              }
+              exit bad
+            }' .github/coverage-floor.txt coverage-packages.txt
+
       - name: Upload coverage profile
         uses: actions/upload-artifact@v7
         with:
           name: coverage
-          path: coverage.out
+          path: |
+            coverage.out
+            coverage-packages.txt
 
   # The host-portability gate.
   #
@@ -94,6 +123,46 @@ jobs:
 
       - name: Layer gate end to end
         run: go test -count=1 -run TestLayerGate ./internal/engine/...
+
+  # The whole suite on Windows, reported but not yet enforced: the job above runs
+  # the subsets known to pass there, and this one shows what the rest does, so a
+  # package can move into the enforced job once it is green or its exclusion has a
+  # recorded reason.
+  windows-full:
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - name: Disable line-ending conversion
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Full suite
+        run: go test -count=1 ./...
+
+  # Releases build darwin binaries, and developers run enola on macOS: the whole
+  # suite runs there too, without -race to keep the runner time down.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Full suite
+        run: go test -count=1 ./...
 
   # Guards Enola's core promise: snapshotting a fixture repo twice yields an
   # identical fact graph, and the committed goldens still match. Fast and

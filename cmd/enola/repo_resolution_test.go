@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enola-labs/enola/internal/testbin"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,8 +42,7 @@ func enolaBinary(t *testing.T) string {
 		}
 		builtDir = dir
 		builtBin = filepath.Join(dir, "enola")
-		cmd := exec.Command(goTool(), "build", "-o", builtBin, ".")
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := testbin.Build(builtBin, "."); err != nil {
 			buildErr = fmt.Errorf("building enola: %v\n%s", err, out)
 		}
 	})
@@ -49,13 +50,6 @@ func enolaBinary(t *testing.T) string {
 		t.Fatal(buildErr)
 	}
 	return builtBin
-}
-
-func goTool() string {
-	if p, err := exec.LookPath("go"); err == nil {
-		return p
-	}
-	return "go"
 }
 
 func sandboxEnv(home string) []string {

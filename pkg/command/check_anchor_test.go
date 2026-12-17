@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testbin"
 )
 
 // A cluster config lists its members in whatever order its author wrote them, and the
@@ -17,7 +19,7 @@ func TestBaseline_ClusterPinsInItsOwnDirectory(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	bin := filepath.Join(t.TempDir(), "enola")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/enola").CombinedOutput(); err != nil {
+	if out, err := testbin.Build(bin, "../../cmd/enola"); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 

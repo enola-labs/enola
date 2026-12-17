@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testbin"
 )
 
 const (
@@ -61,7 +63,7 @@ func TestCheck_FrameComesFromTheGradedRepository(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	bin := filepath.Join(t.TempDir(), "enola")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/enola").CombinedOutput(); err != nil {
+	if out, err := testbin.Build(bin, "../../cmd/enola"); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 

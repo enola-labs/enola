@@ -17,11 +17,11 @@ package main
 // Machine and run specifics (temp paths, timestamps, durations, content hashes,
 // the engine's progress log) are normalized away.
 //
-// Set ENOLA_CONTRACT_COVERDIR to a directory to build the binary with coverage
+// Set ENOLA_TEST_COVERDIR to a directory to build the binary with coverage
 // instrumentation and collect what these invocations execute there, since a
-// subprocess never shows up in `go test -cover`:
+// subprocess never shows up in `go test -cover` (see internal/testbin):
 //
-//	ENOLA_CONTRACT_COVERDIR=/tmp/cov go test ./cmd/enola -run TestCLIContract
+//	ENOLA_TEST_COVERDIR=/tmp/cov go test ./cmd/enola -run TestCLIContract
 //	go tool covdata percent -i=/tmp/cov
 
 import (
@@ -39,7 +39,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -48,39 +47,6 @@ import (
 )
 
 var update = flag.Bool("update", false, "regenerate golden files in testdata/contract")
-
-const contractCoverDirEnv = "ENOLA_CONTRACT_COVERDIR"
-
-var (
-	coverBuildOnce sync.Once
-	coverBin       string
-	coverBuildErr  error
-)
-
-// contractBinary is the binary the goldens run: the shared build, or an
-// instrumented one when coverage was asked for.
-func contractBinary(t *testing.T) string {
-	t.Helper()
-	if os.Getenv(contractCoverDirEnv) == "" {
-		return enolaBinary(t)
-	}
-	coverBuildOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "enola-contract-bin-")
-		if err != nil {
-			coverBuildErr = err
-			return
-		}
-		coverBin = filepath.Join(dir, "enola")
-		cmd := exec.Command(goTool(), "build", "-cover", "-coverpkg=github.com/enola-labs/enola/...", "-o", coverBin, ".")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			coverBuildErr = fmt.Errorf("building instrumented enola: %v\n%s", err, out)
-		}
-	})
-	if coverBuildErr != nil {
-		t.Fatal(coverBuildErr)
-	}
-	return coverBin
-}
 
 // cliCase is one invocation whose exit code and output are pinned.
 type cliCase struct {
@@ -208,9 +174,6 @@ func (s *cliSession) runInput(t *testing.T, stdin string, args ...string) string
 	cmd.Dir = s.dir
 	// CI is cleared so the answers do not depend on where the suite runs.
 	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1")
-	if dir := os.Getenv(contractCoverDirEnv); dir != "" {
-		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
-	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -268,14 +231,9 @@ func newCLISession(t *testing.T, scenario string) *cliSession {
 	if testing.Short() {
 		t.Skip("builds and runs the binary")
 	}
-	if os.Getenv(contractCoverDirEnv) != "" {
-		if err := os.MkdirAll(os.Getenv(contractCoverDirEnv), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	cliScenarios[scenario] = true
 	home, work := t.TempDir(), t.TempDir()
-	return &cliSession{scenario: scenario, bin: contractBinary(t), home: home, dir: work, roots: []string{home, work}}
+	return &cliSession{scenario: scenario, bin: enolaBinary(t), home: home, dir: work, roots: []string{home, work}}
 }
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {
@@ -824,9 +782,6 @@ func TestCLIContract_Dashboard(t *testing.T) {
 	cmd := exec.CommandContext(ctx, s.bin, "dashboard", ".")
 	cmd.Dir = repo
 	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "ENOLA_DASHBOARD_PORT=off")
-	if dir := os.Getenv(contractCoverDirEnv); dir != "" {
-		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
-	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -975,9 +930,6 @@ func TestCLIContract_Serve(t *testing.T) {
 	cmd := exec.CommandContext(ctx, s.bin, "serve", "--root", s.dir, "--token-file", tokens, "--http", "127.0.0.1:0")
 	cmd.Dir = s.dir
 	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1")
-	if dir := os.Getenv(contractCoverDirEnv); dir != "" {
-		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
-	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
