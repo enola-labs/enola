@@ -258,3 +258,67 @@ func TestArtifacts_Shape(t *testing.T) {
 	}
 	assertTextGolden(t, "shape.txt", []byte(out.String()))
 }
+
+// TestArtifacts_JSONLShape pins the key shape of the line-per-record artifacts,
+// with the renderers that are off by default turned on, and a repository holding
+// a file no extractor reads and one that does not parse, so unparsed.jsonl has
+// lines of both kinds. Each file's shape is the union over its lines.
+func TestArtifacts_JSONLShape(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	repo := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), t.TempDir())
+	for name, body := range map[string]string{
+		"notes.xyz":       "not code\n",
+		"pkg/bad/bad.go":  "package bad\n\nfunc Broken( {\n",
+		"pkg/doc/doc.go":  "// Package doc is documented.\npackage doc\n\n// Documented says so.\nfunc Documented() {}\n",
+		"tools/report.py": "\"\"\"Writes a report.\"\"\"\n\n\ndef run():\n    pass\n",
+	} {
+		path := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfgPath := filepath.Join(t.TempDir(), "mcp-arch.yaml")
+	if err := os.WriteFile(cfgPath, []byte("renderers: [llm_context, flows, docs, signatures]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eng, _, err := bootstrap.NewEngine(bootstrap.Options{ConfigPath: cfgPath})
+	if err != nil {
+		t.Fatalf("bootstrap.NewEngine: %v", err)
+	}
+	snapshotAndWrite(t, eng, repo)
+	outDir := eng.OutputDir(repo)
+
+	var out strings.Builder
+	for _, name := range []string{"docs.jsonl", "signatures.jsonl", "unparsed.jsonl"} {
+		data, err := os.ReadFile(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatalf("%s was not written: %v", name, err)
+		}
+		shape := map[string]bool{}
+		lines := 0
+		for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+			if len(line) == 0 {
+				continue
+			}
+			lines++
+			for _, k := range keyShape(t, line) {
+				shape[k] = true
+			}
+		}
+		if lines == 0 {
+			t.Fatalf("%s has no lines: the fixture no longer exercises it", name)
+		}
+		keys := make([]string, 0, len(shape))
+		for k := range shape {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		fmt.Fprintf(&out, "## output/%s\n\n%s\n\n", name, strings.Join(keys, "\n"))
+	}
+	assertTextGolden(t, "jsonl_shape.txt", []byte(out.String()))
+}

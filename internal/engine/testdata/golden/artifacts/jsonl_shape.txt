@@ -1,0 +1,29 @@
+## output/docs.jsonl
+
+.doc string
+.file string
+.file_doc bool
+.id string
+.kind string
+.line number
+.name string
+.repo string
+
+## output/signatures.jsonl
+
+.file string
+.id string
+.kind string
+.line number
+.name string
+.repo string
+.signature string
+
+## output/unparsed.jsonl
+
+.bucket string
+.cause string
+.file string
+.kind string
+.repo string
+
