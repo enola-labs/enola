@@ -1,6 +1,7 @@
 package goextractor
 
 import (
+	"go/ast"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -759,5 +760,19 @@ func listUsers(w http.ResponseWriter, r *http.Request) {}
 	})
 	if got := routeNames(ff, "GET"); len(got) != 1 || !got["/users"] {
 		t.Errorf("want only /users; got %v", got)
+	}
+}
+
+// A path that is only a version segment names its package by that segment; before,
+// the fallback to the segment before it sliced with -1 and the extractor panicked.
+func TestImportAlias_BareVersionSegment(t *testing.T) {
+	for path, want := range map[string]string{
+		"v2":                       "v2",
+		"github.com/go-chi/chi/v5": "chi",
+		"net/http":                 "http",
+	} {
+		if got := importAlias(&ast.ImportSpec{}, path); got != want {
+			t.Errorf("importAlias(%q) = %q, want %q", path, got, want)
+		}
 	}
 }

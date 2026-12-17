@@ -178,9 +178,12 @@ func importAlias(imp *ast.ImportSpec, path string) string {
 	if imp.Name != nil {
 		return imp.Name.Name
 	}
-	seg := path[strings.LastIndex(path, "/")+1:]
-	if isVersionSegment(seg) {
-		rest := path[:strings.LastIndex(path, "/")]
+	slash := strings.LastIndex(path, "/")
+	seg := path[slash+1:]
+	// A path that is only a version segment ("v2") has nothing before it to fall
+	// back to; the segment is the name.
+	if slash >= 0 && isVersionSegment(seg) {
+		rest := path[:slash]
 		seg = rest[strings.LastIndex(rest, "/")+1:]
 	}
 	return seg
