@@ -1685,3 +1685,25 @@ class PlainView(BaseView):
 		}
 	}
 }
+
+// A repository holding only node contracts has no Python manifest and no .py file,
+// and the Python extractor is what reads contracts: their file name detects it. A
+// YAML file of another name does not.
+func TestDetect_ARepositoryOfNodeContractsOnly(t *testing.T) {
+	e := New()
+	for files, want := range map[string]bool{
+		"nodes/a/contract.yaml":           true,
+		"src/x/y/z/w/contract.yml":        true,
+		"nodes/a/values.yaml":             false,
+		"nodes/a/contract.yaml.bak":       false,
+		"deploy/contract.yaml.d/notes.md": false,
+	} {
+		got, err := e.DetectFiles("", []string{"README.md", files})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: detected %v, want %v", files, got, want)
+		}
+	}
+}

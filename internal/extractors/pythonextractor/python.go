@@ -41,6 +41,12 @@ var pyMarkers = map[string]bool{
 	"pytest.ini": true, "mypy.ini": true, "tox.ini": true, "setup.cfg": true,
 }
 
+// pyContractNames are the files a node contract is written in. The Python extractor
+// is what reads contracts, and a repository holding only contracts has no other
+// Python signal, so its contracts would never reach the graph. Detection sees names
+// only; a contract.yaml that is no node contract costs one run that emits nothing.
+var pyContractNames = map[string]bool{"contract.yaml": true, "contract.yml": true}
+
 // DetectFiles implements plugin.FileListDetector.
 //
 // Two bounds went away here, not one. The marker search was capped at three levels,
@@ -58,7 +64,7 @@ func (e *PythonExtractor) DetectFiles(_ string, files []string) (bool, error) {
 			continue
 		}
 		name := detectnames.Base(rel)
-		if pyMarkers[name] || strings.HasSuffix(name, ".py") {
+		if pyMarkers[name] || pyContractNames[name] || strings.HasSuffix(name, ".py") {
 			return true, nil
 		}
 	}

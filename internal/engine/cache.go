@@ -4845,7 +4845,9 @@ import (
 // v947: Python: a workflow step's record lists in directory_hints each node contract
 // in a directory named exactly what the step runs that declares another name (path,
 // declares); a hint changes no resolution, candidate or relation.
-const cacheVersion = "v947"
+// v948: Python: a file named contract.yaml or contract.yml detects the Python extractor,
+// so a repository holding only node contracts records them.
+const cacheVersion = "v948"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

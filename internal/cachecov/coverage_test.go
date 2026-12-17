@@ -128,6 +128,7 @@ var versionCoverage = map[int][]string{
 	945: {"TestEveryNodeContractRecordsItsDeclaredName"},
 	946: {"TestContractHandlerDeclaredByModuleAndClassLinks", "TestContractHandlerRefsRecordHowEachResolved"},
 	947: {"TestWorkflowStepNamesARenamedDirectoryAsAHint"},
+	948: {"TestDetect_ARepositoryOfNodeContractsOnly"},
 	902: {"TestFunctionStoredInPackageVarIsAGlobalFlow", "TestBind_RegistryHoldsWhatIsRegistered"},
 	901: {"TestPackageVarOfAnotherPackageIsReferenced", "TestPackageVarReadAndWrittenIsReferenced"},
 	889: {"TestExtractTestRefs_RecordsTestCases"},

@@ -1,8 +1,10 @@
 # Python — what enola extracts
 
-Parsed with tree-sitter. Detected by `pyproject.toml`, `setup.py`, `requirements.txt`,
-`Pipfile`, `pytest.ini`, `mypy.ini`, `tox.ini` or `setup.cfg`, at the root or up to three
-levels deep.
+Parsed with tree-sitter. Detected by any `.py` file, by `pyproject.toml`, `setup.py`,
+`requirements.txt`, `Pipfile`, `pytest.ini`, `mypy.ini`, `tox.ini` or `setup.cfg`, or by
+a node contract file named `contract.yaml` or `contract.yml`, at any depth, outside
+`site-packages`, `__pycache__`, `.venv` and `venv`. A repository holding only node
+contracts under other file names has no Python signal, and its contracts are not read.
 
 Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/) ·
 [`python_flask_sample`](../../internal/engine/testdata/repos/python_flask_sample/) ·
