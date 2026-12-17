@@ -1203,6 +1203,8 @@ func analyzeBody(body ast.Node, ctx resolveCtx, selfName string, params map[stri
 	// Locals whose contents cannot grow with the input, resolved once for the body
 	// so the range case below is a lookup rather than a second walk per loop.
 	boundedVars := boundedLocals(body)
+	// Loops that walk back over the run before a guarded position (lookback.go).
+	lookBacks := lookBackRunLoops(body)
 	// onceEnds are the ends of the enclosing `once.Do(func() { … })` calls. What
 	// runs in one runs once per process, not once per call of this function.
 	var onceEnds []token.Pos
@@ -1244,7 +1246,7 @@ func analyzeBody(body ast.Node, ctx resolveCtx, selfName string, params map[stri
 			// N+1 candidate, while a shared-cursor loop runs as many times as the
 			// scan it is part of and stays one.
 			constBounded := goForConstBounded(x) || goForRetryLoop(x, ctx.pkgConsts, ctx.imports)
-			sharesCursor := goForSharesOuterCursor(x, loopScopes)
+			sharesCursor := goForSharesOuterCursor(x, loopScopes) || lookBacks[x]
 			// A loop draining what an enclosing batch loop fetched this round is
 			// that loop's hierarchical inner loop (batchloop.go).
 			forScales := !goForBounded(x) && !constBounded && !sharesCursor && !drainsBatch(x, loopScopes)
