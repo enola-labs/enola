@@ -1567,12 +1567,28 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 	if f.Kind == KindDependency {
 		importFile = f.PropString(PropImportFile)
 	}
+	placed := targetRepos(&f)
+	var seen map[Relation]int
 	for _, r := range f.Relations {
 		wr := wireRelation{Relation: r}
 		if r.Kind == RelImports {
 			wr.TargetFile = importFile
 		}
-		if p := s.declaredPackage(&f, r, ws.idx); p >= 0 {
+		if repos, ok := placed[r]; ok {
+			// The producer named the repository: resolve there or not at all, so a
+			// same-named fact elsewhere, the caller's own included, never takes it.
+			if seen == nil {
+				seen = map[Relation]int{}
+			}
+			n := seen[r]
+			seen[r] = n + 1
+			if n < len(repos) {
+				if t := s.targetFactIn(r.Target, repos[n]); t >= 0 {
+					tf := s.facts[t]
+					wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
+				}
+			}
+		} else if p := s.declaredPackage(&f, r, ws.idx); p >= 0 {
 			// An external import of a package the repository's manifests declare.
 			tf := s.facts[p]
 			wr.TargetID, ws.ids = factIDInto(ws.ids, tf.Repo, tf.Kind, tf.Name, tf.IdentityFile())
@@ -1602,7 +1618,14 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 	}
 	ws.rels = rels
 	if len(rels) > 1 {
-		slices.SortFunc(rels, func(a, b wireRelation) int { return compareRelations(a.Relation, b.Relation) })
+		// Equal relations differ only where PropTargetRepos placed them in different
+		// repositories; their ids order them, so the line does not depend on the sort.
+		slices.SortFunc(rels, func(a, b wireRelation) int {
+			if c := compareRelations(a.Relation, b.Relation); c != 0 {
+				return c
+			}
+			return strings.Compare(a.TargetID, b.TargetID)
+		})
 	}
 	// f is a copy, and its own Relations field is shadowed by the one below, so
 	// neither the store's facts nor their relation slices are touched.

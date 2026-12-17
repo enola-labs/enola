@@ -2,6 +2,7 @@ package facts
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -340,6 +341,64 @@ func (s *Store) targetFactFor(target, fromRepo string) int {
 	}
 
 	return pick
+}
+
+// targetFactIn resolves a relation target NAME inside one repository, for a relation
+// the fact's PropTargetRepos places there: the index of the fact, or -1 when the
+// repository holds none or several identities of that name.
+//
+// The caller must hold s.mu.
+func (s *Store) targetFactIn(target, repo string) int {
+	first, rest, ok := s.namedIdxs(target)
+	if !ok {
+		return -1
+	}
+	pick := -1
+	for _, i := range append([]int32{int32(first)}, rest...) {
+		if s.facts[i].Repo != repo {
+			continue
+		}
+		if pick == -1 {
+			pick = int(i)
+		} else if !sameIdentity(s.facts[pick], s.facts[i]) {
+			return -1
+		}
+	}
+	return pick
+}
+
+// targetRepos reads a fact's PropTargetRepos as the repositories its relations land
+// in, by kind and target, each list sorted. Nil when the fact has none.
+func targetRepos(f *Fact) map[Relation][]string {
+	var entries []map[string]any
+	switch list := f.PropAny(PropTargetRepos).(type) {
+	case []map[string]any:
+		entries = list
+	case []any:
+		for _, item := range list {
+			if m, ok := item.(map[string]any); ok {
+				entries = append(entries, m)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	out := map[Relation][]string{}
+	for _, e := range entries {
+		kind, _ := e["kind"].(string)
+		target, _ := e["target"].(string)
+		repo, _ := e["repo"].(string)
+		if kind == "" || target == "" || repo == "" {
+			continue
+		}
+		k := Relation{Kind: kind, Target: target}
+		out[k] = append(out[k], repo)
+	}
+	for _, repos := range out {
+		slices.Sort(repos)
+	}
+	return out
 }
 
 // LandsByName reports whether a relation whose target names to by name alone

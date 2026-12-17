@@ -70,6 +70,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			return
 		}
 		var records []map[string]any
+		placed := Steps(f.PropAny(facts.PropTargetRepos))
 		for _, step := range Steps(f.PropAny(facts.PropWorkflowSteps)) {
 			if str(step["resolution"]) != "unresolved" {
 				continue
@@ -103,11 +104,17 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				record["step_id"] = id
 			}
 			records = append(records, record)
-			// The relation names its target; a fact of that name in the workflow's own
-			// repository would take it, so the step is recorded and not linked then.
-			if resolution == "resolved" && !names[f.Repo][found[0].Path] && !hasRelation(f, found[0].Path) {
-				f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelDependsOn, Target: found[0].Path})
+			// The relation names its target by path and target_repos names the
+			// repository, so two repositories holding the same path keep two links
+			// with two ids. A reader matching by name alone would still land on a
+			// fact of that path in the workflow's own repository, so the step is
+			// recorded and not linked then.
+			if resolution == "resolved" && !names[f.Repo][found[0].Path] {
+				placed = place(f, placed, found[0])
 			}
+		}
+		if len(placed) > 0 {
+			f.SetProp(facts.PropTargetRepos, placed)
 		}
 		if len(records) == 0 {
 			delete(f.Props, facts.PropCrossRepoSteps)
@@ -141,11 +148,22 @@ func str(v any) string {
 	return s
 }
 
-func hasRelation(f *facts.Fact, target string) bool {
-	for _, r := range f.Relations {
-		if r.Kind == facts.RelDependsOn && r.Target == target {
-			return true
+// place links f to the contract d declares, once per repository and path: a
+// depends_on naming the path, and a target_repos entry naming the repository.
+// Binding again finds the entry and adds nothing.
+func place(f *facts.Fact, placed []map[string]any, d declaration) []map[string]any {
+	for _, e := range placed {
+		if str(e["kind"]) == facts.RelDependsOn && str(e["target"]) == d.Path && str(e["repo"]) == d.Repo {
+			return placed
 		}
 	}
-	return false
+	f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelDependsOn, Target: d.Path})
+	placed = append(placed, map[string]any{"kind": facts.RelDependsOn, "target": d.Path, "repo": d.Repo})
+	slices.SortFunc(placed, func(a, b map[string]any) int {
+		if c := strings.Compare(str(a["target"]), str(b["target"])); c != 0 {
+			return c
+		}
+		return strings.Compare(str(a["repo"]), str(b["repo"]))
+	})
+	return placed
 }
