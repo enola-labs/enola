@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/enola-labs/enola/internal/testbin"
+	"github.com/enola-labs/enola/internal/testutil/testbin"
 )
 
 // This is the check that would have caught the Stop hook never firing, and the only

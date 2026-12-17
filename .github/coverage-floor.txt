@@ -147,8 +147,8 @@ github.com/enola-labs/enola/internal/renderers/llmcontext 85
 github.com/enola-labs/enola/internal/renderers/signatures 89
 github.com/enola-labs/enola/internal/resolve 90
 github.com/enola-labs/enola/internal/server 88
-github.com/enola-labs/enola/internal/testbin 74
 github.com/enola-labs/enola/internal/testselect 88
+github.com/enola-labs/enola/internal/testutil/testbin 74
 github.com/enola-labs/enola/internal/touched 86
 github.com/enola-labs/enola/internal/treesitter 26
 github.com/enola-labs/enola/internal/updatecheck 86

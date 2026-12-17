@@ -19,7 +19,7 @@ package main
 //
 // Set ENOLA_TEST_COVERDIR to a directory to build the binary with coverage
 // instrumentation and collect what these invocations execute there, since a
-// subprocess never shows up in `go test -cover` (see internal/testbin):
+// subprocess never shows up in `go test -cover` (see internal/testutil/testbin):
 //
 //	ENOLA_TEST_COVERDIR=/tmp/cov go test ./cmd/enola -run TestCLIContract
 //	go tool covdata percent -i=/tmp/cov

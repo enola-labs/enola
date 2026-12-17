@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/enola-labs/enola/internal/testbin"
+	"github.com/enola-labs/enola/internal/testutil/testbin"
 )
 
 // A cluster config lists its members in whatever order its author wrote them, and the

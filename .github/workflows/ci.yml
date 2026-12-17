@@ -27,7 +27,7 @@ jobs:
           export GOCACHE GOMODCACHE
           sentinel="$(mktemp -d)"
           # Every package counts what any test executes in it (-coverpkg), and the
-          # tests that run a built enola count too: internal/testbin instruments that
+          # tests that run a built enola count too: internal/testutil/testbin instruments that
           # binary when ENOLA_TEST_COVERDIR is set, and it writes to the same
           # directory as the test processes, so covdata reads one profile.
           covdir="$PWD/covdata"

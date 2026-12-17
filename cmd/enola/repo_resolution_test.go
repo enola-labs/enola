@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/enola-labs/enola/internal/testbin"
+	"github.com/enola-labs/enola/internal/testutil/testbin"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

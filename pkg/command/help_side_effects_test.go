@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/enola-labs/enola/internal/testbin"
+	"github.com/enola-labs/enola/internal/testutil/testbin"
 
 	"github.com/enola-labs/enola/pkg/cli"
 )
