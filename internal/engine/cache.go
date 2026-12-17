@@ -4847,7 +4847,9 @@ import (
 // declares); a hint changes no resolution, candidate or relation.
 // v948: Python: a file named contract.yaml or contract.yml detects the Python extractor,
 // so a repository holding only node contracts records them.
-const cacheVersion = "v948"
+// v949: Python: a contract handler naming a module-level `Alias = Class` of the same
+// module links the class; the alias stays no symbol.
+const cacheVersion = "v949"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

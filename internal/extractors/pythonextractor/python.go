@@ -161,6 +161,12 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		for name, ret := range r.idx.returns {
 			idx.returns[name] = ret
 		}
+		for alias, class := range r.idx.classAliases {
+			if idx.classAliases == nil {
+				idx.classAliases = map[string]string{}
+			}
+			idx.classAliases[alias] = class
+		}
 	}
 	finalizeImplMap(idx)
 	for _, r := range perFileFacts {
@@ -273,7 +279,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		})
 	}
 
-	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts)...)
+	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases)...)
 
 	// What the notebooks call, resolved against the production modules.
 	var notebooks []string

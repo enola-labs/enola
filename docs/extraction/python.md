@@ -192,7 +192,10 @@ runs, so a step in another repository can be matched to it.
 A node contract may declare its handler by separate keys of one mapping instead of
 `module:Class` notation: `handler: {module, class}`, `handler: {module, name}` or
 `handler_routing.handlers[].handler: {module, name}`. The contract `calls`
-`module.class` when that is a symbol in the snapshot, one edge per distinct class.
+`module.class` when that is a symbol in the snapshot, one edge per distinct class. A
+class named by a module-level alias of the same module (`HandlerOld = HandlerNew`,
+assigned once) links the class it binds, with that class as `target`; an alias of an
+imported class does not resolve.
 Keys are paired only within one mapping, and the same keys under any other mapping
 (`input_model`, for example) name no handler. Every such mapping is recorded in the
 contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,

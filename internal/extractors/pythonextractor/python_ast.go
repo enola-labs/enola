@@ -3831,6 +3831,10 @@ type pySymbolIndex struct {
 	// returns maps a function or method (`pkg/mod.f`, `pkg/mod.Cls.m`) to the type
 	// its return annotation names. See factoryreturns.go.
 	returns map[string]pyReturn
+	// classAliases maps a module-level `Alias = Class` (`pkg/mod.Alias`) to the class
+	// the same module defines (`pkg/mod.Class`): a name configuration may give the
+	// class by, though no symbol carries it.
+	classAliases map[string]string
 }
 
 // indexTree is buildFileIndex over a tree the caller already parsed, so the
@@ -3871,6 +3875,15 @@ func indexTree(root *sitter.Node, src []byte, relFile string, idx *pySymbolIndex
 				indexModuleDef(def, src, module, idx)
 			}
 		}
+	}
+	for alias, class := range collectTypeAliases(root, src, topNames) {
+		if _, ok := idx.classes[module+"."+class]; !ok {
+			continue // imported, dotted, or no class of this module
+		}
+		if idx.classAliases == nil {
+			idx.classAliases = map[string]string{}
+		}
+		idx.classAliases[module+"."+alias] = module + "." + class
 	}
 }
 

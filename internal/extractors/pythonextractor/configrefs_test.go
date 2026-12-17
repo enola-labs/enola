@@ -573,3 +573,73 @@ workflow_coordination:
 		})
 	}
 }
+
+// A module-level `Alias = Class` is no symbol, but configuration names the class by
+// it: a handler naming the alias links the class the same module binds it to. An
+// alias of an imported class, a reassigned name, or a non-class value links nothing.
+func TestContractHandlerNamingAClassAliasLinksTheClass(t *testing.T) {
+	repo := t.TempDir()
+	files := []string{"pkg/__init__.py", "pkg/handlers.py", "pkg/other.py", "nodes/run/contract.yaml"}
+	writePy(t, repo, files[0], "")
+	writePy(t, repo, files[1], `from pkg.other import Imported
+class HandlerNew:
+    pass
+HandlerOld = HandlerNew
+ImportedAlias = Imported
+Twice = HandlerNew
+Twice = HandlerNew
+Value = 3
+`)
+	writePy(t, repo, files[2], "class Imported:\n    pass\n")
+	writePy(t, repo, files[3], `name: run
+node_type: compute
+handler:
+  module: pkg.handlers
+  class: HandlerOld
+handler_routing:
+  handlers:
+    - operation: a
+      handler: {module: pkg.handlers, name: ImportedAlias}
+    - operation: b
+      handler: {module: pkg.handlers, name: Twice}
+    - operation: c
+      handler: {module: pkg.handlers, name: Value}
+`)
+	ff, err := New().Extract(context.Background(), repo, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract facts.Fact
+	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == files[3] {
+			contract = f
+		}
+	}
+	got, _ := contract.PropAny(propHandlerRefs).([]map[string]any)
+	resolution := map[string]string{}
+	for _, r := range got {
+		resolution[r["class"].(string)] = r["resolution"].(string) + " " + str(r["target"])
+	}
+	want := map[string]string{
+		"HandlerOld":    "resolved pkg/handlers.HandlerNew",
+		"ImportedAlias": "unresolved ",
+		"Twice":         "unresolved ",
+		"Value":         "unresolved ",
+	}
+	if !reflect.DeepEqual(resolution, want) {
+		t.Errorf("handler_refs = %v, want %v", resolution, want)
+	}
+	for _, s := range ff {
+		if s.Kind == facts.KindSymbol && strings.HasSuffix(s.Name, ".HandlerOld") {
+			t.Errorf("an alias became a symbol: %s", s.Name)
+		}
+	}
+	if rels := relsByKind(contract, facts.RelCalls); !slices.Equal(rels, []string{"pkg/handlers.HandlerNew"}) {
+		t.Errorf("calls = %v", rels)
+	}
+}
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
