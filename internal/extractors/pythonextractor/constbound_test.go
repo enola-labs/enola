@@ -41,3 +41,74 @@ func TestPyLoopsThatOnlyLookConstantStillScale(t *testing.T) {
 		}
 	}
 }
+
+// pyHelperSrc are module-level helpers for the loops below: two return only
+// literal collections, the rest return something whose size is not written down.
+const pyHelperSrc = `def fixed(tbl):
+    return [Slice(a=1, t=tbl), Slice(a=2, t=tbl)]
+
+def fixed_branches(flag):
+    if flag:
+        return ("a", "b")
+    return ("c",)
+
+def spread(xs):
+    return [*xs, 1]
+
+def built(xs):
+    return [x for x in xs]
+
+def maybe(xs):
+    if xs:
+        return xs
+    return []
+
+def gen():
+    yield 1
+    return [1]
+
+def rebound():
+    return [1]
+
+def placeholder():
+    return []
+
+rebound = load_more
+
+`
+
+func pyHelperScaling(t *testing.T, body string) int {
+	t.Helper()
+	f := byName(astExtract(t, "svc.py", pyHelperSrc+"def r(xs, tbl):\n"+body+"\n", false))["svc.r"]
+	return cxIntProp(t, f, "scaling_loop_depth")
+}
+
+// A loop over what a function of the same module returns is fixed when every
+// return of that function is a literal list, tuple or set.
+func TestPyLoopOverALiteralAHelperReturnsIsFixed(t *testing.T) {
+	fixed := map[string]string{
+		"local bound to the call": "    for x in xs:\n        slices = fixed(tbl)\n        last = slices[-1]\n        for s in slices:\n            use(x, s, last)",
+		"call in the loop header": "    for x in xs:\n        for s in fixed_branches(x):\n            use(x, s)",
+	}
+	for name, body := range fixed {
+		if got := pyHelperScaling(t, body); got != 1 {
+			t.Errorf("%s: scaling_loop_depth = %d, want 1", name, got)
+		}
+	}
+	scales := map[string]string{
+		"spread into the literal": "    for x in xs:\n        for s in spread(x):\n            use(x, s)",
+		"comprehension":           "    for x in xs:\n        for s in built(x):\n            use(x, s)",
+		"returns its argument":    "    for x in xs:\n        for s in maybe(x):\n            use(x, s)",
+		"generator":               "    for x in xs:\n        for s in gen():\n            use(x, s)",
+		"name rebound in module":  "    for x in xs:\n        for s in rebound():\n            use(x, s)",
+		"name rebound locally":    "    fixed = load\n    for x in xs:\n        for s in fixed(x):\n            use(x, s)",
+		"result that grows":       "    for x in xs:\n        slices = fixed(tbl)\n        slices.append(x)\n        for s in slices:\n            use(x, s)",
+		"empty placeholder":       "    for x in xs:\n        for s in placeholder():\n            use(x, s)",
+		"slice assigned":          "    for x in xs:\n        slices = fixed(tbl)\n        slices[0:1] = xs\n        for s in slices:\n            use(x, s)",
+	}
+	for name, body := range scales {
+		if got := pyHelperScaling(t, body); got != 2 {
+			t.Errorf("%s: scaling_loop_depth = %d, want 2", name, got)
+		}
+	}
+}

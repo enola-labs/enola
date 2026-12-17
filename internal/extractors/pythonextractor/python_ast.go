@@ -286,7 +286,9 @@ type pyWalker struct {
 	lastCallTarget string
 	// constLocals are the locals proven to be literal collections (constbound.go).
 	constLocals map[string]bool
-	selfName    string
+	// fixedCalls are the module's functions that return only literals (constbound.go).
+	fixedCalls map[string]bool
+	selfName   string
 
 	// funcScope is the qualified name of the OUTERMOST enclosing function whose
 	// body is being walked ("" at module/class level). Unlike selfName it is
@@ -676,6 +678,7 @@ func (w *pyWalker) currentMethods() map[string]bool {
 // walkModule iterates the top-level statements of a module node.
 func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.funcReturns = collectFuncReturnAnnotations(root, w.src)
+	w.fixedCalls = fixedLiteralFunctions(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
 	w.typeAliases = collectTypeAliases(root, w.src, w.moduleNames)
 	if path.Base(w.relFile) == "__main__.py" {
@@ -2020,7 +2023,7 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	w.loopScopes = nil
 	paramScope, paramIndex := pyParamScope(params, w.src)
 	w.paramScope, w.paramIndex = []pyLoopScope{paramScope}, paramIndex
-	w.constLocals = pyConstLiteralLocals(body, w.src)
+	w.constLocals = pyConstLiteralLocals(body, w.src, w.fixedCalls)
 	w.selfName = qualName
 	// Only the outermost function establishes the router scope: a router
 	// variable is local to the factory that builds it, and collectRouterTopology

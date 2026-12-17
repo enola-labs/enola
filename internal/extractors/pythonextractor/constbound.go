@@ -15,6 +15,8 @@ import (
 //	for state in DagRunState: …               a class, which only an Enum lets you iterate
 //	for i in range(MAX_RETRIES): …            a constant bound
 //	attrs = ("a", "b"); for a in attrs: …     a local that is a literal and stays one
+//	for s in create_slices(tbl): …            a function of the module whose every
+//	                                          return is a literal (fixedLiteralFunctions)
 //
 // Each is a syntactic proof and fails closed: a name that merely looks constant
 // (lower case, a parameter, a local that is appended to) keeps counting.
@@ -83,6 +85,10 @@ func pyConstantIterable(it *sitter.Node, src []byte, consts map[string]bool) boo
 		switch kindOf(fn) {
 		case "identifier":
 			name := pyText(fn, src)
+			if consts[name+pyCallMark] {
+				// A function of this module that returns only literals.
+				return true
+			}
 			if name == "range" {
 				return pyConstantRange(args, src)
 			}
@@ -150,16 +156,23 @@ func pyNameByte(c byte) bool {
 }
 
 // pyConstLiteralLocals returns the names a function body assigns exactly once, to
-// a list, tuple, set or dict literal, and never grows: no mutating call on the
-// name, no element assignment, no augmented assignment.
+// a list, tuple, set or dict literal or to a call of one of fixed (the module's
+// functions that return only literals), and never grows: no mutating call on the
+// name, no element or slice assignment, no del of an element, no augmented
+// assignment. Each of fixed the body does not rebind is in the result too, as the
+// name followed by pyCallMark, so a loop over the call itself reads as fixed.
 //
-// The mutation test is textual and so errs towards refusing.
-func pyConstLiteralLocals(body *sitter.Node, src []byte) map[string]bool {
+// The mutating-call test is textual and so errs towards refusing.
+func pyConstLiteralLocals(body *sitter.Node, src []byte, fixed map[string]bool) map[string]bool {
 	if body == nil {
 		return nil
 	}
 	assigned := map[string]int{}
 	literal := map[string]bool{}
+	// boundTo is the function a local is bound to the call of, checked after the
+	// walk because the body may rebind that function's name.
+	boundTo := map[string]string{}
+	indexed := map[string]bool{}
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {
 		switch kindOf(n) {
@@ -171,8 +184,18 @@ func pyConstLiteralLocals(body *sitter.Node, src []byte) map[string]bool {
 					switch kindOf(right) {
 					case "list", "tuple", "set", "dictionary":
 						literal[name] = true
+					case "call":
+						if fn := right.ChildByFieldName("function"); fn != nil && kindOf(fn) == "identifier" && fixed[pyText(fn, src)] {
+							literal[name] = true
+							boundTo[name] = pyText(fn, src)
+						}
 					}
 				}
+			}
+			pySubscriptWrites(n.ChildByFieldName("left"), src, indexed)
+		case "delete_statement":
+			for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+				pySubscriptWrites(n.NamedChild(i), src, indexed)
 			}
 		case "for_statement", "for_in_clause":
 			// A loop target is rebound every iteration.
@@ -189,8 +212,19 @@ func pyConstLiteralLocals(body *sitter.Node, src []byte) map[string]bool {
 	walk(body)
 	var out map[string]bool
 	text := string(src[body.StartByte():body.EndByte()])
+	for fn := range fixed {
+		if assigned[fn] == 0 {
+			if out == nil {
+				out = make(map[string]bool)
+			}
+			out[fn+pyCallMark] = true
+		}
+	}
 	for name := range literal {
-		if assigned[name] != 1 || pyNameFollowedBy(text, name, "[") {
+		if assigned[name] != 1 || indexed[name] {
+			continue
+		}
+		if fn, ok := boundTo[name]; ok && assigned[fn] != 0 {
 			continue
 		}
 		grows := false
@@ -206,4 +240,169 @@ func pyConstLiteralLocals(body *sitter.Node, src []byte) map[string]bool {
 		out[name] = true
 	}
 	return out
+}
+
+// pySubscriptWrites records the names whose elements or slices a target writes:
+// `xs[0] = …`, `xs[1:2] = …`, `a, xs[i] = …`, `del xs[k]`.
+func pySubscriptWrites(target *sitter.Node, src []byte, into map[string]bool) {
+	if target == nil {
+		return
+	}
+	switch kindOf(target) {
+	case "subscript":
+		if v := target.ChildByFieldName("value"); v != nil && kindOf(v) == "identifier" {
+			into[pyText(v, src)] = true
+		}
+		return
+	case "pattern_list", "tuple_pattern", "list_pattern", "expression_list", "tuple", "list", "parenthesized_expression":
+		for i := uint(0); i < uint(target.NamedChildCount()); i++ {
+			pySubscriptWrites(target.NamedChild(i), src, into)
+		}
+	}
+}
+
+// fixedLiteralFunctions returns the module-level functions whose every return is a
+// list, tuple or set literal with no `*` spread, called by a plain name the module
+// binds only once. A generator, a decorated function, a function with no return
+// and a name the module binds again (a second def, an assignment, an import) are
+// left out: what such a call returns is not written in one place.
+func fixedLiteralFunctions(root *sitter.Node, src []byte) map[string]bool {
+	if root == nil {
+		return nil
+	}
+	bound := map[string]int{}
+	candidates := map[string]*sitter.Node{}
+	var bind func(n *sitter.Node)
+	bind = func(n *sitter.Node) {
+		switch kindOf(n) {
+		case "function_definition", "class_definition":
+			if name := n.ChildByFieldName("name"); name != nil {
+				bound[pyText(name, src)]++
+			}
+			return
+		case "decorated_definition":
+			if d := n.ChildByFieldName("definition"); d != nil {
+				if name := d.ChildByFieldName("name"); name != nil {
+					bound[pyText(name, src)] += 2
+				}
+			}
+			return
+		case "assignment", "augmented_assignment":
+			var sc pyLoopScope
+			pyBindTargetNames(n.ChildByFieldName("left"), src, &sc)
+			for name := range sc.vars {
+				bound[name]++
+			}
+		case "import_statement", "import_from_statement", "future_import_statement":
+			for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+				c := n.NamedChild(i)
+				if c == n.ChildByFieldName("module_name") {
+					continue
+				}
+				switch kindOf(c) {
+				case "aliased_import":
+					if a := c.ChildByFieldName("alias"); a != nil {
+						bound[pyText(a, src)]++
+					}
+				case "dotted_name":
+					t := pyText(c, src)
+					if i := strings.LastIndexByte(t, '.'); i >= 0 {
+						t = t[i+1:]
+					}
+					bound[t]++
+				}
+			}
+			return
+		case "lambda":
+			return
+		}
+		for i := uint(0); i < uint(n.ChildCount()); i++ {
+			bind(n.Child(i))
+		}
+	}
+	for i := uint(0); i < uint(root.ChildCount()); i++ {
+		c := root.Child(i)
+		if kindOf(c) == "function_definition" {
+			if name := c.ChildByFieldName("name"); name != nil {
+				candidates[pyText(name, src)] = c
+			}
+		}
+		bind(c)
+	}
+	var out map[string]bool
+	for name, fn := range candidates {
+		if bound[name] != 1 || !pyReturnsOnlyLiterals(fn.ChildByFieldName("body")) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]bool)
+		}
+		out[name] = true
+	}
+	return out
+}
+
+// pyReturnsOnlyLiterals reports whether a function body never yields, every return
+// in it (not in a nested function or class) returns a list, tuple or set literal with
+// no spread element, and at least one of them is not empty. A function that only ever
+// returns `[]` is a placeholder far more often than a fixed collection: a stub that
+// tests or a subclass replace, or the shape of a query not written yet.
+func pyReturnsOnlyLiterals(body *sitter.Node) bool {
+	if body == nil {
+		return false
+	}
+	nonEmpty, ok := false, true
+	var walk func(n *sitter.Node)
+	walk = func(n *sitter.Node) {
+		if !ok {
+			return
+		}
+		switch kindOf(n) {
+		case "function_definition", "class_definition", "lambda", "decorated_definition":
+			return
+		case "yield":
+			ok = false
+			return
+		case "return_statement":
+			if n.NamedChildCount() != 1 || !pyFixedLiteral(n.NamedChild(0)) {
+				ok = false
+				return
+			}
+			nonEmpty = nonEmpty || pyLiteralSize(n.NamedChild(0)) > 0
+			return
+		}
+		for i := uint(0); i < uint(n.ChildCount()); i++ {
+			walk(n.Child(i))
+		}
+	}
+	walk(body)
+	return ok && nonEmpty
+}
+
+// pyLiteralSize is the number of elements a literal writes down.
+func pyLiteralSize(n *sitter.Node) uint {
+	for kindOf(n) == "parenthesized_expression" && n.NamedChildCount() == 1 {
+		n = n.NamedChild(0)
+	}
+	return uint(n.NamedChildCount())
+}
+
+// pyFixedLiteral reports a list, tuple or set literal, or a bare `return a, b`,
+// none of whose elements is spread.
+func pyFixedLiteral(n *sitter.Node) bool {
+	for kindOf(n) == "parenthesized_expression" && n.NamedChildCount() == 1 {
+		n = n.NamedChild(0)
+	}
+	switch kindOf(n) {
+	case "list", "tuple", "set", "expression_list":
+	default:
+		return false
+	}
+	for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+		switch kindOf(n.NamedChild(i)) {
+		case "list_splat", "dictionary_splat", "parenthesized_list_splat":
+			return false
+		}
+	}
+	return true
 }

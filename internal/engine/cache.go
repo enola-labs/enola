@@ -4852,7 +4852,10 @@ import (
 // v950: Python: a module-level alias another statement may rebind (del, import, tuple,
 // loop, with or conditional target, global write, later star import), or whose class
 // name is bound more than once before it, is no alias: no handler link, no loop type.
-const cacheVersion = "v950"
+// v951: Python: a loop over a call of a module function whose every return is a
+// non-empty list, tuple or set literal, or over a local bound once to one, is fixed; an
+// element read no longer disqualifies a literal local, an element or slice write does.
+const cacheVersion = "v951"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
