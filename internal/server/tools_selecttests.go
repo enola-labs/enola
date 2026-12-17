@@ -118,6 +118,11 @@ func (s *Server) registerSelectTestsTool() {
 		if err != nil {
 			return errorResult(err.Error()), nil, nil
 		}
+		// Named symbols that resolved to none are a lookup that found nothing, not
+		// an empty change; their notes say which.
+		if len(args.Symbols) > 0 {
+			sel.Empty = false
+		}
 		switch args.Output {
 		case "full":
 			return jsonResult(struct {
@@ -141,6 +146,8 @@ func renderSelectTests(sel testselect.Selection, notes []string, compact bool) s
 		b.WriteString("Run the whole suite. There is no command for it: " + sel.NoCommand + ".\n")
 	case sel.Full:
 		b.WriteString("Run the whole suite: " + strings.Join(testselect.Commands(sel), "; ") + "\n")
+	case sel.Empty:
+		b.WriteString("Nothing changed, so no test has to run.\n")
 	case len(sel.Packages) == 0:
 		b.WriteString("No test reaches this change.\n")
 	default:
