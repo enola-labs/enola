@@ -183,3 +183,16 @@ func TestCluster(t *testing.T) {
 		t.Errorf("a repository is not a cluster: got %q %v", path, repos)
 	}
 }
+
+func TestShellArg_QuotesForTheShellsOfThePlatform(t *testing.T) {
+	for _, tc := range []struct{ goos, in, want string }{
+		{"linux", "/srv/repos", "/srv/repos"},
+		{"linux", "/srv/my repos", `"/srv/my repos"`},
+		{"windows", `C:\Users\RUNNER~1\repos`, `C:\Users\RUNNER~1\repos`},
+		{"windows", `C:\Users\Jane Doe\repos`, `"C:\Users\Jane Doe\repos"`},
+	} {
+		if got := shellArgFor(tc.goos, tc.in); got != tc.want {
+			t.Errorf("shellArgFor(%s, %q) = %s, want %s", tc.goos, tc.in, got, tc.want)
+		}
+	}
+}

@@ -92,14 +92,13 @@ func indexRouteFiles(files []string) routeFileIndex {
 		engineRoots: map[string]string{},
 		drawTargets: map[string][]string{},
 	}
-	appRoot := filepath.Join("config", "routes.rb")
 	for _, relFile := range files {
 		if !isRubyFile(relFile) || !isRouteFile(relFile) {
 			continue
 		}
 		idx.all = append(idx.all, relFile)
 		slash := filepath.ToSlash(relFile)
-		if relFile == appRoot {
+		if slash == "config/routes.rb" {
 			idx.appRoot = relFile
 			continue
 		}

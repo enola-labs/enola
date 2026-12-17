@@ -2,6 +2,7 @@ package rubyextractor
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -426,7 +427,7 @@ func modelFileOf(model string) string {
 	for i, part := range parts {
 		parts[i] = underscoreClass(part)
 	}
-	return filepath.Join("app", "models", filepath.Join(parts...)) + ".rb"
+	return path.Join("app", "models", path.Join(parts...)) + ".rb"
 }
 
 // includedModules maps each class to the modules it includes, read from the

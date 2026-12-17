@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -278,6 +279,20 @@ func WriteClusterConfig(dir string, repos []string) (string, error) {
 // shellArg quotes a path only when a shell would split or expand it, so the common case
 // stays copyable as printed.
 func shellArg(p string) string {
+	return shellArgFor(runtime.GOOS, p)
+}
+
+// shellArgFor is shellArg for the shells of goos. A backslash is the Windows path
+// separator, not an escape, and a Windows path cannot hold a double quote, so there a
+// path is wrapped in double quotes as it is; escaping it the Go way doubled every
+// separator in a command a user would copy.
+func shellArgFor(goos, p string) string {
+	if goos == "windows" {
+		if strings.ContainsAny(p, " \t&()[]{}^=;!'+,`$%") {
+			return `"` + p + `"`
+		}
+		return p
+	}
 	if strings.ContainsAny(p, " \t'\"$`\\") {
 		return strconv.Quote(p)
 	}

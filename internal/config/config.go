@@ -1341,7 +1341,9 @@ func mirrorPath(abs string) string {
 // glob derived from it could not describe the artifacts either. An error naming the
 // constraint beats a path that looks accepted and means something else.
 func cleanOutputDir(dir string) (string, error) {
-	if filepath.IsAbs(dir) {
+	// On Windows /tmp/out has no drive, so it is not absolute, but it is rooted outside
+	// the repository just the same.
+	if filepath.IsAbs(dir) || strings.HasPrefix(filepath.ToSlash(dir), "/") {
 		return "", fmt.Errorf("output.dir %q must be a path inside the repository, not an absolute one "+
 			"(it is joined to the repository path, so an absolute value would nest the whole path inside the repo)", dir)
 	}
