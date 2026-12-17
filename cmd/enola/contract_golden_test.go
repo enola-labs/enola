@@ -144,6 +144,7 @@ func (s *cliSession) normalize(out string) string {
 		out = regexp.MustCompile(regexp.QuoteMeta(host)+`-[0-9a-f]{8}`).ReplaceAllString(out, "<HOST>")
 	}
 	// install writes the running binary's own path into the hook configuration.
+	out = testpath.ReplaceRoot(out, s.bin+".exe", "<BIN>") // Windows' name for it
 	out = testpath.ReplaceRoot(out, s.bin, "<BIN>")
 	for _, root := range s.roots {
 		out = testpath.ReplaceRoot(out, root, "<TMP>")

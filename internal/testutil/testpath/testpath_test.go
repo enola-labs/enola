@@ -63,6 +63,7 @@ func TestUnixText_RewritesWindowsWordingOnly(t *testing.T) {
 		{"windows", `(no snapshot: GetFileAttributesEx <TMP>/.enola/facts.jsonl: The system cannot find the path specified.)`,
 			`(no snapshot: stat <TMP>/.enola/facts.jsonl: no such file or directory)`},
 		{"windows", `{"msg":"a\nb"}`, `{"msg":"a\nb"}`},
+		{"windows", `  "name": "pkg/a -\u003e pkg/b x\ny",`, `  "name": "pkg/a -\u003e pkg/b x\ny",`},
 		{"linux", `.claude\rules`, `.claude\rules`},
 	} {
 		if got := unixText(tc.goos, tc.in); got != tc.want {

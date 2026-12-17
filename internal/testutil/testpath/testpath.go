@@ -49,6 +49,11 @@ func ReplaceRoot(out, root, mark string) string {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
 		forms = append([]string{resolved}, forms...)
 	}
+	// Windows names a temporary directory by its short name (RUNNER~1) and the
+	// executable by its long one: both stand for the root.
+	if long := longPath(root); long != root {
+		forms = append([]string{long}, forms...)
+	}
 	for _, f := range forms {
 		if strings.Contains(f, `\`) {
 			out = strings.ReplaceAll(out, strings.ReplaceAll(f, `\`, `\\`), mark)
@@ -112,6 +117,11 @@ func unixText(goos, out string) string {
 	out = winOpen.ReplaceAllString(out, "open $1: no such file or directory")
 	lines := strings.Split(out, "\n")
 	for i, l := range lines {
+		// A quoted line is JSON or a Go string, where a backslash starts an escape
+		// (-\u003e, \n) and a path's separators are doubled: SlashTails handles those.
+		if strings.ContainsRune(l, '"') {
+			continue
+		}
 		lines[i] = winRelPath.ReplaceAllStringFunc(l, func(m string) string {
 			return strings.ReplaceAll(m, `\`, "/")
 		})
