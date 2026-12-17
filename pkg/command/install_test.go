@@ -85,16 +85,27 @@ func runInstallCapturing(t *testing.T, remove bool, args ...string) string {
 	os.Stdout = w
 	defer func() { os.Stdout = prev }()
 
+	// Drained while Install writes: a Windows pipe buffer holds less than one plan.
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := io.ReadAll(r)
+		done <- result{out, err}
+	}()
+
 	New(cli.Binary{Name: "enola"}, "upgrade").Install(args, remove)
 
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
+	res := <-done
+	if res.err != nil {
+		t.Fatal(res.err)
 	}
-	return string(out)
+	return string(res.out)
 }
 
 // The preview and the applied result are the same list whenever nothing moved under
