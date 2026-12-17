@@ -37,7 +37,7 @@ func TestCppCappedIterationLoopIsConstant(t *testing.T) {
 	constant := map[string]string{
 		"local cap":    "void run(double e) {\n  int iter = 1, maxiter = 20;\n  while (e > 1e-6 && iter < maxiter) { work(); e /= 2; iter++; }\n}",
 		"literal cap":  "bool more();\nvoid run() {\n  int it = 0;\n  while (more() && it < 50) { work(); ++it; }\n}",
-		"macro cap":    "bool more();\nvoid run() {\n  int it = 0;\n  do { work(); it += 1; } while (more() && it <= MAX_ITER);\n}",
+		"do-while":     "bool more();\nvoid run() {\n  int it = 0;\n  do { work(); it += 1; } while (more() && it <= 12);\n}",
 		"const cap":    "bool more();\nvoid run() {\n  const int cap = 8;\n  int it = 0;\n  while (it < cap && more()) { work(); it++; }\n}",
 		"for with cap": "bool more();\nvoid run() {\n  int it;\n  for (it = 0; more() && it < 10; it++) { work(); }\n}",
 	}
@@ -54,6 +54,10 @@ func TestCppCappedIterationLoopIsConstant(t *testing.T) {
 		"counter handed to a call": "bool more();\nvoid step(int &k);\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() && it < cap) { step(it); it++; work(); }\n}",
 		"continue skips the step":  "bool more();\nbool skip();\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() && it < cap) { if (skip()) continue; work(); it++; }\n}",
 		"cap only in a disjunct":   "bool more();\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() || it < cap) { work(); it++; }\n}",
+		// A macro bound is a counted loop's, and the for rule does not read one as fixed.
+		"macro cap":     "bool more();\nvoid run() {\n  int it = 0;\n  while (more() && it < MAX_ITER) { work(); it++; }\n}",
+		"counted for":   "void run() {\n  int i;\n  for (i = 0; i < HASH_SIZE; ++i) { work(); }\n}",
+		"counted while": "void run() {\n  int it = 0, cap = 20;\n  while (it < cap) { work(); it++; }\n}",
 	}
 	for name, body := range scales {
 		if got := intProp(t, cppLoopFn(t, body), "scaling_loop_depth"); got != 1 {

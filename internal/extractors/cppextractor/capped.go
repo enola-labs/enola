@@ -24,10 +24,12 @@ import (
 //
 // Each part is a syntactic proof, and the rule fails closed:
 //
-//   - one conjunct of the condition (`&&` at the top) is `c < cap` or `c <= cap`, or
-//     the same written the other way round;
-//   - cap is a number, an ALL_CAPS name, or a local of the function initialised to a
-//     number that nothing writes again;
+//   - the condition has another stop beside the cap: it is an `&&` at the top, and one
+//     conjunct is `c < cap` or `c <= cap`, or the same written the other way round. A
+//     plain counted loop (`for (i = 0; i < N; i++)`) is cppSyntacticLoopClass's to
+//     decide, and it reads a number as the only fixed bound;
+//   - cap is a number, or a local of the function initialised to a number that nothing
+//     writes again. An ALL_CAPS name is not taken as one, as that rule does not take it;
 //   - c is a local of the function that starts at a number, and the loop steps it
 //     forward exactly once per iteration: in a for's update, or as a statement of the
 //     body's own block with no `continue` before the next iteration that could skip it;
@@ -44,7 +46,11 @@ func cppCappedIteration(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src 
 	if cond == nil {
 		return false
 	}
-	for _, c := range cppConjuncts(kinds, cond, src) {
+	conjuncts := cppConjuncts(kinds, cond, src)
+	if len(conjuncts) < 2 {
+		return false
+	}
+	for _, c := range conjuncts {
 		counter, cap, ok := cppCapComparison(kinds, c, src)
 		if !ok {
 			continue
@@ -127,18 +133,14 @@ func cppCapComparison(kinds *tsutil.KindTable, e *sitter.Node, src []byte) (stri
 	return nodeText(l, src), r, true
 }
 
-// cppFixedCap reports whether cap is a number, an ALL_CAPS name, or a local of the
-// function initialised to a number and never written again.
+// cppFixedCap reports whether cap is a number, or a local of the function initialised
+// to a number and never written again.
 func cppFixedCap(kinds *tsutil.KindTable, cap, fnBody *sitter.Node, src []byte) bool {
 	switch kindOf(kinds, cap) {
 	case "number_literal":
 		return true
 	case "identifier":
-		name := nodeText(cap, src)
-		if cppScreaming(name) {
-			return true
-		}
-		uses := cppNameUses(kinds, fnBody, name, src)
+		uses := cppNameUses(kinds, fnBody, nodeText(cap, src), src)
 		if len(uses.decls) != 1 || !cppNumberInit(kinds, uses.decls[0], src) {
 			return false
 		}
