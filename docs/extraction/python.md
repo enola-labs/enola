@@ -161,6 +161,11 @@ arrays can also name entry points. Configuration references must resolve to a
 symbol present in the snapshot. Prose, YAML keys, interpolated paths, missing
 symbols and external modules do not become configuration reference edges.
 
+A YAML node contract is read where any configuration file is: under a directory the
+ignore globs keep. The default globs drop build output by directory name at any depth,
+`**/build/**` and `**/target/**` among them, so a contract under `src/target/` is not
+read and a step naming it stays unresolved.
+
 A YAML node contract (top-level `name` and `node_type`) whose
 `workflow_coordination.workflow_definition.execution_graph.nodes` steps name
 other contracts by `step_config.node` `depends_on` each contract it runs. A step
