@@ -1,0 +1,11 @@
+$ enola baseline show .
+exit: 0
+--- stdout
+Baseline at <TMP>/go_sample/.enola/baseline
+  Generated: <TIME>
+  Repo:      <TMP>/go_sample
+  Facts:     19 · Insights: 5
+  Snapshot:  sha256:<HASH>
+  Verdict:   comparable — check can grade against it
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults

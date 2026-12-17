@@ -1,0 +1,44 @@
+$ enola locate --json pkg/a/a.go:1-20 .
+exit: 0
+--- stdout
+{
+  "locations": [
+    {
+      "location": "pkg/a/a.go:1-20",
+      "file": "pkg/a/a.go",
+      "match": "span",
+      "symbols": [
+        {
+          "id": "316c3d178da94730a98f25c2b07f272d",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.Alpha",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 7,
+          "end_line": 9,
+          "body_hash": "25fbdae7e04eba84",
+          "inner_hash": "884c2980325a7c6a"
+        },
+        {
+          "id": "59970a1b1847592d6ec28687ff0e355b",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.GetPath",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 15,
+          "end_line": 19,
+          "body_hash": "4f11210da4184dd2",
+          "inner_hash": "a451cbaece33767d"
+        }
+      ],
+      "cited_hash": "bbc3a7bb9d7053db",
+      "cited_lines": 16
+    }
+  ]
+}
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola locate: repo <TMP>/go_sample (built-in default config)
+enola locate: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

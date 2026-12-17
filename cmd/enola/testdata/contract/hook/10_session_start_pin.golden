@@ -1,0 +1,4 @@
+$ enola hook session-start --detached-run <TMP>/go_sample 0
+exit: 0
+--- stdout
+--- stderr

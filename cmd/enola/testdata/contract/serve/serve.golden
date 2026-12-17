@@ -1,0 +1,18 @@
+$ enola serve --root <TMP> --token-file <TMP>/tokens --http 127.0.0.1:0
+exit: 0
+--- startup
+enola: no mcp-arch.yaml in <TMP>, using built-in defaults
+enola serve dev: MCP over Streamable HTTP at http://127.0.0.1:<PORT>/mcp
+  Roots:       <TMP>
+  Tokens:      1 accepted
+  Limits:      16 concurrent calls, 15m0s per call, sessions idle 30m0s
+--- without a token
+HTTP 401
+--- with a token
+tools: 25
+generate_snapshot error: false
+Snapshot generated successfully.
+--- generate_snapshot outside --root
+error: true
+repo_path: <TMP> is outside the directories this server serves
+--- after the interrupt

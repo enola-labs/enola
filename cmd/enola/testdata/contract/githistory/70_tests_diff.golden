@@ -1,0 +1,22 @@
+$ enola tests --diff ../second.diff .
+exit: 0
+--- stdout
+Run 2 test package(s), nearest first:
+
+  pkg/b, all tests: the change is in this package
+  pkg/c, all tests: the change is in this package
+
+Commands:
+
+  go test ./pkg/b ./pkg/c
+
+How near the change is tested:
+  2 changed symbol(s): 0 tested directly, 0 near, 0 only from far, 2 by no test
+  untested: example.com/gosample/pkg/b.UsesGamma (pkg/b/gamma.go:6): a test calling it would be the first
+  untested: example.com/gosample/pkg/c.Gamma (pkg/c/c.go:4): a test calling it would be the first
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola tests: repo <TMP>/go_sample (built-in default config)
+enola tests: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

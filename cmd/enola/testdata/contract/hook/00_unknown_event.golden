@@ -1,0 +1,4 @@
+$ enola hook frobnicate
+exit: 0
+--- stdout
+--- stderr

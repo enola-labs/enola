@@ -1,0 +1,11 @@
+$ enola tests --base HEAD .
+exit: 0
+--- stdout
+Nothing changed, so no test has to run.
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola tests: repo <TMP>/go_sample (built-in default config)
+enola tests: the change since 9522ef6c8, where this branch left HEAD
+enola tests: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

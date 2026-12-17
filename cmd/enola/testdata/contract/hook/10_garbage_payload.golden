@@ -1,0 +1,4 @@
+$ enola hook stop
+exit: 0
+--- stdout
+--- stderr

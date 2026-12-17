@@ -1,0 +1,4 @@
+$ enola hook pre-tool
+exit: 0
+--- stdout
+--- stderr

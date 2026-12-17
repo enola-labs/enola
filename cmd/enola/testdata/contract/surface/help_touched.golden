@@ -1,0 +1,51 @@
+$ enola touched --help
+exit: 2
+--- stdout
+--- stderr
+Usage: enola touched [flags] [repo_path|config_path]
+
+Which symbols a run of commits changed, and which callables changed most often.
+Merges are skipped. With no --since or --until the newest 500 commits are walked;
+a date range, or --max-commits=0, walks further. Each commit's new side
+is mapped to symbols as locate --diff maps a diff, against the tree of that
+commit. Nothing is written to the repository and no snapshot is taken.
+
+Exit codes:
+  0  the walk ran
+  2  the command could not run
+
+Flags:
+  -exclude string
+    	drop the commits --subject kept whose subject matches this regexp
+  -first-parent
+    	walk only the first-parent line, not the branches merged into it
+  -grain string
+    	member credits the innermost symbol, declaration credits a function in a returned object to the function returning it (default "member")
+  -json
+    	emit the result as JSON, with every selected commit
+  -max-commits int
+    	walk only the newest this many commits (0 for all); with --since or --until and no --max-commits, every commit in the range is walked (default 500)
+  -max-symbols int
+    	leave a commit changing more callables than this out of the ranking (0 keeps every commit)
+  -rev string
+    	the history to walk (default "HEAD")
+  -since string
+    	only commits after this date, as git log --since reads it
+  -subject string
+    	only commits whose subject matches this regular expression, for example (?i)^fix\b
+  -top int
+    	how many ranked callables to report (0 for all) (default 30)
+  -until string
+    	only commits before this date, as git log --until reads it
+
+Examples:
+  # The functions fixes changed most since a date
+  enola touched --since 2024-06-01 --subject '(?i)^fix\b'
+
+  # Leaving out sweeps across many functions
+  enola touched --subject '(?i)^fix\b' --max-symbols 15
+
+  # Every commit and its symbols
+  enola touched --since 2024-06-01 --json
+
+See also: enola help locate, enola help blame

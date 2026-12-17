@@ -1,0 +1,10 @@
+$ enola locate pkg/zz/none.go:3 .
+exit: 0
+--- stdout
+pkg/zz/none.go:3  no symbols in the graph for this file
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola locate: repo <TMP>/go_sample (built-in default config)
+enola locate: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

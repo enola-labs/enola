@@ -1,0 +1,10 @@
+$ enola locate --side sideways --diff ../alpha.diff .
+exit: 2
+--- stdout
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola locate: repo <TMP>/go_sample (built-in default config)
+enola locate: reading the snapshot written <TIME>, which matches the working tree
+enola locate: side is "new" or "old", not "sideways"
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

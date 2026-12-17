@@ -1,0 +1,39 @@
+$ enola install --yes --hooks --targets=claude .
+exit: 0
+--- stdout
+Install
+Target:     .   (from the path you gave)
+Hooks:      yes
+            · at the start of a session the architecture is frozen as a
+              baseline, in the background — session start is never delayed,
+              and a baseline you pinned yourself is never replaced. Claude Code
+              is also told how to load enola's tools, which it lists as
+              deferred, or which enola commands answer instead when its MCP
+              server is off
+            · in Claude Code, the first two file searches of a session are
+              refused with a pointer to enola's tools (or its CLI, when the MCP
+              server is off) until enola is used; a search run again goes
+              through
+            · in Claude Code, a use of an enola tool is recorded, which ends
+              those refusals
+            · at the end of a turn, the architectural delta is reported only if
+              the change introduced a regression or a finding no policy
+              enforces, or that the baseline was not comparable so nothing could
+              be graded at all. Said once per distinct report per session, never
+              repeated at every stop
+            Never blocks, and never interrupts on failure.
+
+  created   .claude/rules/enola.md
+  created   .claude/skills/enola-intent/SKILL.md
+  created   .claude/skills/enola-memory/SKILL.md
+  created   .claude/skills/enola-review/SKILL.md
+  created   .claude/skills/enola-test-plan/SKILL.md
+  created   .claude/settings.json
+
+Written — 6 files as previewed.
+
+Restart your agent session for the hooks to take effect.
+Then `enola doctor` will tell you whether they are actually firing.
+--- stderr
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.
