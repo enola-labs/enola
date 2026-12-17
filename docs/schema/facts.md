@@ -420,8 +420,10 @@ step adds a `depends_on` to that contract's `file_ref` and a cross-repo dependen
 `via` `workflow`, sampled in `workflow_step_samples`. The `depends_on` names the
 contract's path; `target_repos`, a list of `{kind, target, repo}` on the workflow,
 names the repository, and its `target_id` resolves in that repository only. Two
-contracts at one path in two repositories are two relations with two ids, paired in
-order with the entries, which are sorted by repository. A step whose contract path the
+contracts at one path in two repositories are two relations with two ids. Equal
+relations are written in `target_id` order, not in the order of the entries: to find
+which repository a relation lands in, follow its `target_id` to the `file_ref`, which
+carries `repo`. A step whose contract path the
 workflow's own repository also holds is recorded and not linked, since a reader matching
 by name would land on the local file. `workflow_steps` is never
 rewritten, and a contract the workflow's own repository declares always wins. The
