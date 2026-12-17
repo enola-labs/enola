@@ -2671,6 +2671,9 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		// loop raises loop_depth but not scaling_loop_depth (the Big-O exponent); an
 		// infinite loop is discounted from the exponent but still repeats.
 		class := cppSyntacticLoopClass(w.kinds, node, w.src)
+		if class == cppLoopScaling && w.metrics != nil && cppCappedIteration(w.kinds, node, w.valueScope.body, w.src) {
+			class = cppLoopConstant // capped.go
+		}
 		if w.metrics != nil {
 			w.metrics.loopCount++
 			w.metrics.decisions++

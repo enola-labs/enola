@@ -29,3 +29,35 @@ func TestCppDescendingLoopToALiteralStillScales(t *testing.T) {
 		}
 	}
 }
+
+// A loop that also stops when a counter reaches a fixed cap runs at most the cap's
+// number of times: a Newton iteration `while (err > tol && iter < maxiter)`. Each part
+// is checked; a cap or a counter that anything else can move keeps the loop scaling.
+func TestCppCappedIterationLoopIsConstant(t *testing.T) {
+	constant := map[string]string{
+		"local cap":    "void run(double e) {\n  int iter = 1, maxiter = 20;\n  while (e > 1e-6 && iter < maxiter) { work(); e /= 2; iter++; }\n}",
+		"literal cap":  "bool more();\nvoid run() {\n  int it = 0;\n  while (more() && it < 50) { work(); ++it; }\n}",
+		"macro cap":    "bool more();\nvoid run() {\n  int it = 0;\n  do { work(); it += 1; } while (more() && it <= MAX_ITER);\n}",
+		"const cap":    "bool more();\nvoid run() {\n  const int cap = 8;\n  int it = 0;\n  while (it < cap && more()) { work(); it++; }\n}",
+		"for with cap": "bool more();\nvoid run() {\n  int it;\n  for (it = 0; more() && it < 10; it++) { work(); }\n}",
+	}
+	for name, body := range constant {
+		if got := intProp(t, cppLoopFn(t, body), "scaling_loop_depth"); got != 0 {
+			t.Errorf("%s: scaling_loop_depth = %d, want 0", name, got)
+		}
+	}
+	scales := map[string]string{
+		"cap is a parameter":       "bool more();\nvoid run(int n) {\n  int it = 0;\n  while (more() && it < n) { work(); it++; }\n}",
+		"cap reassigned":           "bool more();\nint limit();\nvoid run() {\n  int it = 0, cap = 20;\n  cap = limit();\n  while (more() && it < cap) { work(); it++; }\n}",
+		"counter starts anywhere":  "bool more();\nvoid run(int s) {\n  int it = s, cap = 20;\n  while (more() && it < cap) { work(); it++; }\n}",
+		"conditional step":         "bool more();\nbool ok();\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() && it < cap) { if (ok()) it++; work(); }\n}",
+		"counter handed to a call": "bool more();\nvoid step(int &k);\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() && it < cap) { step(it); it++; work(); }\n}",
+		"continue skips the step":  "bool more();\nbool skip();\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() && it < cap) { if (skip()) continue; work(); it++; }\n}",
+		"cap only in a disjunct":   "bool more();\nvoid run() {\n  int it = 0, cap = 20;\n  while (more() || it < cap) { work(); it++; }\n}",
+	}
+	for name, body := range scales {
+		if got := intProp(t, cppLoopFn(t, body), "scaling_loop_depth"); got != 1 {
+			t.Errorf("%s: scaling_loop_depth = %d, want 1", name, got)
+		}
+	}
+}
