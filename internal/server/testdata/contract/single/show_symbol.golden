@@ -4,7 +4,7 @@ Kind: function  File: pkg/a/a.go  Line: 7
 ```go
    1│ package a
    2│ 
-   3│ import "pkg/b"
+   3│ import "example.com/gosample/pkg/b"
    4│ 
    5│ // Alpha calls into package b, forming one side of a deliberate a<->b import
    6│ // cycle so the cycles explainer (Tarjan SCC) has something to detect.

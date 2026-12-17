@@ -98,19 +98,20 @@ func (sh *shortener) shorten(store *facts.Store, text string) (string, []string)
 	}
 	var b strings.Builder
 	modules := map[string]bool{}
-	i := 0
-	for i < len(text) {
-		if !pathChar(text[i]) {
-			b.WriteByte(text[i])
-			i++
+	// A fenced block quotes a file (show_symbol's source) and is written as the file
+	// says it: an import path in quoted code is not a name to shorten.
+	inFence := false
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			b.WriteString(line)
 			continue
 		}
-		j := i
-		for j < len(text) && pathChar(text[j]) {
-			j++
+		if inFence {
+			b.WriteString(line)
+			continue
 		}
-		b.WriteString(sh.token(store, text[i:j], modules))
-		i = j
+		sh.shortenLine(&b, store, line, modules)
 	}
 	if len(modules) == 0 {
 		return text, nil
@@ -121,6 +122,24 @@ func (sh *shortener) shorten(store *facts.Store, text string) (string, []string)
 	}
 	sort.Strings(out)
 	return b.String(), out
+}
+
+// shortenLine writes line to b with its Go names shortened.
+func (sh *shortener) shortenLine(b *strings.Builder, store *facts.Store, line string, modules map[string]bool) {
+	i := 0
+	for i < len(line) {
+		if !pathChar(line[i]) {
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
+		j := i
+		for j < len(line) && pathChar(line[j]) {
+			j++
+		}
+		b.WriteString(sh.token(store, line[i:j], modules))
+		i = j
+	}
 }
 
 // token rewrites one run of name characters: the longest package name it starts with,
