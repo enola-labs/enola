@@ -27,8 +27,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 var update = flag.Bool("update", false, "regenerate golden files in testdata/contract")
@@ -69,19 +70,17 @@ var contractNormalizers = []struct {
 // /private/var and the server reports whichever it canonicalized.
 func normalize(t *testing.T, out string, roots ...string) string {
 	t.Helper()
-	if home := os.Getenv("HOME"); home != "" {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		roots = append(roots, home)
 	}
 	for _, root := range roots {
-		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
-			out = strings.ReplaceAll(out, resolved, "<TMP>")
-		}
-		out = strings.ReplaceAll(out, root, "<TMP>")
+		out = testpath.ReplaceRoot(out, root, "<TMP>")
 	}
 	// A call made before any snapshot falls back to the working directory.
 	if cwd, err := os.Getwd(); err == nil {
-		out = strings.ReplaceAll(out, cwd, "<CWD>")
+		out = testpath.ReplaceRoot(out, cwd, "<CWD>")
 	}
+	out = testpath.SlashTails(out, "<TMP>", "<CWD>")
 	for _, n := range contractNormalizers {
 		out = n.re.ReplaceAllString(out, n.with)
 	}

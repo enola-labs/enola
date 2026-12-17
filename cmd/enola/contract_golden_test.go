@@ -38,10 +38,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/command"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -142,16 +144,11 @@ func (s *cliSession) normalize(out string) string {
 		out = regexp.MustCompile(regexp.QuoteMeta(host)+`-[0-9a-f]{8}`).ReplaceAllString(out, "<HOST>")
 	}
 	// install writes the running binary's own path into the hook configuration.
-	if resolved, err := filepath.EvalSymlinks(s.bin); err == nil && resolved != s.bin {
-		out = strings.ReplaceAll(out, resolved, "<BIN>")
-	}
-	out = strings.ReplaceAll(out, s.bin, "<BIN>")
+	out = testpath.ReplaceRoot(out, s.bin, "<BIN>")
 	for _, root := range s.roots {
-		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
-			out = strings.ReplaceAll(out, resolved, "<TMP>")
-		}
-		out = strings.ReplaceAll(out, root, "<TMP>")
+		out = testpath.ReplaceRoot(out, root, "<TMP>")
 	}
+	out = testpath.SlashTails(out, "<TMP>", "<BIN>")
 	for _, n := range cliNormalizers {
 		out = n.re.ReplaceAllString(out, n.with)
 	}
@@ -976,6 +973,14 @@ func TestCLIContract_Serve(t *testing.T) {
 		t.Fatalf("the startup report names no endpoint:\n%s", report.String())
 	}
 
+	// The rest of stderr is read as it comes: a pipe nobody reads fills, and a server
+	// blocked writing to it stops answering. Windows' pipe holds a few kilobytes.
+	restc := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(reader)
+		restc <- b
+	}()
+
 	// Without a token the endpoint refuses.
 	resp, err := http.Post(endpoint, "application/json", strings.NewReader(`{}`))
 	if err != nil {
@@ -1004,10 +1009,13 @@ func TestCLIContract_Serve(t *testing.T) {
 	}
 	_ = cs.Close()
 
+	if runtime.GOOS == "windows" {
+		t.Skip("the calls ran; the clean stop is not pinned, because Windows cannot send an interrupt to a child process")
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatalf("interrupting serve: %v", err)
 	}
-	rest, _ := io.ReadAll(reader)
+	rest := <-restc
 	waitErr := cmd.Wait()
 	stopped = true
 	code := 0

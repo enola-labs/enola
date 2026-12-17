@@ -112,7 +112,7 @@ func TestWalkRepo_NoGitRepositoryLeavesWalkAlone(t *testing.T) {
 		"src/app.ts":         "export const a = 1\n",
 		"data/seed/users.ts": "export const d = 4\n",
 	})
-	if !slices.Contains(files, filepath.FromSlash("data/seed/users.ts")) {
+	if !slices.Contains(files, "data/seed/users.ts") {
 		t.Errorf("files = %v: a .gitignore outside a git repository is not read", files)
 	}
 }
@@ -199,7 +199,7 @@ func TestWalkRepo_IgnoresPerMachineExcludes(t *testing.T) {
 	global := filepath.Join(t.TempDir(), "excludes")
 	writeTree(t, filepath.Dir(global), map[string]string{"excludes": "mine.ts\nscratch/\n"})
 	cfg := filepath.Join(t.TempDir(), "gitconfig")
-	writeTree(t, filepath.Dir(cfg), map[string]string{"gitconfig": "[core]\n\texcludesFile = " + global + "\n"})
+	writeTree(t, filepath.Dir(cfg), map[string]string{"gitconfig": "[core]\n\texcludesFile = " + filepath.ToSlash(global) + "\n"})
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
 
 	files, _ := walkWith(t, root, config.Default())

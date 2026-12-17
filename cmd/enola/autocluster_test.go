@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -86,6 +87,9 @@ func TestClusterConfig_ExistingConfigIsUsedNotRewritten(t *testing.T) {
 func TestClusterConfig_UnwritableFolderStillClusters(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes through directory permissions")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce a read-only directory against creating files in it")
 	}
 	dir := folderOfRepos(t, "api", "web")
 	if err := os.Chmod(dir, 0o555); err != nil {

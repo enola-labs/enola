@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -41,8 +42,7 @@ func TestCluster_RefreshIsExactAcrossFixtures(t *testing.T) {
 		t.Skip("generates a cluster of every fixture four times")
 	}
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	src := filepath.Join("testdata", "repos")
 	base := t.TempDir()
 	if keep := os.Getenv("ENOLA_FIXTURE_CLUSTER_OUT"); keep != "" {

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // A repository holding a nested Go module: the go command tests a module's packages
@@ -15,7 +17,7 @@ func TestTestsCommandsRunEachModuleFromItsOwnDirectory(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command")
 	}
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir := filepath.Join(t.TempDir(), "app")
 	write := func(name, content string) {
 		t.Helper()

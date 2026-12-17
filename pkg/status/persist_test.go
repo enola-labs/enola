@@ -6,12 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // setupHome points os.UserHomeDir at a temp dir and returns a repo path.
 func setupHome(t *testing.T) string {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	return t.TempDir()
 }
 

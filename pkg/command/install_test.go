@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/hookstate"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/cli"
 	"github.com/enola-labs/enola/pkg/install"
 )
@@ -74,7 +75,7 @@ func TestClearHookHeartbeat_NeverRemovesTheRepositoryItself(t *testing.T) {
 // here (--yes skips the confirmation, and a temp repository is a valid target).
 func runInstallCapturing(t *testing.T, remove bool, args ...string) string {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	r, w, err := os.Pipe()
 	if err != nil {

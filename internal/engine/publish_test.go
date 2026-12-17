@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -17,8 +18,7 @@ import (
 // than serving a graph that never existed.
 func TestRestore_RefusesFilesOfTwoWrites(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	repo := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), t.TempDir())
 	eng, _, err := bootstrap.NewEngine(bootstrap.Options{ConfigPath: filepath.Join(t.TempDir(), "no-such-config.yaml")})
 	if err != nil {
@@ -61,8 +61,7 @@ func TestRestore_RefusesFilesOfTwoWrites(t *testing.T) {
 // it, from previous/, and answers from that rather than from nothing.
 func TestAutoLoad_RestoresPreviousWhileTheGraphIsReplaced(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	repo := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), t.TempDir())
 	cfgPath := filepath.Join(t.TempDir(), "mcp-arch.yaml")
 	if err := os.WriteFile(cfgPath, []byte("repo: "+repo+"\n"), 0o644); err != nil {

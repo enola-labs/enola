@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func folderOfFixtureRepos(t *testing.T) string {
@@ -69,7 +71,7 @@ func TestE2E_RepositoryWithNestedReposLeadsWithTheFold(t *testing.T) {
 	}
 
 	out := text(s.call(t, "generate_snapshot", map[string]any{"repo_path": parent}))
-	if !strings.HasPrefix(out, "⚠️") || !strings.Contains(out, "holds 2 git repositories (go_sample, ts_sample)") || !strings.Contains(out, "repo_paths=[") || !strings.Contains(out, filepath.Join(parent, "ts_sample")) {
+	if !strings.HasPrefix(out, "⚠️") || !strings.Contains(out, "holds 2 git repositories (go_sample, ts_sample)") || !strings.Contains(out, "repo_paths=[") || !strings.Contains(out, testpath.JSON(filepath.Join(parent, "ts_sample"))) {
 		t.Errorf("a repository with nested repositories must lead with the fold and the repo_paths call; got:\n%s", out)
 	}
 

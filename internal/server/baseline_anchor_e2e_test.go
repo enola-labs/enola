@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // A multi-repo graph pins its baseline in the cluster's own directory, keyed by the
@@ -14,8 +15,7 @@ import (
 // the members arrive in. Neither member gets a pin, and a pin left in a member's own
 // output dir is that member's, not the cluster's.
 func TestE2E_ClusterBaselineLivesWhereTheCLIReadsIt(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	src := filepath.Join("..", "engine", "testdata", "repos", "go_httpclient_multirepo")
 	parent := t.TempDir()
 	api := copyTree(t, filepath.Join(src, "api"), parent)

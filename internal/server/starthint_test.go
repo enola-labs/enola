@@ -9,6 +9,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // A workspace snapshotted before is restored as the server starts, so the
@@ -16,7 +17,7 @@ import (
 // snapshot is on disk to restore: in its output directory, or in a repository its
 // graph receipt names.
 func TestStartHint_FollowsTheSavedGraph(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	cfg := config.Default()
 	cfg.Repo = t.TempDir()
 

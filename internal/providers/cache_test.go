@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/fakeprovider"
 )
 
 // memoryCache is the seam's view of the engine cache, held in a map: Get and
@@ -43,23 +44,12 @@ func (m *memoryCache) Put(key string, ff []facts.Fact) {
 // test can tell whether the provider ran at all.
 func writePerFileProvider(t *testing.T, marker, extra string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "per-file-provider")
-	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do if [ \"$a\" = \"--version\" ]; then echo 1.0.0; exit 0; fi; done\n" +
-		"echo ran >> " + marker + "\n" +
-		"listing=\"\"\n" +
-		"while [ $# -gt 0 ]; do if [ \"$1\" = \"--files\" ]; then listing=\"$2\"; fi; shift; done\n" +
-		"[ -n \"$listing\" ] || { echo 'no listing' >&2; exit 1; }\n" +
-		"while read -r f; do\n" +
-		"  printf '{\"kind\":\"symbol\",\"name\":\"sym:%s\",\"file\":\"%s\",\"props\":{\"resolution_level\":\"name-only\"}}\\n' \"$f\" \"$f\"\n" +
-		"done < \"$listing\"\n"
+	const line = `{"kind":"symbol","name":"sym:{file}","file":"{file}","props":{"resolution_level":"name-only"}}`
+	spec := fakeprovider.Spec{Version: "1.0.0", Marker: marker, PerFile: line}
 	if extra != "" {
-		script += "printf '{\"kind\":\"symbol\",\"name\":\"sym:%s\",\"file\":\"%s\",\"props\":{\"resolution_level\":\"name-only\"}}\\n' " + extra + " " + extra + "\n"
+		spec.Stdout = strings.ReplaceAll(line, "{file}", extra) + "\n"
 	}
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fakeprovider.Write(t, "per-file-provider", spec)
 }
 
 func perFileInput(script string, cache Cache, files []string, hashes map[string]string) Input {

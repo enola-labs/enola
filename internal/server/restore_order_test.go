@@ -10,6 +10,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -19,8 +20,7 @@ import (
 // reached the freshness check, which reads the workspace receipt, before it waited.
 func TestRestoreWaitsBeforeTheFreshnessReload(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	cfg := config.Default()
 	cfg.Repo = t.TempDir()
 	eng, err := engine.New(cfg)

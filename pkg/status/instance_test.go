@@ -8,12 +8,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // TestInstanceRoundTrip covers the basic registry contract: a written record is
 // readable, and Close removes it.
 func TestInstanceRoundTrip(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	start := time.Now()
 	tr := NewTracker("/tmp/example-repo")
@@ -83,7 +85,7 @@ func TestRepoLabelsNameWorktreesByDirectory(t *testing.T) {
 // agent terminal) must disappear, while the live ones stay. PID 0 is never a
 // running user process, so it stands in for a dead server.
 func TestLiveInstancesReapsDeadAndKeepsLive(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	now := time.Now()
 	dead := Instance{PID: 0, StartTime: now.Add(-time.Hour), Heartbeat: now.Add(-time.Hour), Binary: "enola"}
@@ -141,7 +143,7 @@ func TestInstanceFileNameSurvivesPIDReuse(t *testing.T) {
 // Two trackers here stand in for two servers on the same repo. Every recorded
 // call must survive in the shared file.
 func TestConcurrentTrackersDoNotLoseCounts(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	const repo = "/tmp/shared-repo"
 	const callsEach = 50
@@ -184,7 +186,7 @@ func TestConcurrentTrackersDoNotLoseCounts(t *testing.T) {
 // sibling process wrote between two of our flushes must be preserved, not
 // overwritten by our own idea of the total.
 func TestFlushMergesForeignIncrements(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	const repo = "/tmp/merge-repo"
 	tr := NewTracker(repo)
@@ -226,7 +228,7 @@ func TestFlushMergesForeignIncrements(t *testing.T) {
 // usage file happens to carry the newest StartTime.
 func TestAggregateServerPrefersRegistryForLiveState(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	dir, err := usageDir()
 	if err != nil {

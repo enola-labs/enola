@@ -3,10 +3,12 @@ package command
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/hookstate"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/install"
 )
 
@@ -14,8 +16,7 @@ import (
 // hook command pointing at another binary, which is what an upgrade or a move leaves.
 func TestDoctorReportsInstallDrift(t *testing.T) {
 	repo, home := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	o := install.Options{Scope: install.ScopeLocal, RepoDir: repo, HomeDir: home, Hooks: true,
 		Targets: []string{"claude"}, HookCommand: hookBinary()}
 	if _, err := install.Install(o); err != nil {
@@ -58,8 +59,7 @@ func TestDoctorSaysWhenNothingIsInstalled(t *testing.T) {
 // nothing is installed, 1 when a re-install would change something.
 func TestInstallCheck_ExitsOneOnlyWhenBehind(t *testing.T) {
 	repo, home := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	var code int
 	out := captureStdout(t, func() { code = testRunner().installCheck(repo, home) })
 	if code != 0 || !strings.Contains(out, "Nothing of enola's is installed") {
@@ -148,15 +148,19 @@ func TestFolderHooksRan(t *testing.T) {
 // into a bare name.
 func TestHookCommandFor_KeepsBareEnolaOnlyWhenPathResolvesToThisBinary(t *testing.T) {
 	repo, home := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	exe := strings.Trim(hookBinary(), `"`)
 
 	self, other := t.TempDir(), t.TempDir()
-	if err := os.Symlink(exe, filepath.Join(self, "enola")); err != nil {
+	// PATH finds a bare name on Windows only with an executable extension.
+	name := "enola"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.Symlink(exe, filepath.Join(self, name)); err != nil {
 		t.Skipf("no symlinks here: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(other, "enola"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(other, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/internal/updatecheck"
 	"github.com/enola-labs/enola/internal/version"
 	"github.com/enola-labs/enola/pkg/cli"
@@ -20,8 +21,7 @@ import (
 func seedUpdateCache(t *testing.T, latest, extractorVersion string) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	t.Setenv(updatecheck.DisableEnv, "")
 	t.Setenv("CI", "")
 

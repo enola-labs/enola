@@ -90,7 +90,7 @@ func TestCheck_FrameComesFromTheGradedRepository(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "HOME="+home, "ENOLA_NO_UPDATE_CHECK=1", "ENOLA_NO_PROMPTS=1")
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "ENOLA_NO_UPDATE_CHECK=1", "ENOLA_NO_PROMPTS=1")
 		out, err := cmd.Output()
 		if exit, ok := err.(*exec.ExitError); ok {
 			return exit.ExitCode(), string(out)

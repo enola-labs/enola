@@ -7,6 +7,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func touchFacts(t *testing.T, dir string) {
@@ -23,7 +24,7 @@ func touchFacts(t *testing.T, dir string) {
 // from the one the config gives the same members, and not at all when a member's
 // checkout is gone.
 func TestGraphDirOf_Cluster(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	for _, p := range []string{a, b} {
@@ -75,7 +76,7 @@ func goRepo(t *testing.T, dir, name string) string {
 // say so: the dashboard was given the cluster.yaml already in the folder and opened
 // on nothing.
 func TestLoadDashboardSnapshot_FindsAGraphWrittenWithOut(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	repos := []string{goRepo(t, root, "api"), goRepo(t, root, "web")}
 

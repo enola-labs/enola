@@ -9,6 +9,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/flows"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // The same program in every language with classes (testdata/inherit): a Base whose
@@ -38,7 +39,7 @@ var inheritNames = map[string]map[string]string{
 // main's flow runs Concrete's override of step from inside Base.run (O), and not
 // Other's (OX).
 func TestInheritedCallsResolvePerLanguage(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	for lang, names := range inheritNames {
 		t.Run(lang, func(t *testing.T) {
 			eng := newEngine(t)
@@ -90,7 +91,7 @@ func TestInheritedCallsResolvePerLanguage(t *testing.T) {
 // through an accessor method rather than an attribute, so A3 is not asserted for it.
 // Go has no inheritance: a struct embedding Base gains Base's fields.
 func TestAttributeCallsResolvePerLanguage(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	cases := map[string]map[string]string{
 		"go": {"Concrete.step": "example.com/fx/app.Concrete.Step", "Concrete.handle": "example.com/fx/app.Concrete.Handle", "Base.common": "example.com/fx/app.Base.Common", "Repo.save": "example.com/fx/app.Repo.Save", "Helper.work": "example.com/fx/app.Helper.Work"},
 	}

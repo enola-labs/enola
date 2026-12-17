@@ -9,6 +9,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	inthistory "github.com/enola-labs/enola/internal/history"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/history"
 )
 
@@ -16,7 +17,7 @@ import (
 // reads the cluster's own history: the snapshots of all members together, which no
 // member's history holds. A member's path still reads that member alone.
 func TestReadHistory_ClusterReadsItsOwnHistory(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	api, web := filepath.Join(dir, "api"), filepath.Join(dir, "web")
 	for _, m := range []string{api, web} {
@@ -76,7 +77,7 @@ func appendEntry(t *testing.T, root, id string) {
 // uncommitted-tree snapshots) is not one that was never recorded, and architecture_history
 // and architecture_blame both read it through readHistory.
 func TestReadHistory_EmptiedHistoryIsNotNeverRecorded(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo, _ := filepath.EvalSymlinks(t.TempDir())
 	s := &Server{cfg: config.Default()}
 
@@ -102,7 +103,7 @@ func TestReadHistory_EmptiedHistoryIsNotNeverRecorded(t *testing.T) {
 // directory outside every root is refused before its log is read. One inside a root,
 // and any directory on a local server, is read as before.
 func TestReadHistory_ServedClusterHistoryDirIsConfined(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	base, _ := filepath.EvalSymlinks(t.TempDir())
 	root := filepath.Join(base, "root")
 	api, web := filepath.Join(root, "api"), filepath.Join(root, "web")
@@ -125,7 +126,7 @@ func TestReadHistory_ServedClusterHistoryDirIsConfined(t *testing.T) {
 			t.Fatal(err)
 		}
 		appendEntry(t, clusterRoot, "sha256:out")
-		if err := os.WriteFile(cfg, []byte("repos:\n  - api\n  - web\nhistory:\n  dir: \""+dir+"\"\n"), 0o644); err != nil {
+		if err := os.WriteFile(cfg, []byte("repos:\n  - api\n  - web\nhistory:\n  dir: '"+dir+"'\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, _, err := served.readHistory(root); err == nil || !errors.Is(err, ErrOutsideRoots) {

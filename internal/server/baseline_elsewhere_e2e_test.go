@@ -3,8 +3,11 @@ package server_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // Baselines are kept per repository. A session that pinned one on one directory and then
@@ -12,8 +15,7 @@ import (
 // pinned baseline found", and in a skill test spent turns rebuilding what it already
 // had. The answer now says where this session's pin is, or that it was removed.
 func TestE2E_MissingPinSaysWhereThisSessionPinned(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	src := filepath.Join("..", "engine", "testdata", "repos", "go_httpclient_multirepo")
 	before := copyTree(t, filepath.Join(src, "api"), t.TempDir())
 	after := copyTree(t, filepath.Join(src, "consumer"), t.TempDir())
@@ -31,7 +33,7 @@ func TestE2E_MissingPinSaysWhereThisSessionPinned(t *testing.T) {
 		t.Fatalf("generate_snapshot: %s", text(res))
 	}
 	res := s.call(t, "diff_snapshot", nil)
-	if !res.IsError || !strings.Contains(text(res), "baseline=\""+pin+"\"") {
+	if !res.IsError || !strings.Contains(text(res), "baseline="+strconv.Quote(pin)) {
 		t.Errorf("diff_snapshot on another repository did not name this session's pin:\n%s", text(res))
 	}
 	if res := s.call(t, "diff_snapshot", map[string]any{"baseline": pin}); res.IsError {

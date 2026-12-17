@@ -10,6 +10,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/history"
 )
 
@@ -23,9 +24,9 @@ import (
 // still LOOKS like a timeline — it reported "+2509/-2457 facts" for days that touched a
 // handful of files — which is what makes it worth a test rather than a comment.
 func TestExtractionDir_IsNamedAfterTheRepositoryNotTheScratchDir(t *testing.T) {
-	scratch := "/tmp/enola-backfill-217483"
+	scratch := testpath.Abs("/tmp/enola-backfill-217483")
 
-	for _, repo := range []string{"/Users/dev/src/enola", "/Users/dev/src/enola/"} {
+	for _, repo := range []string{testpath.Abs("/Users/dev/src/enola"), testpath.Abs("/Users/dev/src/enola/")} {
 		got := extractionDir(scratch, repo)
 		if filepath.Base(got) != "enola" {
 			t.Errorf("extractionDir(%q) = %q; the last segment must be the repository name, "+
@@ -37,8 +38,8 @@ func TestExtractionDir_IsNamedAfterTheRepositoryNotTheScratchDir(t *testing.T) {
 	}
 
 	// Two different scratch directories, one repository: the label must not move.
-	a := filepath.Base(extractionDir("/tmp/enola-backfill-1", "/src/enola"))
-	b := filepath.Base(extractionDir("/tmp/enola-backfill-2", "/src/enola"))
+	a := filepath.Base(extractionDir(testpath.Abs("/tmp/enola-backfill-1"), testpath.Abs("/src/enola")))
+	b := filepath.Base(extractionDir(testpath.Abs("/tmp/enola-backfill-2"), testpath.Abs("/src/enola")))
 	if a != b {
 		t.Errorf("the repo label changed between runs: %q vs %q", a, b)
 	}

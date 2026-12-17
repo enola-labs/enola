@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // Explainers and annotators running several at a time produce the graph and the
 // findings they produce one after another, in the same order.
 func TestAnalysisJobsDoNotChangeTheSnapshot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	src := filepath.Join("..", "..", "internal", "engine", "testdata", "repos")
 	repos := []string{
 		copyFixture(t, filepath.Join(src, "go_httpclient_multirepo", "api")),

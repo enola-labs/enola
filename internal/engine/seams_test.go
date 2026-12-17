@@ -18,6 +18,7 @@ import (
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestDriftSummary(t *testing.T) {
@@ -86,7 +87,7 @@ func TestDriftSummary(t *testing.T) {
 // accessor. None of them may panic or invent an empty-but-valid answer: a caller
 // tells "no snapshot" from "an empty snapshot" by these.
 func TestEngine_BeforeAnySnapshot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	eng, err := engine.New(config.Default())
 	if err != nil {
@@ -150,7 +151,7 @@ func seamEngine(t *testing.T, repo string, agentPID int) *engine.Engine {
 // restarted under one session reloads that session's graph and not whatever a
 // sibling wrote last.
 func TestSessionReceipts(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := driftRepo(t)
 	other := driftRepo(t)
 
@@ -219,7 +220,7 @@ func TestSessionReceipts(t *testing.T) {
 }
 
 func TestServesReposOf(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := driftRepo(t)
 	eng := seamEngine(t, repo, 0)
 
@@ -243,7 +244,7 @@ func TestServesReposOf(t *testing.T) {
 // receipt it returns describe each other even if another snapshot is published
 // right after.
 func TestDashboardStateIsOneGeneration(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := driftRepo(t)
 	eng := seamEngine(t, repo, 0)
 
@@ -272,7 +273,7 @@ func TestDashboardStateIsOneGeneration(t *testing.T) {
 // and the dashboard read one, the gate reads the other, so they must be the same
 // bytes.
 func TestGetArtifactMatchesWhatIsWritten(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := driftRepo(t)
 	eng := seamEngine(t, repo, 0)
 	if err := eng.WriteArtifacts(repo); err != nil {
@@ -321,7 +322,7 @@ func TestLoadSnapshotDir_MissingIsAnError(t *testing.T) {
 // history. It is called once per WriteArtifacts, after the artifacts it names are
 // on disk, and it is handed the metadata as written.
 func TestSnapshotRecorder_IsCalledAfterTheArtifactsAreWritten(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := driftRepo(t)
 	eng := seamEngine(t, repo, 0)
 
@@ -368,7 +369,7 @@ func TestSnapshotRecorder_IsCalledAfterTheArtifactsAreWritten(t *testing.T) {
 // An engine nobody wired a recorder to writes its artifacts and records nothing.
 func TestSnapshotRecorder_IsOptional(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	repo := driftRepo(t)
 	eng := seamEngine(t, repo, 0)
 	if err := eng.WriteArtifacts(repo); err != nil {

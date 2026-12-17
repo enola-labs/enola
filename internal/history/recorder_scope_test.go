@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
 
@@ -59,7 +60,7 @@ func lastSummary(t *testing.T, root string) pkghistory.Summary {
 // previous/. Its delta against that is the step between two scopes, not a change, and
 // was logged as tens of thousands of facts vanishing; it is recorded without a delta.
 func TestRecord_PreviousOfAnotherScopeIsNoBase(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	prev := filepath.Join(repo, ".enola", "previous")
 	r := NewRecorder(RecorderOptions{})
@@ -86,7 +87,7 @@ func TestRecord_PreviousOfAnotherScopeIsNoBase(t *testing.T) {
 // A cluster is recorded once, into its own history, and its predecessor is the
 // cluster directory's own previous/.
 func TestRecord_ClusterHistoryIsItsOwn(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	a, b := t.TempDir(), t.TempDir()
 	members := []string{a, b}
 	home := t.TempDir()
@@ -122,7 +123,7 @@ func TestRecord_ClusterHistoryIsItsOwn(t *testing.T) {
 // With the revisions' contents stored, a predecessor that is on disk nowhere is rebuilt
 // from the history, and the revision after a switch of scope gets its real delta.
 func TestRecord_PredecessorRebuiltFromTheHistory(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	r := NewRecorder(RecorderOptions{Blobs: true})
 	root, _ := pkghistory.Root(repo, "")

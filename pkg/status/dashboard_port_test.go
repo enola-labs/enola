@@ -3,13 +3,15 @@ package status
 import (
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // TestDashboardPortRoundTrip verifies the dashboard port set on the tracker is
 // persisted via PersistStartup and resurfaces through AggregateServer/
 // ServerSnapshot — the path that lets a separate --status process print the URL.
 func TestDashboardPortRoundTrip(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	tr := NewTracker("/tmp/example-repo")
 	tr.SetStartTime(time.Now())

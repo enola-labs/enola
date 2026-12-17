@@ -13,6 +13,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/locate"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // A stored snapshot answers on its own: no working tree beside it, and no snapshot taken.
@@ -93,7 +94,7 @@ func TestSpanStart_DecoratorsAcrossLanguages(t *testing.T) {
 		{"e.dart", "class G {\n  @override\n  int run() {\n    return 1;\n  }\n}\n", "class G {\n  @deprecated\n  int run() {\n    return 1;\n  }\n}\n", 2, 3},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
+			testpath.SetHome(t, t.TempDir())
 			repo := t.TempDir()
 			path := filepath.Join(repo, tc.file)
 			if err := os.WriteFile(path, []byte(tc.before), 0o644); err != nil {

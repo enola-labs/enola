@@ -2,6 +2,7 @@ package impact
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/resolve"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestCanonicalTarget_FileRefUsesExtensionlessDependencyNode(t *testing.T) {
@@ -47,8 +49,8 @@ func TestPythonFileImpactIncludesImportsAndSymbolCallers(t *testing.T) {
 		facts.Fact{Kind: facts.KindFileRef, Name: "config.yaml", File: "config.yaml", Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "app/db.load"}}},
 	)
 	s.BuildGraph()
-	for _, target := range []string{"app/db.py", "/work/shop/app/db.py"} {
-		r, err := Analyze(resolve.Resolver{Store: s, RepoPath: "/work/shop"}, Request{Target: target})
+	for _, target := range []string{"app/db.py", testpath.Abs("/work/shop/app/db.py")} {
+		r, err := Analyze(resolve.Resolver{Store: s, RepoPath: testpath.Abs("/work/shop")}, Request{Target: target})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,9 +143,9 @@ func fileStore() *facts.Store {
 // A source file is not a node. Asked about one, the answer is the impact of the
 // symbols it declares, taken together, and it says so.
 func TestAnalyze_FilePathIsTheSymbolsItDeclares(t *testing.T) {
-	const root = "/work/shop"
+	root := testpath.Abs("/work/shop")
 	r := resolve.Resolver{Store: fileStore(), RepoPath: root}
-	for _, target := range []string{"pkg/a/a.go", root + "/pkg/a/a.go"} {
+	for _, target := range []string{"pkg/a/a.go", filepath.Join(root, "pkg/a/a.go")} {
 		report, err := Analyze(r, Request{Target: target})
 		if err != nil {
 			t.Fatalf("Analyze(%q): %v", target, err)
@@ -337,7 +339,7 @@ func packStore() *facts.Store {
 // symbol declared there, its own code and tests are not, and the manifest edge
 // still counts. Dependents are grouped by owning package.
 func TestAnalyze_DirectoryModuleRollsUpSymbolsBeneathIt(t *testing.T) {
-	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": "/work/mono"}}
+	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": testpath.Abs("/work/mono")}}
 	report, err := Analyze(r, Request{Target: "packs/orders", MaxDepth: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +363,7 @@ func TestAnalyze_DirectoryModuleRollsUpSymbolsBeneathIt(t *testing.T) {
 }
 
 func TestAnalyze_DirectoryModuleWithOwnCodeIsItself(t *testing.T) {
-	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": "/work/mono"}}
+	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": testpath.Abs("/work/mono")}}
 	report, err := Analyze(r, Request{Target: "packs/flat", MaxDepth: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +375,7 @@ func TestAnalyze_DirectoryModuleWithOwnCodeIsItself(t *testing.T) {
 
 // A directory nothing names is still a path: answered from the code beneath it.
 func TestAnalyze_UnnamedDirectoryPath(t *testing.T) {
-	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": "/work/mono"}}
+	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": testpath.Abs("/work/mono")}}
 	report, err := Analyze(r, Request{Target: "packs/orders/app/domain/receipts", MaxDepth: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +392,7 @@ func TestAnalyze_UnnamedDirectoryPath(t *testing.T) {
 // the mixin's node, shared with every other includer, so walking from it would
 // report those includers as dependents of this class.
 func TestAnalyze_ClassIgnoresMixedInMembers(t *testing.T) {
-	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": "/work/mono"}}
+	r := resolve.Resolver{Store: packStore(), RepoPaths: map[string]string{"mono": testpath.Abs("/work/mono")}}
 	report, err := Analyze(r, Request{Target: "Orders::Ledger", MaxDepth: 1})
 	if err != nil {
 		t.Fatal(err)

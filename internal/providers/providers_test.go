@@ -2,27 +2,19 @@ package providers
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/fakeprovider"
 )
 
-// writeProvider writes an executable shell script that answers --version with
-// the given semver and otherwise prints the given JSONL body — the smallest
-// thing that honors the provider contract.
+// writeProvider writes a fake provider that answers --version with the given semver
+// and otherwise prints the given JSONL body: the smallest thing that honors the
+// provider contract.
 func writeProvider(t *testing.T, version, jsonl string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "fake-provider")
-	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do if [ \"$a\" = \"--version\" ]; then echo " + version + "; exit 0; fi; done\n" +
-		"cat <<'EOF'\n" + jsonl + "EOF\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fakeprovider.Write(t, "fake-provider", fakeprovider.Spec{Version: version, Stdout: jsonl})
 }
 
 const validCallFact = `{"kind":"dependency","name":"prism-call: A#m -> B#n","file":"app/a.rb","props":{"resolution_level":"constant-receiver"},"relations":[{"kind":"calls","target":"B#n"}]}`
@@ -136,11 +128,8 @@ func TestRun_ProvidersRunInNameOrder(t *testing.T) {
 // still stamped per provider, however the processes happen to finish. A slow
 // "a" and an instant "b" must produce a's facts first, twice over.
 func TestRun_ConcurrentProvidersMergeInNameOrder(t *testing.T) {
-	slow := filepath.Join(t.TempDir(), "slow")
-	if err := os.WriteFile(slow, []byte("#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = \"--version\" ]; then echo 1.0.0; exit 0; fi; done\nsleep 0.3\n"+
-		`echo '{"kind":"symbol","name":"from-a","file":"a.rb","props":{"resolution_level":"name-only"}}'`+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	slow := fakeprovider.Write(t, "slow", fakeprovider.Spec{Version: "1.0.0", SleepMS: 300,
+		Stdout: `{"kind":"symbol","name":"from-a","file":"a.rb","props":{"resolution_level":"name-only"}}` + "\n"})
 	fast := writeProvider(t, "1.0.0", `{"kind":"symbol","name":"from-b","file":"b.rb","props":{"resolution_level":"name-only"}}`+"\n")
 	for round := 0; round < 2; round++ {
 		ff, records := Run(context.Background(), []Provider{{Name: "b", Command: []string{fast}}, {Name: "a", Command: []string{slow}}}, t.TempDir(), nil, nil)

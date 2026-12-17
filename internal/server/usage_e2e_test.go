@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 	"github.com/enola-labs/enola/pkg/status"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,8 +19,7 @@ import (
 
 func TestE2E_ToolUsageIsRecordedForStatus(t *testing.T) {
 	// status writes under ~/.enola/usage/; keep the developer's real stats out of it.
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	ctx := context.Background()
 	eng, cfg := newTestEngine(t)
@@ -98,7 +98,7 @@ func TestE2E_ToolUsageIsRecordedForStatus(t *testing.T) {
 // tiny.
 func TestE2E_SeededCorpusPricesQueriesAfterRestart(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	eng, cfg := newTestEngine(t)
 	srv, err := bootstrap.NewServer(eng, cfg)
@@ -153,7 +153,7 @@ func TestE2E_SeededCorpusPricesQueriesAfterRestart(t *testing.T) {
 // tool called with no snapshot loaded must earn nothing for its error message.
 func TestE2E_FailedCallCountedButNotCredited(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	eng, cfg := newTestEngine(t)
 	srv, err := bootstrap.NewServer(eng, cfg)

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
 
@@ -74,8 +75,7 @@ func TestShareErrorsSayWhetherARevisionWasRemovedOrLost(t *testing.T) {
 // second chain and orphan the first.
 func TestSourceID_IsCreatedOnceAndStable(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 
 	first, err := SourceID()
 	if err != nil {

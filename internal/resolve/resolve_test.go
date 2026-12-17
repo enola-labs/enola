@@ -2,11 +2,13 @@ package resolve
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func storeWith(ff ...facts.Fact) *facts.Store {
@@ -19,7 +21,7 @@ func storeWith(ff ...facts.Fact) *facts.Store {
 // carries the repo label depends on how the graph was built, not on whether a
 // label map exists: a single repository restored from disk has the map and bare files.
 func TestNormalizeToRelative_FollowsHowTheFactsNameFiles(t *testing.T) {
-	const root = "/work/shop"
+	root := testpath.Abs("/work/shop")
 	paths := map[string]string{"shop": root}
 
 	bare := storeWith(facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", Repo: "shop", File: "pkg/a/a.go"})
@@ -40,15 +42,15 @@ func TestNormalizeToRelative_FollowsHowTheFactsNameFiles(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"restored single repo: map and bare files", Resolver{Store: bare, RepoPaths: paths, RepoPath: root}, root + "/pkg/a/a.go", "pkg/a/a.go"},
+		{"restored single repo: map and bare files", Resolver{Store: bare, RepoPaths: paths, RepoPath: root}, filepath.Join(root, "pkg/a/a.go"), "pkg/a/a.go"},
 		{"restored single repo: its root", Resolver{Store: bare, RepoPaths: paths, RepoPath: root}, root, "."},
-		{"generated single repo: no map", Resolver{Store: bare, RepoPath: root}, root + "/pkg/a/a.go", "pkg/a/a.go"},
-		{"appended repo: prefixed files", Resolver{Store: prefixed, RepoPaths: paths}, root + "/pkg/a/a.go", "shop/pkg/a/a.go"},
+		{"generated single repo: no map", Resolver{Store: bare, RepoPath: root}, filepath.Join(root, "pkg/a/a.go"), "pkg/a/a.go"},
+		{"appended repo: prefixed files", Resolver{Store: prefixed, RepoPaths: paths}, filepath.Join(root, "pkg/a/a.go"), "shop/pkg/a/a.go"},
 		{"appended repo: its root", Resolver{Store: prefixed, RepoPaths: paths}, root, "shop"},
-		{"directory named after the repo", Resolver{Store: sameName, RepoPaths: paths, RepoPath: root}, root + "/shop/cart.py", "shop/cart.py"},
-		{"no facts for the label keeps the prefix", Resolver{Store: facts.NewStore(), RepoPaths: paths}, root + "/pkg/a/a.go", "shop/pkg/a/a.go"},
-		{"no store keeps the prefix", Resolver{RepoPaths: paths}, root + "/pkg/a/a.go", "shop/pkg/a/a.go"},
-		{"outside every root", Resolver{Store: bare, RepoPaths: paths, RepoPath: root}, "/elsewhere/a.go", "/elsewhere/a.go"},
+		{"directory named after the repo", Resolver{Store: sameName, RepoPaths: paths, RepoPath: root}, filepath.Join(root, "shop/cart.py"), "shop/cart.py"},
+		{"no facts for the label keeps the prefix", Resolver{Store: facts.NewStore(), RepoPaths: paths}, filepath.Join(root, "pkg/a/a.go"), "shop/pkg/a/a.go"},
+		{"no store keeps the prefix", Resolver{RepoPaths: paths}, filepath.Join(root, "pkg/a/a.go"), "shop/pkg/a/a.go"},
+		{"outside every root", Resolver{Store: bare, RepoPaths: paths, RepoPath: root}, testpath.Abs("/elsewhere/a.go"), testpath.Abs("/elsewhere/a.go")},
 		{"already relative", Resolver{Store: bare, RepoPaths: paths, RepoPath: root}, "pkg/a/a.go", "pkg/a/a.go"},
 	}
 	for _, c := range cases {
@@ -60,7 +62,7 @@ func TestNormalizeToRelative_FollowsHowTheFactsNameFiles(t *testing.T) {
 
 // The path is only the first step: the name it becomes has to resolve.
 func TestNodeName_AbsolutePathInARestoredSingleRepo(t *testing.T) {
-	const root = "/work/shop"
+	root := testpath.Abs("/work/shop")
 	store := storeWith(
 		facts.Fact{Kind: facts.KindModule, Name: "pkg/a", Repo: "shop", File: "pkg/a"},
 		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", Repo: "shop", File: "pkg/a/a.go"},
@@ -69,9 +71,9 @@ func TestNodeName_AbsolutePathInARestoredSingleRepo(t *testing.T) {
 		"restored":  {Store: store, RepoPaths: map[string]string{"shop": root}, RepoPath: root},
 		"generated": {Store: store, RepoPath: root},
 	} {
-		got, _, err := r.NodeName(root + "/pkg/a")
+		got, _, err := r.NodeName(filepath.Join(root, "pkg/a"))
 		if err != nil || got != "pkg/a" {
-			t.Errorf("%s: NodeName(%q) = %q, %v; want pkg/a", name, root+"/pkg/a", got, err)
+			t.Errorf("%s: NodeName(%q) = %q, %v; want pkg/a", name, filepath.Join(root, "pkg/a"), got, err)
 		}
 	}
 }
@@ -255,7 +257,7 @@ func TestNodeName_SameNamedMethodsResolveAsAFamily(t *testing.T) {
 // whichever way the map of roots is walked.
 func TestNormalizeToRelative_InnermostRootOwnsThePath(t *testing.T) {
 	r := Resolver{
-		RepoPaths: map[string]string{"estate": "/work/estate", "shop": "/work/estate/shop", "web": "/work/estate/web"},
+		RepoPaths: map[string]string{"estate": testpath.Abs("/work/estate"), "shop": testpath.Abs("/work/estate/shop"), "web": testpath.Abs("/work/estate/web")},
 		Store: storeWith(
 			facts.Fact{Kind: facts.KindSymbol, Name: "a.A", Repo: "estate", File: "estate/a.go"},
 			facts.Fact{Kind: facts.KindSymbol, Name: "b.B", Repo: "shop", File: "shop/b.go"},
@@ -264,8 +266,8 @@ func TestNormalizeToRelative_InnermostRootOwnsThePath(t *testing.T) {
 	}
 	for range 50 {
 		for in, want := range map[string]string{
-			"/work/estate/shop/b.go": "shop/b.go",
-			"/work/estate/a.go":      "estate/a.go",
+			testpath.Abs("/work/estate/shop/b.go"): "shop/b.go",
+			testpath.Abs("/work/estate/a.go"):      "estate/a.go",
 		} {
 			if got := r.NormalizeToRelative(in); got != want {
 				t.Fatalf("NormalizeToRelative(%q) = %q, want %q", in, got, want)
@@ -282,7 +284,7 @@ func TestExpandFilePrefix_LabelOrder(t *testing.T) {
 	want := []string{"api/lib", "jobs/lib", "shop/lib", "web/lib"}
 	for _, p := range want {
 		label := strings.TrimSuffix(p, "/lib")
-		r.RepoPaths[label] = "/work/" + label
+		r.RepoPaths[label] = testpath.Abs("/work/" + label)
 		ff = append(ff, facts.Fact{Kind: facts.KindSymbol, Name: label + ".F", Repo: label, File: p + "/f.go"})
 	}
 	r.Store = storeWith(ff...)

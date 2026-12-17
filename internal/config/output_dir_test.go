@@ -96,7 +96,7 @@ func TestLoad_RejectsAnOutputDirItCannotHonour(t *testing.T) {
 		{"repo root", "."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := loadYAML(t, "repo: \".\"\noutput:\n  dir: \""+tc.dir+"\"\n")
+			_, err := loadYAML(t, "repo: \".\"\noutput:\n  dir: '"+tc.dir+"'\n")
 			if err == nil {
 				t.Fatalf("output.dir %q was accepted", tc.dir)
 			}

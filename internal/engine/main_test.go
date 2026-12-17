@@ -3,6 +3,8 @@ package engine
 import (
 	"os"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/fakeprovider"
 )
 
 // TestMain sandboxes the home directory for the entire package test binary. Snapshots
@@ -27,6 +29,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	code := m.Run()
+	fakeprovider.Cleanup()
 	_ = os.RemoveAll(tmp)
 	os.Exit(code)
 }

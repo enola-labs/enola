@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,11 +29,11 @@ func TestESLintProvider_TurnsResultsIntoLintFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(results, []byte(`[
-  {"filePath":"`+filepath.Join(repo, "ember_app/app/components/a.gjs")+`","messages":[
+  {"filePath":`+jsonString(filepath.Join(repo, "ember_app/app/components/a.gjs"))+`,"messages":[
     {"ruleId":"tt/no-mutating-args","severity":1,"message":"Do not write through args","line":12,"column":5},
     {"ruleId":"tt/no-mutating-args","severity":1,"message":"Do not write through args","line":40,"column":3},
     {"ruleId":null,"severity":2,"message":"Parsing error","line":1,"column":1}]},
-  {"filePath":"`+filepath.Join(repo, "ember_app/app/b.ts")+`","messages":[
+  {"filePath":`+jsonString(filepath.Join(repo, "ember_app/app/b.ts"))+`,"messages":[
     {"ruleId":"tt/ember-declare-type","severity":2,"message":"Declare the type","line":3,"column":1}]}
 ]`), 0o644); err != nil {
 		t.Fatal(err)
@@ -70,4 +71,10 @@ func TestESLintProvider_NoResultsIsNothingNotAnError(t *testing.T) {
 	if len(ff) != 0 || len(records) != 1 || records[0].Skipped || records[0].FactCount != 0 {
 		t.Fatalf("facts = %d, census = %+v", len(ff), records)
 	}
+}
+
+// jsonString is s as a JSON string: a Windows path's backslashes escaped.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

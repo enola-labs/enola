@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestUsageKeyDeterministicAndDistinct(t *testing.T) {
@@ -30,7 +32,7 @@ func TestUsageKeyDeterministicAndDistinct(t *testing.T) {
 }
 
 func TestUsagePathUnderUsageDir(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, err := usageDir()
 	if err != nil {
 		t.Fatal(err)

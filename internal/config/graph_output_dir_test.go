@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func clusterRepos(t *testing.T, names ...string) []string {
@@ -34,7 +36,7 @@ func TestGraphOutputDir_OneRepositoryIsItsOwnOutputDir(t *testing.T) {
 // whatever order they arrive in: a cluster.yaml, a folder walk and an MCP list each
 // have their own, and all three must find one graph.
 func TestGraphOutputDir_ClusterIsKeyedByTheMemberSet(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	c := Default()
 	repos := clusterRepos(t, "api", "web", "worker")
 	a := c.GraphOutputDir(repos)
@@ -58,7 +60,7 @@ func TestGraphOutputDir_ClusterIsKeyedByTheMemberSet(t *testing.T) {
 
 // The same repository referenced through a symlink is the same member.
 func TestGraphOutputDir_SymlinkedMemberIsTheSameMember(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	c := Default()
 	repos := clusterRepos(t, "api", "web")
 	link := filepath.Join(t.TempDir(), "api-link")
@@ -107,7 +109,7 @@ func TestLoad_RelativeClusterDirResolvesAgainstTheConfig(t *testing.T) {
 // to a directory that is gone is ignored, and recording the default directory itself
 // removes the pointer.
 func TestGraphOutputDir_FollowsTheOutPointer(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repos := clusterRepos(t, "api", "web")
 	c := Default()
 	def := c.GraphOutputDir(repos)

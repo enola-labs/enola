@@ -23,6 +23,7 @@ import (
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/plugin"
 )
 
@@ -145,7 +146,7 @@ type recPlugins struct {
 // repository holding one file for the extractor to be handed.
 func recordingEngine(t *testing.T) (*engine.Engine, *recPlugins, string) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	writeFile(t, filepath.Join(repo, "a.rec"), "content\n")
 

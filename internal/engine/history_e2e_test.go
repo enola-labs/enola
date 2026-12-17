@@ -11,6 +11,7 @@ import (
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/explainers/cycles"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 	"github.com/enola-labs/enola/pkg/history"
 )
@@ -24,8 +25,7 @@ import (
 func historyRepo(t *testing.T) (repo string, hist string, eng *engine.Engine) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 
 	repo = t.TempDir()
 	writeFile(t, filepath.Join(repo, "go.mod"), "module testmod\n\ngo 1.21\n")
@@ -107,8 +107,7 @@ func TestHistory_RecordsARevisionPerSnapshot(t *testing.T) {
 func defaultConfigRepo(t *testing.T, cfg *config.Config) (repo, home string, eng *engine.Engine) {
 	t.Helper()
 	home = t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 
 	repo = t.TempDir()
 	writeFile(t, filepath.Join(repo, "go.mod"), "module testmod\n\ngo 1.21\n")

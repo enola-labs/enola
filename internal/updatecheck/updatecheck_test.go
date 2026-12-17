@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/internal/version"
 )
 
@@ -26,8 +27,7 @@ import (
 func isolate(t *testing.T, ver string) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
+	testpath.SetHome(t, home)
 	t.Setenv(DisableEnv, "")
 	t.Setenv("CI", "")
 

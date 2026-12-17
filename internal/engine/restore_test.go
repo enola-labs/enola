@@ -16,6 +16,7 @@ import (
 	"github.com/enola-labs/enola/internal/explainers/cycles"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // TestRestoreFromDir verifies a restart-style restore rebuilds the full snapshot
@@ -89,7 +90,7 @@ func TestRestoreFromDir(t *testing.T) {
 // HOME is redirected to an empty temp dir so LoadGlobalReceipt misses and Staleness
 // falls back to the in-memory snapshot's generated_at.
 func TestStaleness_Age(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	cfg := config.Default()
 	eng, err := engine.New(cfg)
@@ -122,7 +123,7 @@ func TestStaleness_CommitMoved(t *testing.T) {
 		t.Skip("git not available")
 	}
 	isolateGit(t)
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	repo := t.TempDir()
 	git := func(args ...string) {
@@ -291,7 +292,7 @@ func TestStaleness_DetectsEditAfterCleanSnapshotWithoutGitignore(t *testing.T) {
 		t.Skip("git not available")
 	}
 	isolateGit(t)
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	repo := t.TempDir()
 	writeFile(t, filepath.Join(repo, "go.mod"), "module dirtmod3\n\ngo 1.21\n")
@@ -369,7 +370,7 @@ func TestStaleness_IgnoresForeignGlobalReceipt(t *testing.T) {
 	}
 	isolateGit(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	loaded := t.TempDir()
 	head := initGitRepo(t, loaded)
@@ -416,7 +417,7 @@ func TestStaleness_ReportsLoadedRepoDespiteForeignReceipt(t *testing.T) {
 	}
 	isolateGit(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	loaded := t.TempDir()
 	initGitRepo(t, loaded)
@@ -459,7 +460,7 @@ func TestStaleness_AgeFromLoadedSnapshotNotForeignReceipt(t *testing.T) {
 	}
 	isolateGit(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	loaded := t.TempDir()
 	head := initGitRepo(t, loaded)
@@ -550,7 +551,7 @@ func TestGraphReceipt_RecordsGitAsTheRunReadIt(t *testing.T) {
 	}
 	isolateGit(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	repo := t.TempDir()
 	writeFile(t, filepath.Join(repo, "go.mod"), "module receiptgit\n\ngo 1.21\n")

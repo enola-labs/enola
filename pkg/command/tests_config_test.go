@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/testselect"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // selectionRepo is a git repository with one Go package and a notes file, the notes
@@ -69,7 +70,7 @@ const ignoreNotes = "test_selection:\n  ignore: [\"NOTES.txt\"]\n"
 // or a config file named on the command line, may narrow its selection: never the
 // config of the directory the command ran in.
 func TestTestsTakesTestSelectionFromTheRepository(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	t.Run("the working directory's config does not apply", func(t *testing.T) {
 		repo, diff := selectionRepo(t)

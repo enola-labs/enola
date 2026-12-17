@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // mkRepos creates dir/<name>/.git for each name, enough for workspace to see a repository.
@@ -39,7 +41,7 @@ func equalStrings(a, b []string) bool {
 // Run from a folder of repositories, a history command used to resolve the folder itself
 // and report an empty history: cluster snapshots record into each member, never the folder.
 func TestHistoryTarget_FolderOfReposIsACluster(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	mkRepos(t, dir, "api", "web")
 	t.Chdir(dir)
@@ -59,7 +61,7 @@ func TestHistoryTarget_FolderOfReposIsACluster(t *testing.T) {
 // A cluster.yaml beside the repositories is the user's decision and wins over discovery:
 // it may list fewer repositories, or ones elsewhere.
 func TestHistoryTarget_ClusterConfigWins(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	mkRepos(t, dir, "api", "web", "scratch")
 	cfg := filepath.Join(dir, "cluster.yaml")
@@ -83,7 +85,7 @@ func TestHistoryTarget_ClusterConfigWins(t *testing.T) {
 // A git repository is one repository even when checkouts are nested inside it, as for
 // --generate.
 func TestHistoryTarget_RepoStaysSingle(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	mkRepos(t, dir, "a", "b")
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
@@ -100,7 +102,7 @@ func TestHistoryTarget_RepoStaysSingle(t *testing.T) {
 // An absolute history.dir is shared by every member; it is one history and is collected
 // once, beside the cluster's own.
 func TestHistoryRoots_SharedDirCollectedOnce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	mkRepos(t, dir, "api", "web")
 	shared := filepath.Join(t.TempDir(), "hist")

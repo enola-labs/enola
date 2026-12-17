@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/fakeprovider"
 )
 
 const validDeclaredFact = `{"kind":"symbol","name":"rbs-signature: Billing::Ledger#record","file":"sig/billing.rbs","props":{"resolution_level":"declared","declared_in":"sig/billing.rbs","syntax":"rbs","receiver":"Billing::Ledger","method":"record","singleton":false,"signature":"(Invoice invoice) -> String"},"relations":[{"kind":"has_method","target":"Billing::Ledger#record"}]}`
@@ -67,14 +68,9 @@ func TestParseCensus_MalformedOrDoubledLinesAreNamedErrors(t *testing.T) {
 }
 
 func TestRun_InvalidCensusSkipsTheWholeOutput(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "provider")
-	body := "#!/bin/sh\n" +
-		"for a in \"$@\"; do if [ \"$a\" = \"--version\" ]; then echo 1.0.0; exit 0; fi; done\n" +
-		`echo '{"kind":"symbol","name":"x","props":{"resolution_level":"name-only"}}'` + "\n" +
-		`echo '` + CensusPrefix + `broken' >&2` + "\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	script := fakeprovider.Write(t, "provider", fakeprovider.Spec{Version: "1.0.0",
+		Stdout: `{"kind":"symbol","name":"x","props":{"resolution_level":"name-only"}}` + "\n",
+		Stderr: CensusPrefix + "broken\n"})
 	ff, records := Run(context.Background(), []Provider{{Name: "broken-census", Command: []string{script}}}, t.TempDir(), nil, nil)
 	if len(ff) != 0 || len(records) != 1 || !records[0].Skipped || !strings.Contains(records[0].Reason, "invalid census") {
 		t.Fatalf("facts = %+v, census = %+v, want a named census rejection", ff, records)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -17,8 +18,7 @@ import (
 // restored the other members' comments flattened.
 func TestCluster_RefreshWritesWhatAFullGenerateWrites(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	src := filepath.Join("testdata", "repos")
 	base := t.TempDir()
 	api := copyTree(t, filepath.Join(src, "go_httpclient_multirepo", "api"), base)

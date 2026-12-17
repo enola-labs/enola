@@ -10,6 +10,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -18,8 +19,7 @@ import (
 // reader used to take from the members' copies.
 func TestClusterHome_HoldsTheUnionAndEveryMembersProvenance(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	base := t.TempDir()
 	a := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(base, "a"))
 	b := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(base, "b"))
@@ -78,8 +78,7 @@ func TestClusterHome_HoldsTheUnionAndEveryMembersProvenance(t *testing.T) {
 // A graph of one repository has no cluster directory, and nothing is written for it.
 func TestClusterHome_NothingForOneRepository(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	a := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(t.TempDir(), "a"))
 	eng, _, err := bootstrap.NewEngine(bootstrap.Options{ConfigPath: filepath.Join(t.TempDir(), "no-such-config.yaml")})
 	if err != nil {

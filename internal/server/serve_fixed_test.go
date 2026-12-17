@@ -14,6 +14,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/server"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -208,8 +209,7 @@ func TestServeFixed_DroppedSessionsHoldNothing(t *testing.T) {
 // which the cluster's graph is not in.
 func TestServeFixed_ClusterReloadsWhenItsGraphIsWritten(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	root := t.TempDir()
 	sample := filepath.Join("..", "engine", "testdata", "repos", "go_sample")
 	member := func(name string) string {

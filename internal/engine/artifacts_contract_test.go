@@ -28,6 +28,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -142,8 +143,7 @@ func assertTextGolden(t *testing.T, name string, got []byte) {
 func artifactsRun(t *testing.T) (eng *bootstrap.Engine, repo, home string) {
 	t.Helper()
 	home = t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	repo = copyTree(t, filepath.Join("testdata", "repos", "go_sample"), t.TempDir())
 
 	eng, _, err := bootstrap.NewEngine(bootstrap.Options{
@@ -265,8 +265,7 @@ func TestArtifacts_Shape(t *testing.T) {
 // lines of both kinds. Each file's shape is the union over its lines.
 func TestArtifacts_JSONLShape(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	repo := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), t.TempDir())
 	for name, body := range map[string]string{
 		"notes.xyz":       "not code\n",
