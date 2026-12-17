@@ -1,0 +1,12 @@
+$ enola locate --diff ../alpha.diff .
+exit: 0
+--- stdout
+diff (new side): 1 symbol
+  pkg/a/a.go
+      1  example.com/gosample/pkg/a.Alpha  (pkg/a/a.go:7-9)  id 316c3d178da94730a98f25c2b07f272d  body 25fbdae7e04eba84
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola locate: repo <TMP>/go_sample (built-in default config)
+enola locate: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

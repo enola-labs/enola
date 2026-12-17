@@ -1,0 +1,22 @@
+$ enola touched .
+exit: 0
+--- stdout
+2 commit(s), 2 in the ranking, 11 symbol(s) changed.
+2 changed file(s) left out by the ignore settings, as a snapshot leaves them out: they show no symbols.
+
+    1  example.com/gosample.main  main.go
+    1  example.com/gosample/pkg/a.Alpha  pkg/a/a.go
+    1  example.com/gosample/pkg/a.Gamma  pkg/a/a.go
+    1  example.com/gosample/pkg/a.GetPath  pkg/a/a.go
+    1  example.com/gosample/pkg/a.Seed  pkg/a/a.go
+    1  example.com/gosample/pkg/a.getByID  pkg/a/a.go
+    1  example.com/gosample/pkg/a.helper  pkg/a/a.go
+    1  example.com/gosample/pkg/a.setup  pkg/a/a.go
+    1  example.com/gosample/pkg/b.Beta  pkg/b/b.go
+    1  example.com/gosample/pkg/b.UsesGamma  pkg/b/gamma.go
+    1  example.com/gosample/pkg/c.Gamma  pkg/c/c.go
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola touched: repo <TMP>/go_sample (built-in default config)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

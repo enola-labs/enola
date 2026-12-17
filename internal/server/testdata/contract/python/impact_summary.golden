@@ -1,0 +1,38 @@
+# Impact summary: app/db.get_user
+
+10 total dependents — depth 1: 7 symbols; depth 2: 2 file_refs, 1 test_ref
+
+**10** total transitive dependents, the farthest 2 hops away.
+
+## Dependents by kind
+
+- symbol: 7
+- file_ref: 2
+- test_ref: 1
+
+## By depth
+
+- depth 1: 7
+- depth 2: 3
+
+## By type
+
+- python function: 7 — app/api.handler, app/compat.lookup, app/db.count_users, app/db.get_path, app/db.seed, app/mcp_server.list_users_tool, app/routers.get_user_router
+- file_ref: 2 — app/compat.py, app/mcp_server.py
+- test_ref: 1 — tests/test_app.py
+
+## By area (repository and first directory)
+
+- python_sample/app: 9 (7 python function, 2 file_ref)
+- python_sample/tests: 1 (1 test_ref)
+
+## Hotspot modules
+
+- app (9 dependents)
+- tests (1 dependents)
+
+## Architectural insights touching this target (1)
+
+- **Performance risk (call-in-loop, O(n)): app/db.get_path** — Calls app/db.get_user inside a loop — a likely N+1 / per-iteration I/O pattern; batch or hoist out of the loop. Big-O is a deterministic estimate of structural worst case from parser facts, not a proof — treat as a lead to verify.
+
+_Use output_mode=compact for the per-depth dependent list, output_mode=full for the raw graph._

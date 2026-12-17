@@ -1,0 +1,16 @@
+{
+  "commits": 2,
+  "note": "A nested function with no row of its own counts for the enclosing one.",
+  "ranked_commits": 2,
+  "symbols": 29,
+  "files_ignored": 1,
+  "ranking": [
+    {
+      "id": "0bd8fae0299feb6505ccbc504b8a793c",
+      "name": "app/api.handler",
+      "symbol_kind": "function",
+      "file": "app/api.py",
+      "count": 1
+    }
+  ]
+}

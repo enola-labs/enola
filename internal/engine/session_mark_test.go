@@ -8,13 +8,14 @@ import (
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // A repository's .enola is shared by every agent session working on it. Each run and
 // each pin records the session behind it, and a run's record travels into previous/
 // with the rest of the run, so a diff can say whose "before" it compares against.
 func TestSessionMarks_RecordWhoRanAndWhoPinned(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	writeFile(t, filepath.Join(repo, "go.mod"), "module testmod\n\ngo 1.21\n")
 	writeFile(t, filepath.Join(repo, "pkg", "a", "a.go"), "package a\n\nfunc A() {}\n")

@@ -1,0 +1,12 @@
+$ enola touched --subject ^second$ .
+exit: 0
+--- stdout
+1 commit(s), 1 in the ranking, 2 symbol(s) changed.
+
+    1  example.com/gosample/pkg/b.UsesGamma  pkg/b/gamma.go
+    1  example.com/gosample/pkg/c.Gamma  pkg/c/c.go
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola touched: repo <TMP>/go_sample (built-in default config)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

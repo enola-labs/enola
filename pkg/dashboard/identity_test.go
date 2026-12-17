@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/status"
 )
 
 // TestPageDescribesItsOwnServer guards the Activity tab: runtime identity comes
 // from the tracker for this process, never from a sibling server.
 func TestPageDescribesItsOwnServer(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	const foreignPID = 999999 // never a live PID, so it must not be picked
 	registerForeign(t, status.Instance{
@@ -53,7 +54,7 @@ func TestPageDescribesItsOwnServer(t *testing.T) {
 // TestPageListsLiveInstances confirms the Activity tab provides the original
 // server switcher alongside the product-focused Overview and Architecture tabs.
 func TestPageListsLiveInstances(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	// A sibling that is genuinely alive (this test's own process, under a start
 	// time far enough back to be a distinct record) would collide with the
@@ -101,7 +102,7 @@ func TestPageListsLiveInstances(t *testing.T) {
 // every request, so a sibling must appear without restarting the front door and
 // disappear again as soon as its registry record is removed.
 func TestPageTracksInstancesJoiningAndLeaving(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	tr := status.NewTracker("/tmp/my-repo")
 	tr.SetStartTime(time.Now())
@@ -158,7 +159,7 @@ func TestPageTracksInstancesJoiningAndLeaving(t *testing.T) {
 // supplies no tracker (as the tests and any minimal embedder do) must still get a
 // page rather than a nil dereference.
 func TestPageWithoutTrackerStillRenders(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	s := newTestServer(8080, fakeArtifacts{graph: &facts.GraphReceipt{SnapshotID: "g1"}})
 	rec := httptest.NewRecorder()

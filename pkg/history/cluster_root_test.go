@@ -4,12 +4,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // One member set is one cluster history, however the members are listed, and it is
 // named after their folder. A different set is a different history.
 func TestClusterRoot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	api, web := filepath.Join(dir, "services", "api"), filepath.Join(dir, "services", "web")
 

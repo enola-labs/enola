@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/history"
 )
 
@@ -13,7 +14,7 @@ import (
 // compute the cluster key separately (pkg/history may import only internal/facts), and
 // this is what keeps them from drifting apart.
 func TestClusterHome_HoldsTheClusterHistory(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	var members []string
 	for _, n := range []string{"web", "api", "billing service"} {

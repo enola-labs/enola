@@ -13,6 +13,7 @@ import (
 	"github.com/enola-labs/enola/internal/explainers/cycles"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func gitRepoWithOneCommit(t *testing.T, repo, marker string) {
@@ -36,7 +37,7 @@ func gitRepoWithOneCommit(t *testing.T, repo, marker string) {
 // that read it, in the cluster receipt's member entries and in ReadMemberMeta. Sharing
 // the union must not share the provenance, and no member gets a receipt of the union.
 func TestWriteGraph_ClusterMembersKeepTheirOwnProvenance(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repoA, repoB := freezeTestRepo(t), freezeTestRepo(t)
 	gitRepoWithOneCommit(t, repoA, "a")
 	gitRepoWithOneCommit(t, repoB, "b")

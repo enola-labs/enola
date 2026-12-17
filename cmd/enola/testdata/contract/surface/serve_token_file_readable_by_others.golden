@@ -1,0 +1,5 @@
+$ enola serve --root . --token-file tokens-open
+exit: 2
+--- stdout
+--- stderr
+enola serve: token file tokens-open is accessible by other users (mode -rw-r--r--); chmod 600 it

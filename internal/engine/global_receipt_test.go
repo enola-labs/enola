@@ -15,6 +15,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func gi(commit string) *facts.GitInfo { return &facts.GitInfo{Commit: commit, Ref: "main"} }
@@ -192,7 +193,7 @@ func TestWriteAtomicAndReadPrior_RoundTrip(t *testing.T) {
 
 func TestWriteGlobalReceipt_SingleRepoFallbackAndPersistence(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home) // os.UserHomeDir() resolves ~ from $HOME on unix
+	testpath.SetHome(t, home) // os.UserHomeDir() resolves ~ from $HOME on unix
 
 	eng, err := New(config.Default())
 	if err != nil {

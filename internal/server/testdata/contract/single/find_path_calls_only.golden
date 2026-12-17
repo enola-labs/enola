@@ -1,0 +1,36 @@
+{
+  "from_tried": [
+    "example.com/gosample.main"
+  ],
+  "to_tried": [
+    "example.com/gosample/pkg/b.Beta"
+  ],
+  "from": "example.com/gosample.main",
+  "to": "example.com/gosample/pkg/b.Beta",
+  "found": true,
+  "path": [
+    {
+      "name": "example.com/gosample.main",
+      "kind": "symbol",
+      "file": "main.go",
+      "line": 10,
+      "repo": "go_sample",
+      "depth": 0
+    },
+    {
+      "name": "example.com/gosample/pkg/b.Beta",
+      "kind": "symbol",
+      "file": "pkg/b/b.go",
+      "line": 6,
+      "repo": "go_sample",
+      "depth": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "example.com/gosample.main",
+      "target": "example.com/gosample/pkg/b.Beta",
+      "kind": "calls"
+    }
+  ]
+}

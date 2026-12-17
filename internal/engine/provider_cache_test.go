@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/testutil/fakeprovider"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -14,20 +15,8 @@ import (
 // every invocation, so the warm snapshot can prove the provider did not run.
 func writeCountingProvider(t *testing.T, marker string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "counting-provider")
-	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do if [ \"$a\" = \"--version\" ]; then echo 1.0.0; exit 0; fi; done\n" +
-		"echo ran >> " + marker + "\n" +
-		"listing=\"\"\n" +
-		"while [ $# -gt 0 ]; do if [ \"$1\" = \"--files\" ]; then listing=\"$2\"; fi; shift; done\n" +
-		"[ -n \"$listing\" ] || exit 1\n" +
-		"while read -r f; do\n" +
-		"  printf '{\"kind\":\"dependency\",\"name\":\"counted: %s\",\"file\":\"%s\",\"props\":{\"resolution_level\":\"name-only\"},\"relations\":[{\"kind\":\"calls\",\"target\":\"Ledger\"}]}\\n' \"$f\" \"$f\"\n" +
-		"done < \"$listing\"\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return fakeprovider.Write(t, "counting-provider", fakeprovider.Spec{Version: "1.0.0", Marker: marker,
+		PerFile: `{"kind":"dependency","name":"counted: {file}","file":"{file}","props":{"resolution_level":"name-only"},"relations":[{"kind":"calls","target":"Ledger"}]}`})
 }
 
 func TestProviderCache_ColdAndWarmSnapshotsAreIdentical(t *testing.T) {
@@ -35,7 +24,7 @@ func TestProviderCache_ColdAndWarmSnapshotsAreIdentical(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "runs")
 	script := writeCountingProvider(t, marker)
 	config := filepath.Join(t.TempDir(), "mcp-arch.yaml")
-	body := "providers:\n  - name: counting\n    command: [\"" + script + "\"]\n    files: per-file\n    extensions: [\".rb\"]\n"
+	body := "providers:\n  - name: counting\n    command: ['" + script + "']\n    files: per-file\n    extensions: [\".rb\"]\n"
 	if err := os.WriteFile(config, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

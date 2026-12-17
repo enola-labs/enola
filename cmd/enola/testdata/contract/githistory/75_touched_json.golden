@@ -1,0 +1,285 @@
+$ enola touched --json .
+exit: 0
+--- stdout
+{
+  "commits": [
+    {
+      "sha": "01b246396b27a9149b96b1aa1c849ab5d318b907",
+      "date": "<TIME>",
+      "subject": "first",
+      "ranked": true,
+      "files": [
+        "go.mod",
+        "main.go",
+        "pkg/a/a.go",
+        "pkg/a/a_ext_test.go",
+        "pkg/a/a_test.go",
+        "pkg/b/b.go"
+      ],
+      "symbols": [
+        {
+          "id": "af60e5e1fd6770f95bbd3102e807b36c",
+          "repo": "go_sample",
+          "name": "example.com/gosample.main",
+          "symbol_kind": "function",
+          "file": "main.go",
+          "line": 10,
+          "end_line": 13,
+          "body_hash": "f2151f78a7606f57",
+          "inner_hash": "32664498bdc36443",
+          "lines": 4
+        },
+        {
+          "id": "316c3d178da94730a98f25c2b07f272d",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.Alpha",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 7,
+          "end_line": 9,
+          "body_hash": "25fbdae7e04eba84",
+          "inner_hash": "884c2980325a7c6a",
+          "lines": 3
+        },
+        {
+          "id": "59970a1b1847592d6ec28687ff0e355b",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.GetPath",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 15,
+          "end_line": 19,
+          "body_hash": "4f11210da4184dd2",
+          "inner_hash": "a451cbaece33767d",
+          "lines": 5
+        },
+        {
+          "id": "f2f1d09e02ef25a3230c4fe82b6a4ebe",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.Seed",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 24,
+          "end_line": 28,
+          "body_hash": "28ed7fea27090db9",
+          "inner_hash": "539f0eebcefe0521",
+          "lines": 5
+        },
+        {
+          "id": "c5ca62abe64d10c4ab42c514b4cb710c",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.getByID",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 30,
+          "end_line": 30,
+          "body_hash": "b24a8aac47fa2ab3",
+          "lines": 1
+        },
+        {
+          "id": "8f86018972fdc75719b51cb86a09569f",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.setup",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 31,
+          "end_line": 31,
+          "body_hash": "b4f7378b8992a495",
+          "lines": 1
+        },
+        {
+          "id": "5c763738bbe799a9a4375eb145930274",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.helper",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 37,
+          "end_line": 37,
+          "body_hash": "87d03cf0b3bfd1bf",
+          "lines": 1
+        },
+        {
+          "id": "9ffe86d4f62ee04b6631a9255b83e1bc",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/a.Gamma",
+          "symbol_kind": "function",
+          "file": "pkg/a/a.go",
+          "line": 43,
+          "end_line": 43,
+          "body_hash": "3298c2090ca1d7e0",
+          "lines": 1
+        },
+        {
+          "id": "f24d311b670846ec374a1bdb9d18cc5e",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/b.Beta",
+          "symbol_kind": "function",
+          "file": "pkg/b/b.go",
+          "line": 6,
+          "end_line": 8,
+          "body_hash": "3f5f2bdaec23239f",
+          "inner_hash": "9b094434fec98d96",
+          "lines": 3
+        }
+      ],
+      "outside": 40,
+      "files_ignored": 2
+    },
+    {
+      "sha": "9522ef6c85411aa4945b415ec64d1b3bb5f8539b",
+      "date": "<TIME>",
+      "subject": "second",
+      "ranked": true,
+      "files": [
+        "pkg/b/gamma.go",
+        "pkg/c/c.go"
+      ],
+      "symbols": [
+        {
+          "id": "48e677c624ea8ea8779e3137417479a0",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/b.UsesGamma",
+          "symbol_kind": "function",
+          "file": "pkg/b/gamma.go",
+          "line": 6,
+          "end_line": 6,
+          "body_hash": "17ff5fbcd7d1c52d",
+          "lines": 1
+        },
+        {
+          "id": "1508d391286103492e7115522153f5c2",
+          "repo": "go_sample",
+          "name": "example.com/gosample/pkg/c.Gamma",
+          "symbol_kind": "function",
+          "file": "pkg/c/c.go",
+          "line": 4,
+          "end_line": 4,
+          "body_hash": "04ab778c2f52c1ed",
+          "lines": 1
+        }
+      ],
+      "outside": 8
+    }
+  ],
+  "max_commits": 500,
+  "ranked_commits": 2,
+  "symbols": 11,
+  "files_ignored": 2,
+  "ranking": [
+    {
+      "id": "af60e5e1fd6770f95bbd3102e807b36c",
+      "name": "example.com/gosample.main",
+      "symbol_kind": "function",
+      "file": "main.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "316c3d178da94730a98f25c2b07f272d",
+      "name": "example.com/gosample/pkg/a.Alpha",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "9ffe86d4f62ee04b6631a9255b83e1bc",
+      "name": "example.com/gosample/pkg/a.Gamma",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "59970a1b1847592d6ec28687ff0e355b",
+      "name": "example.com/gosample/pkg/a.GetPath",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "f2f1d09e02ef25a3230c4fe82b6a4ebe",
+      "name": "example.com/gosample/pkg/a.Seed",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "c5ca62abe64d10c4ab42c514b4cb710c",
+      "name": "example.com/gosample/pkg/a.getByID",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "5c763738bbe799a9a4375eb145930274",
+      "name": "example.com/gosample/pkg/a.helper",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "8f86018972fdc75719b51cb86a09569f",
+      "name": "example.com/gosample/pkg/a.setup",
+      "symbol_kind": "function",
+      "file": "pkg/a/a.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "f24d311b670846ec374a1bdb9d18cc5e",
+      "name": "example.com/gosample/pkg/b.Beta",
+      "symbol_kind": "function",
+      "file": "pkg/b/b.go",
+      "count": 1,
+      "commits": [
+        "01b246396b27a9149b96b1aa1c849ab5d318b907"
+      ]
+    },
+    {
+      "id": "48e677c624ea8ea8779e3137417479a0",
+      "name": "example.com/gosample/pkg/b.UsesGamma",
+      "symbol_kind": "function",
+      "file": "pkg/b/gamma.go",
+      "count": 1,
+      "commits": [
+        "9522ef6c85411aa4945b415ec64d1b3bb5f8539b"
+      ]
+    },
+    {
+      "id": "1508d391286103492e7115522153f5c2",
+      "name": "example.com/gosample/pkg/c.Gamma",
+      "symbol_kind": "function",
+      "file": "pkg/c/c.go",
+      "count": 1,
+      "commits": [
+        "9522ef6c85411aa4945b415ec64d1b3bb5f8539b"
+      ]
+    }
+  ]
+}
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola touched: repo <TMP>/go_sample (built-in default config)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

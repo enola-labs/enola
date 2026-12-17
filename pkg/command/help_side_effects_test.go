@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/testutil/testbin"
+
 	"github.com/enola-labs/enola/pkg/cli"
 )
 
@@ -81,8 +83,7 @@ func allHelpPaths() [][]string {
 func buildEnola(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "enola")
-	build := exec.Command("go", "build", "-o", bin, "../../cmd/enola")
-	if out, err := build.CombinedOutput(); err != nil {
+	if out, err := testbin.Build(bin, "../../cmd/enola"); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	return bin

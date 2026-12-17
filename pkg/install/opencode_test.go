@@ -435,7 +435,9 @@ func TestOpencode_PluginServesBothPluginAPIs(t *testing.T) {
 	writeFile(t, plugin, opencodePlugin)
 	driver := filepath.Join(work, "driver.mjs")
 	writeFile(t, driver, `
-const mod = (await import(process.argv[2])).default
+import { pathToFileURL } from "node:url"
+// A Windows path is not an import specifier: only a file URL is.
+const mod = (await import(pathToFileURL(process.argv[2]).href)).default
 const out = { id: mod.id, kinds: [typeof mod.server, typeof mod.setup] }
 const attempt = async (fn) => { try { await fn(); return "ran" } catch (e) { return "refused" } }
 

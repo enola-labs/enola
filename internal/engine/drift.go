@@ -33,7 +33,7 @@ import (
 // snapshot.meta.json failed to load. Callers must surface that as "cannot verify"
 // and never as a clean tree: silence and confirmation are different answers.
 type Drift struct {
-	Added    []string // walked now, absent from the snapshot
+	Added    []string // walked now, absent from the snapshot (repository-relative, slash-separated, as every path below)
 	Removed  []string // in the snapshot, absent now
 	Modified []string // present in both, different content hash
 	Unknown  bool     // no recorded hashes to compare against

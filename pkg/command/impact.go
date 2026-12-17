@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 
+	httpsignal "github.com/enola-labs/enola/internal/linkers/crossrepo/signals/http"
+
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/impact"
 	"github.com/enola-labs/enola/pkg/check"
@@ -117,11 +119,22 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		return usageError
 	}
 
+	// Callers of the endpoints reached come from the cross-repo linker's own matching,
+	// as `enola endpoint`'s do.
+	linkVocab, err := tgt.engine.Config().LinkingVocab()
+	if err != nil {
+		say("invalid linking vocabulary: %v", err)
+		if *asJSON {
+			writeImpactJSONError(stdout, query, err)
+		}
+		return usageError
+	}
 	report, err := impact.Analyze(tgt.engine.Resolver(), impact.Request{
 		Target:         query,
 		MaxDepth:       *maxDepth,
 		MaxNodes:       *maxNodes,
 		IncludeForward: *includeForward,
+		FindCallers:    httpsignal.StoreCallerFinder(tgt.engine.Store(), linkVocab),
 	})
 	if err != nil {
 		say("%v", err)
@@ -202,6 +215,12 @@ func writeImpactHead(w *strings.Builder, report impact.Report) bool {
 	}
 	writeImpactModules(w, report)
 	if lines := report.EndpointLines(40); len(lines) > 0 {
+		w.WriteString("\n" + strings.ToLower(lines[0][:1]) + lines[0][1:] + "\n")
+		for _, l := range lines[1:] {
+			w.WriteString("  " + l + "\n")
+		}
+	}
+	if lines := report.CallerLines(40); len(lines) > 0 {
 		w.WriteString("\n" + strings.ToLower(lines[0][:1]) + lines[0][1:] + "\n")
 		for _, l := range lines[1:] {
 			w.WriteString("  " + l + "\n")

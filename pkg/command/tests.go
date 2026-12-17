@@ -192,6 +192,8 @@ func renderSelection(sel testselect.Selection) string {
 		for _, c := range testselect.Commands(sel) {
 			fmt.Fprintf(&b, "  %s\n", c)
 		}
+	case sel.Empty:
+		b.WriteString("Nothing changed, so no test has to run.\n")
 	case len(sel.Packages) == 0:
 		b.WriteString("No test reaches this change.\n")
 	default:

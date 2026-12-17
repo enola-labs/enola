@@ -1,0 +1,37 @@
+Filters applied: kind=symbol
+
+Found 31 results (showing 31):
+
+| Kind | Name | File | Line |
+|------|------|------|------|
+| symbol | app/api.handler | app/api.py | 6 |
+| symbol | app/compat.lookup | app/compat.py | 20 |
+| symbol | app/consumer.run | app/consumer.py | 6 |
+| symbol | app/db.count_users | app/db.py | 21 |
+| symbol | app/db.get_path | app/db.py | 9 |
+| symbol | app/db.get_user | app/db.py | 4 |
+| symbol | app/db.seed | app/db.py | 15 |
+| symbol | app/handlers/impl.process_payload | app/handlers/impl.py | 4 |
+| symbol | app/handlers/sqlalchemy/dialect.describe | app/handlers/sqlalchemy/dialect.py | 1 |
+| symbol | app/handlers/tools/analyze.main | app/handlers/tools/analyze.py | 6 |
+| symbol | app/handlers/tools/corpus.read_source | app/handlers/tools/corpus.py | 10 |
+| symbol | app/lazy.Loader | app/lazy.py | 22 |
+| symbol | app/lazy.Loader.build | app/lazy.py | 23 |
+| symbol | app/lazy.load_store | app/lazy.py | 15 |
+| symbol | app/mcp_server.health_check | app/mcp_server.py | 25 |
+| symbol | app/mcp_server.instance_metadata_resource | app/mcp_server.py | 19 |
+| symbol | app/mcp_server.legacy_unregistered_tool | app/mcp_server.py | 37 |
+| symbol | app/mcp_server.list_users_tool | app/mcp_server.py | 13 |
+| symbol | app/mcp_server.quickstart_prompt | app/mcp_server.py | 31 |
+| symbol | app/models.DataPoint | app/models.py | 4 |
+| symbol | app/models.DataPoint.embeddable_text | app/models.py | 5 |
+| symbol | app/pipeline.run | app/pipeline.py | 12 |
+| symbol | app/registry.handle | app/registry.py | 19 |
+| symbol | app/registry.override_handler | app/registry.py | 11 |
+| symbol | app/registry.override_handler.wrap | app/registry.py | 12 |
+| symbol | app/routers._dead_helper | app/routers.py | 13 |
+| symbol | app/routers._format_user | app/routers.py | 8 |
+| symbol | app/routers.get_user_router | app/routers.py | 18 |
+| symbol | app/routers.get_user_router.handler | app/routers.py | 19 |
+| symbol | app/store.make_table | app/store.py | 11 |
+| symbol | app/tested_only.verify_checksum | app/tested_only.py | 11 |

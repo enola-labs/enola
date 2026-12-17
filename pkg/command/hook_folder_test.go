@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/hookstate"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/cli"
 )
 
@@ -35,7 +36,7 @@ func withHookPayload(t *testing.T, payload string, fn func()) {
 // .enola, and tens of GB of memory. In a folder of repositories they must do no work,
 // write no snapshot, and record why, so `doctor` can say so.
 func TestHooks_DoNothingInAFolderOfRepositories(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	folder := t.TempDir()
 	for _, repo := range []string{"alpha", "beta"} {
 		if err := os.MkdirAll(filepath.Join(folder, repo, ".git"), 0o755); err != nil {
@@ -46,7 +47,7 @@ func TestHooks_DoNothingInAFolderOfRepositories(t *testing.T) {
 		}
 	}
 	r := New(cli.Binary{Name: "enola"})
-	payload := `{"cwd":"` + folder + `","session_id":"s1"}`
+	payload := `{"cwd":` + testpath.JSON(folder) + `,"session_id":"s1"}`
 
 	withHookPayload(t, payload, func() { r.runSessionStartHook(context.Background(), nil) })
 	withHookPayload(t, payload, func() { r.runStopHook(context.Background()) })
@@ -72,7 +73,7 @@ func TestHooks_DoNothingInAFolderOfRepositories(t *testing.T) {
 // grades that repository and names it. A repository the session never edited is not
 // snapshotted at all, and neither is the folder.
 func TestFolderSession_GradesTheRepositoryItEdited(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	folder := t.TempDir()
 	write := func(rel, body string) {
 		t.Helper()
@@ -101,8 +102,8 @@ func TestFolderSession_GradesTheRepositoryItEdited(t *testing.T) {
 			_ = os.Remove(p)
 		}
 	})
-	edit := `{"cwd":"` + folder + `","session_id":"` + session + `","tool_name":"Edit","tool_input":{"file_path":"` +
-		filepath.Join(folder, "alpha", "b", "b.go") + `"}}`
+	edit := `{"cwd":` + testpath.JSON(folder) + `,"session_id":"` + session + `","tool_name":"Edit","tool_input":{"file_path":` +
+		testpath.JSON(filepath.Join(folder, "alpha", "b", "b.go")) + `}}`
 
 	withHookPayload(t, edit, func() { r.runPreEditHook(context.Background()) })
 	baseline := filepath.Join(folder, "alpha", ".enola", "baseline", "facts.jsonl")
@@ -122,7 +123,7 @@ func TestFolderSession_GradesTheRepositoryItEdited(t *testing.T) {
 		t.Errorf("a second edit in the same session re-pinned the baseline (err=%v)", err)
 	}
 
-	stop := `{"cwd":"` + folder + `","session_id":"` + session + `"}`
+	stop := `{"cwd":` + testpath.JSON(folder) + `,"session_id":"` + session + `"}`
 	out := captureStdout(t, func() {
 		withHookPayload(t, stop, func() { r.runStopHook(context.Background()) })
 	})

@@ -1,0 +1,57 @@
+$ enola serve --help
+exit: 2
+--- stdout
+--- stderr
+Usage: enola serve --root DIR --token-file FILE [flags] [repo_path|config_path|graph_dir]
+
+Serve the MCP tools over Streamable HTTP at /mcp, for a service that calls enola
+as a tool. Every request needs a bearer token from --token-file. Every path a
+call names, and every repository it reaches, must lie inside a --root; others
+are refused.
+
+Given a repository or a cluster config, serve serves that graph and nothing else:
+it is restored from disk at start, every session queries it, the tools that index
+are left out, and it is reloaded when `enola --generate` writes it again. A
+graph's own directory (what `enola --generate --out DIR` wrote) is served
+from there, and its repositories need not be checked out. Without
+one, consumers index with generate_snapshot; each session has its own graph, and
+sessions asking for the same unchanged repositories share one.
+
+Nothing is written
+to ~/.enola/receipt.json, and nothing into the repositories when --output-root
+is set. One line per tool call is logged to stderr.
+
+Exit codes:
+  0  stopped by a signal
+  1  the server failed
+  2  the command could not run
+
+Flags:
+  -call-timeout duration
+    	cancel a tool call running longer (0 for no limit) (default 15m0s)
+  -http string
+    	address to listen on; anything but loopback should sit behind TLS (default "127.0.0.1:7341")
+  -max-concurrent int
+    	tool calls running at once; more wait (default <CPUS>)
+  -memory-budget string
+    	unload the least recently used graph when the graphs held exceed this, e.g. 16GiB (default: no budget)
+  -output-root string
+    	write every repository's artifacts under this directory instead of inside the repository
+  -root value
+    	a directory consumers may name paths in; repeat for several (required)
+  -session-timeout duration
+    	close a session idle this long (default 30m0s)
+  -token-file string
+    	file of accepted bearer tokens, one per line, readable by its owner only (required)
+
+Examples:
+  # Serve every repository under /srv/repos on loopback
+  enola serve --root /srv/repos --token-file /etc/enola/tokens
+
+  # Restore a cluster's graph at start
+  enola serve --root /srv/repos --token-file /etc/enola/tokens /srv/repos/cluster.yaml
+
+  # Serve a graph from the directory --out wrote, without its repositories
+  enola serve --root /var/lib/enola --token-file /etc/enola/tokens /var/lib/enola/graph
+
+See also: enola help install

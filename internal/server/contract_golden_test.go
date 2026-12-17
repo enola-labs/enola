@@ -23,11 +23,13 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 var update = flag.Bool("update", false, "regenerate golden files in testdata/contract")
@@ -47,7 +49,7 @@ var contractCalled = map[string]bool{}
 // means something when all of them did.
 var contractScenarios = map[string]bool{}
 
-const contractScenarioCount = 4
+const contractScenarioCount = 6
 
 var contractNormalizers = []struct {
 	re   *regexp.Regexp
@@ -68,19 +70,17 @@ var contractNormalizers = []struct {
 // /private/var and the server reports whichever it canonicalized.
 func normalize(t *testing.T, out string, roots ...string) string {
 	t.Helper()
-	if home := os.Getenv("HOME"); home != "" {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		roots = append(roots, home)
 	}
 	for _, root := range roots {
-		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
-			out = strings.ReplaceAll(out, resolved, "<TMP>")
-		}
-		out = strings.ReplaceAll(out, root, "<TMP>")
+		out = testpath.ReplaceRoot(out, root, "<TMP>")
 	}
 	// A call made before any snapshot falls back to the working directory.
 	if cwd, err := os.Getwd(); err == nil {
-		out = strings.ReplaceAll(out, cwd, "<CWD>")
+		out = testpath.ReplaceRoot(out, cwd, "<CWD>")
 	}
+	out = testpath.UnixText(testpath.SlashTails(out, "<TMP>", "<CWD>"))
 	for _, n := range contractNormalizers {
 		out = n.re.ReplaceAllString(out, n.with)
 	}
@@ -205,6 +205,10 @@ func TestContract_SingleRepo(t *testing.T) {
 
 		{"find_path", "find_path", map[string]any{"from": "..main", "to": "pkg/a.Alpha"}},
 		{"find_path_none", "find_path", map[string]any{"from": "pkg/b.Beta", "to": "..main"}},
+		{"find_path_depth_cap", "find_path", map[string]any{"from": "..main", "to": "pkg/b.Beta", "max_depth": 1}},
+		{"find_path_calls_only", "find_path", map[string]any{"from": "..main", "to": "pkg/b.Beta", "relation_kinds": []string{"calls"}}},
+		{"find_path_nodes", "find_path", map[string]any{"from_nodes": []string{"example.com/gosample.main"}, "to_nodes": []string{"example.com/gosample/pkg/b.Beta"}}},
+		{"find_path_no_from", "find_path", map[string]any{"to": "pkg/a.Alpha"}},
 
 		{"impact_summary", "impact_analysis", map[string]any{"target": "pkg/a.Alpha"}},
 		{"impact_compact_forward", "impact_analysis", map[string]any{"target": "pkg/a.Alpha", "output_mode": "compact", "include_forward": true}},
@@ -227,6 +231,13 @@ func TestContract_SingleRepo(t *testing.T) {
 		{"find_orphans_full_tests", "find_orphans", map[string]any{"output_mode": "full", "include_tests": true, "include_entrypoints": true}},
 
 		{"analyze_performance", "analyze_performance", map[string]any{}},
+		{"analyze_performance_compact", "analyze_performance", map[string]any{"output_mode": "compact"}},
+		{"analyze_performance_full_paged", "analyze_performance", map[string]any{"output_mode": "full", "limit": 1, "offset": 1}},
+		{"analyze_performance_kind", "analyze_performance", map[string]any{"kind": "call-in-loop", "output_mode": "compact"}},
+		{"analyze_performance_high", "analyze_performance", map[string]any{"min_severity": "high", "output_mode": "compact"}},
+		{"analyze_performance_symbol", "analyze_performance", map[string]any{"symbol": "GetPath", "output_mode": "compact"}},
+		{"analyze_performance_no_match", "analyze_performance", map[string]any{"package": "no/such/package"}},
+		{"analyze_performance_bad_kind", "analyze_performance", map[string]any{"kind": "no-such-kind"}},
 
 		{"coverage_report", "coverage_report", map[string]any{}},
 		{"endpoint_impact_no_routes", "endpoint_impact", map[string]any{"endpoint": "/v1/things"}},
@@ -333,6 +344,116 @@ func TestContract_MultiRepo(t *testing.T) {
 
 		{"generate_snapshot_fresh_append_refused", "generate_snapshot", map[string]any{"repo_path": api, "fresh": true, "append": true}},
 	})
+}
+
+// TestContract_Python pins how the tools render another language's graph over
+// python_sample: module-path names, classes and their methods, nested functions,
+// database calls in loops, a test file, and touched over a git history.
+func TestContract_Python(t *testing.T) {
+	eng, cfg := newTestEngine(t)
+	s := connect(t, eng, cfg)
+	root, repo := fixtureRepo(t, "python_sample")
+	gitCommitAll(t, repo, "2024-01-01T10:00:00Z", "first")
+	writeContractFile(t, repo, "app/db.py", "\n\ndef count_users():\n    return len(get_user(1))\n")
+	gitCommitAll(t, repo, "2024-01-02T10:00:00Z", "fix: count users")
+
+	s.pin(t, "python", []string{root}, []contractCase{
+		{"generate_snapshot", "generate_snapshot", map[string]any{"repo_path": repo}},
+		{"query_facts_summary", "query_facts", map[string]any{"output_mode": "summary"}},
+		{"query_facts_symbols_compact", "query_facts", map[string]any{"kind": "symbol", "output_mode": "compact"}},
+		{"query_facts_methods", "query_facts", map[string]any{"prop": "symbol_kind", "prop_value": "method", "output_mode": "names"}},
+		{"explore_module", "explore", map[string]any{"focus": "app/db"}},
+		{"explore_class", "explore", map[string]any{"focus": "app/lazy.Loader"}},
+		{"explore_nested", "explore", map[string]any{"focus": "app/routers.get_user_router"}},
+		{"show_symbol_method", "show_symbol", map[string]any{"name": "app/lazy.Loader.build"}},
+		{"show_symbol_nested", "show_symbol", map[string]any{"name": "app/registry.override_handler.wrap"}},
+		{"traverse_reverse", "traverse", map[string]any{"start": "app/db.get_user", "direction": "reverse", "output_mode": "compact"}},
+		{"find_path", "find_path", map[string]any{"from": "app/api.handler", "to": "app/db.get_user"}},
+		{"impact_summary", "impact_analysis", map[string]any{"target": "app/db.get_user"}},
+		{"impact_compact", "impact_analysis", map[string]any{"target": "app/db.get_user", "output_mode": "compact"}},
+		{"find_orphans_compact", "find_orphans", map[string]any{"output_mode": "compact"}},
+		{"find_orphans_test_only", "find_orphans", map[string]any{"mode": "test_only", "output_mode": "compact"}},
+		{"analyze_performance_compact", "analyze_performance", map[string]any{"output_mode": "compact"}},
+		{"query_insights_summary", "query_insights", map[string]any{}},
+		{"package_metrics_compact", "package_metrics", map[string]any{"output_mode": "compact"}},
+		{"locate_lines", "locate", map[string]any{"locations": []string{"app/db.py:1", "app/lazy.py:8"}}},
+		{"locate_names", "locate", map[string]any{"names": []string{"get_user", "Loader.build"}}},
+		{"select_tests_nothing_changed", "select_tests", map[string]any{"base": "HEAD"}},
+		{"select_tests_base", "select_tests", map[string]any{"base": "HEAD~1"}},
+
+		{"touched", "touched", map[string]any{"repo_path": repo}},
+		{"touched_subject", "touched", map[string]any{"repo_path": repo, "subject": "(?i)^fix\\b"}},
+		{"touched_exclude", "touched", map[string]any{"repo_path": repo, "subject": ".", "exclude": "^fix"}},
+		{"touched_commits", "touched", map[string]any{"repo_path": repo, "commits": true}},
+		{"touched_since", "touched", map[string]any{"repo_path": repo, "since": "2024-01-02T00:00:00Z"}},
+		{"touched_until", "touched", map[string]any{"repo_path": repo, "until": "2024-01-01T12:00:00Z"}},
+		{"touched_max_commits", "touched", map[string]any{"repo_path": repo, "max_commits": 1}},
+		{"touched_max_symbols", "touched", map[string]any{"repo_path": repo, "max_symbols": 1}},
+		{"touched_top", "touched", map[string]any{"repo_path": repo, "top": 1}},
+		{"touched_not_a_repo", "touched", map[string]any{"repo_path": root}},
+	})
+}
+
+// TestContract_TypeScriptCluster pins the route tools over an Express server and
+// the TypeScript client that calls it, a cluster of another language than Go.
+func TestContract_TypeScriptCluster(t *testing.T) {
+	eng, cfg := newTestEngine(t)
+	s := connect(t, eng, cfg)
+	root, cluster := fixtureRepo(t, "ts_express_multirepo")
+	server, consumer := filepath.Join(cluster, "server"), filepath.Join(cluster, "consumer")
+
+	s.pin(t, "typescript", []string{root}, []contractCase{
+		{"generate_snapshot", "generate_snapshot", map[string]any{"repo_paths": []string{server, consumer}}},
+		{"query_facts_routes_compact", "query_facts", map[string]any{"kind": "route", "output_mode": "compact"}},
+		{"query_facts_unmatched_routes", "query_facts", map[string]any{"kind": "route", "prop": "unmatched_by_clients", "prop_value": "true", "output_mode": "compact"}},
+		{"explore_server_file", "explore", map[string]any{"focus": "server/index.js"}},
+		{"explore_client_file", "explore", map[string]any{"focus": "consumer/src/client.ts"}},
+		{"endpoint_impact", "endpoint_impact", map[string]any{"endpoint": "GET /api/orders/list"}},
+		{"endpoint_impact_param", "endpoint_impact", map[string]any{"endpoint": "/admin/users/:id/ban"}},
+		{"traverse_handled_by", "traverse", map[string]any{"start": "kind:route /api/orders/create", "relation_kinds": []string{"handled_by"}, "output_mode": "compact"}},
+		{"impact_cross_repo", "impact_analysis", map[string]any{"target": "repo:server kind:route /api/orders/list", "output_mode": "compact"}},
+		{"impact_route_summary", "impact_analysis", map[string]any{"target": "repo:server kind:route /api/orders/list"}},
+		{"coverage_report", "coverage_report", map[string]any{}},
+		{"query_insights_unused_routes", "query_insights", map[string]any{"explainer": "unused-routes", "output_mode": "compact"}},
+		{"query_insights_crossrepo", "query_insights", map[string]any{"explainer": "crossrepo", "output_mode": "compact"}},
+		{"find_orphans_repo", "find_orphans", map[string]any{"repo": "consumer", "output_mode": "compact"}},
+	})
+}
+
+// gitCommitAll commits every file in repo at a fixed date, so the commit hashes,
+// and every golden that shows one, are the same on every machine.
+func gitCommitAll(t *testing.T, repo, date, subject string) {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", subject}} {
+		if args[0] == "init" {
+			if _, err := os.Stat(filepath.Join(repo, ".git")); err == nil {
+				continue
+			}
+		}
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_AUTHOR_DATE="+date,
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_COMMITTER_DATE="+date,
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// writeContractFile appends body to a file of repo.
+func writeContractFile(t *testing.T, repo, rel, body string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(repo, filepath.FromSlash(rel)), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestContract_Change pins the verification loop: snapshot, pin a baseline, edit,

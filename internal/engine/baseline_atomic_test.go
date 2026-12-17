@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -62,6 +63,9 @@ func TestCopyArtifacts_FailureLeavesPreviousBaselineIntact(t *testing.T) {
 	// create the staging directory. (Skipped as root, where the mode is not enforced.)
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: directory permissions are not enforced")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce a read-only directory against creating files in it")
 	}
 	if err := os.Chmod(out, 0o555); err != nil {
 		t.Fatal(err)

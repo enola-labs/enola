@@ -8,6 +8,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // writeSnapshotFiles lays out a snapshot dir as a build wrote it: a receipt (with a
@@ -43,7 +44,7 @@ func writeSnapshotFiles(t *testing.T, dir string, cluster bool, generatedAt stri
 // rest, and leaves what is the member's own: its extractor cache, and a previous/
 // that is its own snapshot.
 func TestClusterCopies_FoundMovedAndRemoved(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	api, web := filepath.Join(root, "api"), filepath.Join(root, "web")
 	cfg := config.Default()
@@ -117,7 +118,7 @@ func TestClusterCopies_FoundMovedAndRemoved(t *testing.T) {
 // A cluster that already has its own pin keeps it: a copy's baseline is removed, not
 // moved over it.
 func TestClusterCopies_HomePinIsKept(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	api, web := filepath.Join(root, "api"), filepath.Join(root, "web")
 	cfg := config.Default()
@@ -144,7 +145,7 @@ func TestClusterCopies_HomePinIsKept(t *testing.T) {
 // A repository's own snapshot, previous run and pin are never taken for a cluster's,
 // even when its receipt carries a coverage rollup: gc would delete them.
 func TestClusterCopies_OwnSnapshotIsNotACopy(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	api, web := filepath.Join(root, "api"), filepath.Join(root, "web")
 	cfg := config.Default()

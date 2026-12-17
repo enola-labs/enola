@@ -1,0 +1,21 @@
+# Impact: app/db.get_user
+
+10 total dependents — depth 1: 7 symbols; depth 2: 2 file_refs, 1 test_ref
+
+## Depth 1 (7)
+
+- app/api.handler (symbol) — app/api.py:6
+- app/compat.lookup (symbol) — app/compat.py:20
+- app/db.count_users (symbol) — app/db.py:21
+- app/db.get_path (symbol) — app/db.py:9
+- app/db.seed (symbol) — app/db.py:15
+- app/mcp_server.list_users_tool (symbol) — app/mcp_server.py:13
+- app/routers.get_user_router (symbol) — app/routers.py:18
+
+## Depth 2 (3)
+
+- tests/test_app.py (test_ref) — tests/test_app.py
+- app/compat.py (file_ref) — app/compat.py:1
+- app/mcp_server.py (file_ref) — app/mcp_server.py:1
+
+_Stats: 11 visited, max depth 2._

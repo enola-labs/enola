@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -19,8 +20,7 @@ func TestGraph_CrossRepoAliasSurvivesRestore(t *testing.T) {
 		t.Skipf("example not present: %v", err)
 	}
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	root := copyTree(t, customClientExample, t.TempDir())
 	config := filepath.Join(root, "cluster-with-params.yaml")
 

@@ -13,6 +13,7 @@ import (
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/impact"
 	"github.com/enola-labs/enola/internal/resolve"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestReadSourceWindow(t *testing.T) {
@@ -450,7 +451,7 @@ func TestExploreDirectory_NotFound(t *testing.T) {
 
 func TestNormalizeToRelative_AbsolutePath(t *testing.T) {
 	srv := &Server{
-		eng: newEngineWithSnapshot("/Users/me/development"),
+		eng: newEngineWithSnapshot(testpath.Abs("/Users/me/development")),
 	}
 
 	tests := []struct {
@@ -458,11 +459,11 @@ func TestNormalizeToRelative_AbsolutePath(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"absolute subdir", "/Users/me/development/go-service", "go-service"},
-		{"absolute file", "/Users/me/development/go-service/lib/foo.rb", "go-service/lib/foo.rb"},
-		{"absolute repo root", "/Users/me/development", "."},
+		{"absolute subdir", testpath.Abs("/Users/me/development/go-service"), "go-service"},
+		{"absolute file", testpath.Abs("/Users/me/development/go-service/lib/foo.rb"), "go-service/lib/foo.rb"},
+		{"absolute repo root", testpath.Abs("/Users/me/development"), "."},
 		{"already relative", "internal/server", "internal/server"},
-		{"unrelated absolute", "/other/path/foo", "/other/path/foo"},
+		{"unrelated absolute", testpath.Abs("/other/path/foo"), testpath.Abs("/other/path/foo")},
 		{"empty string", "", ""},
 	}
 
@@ -477,10 +478,10 @@ func TestNormalizeToRelative_AbsolutePath(t *testing.T) {
 }
 
 func TestNormalizeToRelative_MultiRepo(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"go-service":    "/Users/me/development/go-service",
-		"ruby-monolith": "/Users/me/development/ruby-monolith",
+		"go-service":    testpath.Abs("/Users/me/development/go-service"),
+		"ruby-monolith": testpath.Abs("/Users/me/development/ruby-monolith"),
 	})
 	srv := &Server{eng: eng}
 
@@ -489,10 +490,10 @@ func TestNormalizeToRelative_MultiRepo(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"multi-repo go-service dir", "/Users/me/development/go-service", "go-service"},
-		{"multi-repo go-service file", "/Users/me/development/go-service/lib/foo.rb", "go-service/lib/foo.rb"},
-		{"multi-repo ruby-monolith file", "/Users/me/development/ruby-monolith/lib/bar.rb", "ruby-monolith/lib/bar.rb"},
-		{"unrelated absolute", "/other/path/foo", "/other/path/foo"},
+		{"multi-repo go-service dir", testpath.Abs("/Users/me/development/go-service"), "go-service"},
+		{"multi-repo go-service file", testpath.Abs("/Users/me/development/go-service/lib/foo.rb"), "go-service/lib/foo.rb"},
+		{"multi-repo ruby-monolith file", testpath.Abs("/Users/me/development/ruby-monolith/lib/bar.rb"), "ruby-monolith/lib/bar.rb"},
+		{"unrelated absolute", testpath.Abs("/other/path/foo"), testpath.Abs("/other/path/foo")},
 		{"relative passthrough", "internal/server", "internal/server"},
 	}
 
@@ -511,10 +512,10 @@ func TestNormalizeToRelative_MultiRepo(t *testing.T) {
 // TestScenario_QueryFactsWithFilePrefixCrossRepo simulates the first reported issue:
 // query_facts with file_prefix like "go-service/..." or "ruby-monolith/..." returned nothing.
 func TestScenario_QueryFactsWithFilePrefixCrossRepo(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/development/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/development/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"go-service":    "/Users/me/development/go-service",
-		"ruby-monolith": "/Users/me/development/ruby-monolith",
+		"go-service":    testpath.Abs("/Users/me/development/go-service"),
+		"ruby-monolith": testpath.Abs("/Users/me/development/ruby-monolith"),
 	})
 	srv := &Server{eng: eng}
 
@@ -563,7 +564,7 @@ func TestScenario_QueryFactsWithFilePrefixCrossRepo(t *testing.T) {
 	}
 
 	// Test 4: normalize absolute path to file_prefix
-	normalized := srv.normalizeToRelative("/Users/me/development/go-service/lib")
+	normalized := srv.normalizeToRelative(testpath.Abs("/Users/me/development/go-service/lib"))
 	if normalized != "go-service/lib" {
 		t.Errorf("normalize(/Users/me/development/go-service/lib) = %q, want go-service/lib", normalized)
 	}
@@ -576,10 +577,10 @@ func TestScenario_QueryFactsWithFilePrefixCrossRepo(t *testing.T) {
 // TestScenario_ExploreWithAbsolutePathCrossRepo simulates the second reported issue:
 // explore with focus "/Users/.../go-service" returned "No facts matching focus".
 func TestScenario_ExploreWithAbsolutePathCrossRepo(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"go-service":    "/Users/me/development/go-service",
-		"ruby-monolith": "/Users/me/development/ruby-monolith",
+		"go-service":    testpath.Abs("/Users/me/development/go-service"),
+		"ruby-monolith": testpath.Abs("/Users/me/development/ruby-monolith"),
 	})
 	srv := &Server{eng: eng}
 
@@ -592,7 +593,7 @@ func TestScenario_ExploreWithAbsolutePathCrossRepo(t *testing.T) {
 	)
 
 	// Test: explore with absolute path to go-service repo root
-	focus := srv.normalizeToRelative("/Users/me/development/go-service")
+	focus := srv.normalizeToRelative(testpath.Abs("/Users/me/development/go-service"))
 	t.Logf("normalized focus: %q", focus)
 
 	var sb strings.Builder
@@ -606,7 +607,7 @@ func TestScenario_ExploreWithAbsolutePathCrossRepo(t *testing.T) {
 	}
 
 	// Test: explore with absolute path to ruby-monolith repo root
-	focus = srv.normalizeToRelative("/Users/me/development/ruby-monolith")
+	focus = srv.normalizeToRelative(testpath.Abs("/Users/me/development/ruby-monolith"))
 	t.Logf("normalized focus: %q", focus)
 
 	sb.Reset()
@@ -620,7 +621,7 @@ func TestScenario_ExploreWithAbsolutePathCrossRepo(t *testing.T) {
 	}
 
 	// Test: explore with absolute path to subdirectory
-	focus = srv.normalizeToRelative("/Users/me/development/go-service/lib")
+	focus = srv.normalizeToRelative(testpath.Abs("/Users/me/development/go-service/lib"))
 	if focus != "go-service/lib" {
 		t.Errorf("normalized subdir = %q, want go-service/lib", focus)
 	}
@@ -635,7 +636,7 @@ func TestScenario_ExploreWithAbsolutePathCrossRepo(t *testing.T) {
 // TestScenario_ExploreSingleRepoAbsolutePath tests the single-repo case where
 // someone passes the repo root as an absolute path to explore.
 func TestScenario_ExploreSingleRepoAbsolutePath(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/development/go-service")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/development/go-service"))
 	srv := &Server{eng: eng}
 
 	store := eng.Store()
@@ -649,7 +650,7 @@ func TestScenario_ExploreSingleRepoAbsolutePath(t *testing.T) {
 	)
 
 	// Normalize the exact repo root
-	focus := srv.normalizeToRelative("/Users/me/development/go-service")
+	focus := srv.normalizeToRelative(testpath.Abs("/Users/me/development/go-service"))
 	t.Logf("single-repo root normalized to: %q", focus)
 
 	// Raw exploreSymbol WOULD match "." as substring of "pricing.Service" etc.
@@ -679,7 +680,7 @@ func TestScenario_ExploreSingleRepoAbsolutePath(t *testing.T) {
 	}
 
 	// Normalize a subdirectory - should work
-	focus = srv.normalizeToRelative("/Users/me/development/go-service/lib")
+	focus = srv.normalizeToRelative(testpath.Abs("/Users/me/development/go-service/lib"))
 	if focus != "lib" {
 		t.Errorf("normalized subdir = %q, want lib", focus)
 	}
@@ -695,7 +696,7 @@ func TestScenario_ExploreSingleRepoAbsolutePath(t *testing.T) {
 	}
 
 	// Normalize a specific file path
-	focus = srv.normalizeToRelative("/Users/me/development/go-service/lib/pricing_service.go")
+	focus = srv.normalizeToRelative(testpath.Abs("/Users/me/development/go-service/lib/pricing_service.go"))
 	if focus != "lib/pricing_service.go" {
 		t.Errorf("normalized file = %q, want lib/pricing_service.go", focus)
 	}
@@ -712,7 +713,7 @@ func TestScenario_ExploreSingleRepoAbsolutePath(t *testing.T) {
 // 2. generate_snapshot(repo_path="/path/go-service", append=true)
 // 3. query_facts(repo: "ruby-monolith") should return results (retroactively tagged)
 func TestScenario_FirstRepoNoAppendThenAppend(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/development/ruby-monolith")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/development/ruby-monolith"))
 	srv := &Server{eng: eng}
 
 	store := eng.Store()
@@ -791,15 +792,15 @@ func TestScenario_FirstRepoNoAppendThenAppend(t *testing.T) {
 	}
 
 	// explore with absolute path to ruby-monolith should resolve
-	focus := srv.normalizeToRelative("/Users/me/development/ruby-monolith")
+	focus := srv.normalizeToRelative(testpath.Abs("/Users/me/development/ruby-monolith"))
 	t.Logf("normalized focus for ruby-monolith: %q", focus)
 
 	// In multi-repo mode, normalizeToRelative should find ruby-monolith in repoPaths
 	eng.SetRepoPaths(map[string]string{
-		"ruby-monolith": "/Users/me/development/ruby-monolith",
-		"go-service":    "/Users/me/development/go-service",
+		"ruby-monolith": testpath.Abs("/Users/me/development/ruby-monolith"),
+		"go-service":    testpath.Abs("/Users/me/development/go-service"),
 	})
-	focus = srv.normalizeToRelative("/Users/me/development/ruby-monolith")
+	focus = srv.normalizeToRelative(testpath.Abs("/Users/me/development/ruby-monolith"))
 	t.Logf("normalized focus for ruby-monolith (with repoPaths): %q", focus)
 	if focus != "ruby-monolith" {
 		t.Errorf("expected focus=ruby-monolith, got %q", focus)
@@ -879,7 +880,7 @@ func TestExploreModuleSubstring_NoMatch(t *testing.T) {
 // --- expandFilePrefix tests ---
 
 func TestExpandFilePrefix_SingleRepo(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/development/myrepo")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/development/myrepo"))
 	srv := &Server{eng: eng}
 
 	// No repoPaths set — single repo mode. Should pass through.
@@ -890,10 +891,10 @@ func TestExpandFilePrefix_SingleRepo(t *testing.T) {
 }
 
 func TestExpandFilePrefix_MultiRepoExpands(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"golf-ui": "/Users/me/development/golf-ui",
-		"golf":    "/Users/me/development/golf",
+		"golf-ui": testpath.Abs("/Users/me/development/golf-ui"),
+		"golf":    testpath.Abs("/Users/me/development/golf"),
 	})
 	srv := &Server{eng: eng}
 
@@ -918,9 +919,9 @@ func TestExpandFilePrefix_MultiRepoExpands(t *testing.T) {
 }
 
 func TestExpandFilePrefix_AlreadyPrefixed(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"golf-ui": "/Users/me/development/golf-ui",
+		"golf-ui": testpath.Abs("/Users/me/development/golf-ui"),
 	})
 	srv := &Server{eng: eng}
 
@@ -937,7 +938,7 @@ func TestExpandFilePrefix_AlreadyPrefixed(t *testing.T) {
 }
 
 func TestExpandFilePrefix_Empty(t *testing.T) {
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	srv := &Server{eng: eng}
 
 	prefixes := srv.expandFilePrefix("")
@@ -950,10 +951,10 @@ func TestExpandFilePrefix_Empty(t *testing.T) {
 
 func TestExploreFile_RepoLabelFallback(t *testing.T) {
 	// Simulate multi-repo mode where files are stored with repo-label prefix.
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"golf-ui": "/Users/me/development/golf-ui",
-		"golf":    "/Users/me/development/golf",
+		"golf-ui": testpath.Abs("/Users/me/development/golf-ui"),
+		"golf":    testpath.Abs("/Users/me/development/golf"),
 	})
 	srv := &Server{eng: eng}
 
@@ -982,9 +983,9 @@ func TestExploreFile_RepoLabelFallback(t *testing.T) {
 
 func TestExploreFile_ExtensionFallback(t *testing.T) {
 	// Simulate multi-repo mode where user omits the file extension.
-	eng := newEngineWithSnapshot("/Users/me/workspace")
+	eng := newEngineWithSnapshot(testpath.Abs("/Users/me/workspace"))
 	eng.SetRepoPaths(map[string]string{
-		"golf-ui": "/Users/me/development/golf-ui",
+		"golf-ui": testpath.Abs("/Users/me/development/golf-ui"),
 	})
 	srv := &Server{eng: eng}
 
@@ -1682,8 +1683,8 @@ func TestResolveNodeName_OverThresholdReturnsCandidates(t *testing.T) {
 func newMultiRepoServer() *Server {
 	eng := newEngineWithSnapshot("/work")
 	eng.SetRepoPaths(map[string]string{
-		"go-auth": "/Users/me/development/go-auth",
-		"golf":    "/Users/me/development/golf",
+		"go-auth": testpath.Abs("/Users/me/development/go-auth"),
+		"golf":    testpath.Abs("/Users/me/development/golf"),
 	})
 	return &Server{eng: eng}
 }

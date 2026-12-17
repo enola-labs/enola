@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/install"
 )
 
@@ -14,8 +15,7 @@ import (
 // does about it, not also as a bare row of its own.
 func TestDoctorNamesTheUsersSkillOnce(t *testing.T) {
 	repo, home := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	if _, err := install.Install(install.Options{Scope: install.ScopeLocal, RepoDir: repo, HomeDir: home, Targets: []string{"claude"}}); err != nil {
 		t.Fatal(err)
 	}

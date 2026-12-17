@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestPins_CoverEveryPublishedPlatform(t *testing.T) {
@@ -82,7 +84,7 @@ func fetchAgainst(t *testing.T, srv *httptest.Server) {
 	t.Cleanup(func() { downloadBase = prev })
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("HOME", cache)
+	testpath.SetHome(t, cache)
 }
 
 func TestFetch_AStalledDownloadEndsAtTheTimeout(t *testing.T) {

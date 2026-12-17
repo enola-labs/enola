@@ -9,6 +9,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -136,7 +137,7 @@ func TestNewEngine_SmokeGenerate(t *testing.T) {
 // into the engine without a generate call. HOME is isolated so no real global
 // receipt exists, exercising the single-repo fallback path.
 func TestAutoLoadSnapshot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	eng, cfg, err := bootstrap.NewEngine(bootstrap.Options{
 		ConfigPath: filepath.Join(t.TempDir(), "no-such-config.yaml"),
@@ -182,7 +183,7 @@ func TestAutoLoadSnapshot(t *testing.T) {
 // appended repo's dir holding the complete store, can supply the facts. HOME is
 // isolated so the receipt written here is the only one seen.
 func TestAutoLoadSnapshot_FromGlobalReceipt(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	// Session 1: snapshot the workspace, then append a second repo to the graph.
 	repo := writeGoRepo(t)
@@ -231,7 +232,7 @@ func TestAutoLoadSnapshot_FromGlobalReceipt(t *testing.T) {
 // SAME receipt the facts came from, so the two can never describe different repo
 // sets.
 func TestAutoLoadSnapshot_ReturnsRestoredCorpus(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	repo := writeGoRepo(t)
 	appended := writeBiggerGoRepo(t)
@@ -279,7 +280,7 @@ func TestAutoLoadSnapshot_ReturnsRestoredCorpus(t *testing.T) {
 // describes only whichever generated last. A restart in workspace A must come back
 // holding A's graph, not the graph the other terminal happened to snapshot.
 func TestAutoLoadSnapshot_PrefersOwnWorkspace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	// Terminal 1 snapshots workspace A.
 	repoA := writeGoRepo(t)
@@ -332,7 +333,7 @@ func TestAutoLoadSnapshot_PrefersOwnWorkspace(t *testing.T) {
 // would silently hand this server another agent terminal's graph — answering
 // every query about the wrong codebase.
 func TestAutoLoadSnapshot_IgnoresForeignGlobalReceipt(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	// Another terminal snapshots its workspace and writes the machine-wide receipt.
 	foreign := writeBiggerGoRepo(t)
@@ -363,7 +364,7 @@ func TestAutoLoadSnapshot_IgnoresForeignGlobalReceipt(t *testing.T) {
 // graph THIS session held, not whichever session snapshotted last; only a session with
 // no graph of its own falls back to the workspace receipt.
 func TestAutoLoadSnapshot_RestoresThisSessionsGraph(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	workspace := t.TempDir()
 	const sessionOne, sessionTwo, newSession = 424201, 424202, 424203
 
@@ -405,7 +406,7 @@ func TestAutoLoadSnapshot_RestoresThisSessionsGraph(t *testing.T) {
 }
 
 func TestLoadDashboardSnapshotKeepsOrdinaryRepoScope(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := writeGoRepo(t)
 	other := writeBiggerGoRepo(t)
 	eng, cfg := engineFor(t, repo)
@@ -472,7 +473,7 @@ func contains(ss []string, s string) bool {
 // quit did not end it. A folder's graph restores through its workspace receipt; its
 // own .enola is never loaded as one repository.
 func TestAutoLoadSnapshot_SkipsAFolderOfRepositories(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	eng, cfg, err := bootstrap.NewEngine(bootstrap.Options{
 		ConfigPath: filepath.Join(t.TempDir(), "no-such-config.yaml"),

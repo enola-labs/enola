@@ -74,7 +74,11 @@ func (e *Engine) extractFiles(ctx context.Context, root, repoLabel string, files
 		if len(owned) == 0 {
 			continue
 		}
-		extracted, err := ext.Extract(ctx, absRoot, owned)
+		var extracted []facts.Fact
+		err := recoverPlugin("extractor", ext.Name(), func() (err error) {
+			extracted, err = ext.Extract(ctx, absRoot, owned)
+			return err
+		})
 		if err != nil {
 			var fatal *plugin.FatalError
 			if errors.As(err, &fatal) {

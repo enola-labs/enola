@@ -1,0 +1,42 @@
+{
+  "names": [
+    {
+      "name": "get_user",
+      "match": "one",
+      "symbols": [
+        {
+          "id": "4698ecf368faa1cb2479131357f567b3",
+          "repo": "python_sample",
+          "name": "app/db.get_user",
+          "symbol_kind": "function",
+          "file": "app/db.py",
+          "line": 4,
+          "end_line": 6,
+          "body_hash": "5e5239b466351e31",
+          "inner_hash": "747192e01aa02647",
+          "cited_hash": "108f49f6ef6206c6",
+          "cited_lines": 2
+        }
+      ]
+    },
+    {
+      "name": "Loader.build",
+      "match": "one",
+      "symbols": [
+        {
+          "id": "6473e245cf46f79f8140cdd0622cbd7f",
+          "repo": "python_sample",
+          "name": "app/lazy.Loader.build",
+          "symbol_kind": "method",
+          "file": "app/lazy.py",
+          "line": 23,
+          "end_line": 26,
+          "body_hash": "386285a72a9cbaf1",
+          "inner_hash": "fab84d564629637f",
+          "cited_hash": "9da1c76dbea46c95",
+          "cited_lines": 2
+        }
+      ]
+    }
+  ]
+}

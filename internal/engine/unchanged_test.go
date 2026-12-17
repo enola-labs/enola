@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/internal/version"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
@@ -35,8 +36,7 @@ func gitCommitAll(t *testing.T, repo, msg string) {
 // regenerates says why.
 func TestCheckUnchanged(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	base := t.TempDir()
 	src := filepath.Join("testdata", "repos")
 	api := copyTree(t, filepath.Join(src, "go_httpclient_multirepo", "api"), base)

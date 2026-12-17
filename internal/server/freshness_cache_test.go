@@ -11,6 +11,7 @@ import (
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func writeRestorable(t *testing.T, id string, at time.Time) string {
@@ -31,7 +32,7 @@ func writeRestorable(t *testing.T, id string, at time.Time) string {
 // tied to the graph, so the calls right after generate_snapshot were told the graph they
 // had just replaced was a day old.
 func TestFreshnessBanner_NewSnapshotIsNotServedTheOldBanner(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	eng, err := engine.New(config.Default())
 	if err != nil {
 		t.Fatal(err)

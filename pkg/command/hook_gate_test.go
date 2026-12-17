@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestIsSearch(t *testing.T) {
@@ -56,6 +58,7 @@ func runHookWith(t *testing.T, fn func(), payload string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = in.Close() }() // Windows cannot remove the temp dir past an open file
 	if _, err := in.WriteString(payload); err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +81,8 @@ func runHookWith(t *testing.T, fn func(), payload string) string {
 // The gate refuses a session's first two searches with a pointer to enola, lets the
 // third through, and stops refusing altogether once an enola tool has been used.
 func TestPreToolGate(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetTempDir(t, t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	r := &Runner{}
 	search := `{"session_id":"s1","tool_name":"Grep","tool_input":{"pattern":"Foo"}}`
 
@@ -150,8 +153,8 @@ func TestSessionStartNote(t *testing.T) {
 // Without the MCP server a session uses enola through the CLI, and that ends the
 // refusals as a tool call does. Setting enola up is not using it.
 func TestPreToolGateCountsCLIUse(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetTempDir(t, t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	r := &Runner{}
 	grep := func(s string) string {
 		return runHookWith(t, r.runPreToolHook, `{"session_id":"`+s+`","tool_name":"Grep","tool_input":{"pattern":"Foo"}}`)

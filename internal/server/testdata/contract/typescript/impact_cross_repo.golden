@@ -1,0 +1,14 @@
+# Impact: /api/orders/list
+
+## Endpoints affected (1)
+
+- GET /api/orders/list (the target)
+
+## Called by clients (2 files)
+
+- consumer/src/client.ts — src.listOrders (whether the call runs is unknown)
+- consumer/src/ordersClient.ts — src.listOrdersThroughHelper (whether the call runs is unknown)
+
+No dependents in the code graph; called from other repos: consumer
+
+_Stats: 1 visited, max depth 0._

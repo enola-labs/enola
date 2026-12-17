@@ -1,0 +1,16 @@
+$ enola locate --names Alpha,getByID,NoSuchName .
+exit: 0
+--- stdout
+Alpha
+    example.com/gosample/pkg/a.Alpha  (pkg/a/a.go:7-9)  id 316c3d178da94730a98f25c2b07f272d  body 25fbdae7e04eba84
+    cited feb490a3bd18c579 (2 lines)
+getByID
+    example.com/gosample/pkg/a.getByID  (pkg/a/a.go:30-30)  id c5ca62abe64d10c4ab42c514b4cb710c  body b24a8aac47fa2ab3
+    cited b24a8aac47fa2ab3 (1 line)
+NoSuchName  no symbol in the graph
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola locate: repo <TMP>/go_sample (built-in default config)
+enola locate: reading the snapshot written <TIME>, which matches the working tree
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

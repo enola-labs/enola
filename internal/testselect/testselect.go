@@ -56,6 +56,10 @@ type File struct {
 
 // Selection is the tests a change has to run.
 type Selection struct {
+	// Empty says the change changed nothing a selection reads (enola's own output
+	// aside), so nothing runs. It tells that apart from a change no test reaches,
+	// which selects nothing too.
+	Empty bool `json:"empty,omitempty"`
 	// Full says the whole suite has to run; Widened says why.
 	Full     bool      `json:"full"`
 	Packages []Package `json:"packages"`
@@ -210,6 +214,26 @@ func FromDiff(diff string, after, before *locate.Index, declared func(name strin
 }
 
 // Select returns the tests change has to run, from the graph of the tree after it.
+// empty reports whether the change changed nothing a selection reads: no symbol,
+// added or removed, and no file but enola's own output.
+func (c Change) empty() bool {
+	if len(c.Symbols) > 0 || len(c.Gone) > 0 {
+		return false
+	}
+	for _, f := range c.Files {
+		if !isEnolaOutput(f.Path) {
+			return false
+		}
+	}
+	return true
+}
+
+// isEnolaOutput reports whether a changed path is enola's own output, which a
+// repository need not ignore in git.
+func isEnolaOutput(p string) bool {
+	return strings.HasPrefix(p, ".enola/") || strings.Contains(p, "/.enola/")
+}
+
 func Select(store *facts.Store, change Change, opt Options) Selection {
 	g := store.Graph()
 	s := &selector{
@@ -222,6 +246,7 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 
 		walkWholes: map[string]string{},
 	}
+	s.sel.Empty = change.empty()
 
 	// Files first: what the graph cannot place widens.
 	for _, f := range change.Files {
@@ -315,8 +340,8 @@ func Select(store *facts.Store, change Change, opt Options) Selection {
 
 // file applies the rules that place one changed file.
 func (s *selector) file(f File, oldUnknown string, opt Options) {
-	if strings.HasPrefix(f.Path, ".enola/") || strings.Contains(f.Path, "/.enola/") {
-		return // enola's own output, which a repository need not ignore in git
+	if isEnolaOutput(f.Path) {
+		return
 	}
 	switch base := path.Base(f.Path); {
 	case (base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum") && !inTestdata(f.Path):

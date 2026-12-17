@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testbin"
 )
 
 // Every constraints subcommand is a command in its own right: once it has
@@ -19,8 +21,7 @@ func TestConstraintsSubcommandsExitAsThemselves(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	bin := filepath.Join(t.TempDir(), "enola")
-	build := exec.Command("go", "build", "-o", bin, "../../cmd/enola")
-	if out, err := build.CombinedOutput(); err != nil {
+	if out, err := testbin.Build(bin, "../../cmd/enola"); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	repo := t.TempDir()

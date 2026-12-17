@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testbin"
 )
 
 // A cluster config lists its members in whatever order its author wrote them, and the
@@ -17,7 +19,7 @@ func TestBaseline_ClusterPinsInItsOwnDirectory(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	bin := filepath.Join(t.TempDir(), "enola")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/enola").CombinedOutput(); err != nil {
+	if out, err := testbin.Build(bin, "../../cmd/enola"); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 
@@ -44,7 +46,7 @@ func TestBaseline_ClusterPinsInItsOwnDirectory(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = parent
-		cmd.Env = append(os.Environ(), "HOME="+home, "ENOLA_NO_UPDATE_CHECK=1", "ENOLA_NO_PROMPTS=1")
+		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "ENOLA_NO_UPDATE_CHECK=1", "ENOLA_NO_PROMPTS=1")
 		out, err := cmd.CombinedOutput()
 		if exit, ok := err.(*exec.ExitError); ok {
 			return exit.ExitCode(), string(out)

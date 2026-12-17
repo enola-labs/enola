@@ -1,0 +1,205 @@
+{
+  "commits": 1,
+  "note": "A nested function with no row of its own counts for the enclosing one.",
+  "ranked_commits": 1,
+  "symbols": 28,
+  "files_ignored": 1,
+  "ranking": [
+    {
+      "id": "0bd8fae0299feb6505ccbc504b8a793c",
+      "name": "app/api.handler",
+      "symbol_kind": "function",
+      "file": "app/api.py",
+      "count": 1
+    },
+    {
+      "id": "32aa22d1e9eb697b0aad987a7f805ab9",
+      "name": "app/compat.lookup",
+      "symbol_kind": "function",
+      "file": "app/compat.py",
+      "count": 1
+    },
+    {
+      "id": "0eb58bec0c6114bd2040de1b89dfd153",
+      "name": "app/consumer.run",
+      "symbol_kind": "function",
+      "file": "app/consumer.py",
+      "count": 1
+    },
+    {
+      "id": "a9649c356e00b0b5ee34b5b4da900866",
+      "name": "app/db.get_path",
+      "symbol_kind": "function",
+      "file": "app/db.py",
+      "count": 1
+    },
+    {
+      "id": "4698ecf368faa1cb2479131357f567b3",
+      "name": "app/db.get_user",
+      "symbol_kind": "function",
+      "file": "app/db.py",
+      "count": 1
+    },
+    {
+      "id": "f5fbb4998015a76d5af6fa8f51cdf664",
+      "name": "app/db.seed",
+      "symbol_kind": "function",
+      "file": "app/db.py",
+      "count": 1
+    },
+    {
+      "id": "a46f6cc96bd74f130b7edd7e67c95c3b",
+      "name": "app/handlers/impl.process_payload",
+      "symbol_kind": "function",
+      "file": "app/handlers/impl.py",
+      "count": 1
+    },
+    {
+      "id": "d5f0f9986927887352619aecff6a7aac",
+      "name": "app/handlers/sqlalchemy/dialect.describe",
+      "symbol_kind": "function",
+      "file": "app/handlers/sqlalchemy/dialect.py",
+      "count": 1
+    },
+    {
+      "id": "1e8adfa2a3d74da31ddd9647e6410872",
+      "name": "app/handlers/tools/analyze.main",
+      "symbol_kind": "function",
+      "file": "app/handlers/tools/analyze.py",
+      "count": 1
+    },
+    {
+      "id": "653def89e9c71742d3e81759261d6d31",
+      "name": "app/handlers/tools/corpus.read_source",
+      "symbol_kind": "function",
+      "file": "app/handlers/tools/corpus.py",
+      "count": 1
+    },
+    {
+      "id": "6473e245cf46f79f8140cdd0622cbd7f",
+      "name": "app/lazy.Loader.build",
+      "symbol_kind": "method",
+      "file": "app/lazy.py",
+      "count": 1
+    },
+    {
+      "id": "fa8679921cbe0ed325b8720a4a5d15c9",
+      "name": "app/lazy.load_store",
+      "symbol_kind": "function",
+      "file": "app/lazy.py",
+      "count": 1
+    },
+    {
+      "id": "7a1a4978261bd490aba238a01f75e4f1",
+      "name": "app/mcp_server.health_check",
+      "symbol_kind": "function",
+      "file": "app/mcp_server.py",
+      "count": 1
+    },
+    {
+      "id": "b3cb74d73bc93c73239cc12112356627",
+      "name": "app/mcp_server.instance_metadata_resource",
+      "symbol_kind": "function",
+      "file": "app/mcp_server.py",
+      "count": 1
+    },
+    {
+      "id": "c563856363ec53aa77cc9b1a627d80e8",
+      "name": "app/mcp_server.legacy_unregistered_tool",
+      "symbol_kind": "function",
+      "file": "app/mcp_server.py",
+      "count": 1
+    },
+    {
+      "id": "9c59b5571887425510109f4ee815ba8b",
+      "name": "app/mcp_server.list_users_tool",
+      "symbol_kind": "function",
+      "file": "app/mcp_server.py",
+      "count": 1
+    },
+    {
+      "id": "0c874146e80c82f7bac1957e4adbc9c8",
+      "name": "app/mcp_server.quickstart_prompt",
+      "symbol_kind": "function",
+      "file": "app/mcp_server.py",
+      "count": 1
+    },
+    {
+      "id": "dedf823b7f079c27a6325cd17566a54e",
+      "name": "app/models.DataPoint.embeddable_text",
+      "symbol_kind": "method",
+      "file": "app/models.py",
+      "count": 1
+    },
+    {
+      "id": "13318d0fef0892bd34b5e35e4dce5eca",
+      "name": "app/pipeline.run",
+      "symbol_kind": "function",
+      "file": "app/pipeline.py",
+      "count": 1
+    },
+    {
+      "id": "ce7bca9dd8608abaccec7313b77ea730",
+      "name": "app/registry.handle",
+      "symbol_kind": "function",
+      "file": "app/registry.py",
+      "count": 1
+    },
+    {
+      "id": "6614849d2bdc1d827e6592ac83f66bb7",
+      "name": "app/registry.override_handler",
+      "symbol_kind": "function",
+      "file": "app/registry.py",
+      "count": 1
+    },
+    {
+      "id": "70ded633bcad93fe8299ce90eab1b72d",
+      "name": "app/registry.override_handler.wrap",
+      "symbol_kind": "function",
+      "file": "app/registry.py",
+      "count": 1
+    },
+    {
+      "id": "b1b5754452ebbac2c76a35882f52c32a",
+      "name": "app/routers._dead_helper",
+      "symbol_kind": "function",
+      "file": "app/routers.py",
+      "count": 1
+    },
+    {
+      "id": "f6f4d084a9a82aed146cb7a694bcf719",
+      "name": "app/routers._format_user",
+      "symbol_kind": "function",
+      "file": "app/routers.py",
+      "count": 1
+    },
+    {
+      "id": "3ef49b7c6cb3c2213d897da00ce535a5",
+      "name": "app/routers.get_user_router",
+      "symbol_kind": "function",
+      "file": "app/routers.py",
+      "count": 1
+    },
+    {
+      "id": "f30833ab837b2b9fb99a25de2025042a",
+      "name": "app/routers.get_user_router.handler",
+      "symbol_kind": "function",
+      "file": "app/routers.py",
+      "count": 1
+    },
+    {
+      "id": "3f2f60e3de2dfa991225abefb2fe9130",
+      "name": "app/store.make_table",
+      "symbol_kind": "function",
+      "file": "app/store.py",
+      "count": 1
+    },
+    {
+      "id": "982c0f32c5bc565318d5c2fda8cf6d11",
+      "name": "app/tested_only.verify_checksum",
+      "symbol_kind": "function",
+      "file": "app/tested_only.py",
+      "count": 1
+    }
+  ]
+}

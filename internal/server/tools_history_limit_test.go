@@ -8,6 +8,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	inthistory "github.com/enola-labs/enola/internal/history"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/history"
 )
 
@@ -15,7 +16,7 @@ import (
 // limit=0 used to be read as omission, so a caller asking for the whole timeline got the
 // newest 20 and nothing said the rest existed.
 func TestArchitectureHistory_LimitZeroIsAll(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo, _ := filepath.EvalSymlinks(t.TempDir())
 	root, err := history.Root(repo, "")
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // Agent sessions working on one repository share its pinned baseline and its previous
@@ -16,8 +17,7 @@ import (
 // The server's own session is its parent process; this test process stands in for the
 // other session, running and different.
 func TestE2E_DiffSaysWhenItsBeforeIsAnotherRunningSessions(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := copyTree(t, filepath.Join("..", "engine", "testdata", "repos", "go_sample"), t.TempDir())
 	eng, cfg := newTestEngine(t)
 	cfg.Repo = repo

@@ -1,0 +1,10 @@
+$ enola touched --since 2030-01-01 .
+exit: 0
+--- stdout
+0 commit(s), 0 in the ranking, 0 symbol(s) changed.
+
+--- stderr
+enola: no mcp-arch.yaml in <TMP>/go_sample, using built-in defaults
+enola touched: repo <TMP>/go_sample (built-in default config)
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

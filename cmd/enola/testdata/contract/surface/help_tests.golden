@@ -1,0 +1,52 @@
+$ enola tests --help
+exit: 2
+--- stdout
+--- stderr
+Usage: enola tests [--base <ref> | --baseline | --diff <file>] [flags] [repo_path]
+
+Which tests a change has to run, ending with the go test commands. Every test
+function whose references reach a changed symbol is selected, at any distance
+and through interfaces, when its test binary links the change, and so is every
+test of a package the change is in. What the graph cannot place widens the
+selection and says why: lines outside any declaration widen to the packages
+linking the file's package, and a changed file no rule recognises to the whole
+suite. Only Go tests are selected for now.
+
+The change is the working tree against its "before": with no flag, where the
+current branch left the default branch (origin's HEAD, else main or master);
+--base REF names another; --baseline the commit the pinned baseline was taken
+at; --diff a unified diff that produced the working tree. Uncommitted and
+untracked files count. The graph is of the working tree, and the files as they
+were are rebuilt by applying the change in reverse, which names deleted and
+renamed symbols.
+
+Exit codes:
+  0  the selection ran
+  2  the command could not run
+
+Flags:
+  -base string
+    	the change since the current branch left this git ref (their merge-base), uncommitted work included
+  -baseline
+    	the change since the commit the pinned baseline was taken at, uncommitted work included
+  -diff string
+    	a unified diff of the working tree's change, or - for stdin
+  -json
+    	emit the selection as JSON
+  -max-nodes int
+    	stop the walk after this many nodes and say so (0: no limit)
+
+Examples:
+  # The tests this branch has to run, since it left the default branch
+  enola tests
+
+  # Since it left another branch, as JSON for a CI step
+  enola tests --base release --json
+
+  # Since the pinned baseline, as an agent session sees its own change
+  enola tests --baseline
+
+  # From a diff that produced the working tree
+  enola tests --diff change.diff
+
+See also: enola help impact, enola help locate, enola help touched

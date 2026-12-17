@@ -158,7 +158,9 @@ func workspaceModules(repoPath string) []string {
 		if s == "" || filepath.IsAbs(s) {
 			return
 		}
-		if c := path.Clean(filepath.ToSlash(s)); c != ".." && !strings.HasPrefix(c, "../") {
+		// On Windows /abs/path is not absolute, but it is rooted outside the repository all
+		// the same.
+		if c := path.Clean(filepath.ToSlash(s)); c != ".." && !strings.HasPrefix(c, "../") && !path.IsAbs(c) {
 			out = append(out, c)
 		}
 	}

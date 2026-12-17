@@ -40,7 +40,9 @@ func TestExtractorCache_RejectsAnotherBuildsEntries(t *testing.T) {
 		Entries: entries,
 	})
 
-	if got := loadExtractorCache(path, true); len(got.prev) != 0 {
+	got := loadExtractorCache(path, true)
+	defer got.discard() // the open spool, which Windows will not let the temp dir lose
+	if len(got.prev) != 0 {
 		t.Errorf("a cache written by a different build was loaded (%d entries); it must be discarded", len(got.prev))
 	}
 }
@@ -55,7 +57,9 @@ func TestExtractorCache_RejectsPreBuildStampEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := loadExtractorCache(path, true); len(got.prev) != 0 {
+	got := loadExtractorCache(path, true)
+	defer got.discard()
+	if len(got.prev) != 0 {
 		t.Errorf("a cache predating the build stamp was loaded (%d entries); it must be discarded", len(got.prev))
 	}
 }

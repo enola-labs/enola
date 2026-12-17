@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestParentPIDOfThisProcess(t *testing.T) {
@@ -20,8 +22,7 @@ func TestParentPIDOfThisProcess(t *testing.T) {
 // between it and the agent to the one a live server names as its client, and must not
 // invent a session where no server names any ancestor.
 func TestAgentPIDClimbsToTheRegisteredAgent(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	if got := AgentPID(); got != 0 {
 		t.Fatalf("with no server registered, AgentPID = %d, want 0", got)

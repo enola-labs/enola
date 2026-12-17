@@ -10,6 +10,7 @@ import (
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/explainers/cycles"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
@@ -65,7 +66,7 @@ func TestDeferLinking_ClusterEndsInTheSameUnion(t *testing.T) {
 // recorded once, into the cluster's history, not once per member. Writing the same
 // bundle again, naming any member, records nothing new.
 func TestWriteGraph_ClusterWritesOnceAndRecordsOnce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repoA, repoB := freezeTestRepo(t), freezeTestRepo(t)
 	historyRoot := t.TempDir()
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -47,8 +48,7 @@ func outputFiles(t *testing.T, dir string) map[string]string {
 // alone afterwards leaves the cluster's directory as it was.
 func TestClusterArtifacts_MembersAreLeftAsTheyWere(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	base := t.TempDir()
 	a := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(base, "a"))
 	b := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(base, "b"))
@@ -100,6 +100,9 @@ func TestClusterArtifacts_MembersAreLeftAsTheyWere(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the cluster's directory has no %s: %v", name, err)
 		}
+		// Windows reads a file's identity from its path the first time SameFile asks,
+		// and by then the next write stands at this path: ask now.
+		os.SameFile(st, st)
 		first[name] = st
 	}
 	write() // rotates the first write into the cluster's previous/
@@ -142,8 +145,7 @@ func TestClusterArtifacts_MembersAreLeftAsTheyWere(t *testing.T) {
 // a cluster at once. Each restore must be one graph or the other, never a mix.
 func TestRestore_ReadsOneWriteWhileTheDirIsRewritten(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	base := t.TempDir()
 	a := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(base, "a"))
 	b := copyTree(t, filepath.Join("testdata", "repos", "go_sample"), filepath.Join(base, "b"))

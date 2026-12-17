@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // A plan is one repository's: its declarations govern it and a patch applies to its
@@ -12,8 +14,7 @@ import (
 // primary member, whichever was indexed last, and to measure that member's drift under
 // the wrong file set. The target's own repository must be the one planned.
 func TestE2E_PlanCheckPlansTheTargetsOwnRepository(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	parent := t.TempDir()
 	sample := copyTree(t, filepath.Join("..", "engine", "testdata", "repos", "go_sample"), parent)
 	gin := copyTree(t, filepath.Join("..", "engine", "testdata", "repos", "go_gin_sample"), parent)

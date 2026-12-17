@@ -4,7 +4,11 @@
 
 - GET /v1/things/{id} → example.com/api.getThing (handler is the target)
 
-3 total dependents — depth 1: 1 route, 1 symbol; depth 2: 1 symbol
+## Called by clients (1 file)
+
+- consumer/client.go — example.com/consumer.Client.run (whether the call runs is unknown)
+
+3 total dependents — depth 1: 1 route, 1 symbol; depth 2: 1 symbol — spans repos: consumer
 
 ## Depth 1 (2)
 

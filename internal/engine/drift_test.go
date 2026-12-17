@@ -69,7 +69,7 @@ func TestDrift_DetectsModifiedFile(t *testing.T) {
 	if !d.Any() {
 		t.Fatal("edited file produced no drift")
 	}
-	if len(d.Modified) != 1 || d.Modified[0] != filepath.Join("pkg", "a", "a.go") {
+	if len(d.Modified) != 1 || d.Modified[0] != "pkg/a/a.go" {
 		t.Errorf("Modified=%v, want exactly [pkg/a/a.go]", d.Modified)
 	}
 	if len(d.Added) != 0 || len(d.Removed) != 0 {
@@ -91,10 +91,10 @@ func TestDrift_DetectsAddedAndRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Added) != 1 || d.Added[0] != filepath.Join("pkg", "c", "c.go") {
+	if len(d.Added) != 1 || d.Added[0] != "pkg/c/c.go" {
 		t.Errorf("Added=%v, want [pkg/c/c.go]", d.Added)
 	}
-	if len(d.Removed) != 1 || d.Removed[0] != filepath.Join("pkg", "b", "b.go") {
+	if len(d.Removed) != 1 || d.Removed[0] != "pkg/b/b.go" {
 		t.Errorf("Removed=%v, want [pkg/b/b.go]", d.Removed)
 	}
 }
@@ -124,7 +124,7 @@ func TestDrift_DirtyAtSnapshotStillDetectsFurtherEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Modified) != 1 || d.Modified[0] != filepath.Join("pkg", "b", "b.go") {
+	if len(d.Modified) != 1 || d.Modified[0] != "pkg/b/b.go" {
 		t.Errorf("Modified=%v, want [pkg/b/b.go] — a snapshot taken over an already-modified tree must still detect later edits", d.Modified)
 	}
 }

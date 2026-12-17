@@ -896,11 +896,16 @@ func (e *Engine) walkRepo(ctx context.Context, repoPath string) (files, testFile
 // snapshot's by diff.CompareMeta, and a disagreement raises WarnExtractorSet, which
 // check.BlockingKinds treats as fatal: a repository detected one way here and the
 // other way there would report "not comparable" on every run, forever.
-func (e *Engine) detect(ext extractors.Extractor, repoPath string, allNames []string) (bool, error) {
-	if fd, ok := ext.(plugin.FileListDetector); ok && allNames != nil {
-		return fd.DetectFiles(repoPath, allNames)
-	}
-	return ext.Detect(repoPath)
+func (e *Engine) detect(ext extractors.Extractor, repoPath string, allNames []string) (detected bool, err error) {
+	err = recoverPlugin("extractor", ext.Name(), func() (err error) {
+		if fd, ok := ext.(plugin.FileListDetector); ok && allNames != nil {
+			detected, err = fd.DetectFiles(repoPath, allNames)
+		} else {
+			detected, err = ext.Detect(repoPath)
+		}
+		return err
+	})
+	return detected, err
 }
 
 // runExtractors detects applicable extractors and runs them. When cache is
@@ -971,11 +976,14 @@ func (e *Engine) runExtractors(ctx context.Context, repoPath string, files, test
 		tExt := time.Now()
 		extCtx, probes := plugin.WithDiskProbes(ctx)
 		var extracted []facts.Fact
-		if ta, ok := ext.(plugin.TestAwareExtractor); ok && len(ownedTests) > 0 {
-			extracted, err = ta.ExtractWithTests(extCtx, repoPath, files, ownedTests)
-		} else {
-			extracted, err = ext.Extract(extCtx, repoPath, files)
-		}
+		err = recoverPlugin("extractor", ext.Name(), func() (err error) {
+			if ta, ok := ext.(plugin.TestAwareExtractor); ok && len(ownedTests) > 0 {
+				extracted, err = ta.ExtractWithTests(extCtx, repoPath, files, ownedTests)
+			} else {
+				extracted, err = ext.Extract(extCtx, repoPath, files)
+			}
+			return err
+		})
 		if err != nil {
 			// A fatal extractor error fails the snapshot rather than being recorded
 			// and stepped over. Declarations use it: an invalid one would otherwise

@@ -3,6 +3,8 @@ package status
 import (
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 func TestComputeValueUsesRecordedCredit(t *testing.T) {
@@ -318,7 +320,7 @@ func TestBeyondContext(t *testing.T) {
 // "unchanged" must still be priced as a first build when this ledger has never
 // credited that repo — otherwise a stale meta file suppresses the credit forever.
 func TestStaleRepoMetaDoesNotSuppressFirstBuild(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 
 	tr := NewTracker(repo)

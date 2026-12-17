@@ -17,6 +17,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/history"
 )
 
@@ -83,7 +84,7 @@ func TestAssessQualityEscalatesOnlyMaterialExtractorGaps(t *testing.T) {
 }
 
 func TestReadChangeSummaryMatchesLoadedSnapshotInConfiguredHistory(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	const historyDir = ".enola/history"
 	root, err := history.Root(repo, historyDir)
@@ -203,7 +204,7 @@ func newTestServer(port int, eng Engine, opts ...Options) *Server {
 func isolateHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 	return home
 }
 

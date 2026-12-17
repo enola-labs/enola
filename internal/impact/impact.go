@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/endpoint"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/resolve"
 )
@@ -20,6 +21,10 @@ type Request struct {
 	MaxDepth       int
 	MaxNodes       int
 	IncludeForward bool
+	// FindCallers, when set, finds the client call sites of the served routes the
+	// change reaches, in any repository of the snapshot: the cross-repo linker's
+	// matching, which endpoint_impact answers with too. Without it Callers is empty.
+	FindCallers endpoint.CallerFinder
 }
 
 // Report is the traversal, plus how the target was resolved when not by exact name.
@@ -46,6 +51,11 @@ type Report struct {
 	// ServedRoutes says the snapshot holds routes with handlers at all, so an empty
 	// Endpoints means none reaches the target, not that none is known.
 	ServedRoutes bool `json:"served_routes,omitempty"`
+	// Callers are the client call sites of those endpoints, one per file. A caller
+	// in another repository than the endpoint's is a dependent the symbol walk cannot
+	// reach: the linker joins repositories by service, not call by call. Its
+	// repository is counted in CrossRepoImpact.
+	Callers []endpoint.Caller `json:"callers,omitempty"`
 	facts.ImpactResult
 }
 
@@ -79,6 +89,14 @@ var (
 
 // Analyze resolves the target and walks its dependents. An ambiguous target returns candidates, not an error.
 func Analyze(r resolve.Resolver, req Request) (Report, error) {
+	report, err := analyze(r, req)
+	if err != nil || req.FindCallers == nil {
+		return report, err
+	}
+	return withCallers(r.Store, report, req.FindCallers), nil
+}
+
+func analyze(r resolve.Resolver, req Request) (Report, error) {
 	store := r.Store
 	if store == nil || store.Count() == 0 {
 		return Report{}, ErrNoFacts
@@ -588,6 +606,14 @@ func (r Report) EndpointLines(max int) []string {
 		if i == max {
 			out = append(out, fmt.Sprintf("… %d more through calls (output_mode=compact or full lists more)", len(calls)-max))
 			break
+		}
+		if e.RouteIsTarget {
+			line := route(e) + " (the target)"
+			if e.Handler != "" {
+				line = fmt.Sprintf("%s → %s (the target route)", route(e), e.Handler)
+			}
+			out = append(out, line)
+			continue
 		}
 		hops := "is the target"
 		if e.Depth > 0 {

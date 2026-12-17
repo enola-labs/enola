@@ -1,0 +1,36 @@
+{
+  "from_tried": [
+    "app/api.handler"
+  ],
+  "to_tried": [
+    "app/db.get_user"
+  ],
+  "from": "app/api.handler",
+  "to": "app/db.get_user",
+  "found": true,
+  "path": [
+    {
+      "name": "app/api.handler",
+      "kind": "symbol",
+      "file": "app/api.py",
+      "line": 6,
+      "repo": "python_sample",
+      "depth": 0
+    },
+    {
+      "name": "app/db.get_user",
+      "kind": "symbol",
+      "file": "app/db.py",
+      "line": 4,
+      "repo": "python_sample",
+      "depth": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "app/api.handler",
+      "target": "app/db.get_user",
+      "kind": "calls"
+    }
+  ]
+}

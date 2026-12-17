@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // The default lives outside the repository. That is the property that lets `enola log`
@@ -12,8 +14,7 @@ import (
 // thing that is not.
 func TestRoot_DefaultsOutsideTheRepository(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // windows
+	testpath.SetHome(t, home)
 	repo := t.TempDir()
 
 	root, err := Root(repo, "")
@@ -36,8 +37,7 @@ func TestRoot_DefaultsOutsideTheRepository(t *testing.T) {
 // histories, and neither ever shows the other's revisions.
 func TestRoot_IsStableAcrossHowTheRepoWasNamed(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	repo := t.TempDir()
 
 	direct, err := Root(repo, "")
@@ -57,8 +57,7 @@ func TestRoot_IsStableAcrossHowTheRepoWasNamed(t *testing.T) {
 // carries a hash of the full path for exactly this.
 func TestRoot_DistinguishesRepositoriesWithTheSameName(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	parent := t.TempDir()
 	a := filepath.Join(parent, "a", "api")
 	b := filepath.Join(parent, "b", "api")

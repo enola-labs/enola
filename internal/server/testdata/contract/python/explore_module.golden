@@ -1,0 +1,88 @@
+# Symbol: app/db
+
+## app/db.seed
+
+- File: app/db.py
+- Line: 15
+- Kind: function
+- Language: python
+- Exported: true
+
+### Relations
+
+- calls → app/db.get_user
+- declares → app
+
+### Related Facts
+
+- **app/db.get_user** (symbol) — app/db.py:4
+- **app** (module) — app
+
+---
+
+## app/db.get_path
+
+- File: app/db.py
+- Line: 9
+- Kind: function
+- Language: python
+- Exported: true
+
+### Relations
+
+- calls → app/db.get_user
+- declares → app
+
+### Related Facts
+
+- **app/db.get_user** (symbol) — app/db.py:4
+- **app** (module) — app
+
+---
+
+## app/db.get_user
+
+- File: app/db.py
+- Line: 4
+- Kind: function
+- Language: python
+- Exported: true
+
+### Relations
+
+- declares → app
+
+### Related Facts
+
+- **app** (module) — app
+
+### Referenced By
+
+- app/api.handler (calls)
+- app/compat.lookup (calls)
+- app/db.count_users (calls)
+- app/db.get_path (calls)
+- app/db.seed (calls)
+- app/mcp_server.list_users_tool (calls)
+- app/routers.get_user_router (calls)
+
+---
+
+## app/db.count_users
+
+- File: app/db.py
+- Line: 21
+- Kind: function
+- Language: python
+- Exported: true
+
+### Relations
+
+- calls → app/db.get_user
+- declares → app
+
+### Related Facts
+
+- **app/db.get_user** (symbol) — app/db.py:4
+- **app** (module) — app
+

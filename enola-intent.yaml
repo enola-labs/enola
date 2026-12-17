@@ -110,6 +110,10 @@ layers:
       # internal/linescan is core, and depends on nothing: the line reader with no
       # line-length limit that the extractors read source files with.
       - "internal/linescan/**"
+      # internal/testutil is core, and depends on nothing of enola's outside itself: what
+      # tests share to run on every platform (testbin builds the enola binary, instrumented
+      # when coverage is asked for; testpath and fakeprovider stand in for Unix-only habits).
+      - "internal/testutil/**"
       # internal/treesitter is core, and depends on nothing of enola's: the vendored
       # tree-sitter runtime every extractor parses with.
       - "internal/treesitter/**"

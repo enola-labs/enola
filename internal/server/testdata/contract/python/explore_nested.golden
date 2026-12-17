@@ -1,0 +1,44 @@
+# Symbol: app/routers.get_user_router
+
+## app/routers.get_user_router
+
+- File: app/routers.py
+- Line: 18
+- Kind: function
+- Language: python
+- Exported: true
+
+### Relations
+
+- calls → app/db.get_user
+- calls → app/routers._format_user
+- declares → app
+
+### Related Facts
+
+- **app/db.get_user** (symbol) — app/db.py:4
+- **app/routers._format_user** (symbol) — app/routers.py:8
+- **app** (module) — app
+
+### Referenced By
+
+- tests/test_app.py (calls)
+
+---
+
+## app/routers.get_user_router.handler
+
+- File: app/routers.py
+- Line: 19
+- Kind: function
+- Language: python
+- Exported: false
+
+### Relations
+
+- declares → app
+
+### Related Facts
+
+- **app** (module) — app
+

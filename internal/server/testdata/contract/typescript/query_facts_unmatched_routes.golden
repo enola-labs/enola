@@ -1,0 +1,9 @@
+Filters applied: kind=route, unmatched_by_clients=true
+
+Found 3 results (showing 3):
+
+| Kind | Name | File | Line |
+|------|------|------|------|
+| route | /api/reports/daily | server/index.js | 31 |
+| route | /go/:name | server/index.js | 10 |
+| route | /webhooks/login | server/routes/webhooks.js | 17 |

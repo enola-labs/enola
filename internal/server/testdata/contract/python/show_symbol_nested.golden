@@ -1,0 +1,27 @@
+### app/registry.override_handler.wrap
+Kind: function  File: app/registry.py  Line: 12
+
+```python
+   1│ """A function handed to a decorator as a value.
+   2│ 
+   3│ The decorator stores the function and the framework calls it later, so it is a
+   4│ real use — but it is a bare identifier, not a call, and the decorator-argument
+   5│ walk only looked for nested calls.
+   6│ """
+   7│ 
+   8│ from app.tested_only import verify_checksum
+   9│ 
+  10│ 
+  11│ def override_handler(fn):
+  12│     def wrap(target):
+  13│         return target
+  14│ 
+  15│     return wrap
+  16│ 
+  17│ 
+  18│ @override_handler(verify_checksum)
+  19│ def handle(payload):
+  20│     return payload
+  21│ 
+
+```

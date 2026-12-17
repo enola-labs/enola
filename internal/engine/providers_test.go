@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/providers"
+	"github.com/enola-labs/enola/internal/testutil/fakeprovider"
 )
 
 // writeFakeProvider writes an executable script honoring the provider
@@ -19,17 +19,10 @@ import (
 // given JSONL.
 func writeFakeProvider(t *testing.T, jsonl string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "fake-provider")
-	// The newline before the delimiter is load-bearing: without it the heredoc
-	// body ends in `{...}EOF` on one line, which the validator now rejects as
-	// trailing data — the exact sloppiness that used to pass silently.
-	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do if [ \"$a\" = \"--version\" ]; then echo 1.0.0; exit 0; fi; done\n" +
-		"cat <<'EOF'\n" + strings.TrimSuffix(jsonl, "\n") + "\nEOF\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	// The final newline is load-bearing: the validator rejects a last line that runs
+	// into trailing data.
+	return fakeprovider.Write(t, "fake-provider", fakeprovider.Spec{Version: "1.0.0",
+		Stdout: strings.TrimSuffix(jsonl, "\n") + "\n"})
 }
 
 func providerSnapshot(t *testing.T, repo string, provs []providers.Provider) *facts.Snapshot {

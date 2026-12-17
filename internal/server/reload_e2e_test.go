@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -17,8 +18,7 @@ import (
 // engine writes, a second engine serves the same workspace, and the served facts
 // must follow the disk without a restart.
 func TestE2E_ServerReloadsWhenASiblingProcessRewritesTheArtifacts(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	ctx := context.Background()
 
 	repo := copyTree(t, filepath.Join("..", "engine", "testdata", "repos", "go_sample"), t.TempDir())
@@ -78,8 +78,7 @@ func TestE2E_ServerReloadsWhenASiblingProcessRewritesTheArtifacts(t *testing.T) 
 // session snapshotting OTHER code rewrites it too. That is not a refresh of this
 // server's graph: it keeps serving its own and says, once, what happened.
 func TestE2E_ServerKeepsItsGraphWhenASiblingSessionSnapshotsOtherRepos(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	ctx := context.Background()
 	workspace := t.TempDir()
 

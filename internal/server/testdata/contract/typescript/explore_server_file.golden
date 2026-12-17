@@ -1,0 +1,30 @@
+# File: server/index.js
+
+Total facts: 18
+
+## Symbols (7)
+
+- **..app** (line 3) [variable]
+- **..express** (line 4) [variable]
+- **..webhookRoutes** (line 5) [variable]
+- **..admin** (line 18) [variable]
+- **..apiRouter** (line 28) [variable]
+- **..ordersRoutes** (line 29) [variable]
+- **..reports** (line 30) [variable]
+
+## Dependencies (4)
+
+- **. -> express** (line 3)
+- **. -> routes/webhooks** (line 5)
+- **. -> routes/orders** (line 29)
+- **. -> controllers/default** (line 38)
+
+## Routes (6)
+
+- **/healthcheck** (line 8)
+- **/healthcheck** (line 9)
+- **/go/:name** (line 10)
+- **/admin/users** (line 19)
+- **/admin/users/:id/ban** (line 20)
+- **/api/reports/daily** (line 31)
+

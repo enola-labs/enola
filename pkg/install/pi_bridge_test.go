@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // piHarness plays Pi: it loads the extension the installer wrote, hands it a fake `pi`
@@ -82,7 +84,7 @@ func TestPiExtension_BridgesToARealServer(t *testing.T) {
 	// Built before HOME moves, so `go build` keeps using the real module cache.
 	enola := buildEnola(ctx, t, work)
 	// The server restores ~/.enola/receipt.json on start; the real one must not leak in.
-	t.Setenv("HOME", filepath.Join(work, "home"))
+	testpath.SetHome(t, filepath.Join(work, "home"))
 	repo := writeCyclePendingRepo(t, work)
 	runCLI(ctx, t, repo, enola, "baseline", "pin", repo)
 

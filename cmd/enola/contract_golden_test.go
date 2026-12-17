@@ -17,17 +17,18 @@ package main
 // Machine and run specifics (temp paths, timestamps, durations, content hashes,
 // the engine's progress log) are normalized away.
 //
-// Set ENOLA_CONTRACT_COVERDIR to a directory to build the binary with coverage
+// Set ENOLA_TEST_COVERDIR to a directory to build the binary with coverage
 // instrumentation and collect what these invocations execute there, since a
-// subprocess never shows up in `go test -cover`:
+// subprocess never shows up in `go test -cover` (see internal/testutil/testbin):
 //
-//	ENOLA_CONTRACT_COVERDIR=/tmp/cov go test ./cmd/enola -run TestCLIContract
+//	ENOLA_TEST_COVERDIR=/tmp/cov go test ./cmd/enola -run TestCLIContract
 //	go tool covdata percent -i=/tmp/cov
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -37,48 +38,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
+	"github.com/enola-labs/enola/pkg/command"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var update = flag.Bool("update", false, "regenerate golden files in testdata/contract")
-
-const contractCoverDirEnv = "ENOLA_CONTRACT_COVERDIR"
-
-var (
-	coverBuildOnce sync.Once
-	coverBin       string
-	coverBuildErr  error
-)
-
-// contractBinary is the binary the goldens run: the shared build, or an
-// instrumented one when coverage was asked for.
-func contractBinary(t *testing.T) string {
-	t.Helper()
-	if os.Getenv(contractCoverDirEnv) == "" {
-		return enolaBinary(t)
-	}
-	coverBuildOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "enola-contract-bin-")
-		if err != nil {
-			coverBuildErr = err
-			return
-		}
-		coverBin = filepath.Join(dir, "enola")
-		cmd := exec.Command(goTool(), "build", "-cover", "-coverpkg=github.com/enola-labs/enola/...", "-o", coverBin, ".")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			coverBuildErr = fmt.Errorf("building instrumented enola: %v\n%s", err, out)
-		}
-	})
-	if coverBuildErr != nil {
-		t.Fatal(coverBuildErr)
-	}
-	return coverBin
-}
 
 // cliCase is one invocation whose exit code and output are pinned.
 type cliCase struct {
@@ -88,6 +58,30 @@ type cliCase struct {
 
 // cliSession runs the binary in one sandbox: a home directory nothing else
 // shares and a working directory the relative arguments resolve against.
+// cliRan records which subcommands the scenarios ran with arguments other than a
+// request for help, so a subcommand without a golden of its own fails
+// TestCLIContract_EveryCommandIsPinned.
+var cliRan = map[string]bool{}
+
+// cliScenarios records which scenarios ran. The completeness check only means
+// something when all of them did.
+var cliScenarios = map[string]bool{}
+
+const cliScenarioCount = 10
+
+// helpOnly reports whether an invocation only asks for help.
+func helpOnly(args []string) bool {
+	if len(args) == 0 || args[0] == "help" {
+		return true
+	}
+	for _, a := range args {
+		if a == "--help" || a == "-h" || a == "-help" {
+			return true
+		}
+	}
+	return false
+}
+
 type cliSession struct {
 	scenario string
 	bin      string
@@ -121,6 +115,9 @@ var cliNormalizers = []struct {
 	{regexp.MustCompile(`\b\d+(\.\d+)? (B|KB|MB|GB)\b`), "<SIZE>"},
 	// The history epoch fingerprints the extractor version among other things.
 	{regexp.MustCompile(`"epoch": "[0-9a-f]+"`), `"epoch": "<EPOCH>"`},
+	// serve runs as many tool calls at once as the machine has CPUs.
+	{regexp.MustCompile(`(tool calls running at once; more wait \(default )\d+\)`), "${1}<CPUS>)"},
+	{regexp.MustCompile(`Limits:( +)\d+ concurrent calls`), "Limits:${1}<CPUS> concurrent calls"},
 }
 
 // engineLogLine matches the tagged lines of the standard logger ("[engine] ..."):
@@ -147,16 +144,12 @@ func (s *cliSession) normalize(out string) string {
 		out = regexp.MustCompile(regexp.QuoteMeta(host)+`-[0-9a-f]{8}`).ReplaceAllString(out, "<HOST>")
 	}
 	// install writes the running binary's own path into the hook configuration.
-	if resolved, err := filepath.EvalSymlinks(s.bin); err == nil && resolved != s.bin {
-		out = strings.ReplaceAll(out, resolved, "<BIN>")
-	}
-	out = strings.ReplaceAll(out, s.bin, "<BIN>")
+	out = testpath.ReplaceRoot(out, s.bin+".exe", "<BIN>") // Windows' name for it
+	out = testpath.ReplaceRoot(out, s.bin, "<BIN>")
 	for _, root := range s.roots {
-		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
-			out = strings.ReplaceAll(out, resolved, "<TMP>")
-		}
-		out = strings.ReplaceAll(out, root, "<TMP>")
+		out = testpath.ReplaceRoot(out, root, "<TMP>")
 	}
+	out = testpath.UnixText(testpath.SlashTails(out, "<TMP>", "<BIN>"))
 	for _, n := range cliNormalizers {
 		out = n.re.ReplaceAllString(out, n.with)
 	}
@@ -166,15 +159,31 @@ func (s *cliSession) normalize(out string) string {
 // run executes one invocation and renders it the way its golden stores it.
 func (s *cliSession) run(t *testing.T, args ...string) string {
 	t.Helper()
+	return s.runInput(t, "", args...)
+}
+
+// runInput is run with stdin, for the commands an agent feeds a payload.
+func (s *cliSession) runInput(t *testing.T, stdin string, args ...string) string {
+	t.Helper()
+	if !helpOnly(args) {
+		cliRan[args[0]] = true
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, s.bin, args...)
 	cmd.Dir = s.dir
 	// CI is cleared so the answers do not depend on where the suite runs.
-	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1")
-	if dir := os.Getenv(contractCoverDirEnv); dir != "" {
-		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
+	// The search gate keeps its per-session state in the temporary directory, so
+	// each session gets its own: a shared one carries refusals from an earlier run.
+	tmp := filepath.Join(s.home, "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1",
+		"TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -196,6 +205,12 @@ func (s *cliSession) pin(t *testing.T, cases []cliCase) {
 	for _, c := range cases {
 		assertCLIGolden(t, filepath.Join(s.scenario, c.name+".golden"), s.run(t, c.args...))
 	}
+}
+
+// pinInput pins one invocation that reads stdin.
+func (s *cliSession) pinInput(t *testing.T, name, stdin string, args ...string) {
+	t.Helper()
+	assertCLIGolden(t, filepath.Join(s.scenario, name+".golden"), s.runInput(t, stdin, args...))
 }
 
 func assertCLIGolden(t *testing.T, rel, got string) {
@@ -224,13 +239,9 @@ func newCLISession(t *testing.T, scenario string) *cliSession {
 	if testing.Short() {
 		t.Skip("builds and runs the binary")
 	}
-	if os.Getenv(contractCoverDirEnv) != "" {
-		if err := os.MkdirAll(os.Getenv(contractCoverDirEnv), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	cliScenarios[scenario] = true
 	home, work := t.TempDir(), t.TempDir()
-	return &cliSession{scenario: scenario, bin: contractBinary(t), home: home, dir: work, roots: []string{home, work}}
+	return &cliSession{scenario: scenario, bin: enolaBinary(t), home: home, dir: work, roots: []string{home, work}}
 }
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {
@@ -295,11 +306,30 @@ func TestCLIContract_Surface(t *testing.T) {
 		{"help_flag_flows", []string{"--help", "flows"}},
 		{"help_word_typo", []string{"help", "flwos"}},
 	}
-	for _, sub := range []string{
-		"check", "cluster", "constraints", "plan", "coverage", "endpoint", "impact", "flows", "doctor",
-		"dashboard", "baseline", "log", "show", "diff", "blame", "gc", "history", "install", "uninstall",
-	} {
-		cases = append(cases, cliCase{"help_" + sub, []string{sub, "--help"}})
+	// Every subcommand's help, from the list the dispatcher routes, so a new one
+	// is pinned here the day it is added.
+	named := map[string]bool{}
+	for _, c := range cases {
+		named[c.name] = true
+	}
+	for _, sub := range command.Subcommands() {
+		if !named["help_"+sub] {
+			cases = append(cases, cliCase{"help_" + sub, []string{sub, "--help"}})
+		}
+	}
+
+	// serve refuses to start without its guards; a live server is pinned in
+	// TestCLIContract_Serve.
+	writeFiles(t, s.dir, map[string]string{"tokens-open": "secret\n"})
+	cases = append(cases,
+		cliCase{"serve_no_root", []string{"serve", "--token-file", "tokens-open"}},
+		cliCase{"serve_no_token_file", []string{"serve", "--root", "."}},
+		cliCase{"serve_token_file_missing", []string{"serve", "--root", ".", "--token-file", "no-such-file"}},
+	)
+	// Windows files carry no group or other permission bits, so there is nothing for
+	// serve to find readable by others.
+	if runtime.GOOS != "windows" {
+		cases = append(cases, cliCase{"serve_token_file_readable_by_others", []string{"serve", "--root", ".", "--token-file", "tokens-open"}})
 	}
 	s.pin(t, cases)
 }
@@ -383,6 +413,21 @@ func TestCLIContract_Repo(t *testing.T) {
 		{"50_check_clean_json", []string{"check", "--json", "."}},
 		{"50_check_clean_summary", []string{"check", "--summary", "."}},
 	})
+
+	// locate over the snapshot just taken: lines, a range, names, a diff and stamps.
+	writeFiles(t, s.dir, map[string]string{"../alpha.diff": "--- a/pkg/a/a.go\n+++ b/pkg/a/a.go\n@@ -7,3 +7,4 @@\n func Alpha() {\n \tb.Beta()\n+\tb.Beta()\n }\n"})
+	s.pin(t, []cliCase{
+		{"55_locate_line", []string{"locate", "pkg/a/a.go:8", "."}},
+		{"55_locate_range_json", []string{"locate", "--json", "pkg/a/a.go:1-20", "."}},
+		{"55_locate_outside_any_symbol", []string{"locate", "pkg/a/a.go:1", "."}},
+		{"55_locate_no_such_file", []string{"locate", "pkg/zz/none.go:3", "."}},
+		{"55_locate_names", []string{"locate", "--names", "Alpha,getByID,NoSuchName", "."}},
+		{"55_locate_diff", []string{"locate", "--diff", "../alpha.diff", "."}},
+		{"55_locate_bad_side", []string{"locate", "--side", "sideways", "--diff", "../alpha.diff", "."}},
+	})
+	s.pinInput(t, "55_locate_stamps", `{"id":"00000000000000000000000000000000","body_hash":"0","name":"example.com/gosample/pkg/a.Alpha"}
+{"id":"00000000000000000000000000000001","body_hash":"0","name":"example.com/gosample/pkg/a.NoSuchName"}
+`, "locate", "--stamps", "-", ".")
 
 	// A new package that pkg/b starts importing, and a second import from pkg/a
 	// into pkg/b that the declared rule forbids.
@@ -564,6 +609,27 @@ func TestCLIContract_GitHistory(t *testing.T) {
 		{"50_log_after_gc", []string{"log", "--all", "."}},
 		{"60_doctor", []string{"doctor", "."}},
 	})
+
+	// tests: the second commit changed pkg/b, which pkg/a's tests reach.
+	diff, err := exec.Command("git", "-C", repo, "diff", "HEAD~1", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git diff: %v", err)
+	}
+	writeFiles(t, repo, map[string]string{"../second.diff": string(diff)})
+	s.pin(t, []cliCase{
+		{"70_tests_base", []string{"tests", "--base", "HEAD~1", "."}},
+		{"70_tests_base_json", []string{"tests", "--base", "HEAD~1", "--json", "."}},
+		{"70_tests_diff", []string{"tests", "--diff", "../second.diff", "."}},
+		{"70_tests_nothing_changed", []string{"tests", "--base", "HEAD", "."}},
+		{"70_tests_bad_base", []string{"tests", "--base", "no-such-ref", "."}},
+		{"70_tests_two_changes", []string{"tests", "--base", "HEAD~1", "--baseline", "."}},
+
+		{"75_touched", []string{"touched", "."}},
+		{"75_touched_json", []string{"touched", "--json", "."}},
+		{"75_touched_subject", []string{"touched", "--subject", "^second$", "."}},
+		{"75_touched_nothing_selected", []string{"touched", "--since", "2030-01-01", "."}},
+		{"75_touched_bad_subject", []string{"touched", "--subject", "(", "."}},
+	})
 }
 
 // TestCLIContract_EmptiedHistory pins every history reader over a history that recorded
@@ -728,9 +794,6 @@ func TestCLIContract_Dashboard(t *testing.T) {
 	cmd := exec.CommandContext(ctx, s.bin, "dashboard", ".")
 	cmd.Dir = repo
 	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "ENOLA_DASHBOARD_PORT=off")
-	if dir := os.Getenv(contractCoverDirEnv); dir != "" {
-		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
-	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -789,6 +852,9 @@ func TestCLIContract_Dashboard(t *testing.T) {
 	}
 
 	// Ctrl-C stops it, and stopping is a clean exit.
+	if runtime.GOOS == "windows" {
+		t.Skip("the page was served; the clean stop is not pinned, because Windows cannot send an interrupt to a child process")
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatalf("interrupting the dashboard: %v", err)
 	}
@@ -808,4 +874,212 @@ func TestCLIContract_Dashboard(t *testing.T) {
 	port := regexp.MustCompile(`127\.0\.0\.1:\d+`)
 	got := fmt.Sprintf("$ enola dashboard .\nexit: %d\n--- stderr\n%s", code, port.ReplaceAllString(s.normalize(report.String()), "127.0.0.1:<PORT>"))
 	assertCLIGolden(t, filepath.Join(s.scenario, "serve.golden"), got)
+}
+
+// TestCLIContract_Hook pins what an agent's hooks get back: each event over the
+// fixture with the hooks installed, and the promise that a hook never breaks a
+// session, whatever it is fed. The session-start hook's own process only writes
+// the note and spawns the pin detached; the pin is driven here in its detached
+// form, synchronously, so nothing outlives the test.
+func TestCLIContract_Hook(t *testing.T) {
+	s := newCLISession(t, "hook")
+	repo := copyFixture(t, "go_sample", filepath.Join(s.dir, "go_sample"))
+	s.dir = repo
+	payload := func(cwd, extra string) string {
+		return `{"session_id":"contract","cwd":` + strconvQuote(cwd) + extra + `}`
+	}
+
+	// A folder of repositories: the note is written and nothing is spawned.
+	folder := filepath.Join(s.dir, "..", "folder")
+	for _, name := range []string{"one", "two"} {
+		if err := os.MkdirAll(filepath.Join(folder, name, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s.pin(t, []cliCase{
+		{"00_install_hooks", []string{"install", "--yes", "--hooks", "--targets=claude", "."}},
+		{"00_unknown_event", []string{"hook", "frobnicate"}},
+		{"00_no_event", []string{"hook"}},
+	})
+	s.pinInput(t, "10_session_start_note", payload(folder, `,"hook_event_name":"SessionStart"`), "hook", "session-start", "--agent=claude")
+	s.pinInput(t, "10_garbage_payload", "not json", "hook", "stop")
+	s.pin(t, []cliCase{
+		{"10_session_start_pin", []string{"hook", "session-start", "--detached-run", repo, "0"}},
+		{"10_baseline_after_pin", []string{"baseline", "show", "."}},
+	})
+
+	s.pinInput(t, "20_pre_tool_first_search", payload(repo, `,"tool_name":"Grep","tool_input":{"pattern":"Alpha"}`), "hook", "pre-tool")
+	s.pinInput(t, "20_pre_tool_second_search", payload(repo, `,"tool_name":"Glob","tool_input":{"pattern":"**/*.go"}`), "hook", "pre-tool")
+	s.pinInput(t, "20_pre_tool_third_search", payload(repo, `,"tool_name":"Grep","tool_input":{"pattern":"Beta"}`), "hook", "pre-tool")
+	s.pinInput(t, "20_post_tool_enola", payload(repo, `,"tool_name":"mcp__enola__explore","tool_input":{"focus":"pkg/a"}`), "hook", "post-tool")
+
+	s.pinInput(t, "30_stop_clean", payload(repo, `,"hook_event_name":"Stop"`), "hook", "stop")
+	// A new pair of packages importing each other: a cycle the baseline did not have.
+	writeFiles(t, repo, map[string]string{
+		"pkg/c/c.go": "package c\n\nimport \"example.com/gosample/pkg/d\"\n\n// C calls d.\nfunc C() { d.D() }\n",
+		"pkg/d/d.go": "package d\n\nimport \"example.com/gosample/pkg/c\"\n\n// D calls c.\nfunc D() { c.C() }\n",
+	})
+	s.pinInput(t, "40_stop_after_new_cycle", payload(repo, `,"hook_event_name":"Stop"`), "hook", "stop")
+	s.pinInput(t, "40_stop_hook_active", payload(repo, `,"stop_hook_active":true`), "hook", "stop")
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// TestCLIContract_Serve pins enola serve: the startup report, a session over
+// Streamable HTTP with a bearer token, a request without one, and a clean stop.
+func TestCLIContract_Serve(t *testing.T) {
+	s := newCLISession(t, "serve")
+	repo := copyFixture(t, "go_sample", filepath.Join(s.dir, "go_sample"))
+	tokens := filepath.Join(s.dir, "tokens")
+	if err := os.WriteFile(tokens, []byte("contract-token-0123456789abcdefghijklmnop\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cliRan["serve"] = true
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.bin, "serve", "--root", s.dir, "--token-file", tokens, "--http", "127.0.0.1:0")
+	cmd.Dir = s.dir
+	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("starting serve: %v", err)
+	}
+	stopped := false
+	defer func() {
+		if !stopped {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+
+	var report strings.Builder
+	at := regexp.MustCompile(`at (http://127\.0\.0\.1:\d+/mcp)`)
+	endpoint := ""
+	reader := bufio.NewReader(stderr)
+	for {
+		line, err := reader.ReadString('\n')
+		report.WriteString(line)
+		if m := at.FindStringSubmatch(line); m != nil {
+			endpoint = m[1]
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "Limits:") {
+			break
+		}
+		if err != nil {
+			t.Fatalf("serve stopped before it reported serving: %v\n%s", err, report.String())
+		}
+	}
+	if endpoint == "" {
+		t.Fatalf("the startup report names no endpoint:\n%s", report.String())
+	}
+
+	// The rest of stderr is read as it comes: a pipe nobody reads fills, and a server
+	// blocked writing to it stops answering. Windows' pipe holds a few kilobytes.
+	restc := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(reader)
+		restc <- b
+	}()
+
+	// Without a token the endpoint refuses.
+	resp, err := http.Post(endpoint, "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("POST without a token: %v", err)
+	}
+	_ = resp.Body.Close()
+	unauthorized := resp.StatusCode
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "enola-contract-test", Version: "0"}, nil)
+	transport := &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: bearer{"contract-token-0123456789abcdefghijklmnop"}}}
+	cs, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		t.Fatalf("connecting with a token: %v", err)
+	}
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "generate_snapshot", Arguments: map[string]any{"repo_path": repo}})
+	if err != nil {
+		t.Fatalf("generate_snapshot: %v", err)
+	}
+	outside, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "generate_snapshot", Arguments: map[string]any{"repo_path": s.home}})
+	if err != nil {
+		t.Fatalf("generate_snapshot outside the root: %v", err)
+	}
+	_ = cs.Close()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the calls ran; the clean stop is not pinned, because Windows cannot send an interrupt to a child process")
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatalf("interrupting serve: %v", err)
+	}
+	rest := <-restc
+	waitErr := cmd.Wait()
+	stopped = true
+	code := 0
+	if waitErr != nil {
+		var exit *exec.ExitError
+		if !errors.As(waitErr, &exit) {
+			t.Fatalf("waiting for serve: %v", waitErr)
+		}
+		code = exit.ExitCode()
+	}
+
+	port := regexp.MustCompile(`127\.0\.0\.1:\d+`)
+	got := fmt.Sprintf("$ enola serve --root <TMP> --token-file <TMP>/tokens --http 127.0.0.1:0\n"+
+		"exit: %d\n--- startup\n%s--- without a token\nHTTP %d\n--- with a token\ntools: %d\ngenerate_snapshot error: %v\n%s\n"+
+		"--- generate_snapshot outside --root\nerror: %v\n%s\n--- after the interrupt\n%s",
+		code, port.ReplaceAllString(s.normalize(report.String()), "127.0.0.1:<PORT>"), unauthorized,
+		len(tools.Tools), res.IsError, firstLine(s.normalize(toolText(res))),
+		outside.IsError, firstLine(s.normalize(toolText(outside))), s.normalize(string(rest)))
+	assertCLIGolden(t, filepath.Join(s.scenario, "serve.golden"), got)
+}
+
+type bearer struct{ token string }
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func toolText(res *mcp.CallToolResult) string {
+	var b strings.Builder
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			b.WriteString(tc.Text)
+		}
+	}
+	return b.String()
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
+// TestCLIContract_EveryCommandIsPinned fails when the dispatcher routes a
+// subcommand that no scenario above runs with real arguments; its --help alone
+// does not count. It reads what those tests recorded, so it must run after them
+// (Go runs a file's tests in source order) and is skipped when a -run filter left
+// any of them out.
+func TestCLIContract_EveryCommandIsPinned(t *testing.T) {
+	if len(cliScenarios) < cliScenarioCount {
+		t.Skipf("only %d of %d contract scenarios ran", len(cliScenarios), cliScenarioCount)
+	}
+	for _, sub := range command.Subcommands() {
+		if !cliRan[sub] {
+			t.Errorf("subcommand %q is dispatched but no contract golden runs it; add a case to a TestCLIContract scenario", sub)
+		}
+	}
 }

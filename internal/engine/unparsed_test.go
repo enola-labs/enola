@@ -11,6 +11,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -35,8 +36,7 @@ func readUnparsed(t *testing.T, dir string) map[string]facts.UnparsedFile {
 func unparsedRepo(t *testing.T) (string, *bootstrap.Engine) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	repo := t.TempDir()
 	writeFile(t, filepath.Join(repo, "app.py"), "def ok():\n    return 1\n")
 	// Ruby is the extractor that reports a file its parser read only in part.

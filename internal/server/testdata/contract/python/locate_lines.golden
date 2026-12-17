@@ -1,0 +1,18 @@
+{
+  "locations": [
+    {
+      "location": "app/db.py:1",
+      "file": "app/db.py",
+      "match": "none",
+      "cited_hash": "f5f2f2f3fbaba0e2",
+      "cited_lines": 1
+    },
+    {
+      "location": "app/lazy.py:8",
+      "file": "app/lazy.py",
+      "match": "none",
+      "cited_hash": "e7ec4da081aa2a41",
+      "cited_lines": 2
+    }
+  ]
+}

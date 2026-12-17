@@ -12,6 +12,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/pkg/cli"
 )
 
@@ -58,7 +59,7 @@ func TestOtherSessionPin(t *testing.T) {
 // fold A's edits into A's "before" and hide them from A's grade, so B must leave it.
 // A pin of B's own session is still refreshed.
 func TestSessionStartHook_LeavesAnotherRunningSessionsPinAlone(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module m\n\ngo 1.21\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -90,7 +91,7 @@ func TestSessionStartHook_LeavesAnotherRunningSessionsPinAlone(t *testing.T) {
 // changed nothing structural, and a silent Stop would read as "this session's change is
 // clean". The user is told, once, what the grade was measured against.
 func TestStopHook_CaveatsAGradeAgainstAnotherRunningSessionsPin(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 	repo := t.TempDir()
 	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module m\n\ngo 1.21\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -110,7 +111,7 @@ func TestStopHook_CaveatsAGradeAgainstAnotherRunningSessionsPin(t *testing.T) {
 		}
 		prev := os.Stdout
 		os.Stdout = pw
-		withHookPayload(t, `{"cwd":"`+repo+`","session_id":"`+session+`"}`, func() { r.runStopHook(context.Background()) })
+		withHookPayload(t, `{"cwd":`+testpath.JSON(repo)+`,"session_id":"`+session+`"}`, func() { r.runStopHook(context.Background()) })
 		os.Stdout = prev
 		_ = pw.Close()
 		out, _ := io.ReadAll(pr)

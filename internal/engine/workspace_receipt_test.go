@@ -7,6 +7,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // newWorkspaceEngine builds an engine pinned to repoPath holding one fact, so
@@ -33,7 +34,7 @@ func newWorkspaceEngine(t *testing.T, repoPath, label string) *Engine {
 // rather than whatever a sibling terminal snapshotted last.
 func TestWorkspaceReceiptsAreIsolated(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	repoA := filepath.Join(t.TempDir(), "alpha")
 	repoB := filepath.Join(t.TempDir(), "beta")
@@ -90,7 +91,7 @@ func TestWorkspaceKeyDisambiguatesSameBaseName(t *testing.T) {
 // shared file on disk says something else.
 func TestGraphReceiptReadsLiveEngine(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testpath.SetHome(t, home)
 
 	repo := filepath.Join(t.TempDir(), "gamma")
 	eng := newWorkspaceEngine(t, repo, "gamma")
@@ -119,7 +120,7 @@ func TestGraphReceiptReadsLiveEngine(t *testing.T) {
 // TestGraphReceiptWithoutSnapshot returns nil rather than an empty shell, which
 // is what makes the dashboard show its "no graph loaded" note.
 func TestGraphReceiptWithoutSnapshot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testpath.SetHome(t, t.TempDir())
 
 	eng, err := New(config.Default())
 	if err != nil {

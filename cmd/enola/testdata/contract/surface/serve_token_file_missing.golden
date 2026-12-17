@@ -1,0 +1,5 @@
+$ enola serve --root . --token-file no-such-file
+exit: 2
+--- stdout
+--- stderr
+enola serve: token file: stat no-such-file: no such file or directory

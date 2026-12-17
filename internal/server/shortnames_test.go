@@ -49,6 +49,29 @@ func TestShortener_OneRepository(t *testing.T) {
 	}
 }
 
+// Quoted source is the file's text: an import path inside a fenced block stays as
+// the file has it, while the names around the block are still shortened.
+func TestShortener_LeavesFencedCodeAlone(t *testing.T) {
+	store := shortStore(
+		goModule("github.com/acme/app", ".", "app"),
+		goModule("github.com/acme/app/internal/server", "internal/server", "app"),
+	)
+	sh := newShortener(store)
+	in := "### github.com/acme/app/internal/server.Run\n" +
+		"```go\n" +
+		"   3│ import \"github.com/acme/app/internal/server\"\n" +
+		"```\n" +
+		"see github.com/acme/app/internal/server.Run\n"
+	want := "### internal/server.Run\n" +
+		"```go\n" +
+		"   3│ import \"github.com/acme/app/internal/server\"\n" +
+		"```\n" +
+		"see internal/server.Run\n"
+	if got, _ := sh.shorten(store, in); got != want {
+		t.Errorf("shorten:\n got %q\nwant %q", got, want)
+	}
+}
+
 // Shortening must never make a name read as something else: a directory two loaded
 // repositories share, a directory named like a standard library package the code
 // imports, and a short form some other fact carries all stay in full.

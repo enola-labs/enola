@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 	"github.com/enola-labs/enola/internal/updatecheck"
 	"github.com/enola-labs/enola/internal/version"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,8 +26,7 @@ import (
 func seedUpdate(t *testing.T, extractorVersion string) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	t.Setenv(updatecheck.DisableEnv, "")
 	t.Setenv("CI", "")
 
@@ -133,8 +133,7 @@ func TestUpdateMiddlewareRespectsBannerSuppression(t *testing.T) {
 
 func TestUpdateMiddlewareSilentWhenUpToDate(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testpath.SetHome(t, home)
 	t.Setenv(updatecheck.DisableEnv, "")
 	t.Setenv("CI", "")
 

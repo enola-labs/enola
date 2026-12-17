@@ -1,0 +1,41 @@
+# Symbol: app/lazy.Loader
+
+## app/lazy.Loader
+
+- File: app/lazy.py
+- Line: 22
+- Kind: class
+- Language: python
+- Exported: true
+
+### Relations
+
+- calls → app/registry.registry
+- declares → app
+
+### Related Facts
+
+- **app** (module) — app
+
+---
+
+## app/lazy.Loader.build
+
+- File: app/lazy.py
+- Line: 23
+- Kind: method
+- Language: python
+- Exported: true
+
+### Relations
+
+- calls → app/registry.registry
+- declares → app
+
+### Related Facts
+
+- **app** (module) — app
+
+### Referenced By
+
+

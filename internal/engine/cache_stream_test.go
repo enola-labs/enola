@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -218,7 +219,8 @@ func TestExtractorCache_SaveIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fi.Mode().Perm(); got != 0o644 {
+	// Windows has no group or other bits to get wrong: a writable file reads 0666 there.
+	if got := fi.Mode().Perm(); got != 0o644 && runtime.GOOS != "windows" {
 		t.Errorf("cache mode is %v, want 0644", got)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/enola-labs/enola/internal/testutil/testpath"
 )
 
 // TestStopHook_IncomparableBaselineTellsTheUserNotTheModel — a baseline the gate cannot
@@ -28,7 +30,7 @@ func TestStopHook_IncomparableBaselineTellsTheUserNotTheModel(t *testing.T) {
 
 	work := t.TempDir()
 	enola := buildEnola(ctx, t, work)
-	t.Setenv("HOME", filepath.Join(work, "home"))
+	testpath.SetHome(t, filepath.Join(work, "home"))
 	repo := writeCyclePendingRepo(t, work)
 	runCLI(ctx, t, repo, enola, "baseline", "pin", repo)
 
@@ -38,7 +40,7 @@ func TestStopHook_IncomparableBaselineTellsTheUserNotTheModel(t *testing.T) {
 
 	cmd := exec.CommandContext(ctx, enola, "hook", "stop")
 	cmd.Dir = repo
-	cmd.Stdin = strings.NewReader(`{"cwd":"` + repo + `","session_id":"s1","hook_event_name":"Stop"}`)
+	cmd.Stdin = strings.NewReader(`{"cwd":` + testpath.JSON(repo) + `,"session_id":"s1","hook_event_name":"Stop"}`)
 	raw, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("hook stop: %v\n%s", err, raw)
