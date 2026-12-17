@@ -360,11 +360,19 @@ func (s *Server) registerImpactAnalysisTool() {
 			"Output grows fast: start with output_mode=summary and keep max_depth and max_nodes bounded. " +
 			"The summary counts all dependents by depth, kind, type, repo and area.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args impactAnalysisArgs) (*mcp.CallToolResult, any, error) {
-		report, err := impact.Analyze(s.resolver(s.eng.Store()), impact.Request{
+		// Callers of the endpoints reached come from the cross-repo linker's own
+		// matching, as endpoint_impact's do.
+		linkVocab, err := s.eng.Config().LinkingVocab()
+		if err != nil {
+			return errorResult(fmt.Sprintf("invalid linking vocabulary: %v", err)), nil, nil
+		}
+		store := s.eng.Store()
+		report, err := impact.Analyze(s.resolver(store), impact.Request{
 			Target:         args.Target,
 			MaxDepth:       args.MaxDepth,
 			MaxNodes:       args.MaxNodes,
 			IncludeForward: args.IncludeForward,
+			FindCallers:    httpsignal.StoreCallerFinder(store, linkVocab),
 		})
 		switch {
 		case errors.Is(err, impact.ErrNoFacts):
@@ -653,6 +661,20 @@ func writeImpactEndpoints(sb *strings.Builder, resp impactResponse, max int) {
 	sb.WriteString("\n")
 }
 
+// writeImpactCallers lists the client code calling the endpoints the change
+// reaches, in this repository or another.
+func writeImpactCallers(sb *strings.Builder, resp impactResponse, max int) {
+	lines := resp.CallerLines(max)
+	if len(lines) == 0 {
+		return
+	}
+	sb.WriteString("## " + lines[0] + "\n\n")
+	for _, l := range lines[1:] {
+		sb.WriteString("- " + l + "\n")
+	}
+	sb.WriteString("\n")
+}
+
 // writeImpactPackages lists the listed dependents per owning package, when the
 // repository declares packages.
 func writeImpactPackages(sb *strings.Builder, resp impactResponse) {
@@ -869,6 +891,7 @@ func renderImpactCompact(resp impactResponse) string {
 
 	writeImpactModules(&sb, resp)
 	writeImpactEndpoints(&sb, resp, maxImpactEndpoints)
+	writeImpactCallers(&sb, resp, maxImpactEndpoints)
 	if r.Summary != "" {
 		sb.WriteString(r.Summary + "\n\n")
 	} else {
@@ -1052,6 +1075,7 @@ func (s *Server) renderImpactSummary(resp impactResponse) string {
 
 	writeImpactModules(&sb, resp)
 	writeImpactEndpoints(&sb, resp, maxImpactEndpointsSummary)
+	writeImpactCallers(&sb, resp, maxImpactEndpointsSummary)
 	if r.Summary != "" {
 		sb.WriteString(r.Summary + "\n\n")
 	}

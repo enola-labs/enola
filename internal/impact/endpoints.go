@@ -58,6 +58,8 @@ type Endpoint struct {
 	// Handler is the expression it was registered with, and Package the package
 	// registering it.
 	HandlerUnresolved bool `json:"handler_unresolved,omitempty"`
+	// RouteIsTarget marks the route the impact question named.
+	RouteIsTarget bool `json:"route_is_target,omitempty"`
 }
 
 // endpointRelations are the relations by which code reaches code. Declares and
@@ -485,6 +487,11 @@ func endpointsReaching(store *facts.Store, graph *facts.Graph, seeds []string, p
 		})
 		return true
 	}
+	for _, rt := range seedRoutes(store, graph, seeds) {
+		if add(rt, routeHandler(rt), PrecisionCall, 0, "") {
+			out[len(out)-1].RouteIsTarget = true
+		}
+	}
 	// Reach is keyed by graph key; a handler is listed by its name.
 	for h, d := range direct {
 		_, name := facts.SplitScoped(h)
@@ -603,4 +610,34 @@ func handlerPackage(store *facts.Store, route facts.Fact, handler string) string
 		}
 	}
 	return ""
+}
+
+// seedRoutes are the served routes among seeds: a route named as the target is
+// affected by the change to it, whether or not its handler is a symbol (an inline
+// handler is not). Navigation routes and client calls are left out.
+func seedRoutes(store *facts.Store, graph *facts.Graph, seeds []string) []facts.Fact {
+	var out []facts.Fact
+	for _, seed := range seeds {
+		_, name := facts.SplitScoped(seed)
+		for _, rt := range store.LookupByExactName(name) {
+			if rt.Kind != facts.KindRoute || rt.PropString(facts.PropRole) == facts.RoleClient || graph.KeyOf(&rt) != seed {
+				continue
+			}
+			if t := rt.PropString("type"); t == "" || t == "route" {
+				out = append(out, rt)
+			}
+		}
+	}
+	return out
+}
+
+// routeHandler is the symbol a route's handled_by edge names, or else the handler
+// expression it was registered with.
+func routeHandler(rt facts.Fact) string {
+	for _, rel := range rt.Relations {
+		if rel.Kind == facts.RelHandledBy {
+			return rel.Target
+		}
+	}
+	return rt.PropString("handler")
 }

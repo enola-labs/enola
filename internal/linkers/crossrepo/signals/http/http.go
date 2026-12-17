@@ -949,6 +949,13 @@ func NewCallerFinder(m *routeindex.Matcher, all []facts.Fact) endpoint.CallerFin
 	return func(servers []facts.Fact) []facts.Fact { return CallersOf(m, all, servers) }
 }
 
+// StoreCallerFinder is NewCallerFinder over store under the vocabulary v, reading the
+// facts only when asked: impact asks only when the change reaches an endpoint.
+func StoreCallerFinder(store *facts.Store, v *vocab.Set) endpoint.CallerFinder {
+	m := routeindex.New(v)
+	return func(servers []facts.Fact) []facts.Fact { return CallersOf(m, store.All(), servers) }
+}
+
 // AnalyzeEndpoint is endpoint.Analyze with its callers found by this signal's own
 // matching, under the given linking vocabulary, so a call the linker linked is a
 // caller here too. The tool and the command both answer through it, which is what

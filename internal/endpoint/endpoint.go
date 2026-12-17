@@ -821,3 +821,10 @@ func sortedKeys(set map[string]bool) []string {
 	sort.Strings(out)
 	return out
 }
+
+// Callers turns client call sites, as a CallerFinder returns them, into callers: one
+// per file, with the functions making the calls. impact lists them for the endpoints
+// a change reaches.
+func Callers(s *facts.Store, clients []facts.Fact) []Caller {
+	return callersFrom(s, clients, nil, nil)
+}

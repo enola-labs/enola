@@ -1,0 +1,20 @@
+# Impact summary: /api/orders/list
+
+## Endpoints affected (1)
+
+- GET /api/orders/list (the target)
+
+## Called by clients (2 files)
+
+- consumer/src/client.ts — src.listOrders (whether the call runs is unknown)
+- consumer/src/ordersClient.ts — src.listOrdersThroughHelper (whether the call runs is unknown)
+
+No dependents in the code graph; called from other repos: consumer
+
+**0** total transitive dependents, the farthest 0 hops away.
+
+## Cross-repo impact
+
+Other repos with a dependent: consumer
+
+_Use output_mode=compact for the per-depth dependent list, output_mode=full for the raw graph._

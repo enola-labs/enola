@@ -413,6 +413,7 @@ func TestContract_TypeScriptCluster(t *testing.T) {
 		{"endpoint_impact_param", "endpoint_impact", map[string]any{"endpoint": "/admin/users/:id/ban"}},
 		{"traverse_handled_by", "traverse", map[string]any{"start": "kind:route /api/orders/create", "relation_kinds": []string{"handled_by"}, "output_mode": "compact"}},
 		{"impact_cross_repo", "impact_analysis", map[string]any{"target": "repo:server kind:route /api/orders/list", "output_mode": "compact"}},
+		{"impact_route_summary", "impact_analysis", map[string]any{"target": "repo:server kind:route /api/orders/list"}},
 		{"coverage_report", "coverage_report", map[string]any{}},
 		{"query_insights_unused_routes", "query_insights", map[string]any{"explainer": "unused-routes", "output_mode": "compact"}},
 		{"query_insights_crossrepo", "query_insights", map[string]any{"explainer": "crossrepo", "output_mode": "compact"}},

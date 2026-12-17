@@ -556,7 +556,7 @@ What makes it precise:
 - **Reverse closure.** It walks incoming edges, grouping dependents by distance — depth 1 is direct callers, depth 2 is their callers, and so on. Direct dependents are higher-risk than distant ones, and the grouping makes that visible.
 - **Type rollup.** When the target is a type, the walk seeds from the type *plus its methods plus its constructor* (`NewType`), so it catches callers that reference the type only indirectly.
 - **Accurate totals.** `max_nodes` caps what's *shown*, not what's *counted* — the reported total dependent count reflects the true reachable set within `max_depth`.
-- **Cross-repo aware.** In multi-repo mode it reports which other repos contain a dependent.
+- **Cross-repo aware.** In multi-repo mode it reports which other repos contain a dependent. The linker joins repositories by service, not call by call, so the walk alone stops at a served route: for every endpoint the change reaches (a route named as the target is one), the client call sites the linker matches to it are listed as callers, by file and calling function, through the same matching `endpoint_impact` uses, and each caller's repository counts as cross-repo impact.
 
 `enola impact <target>` asks the same question from a shell, through the same code ([`internal/impact`](internal/impact/impact.go), resolving the target with [`internal/resolve`](internal/resolve/resolve.go)): `--json` is this tool's `full` document. See [docs/CLI.md](docs/CLI.md).
 
@@ -899,7 +899,7 @@ These become real, queryable facts:
 - A `service` node per repo (`query_facts kind=service`), named by its repo label.
 - A cross-repo dependency edge per `consumer → provider` pair, carrying the matched endpoints, import samples, shared topics, and shared-symbol samples.
 
-Because they're ordinary graph nodes and edges, the traversal tools become cross-repo aware with no extra steps — `traverse`, `find_path`, and `impact_analysis` all reach across repo boundaries. The cross-repo dependencies also appear as a **Cross-Repo Dependencies** section in `llm_context.md`, so an agent reading the snapshot sees them without running a tool.
+Because they're ordinary graph nodes and edges, the traversal tools become cross-repo aware with no extra steps — `traverse`, `find_path`, and `impact_analysis` all reach across repo boundaries, at the level of the service nodes. Call by call, `impact_analysis` and `endpoint_impact` cross from a served route to the client code calling it by the linker's route matching. The cross-repo dependencies also appear as a **Cross-Repo Dependencies** section in `llm_context.md`, so an agent reading the snapshot sees them without running a tool.
 
 ### Tuning what links
 
