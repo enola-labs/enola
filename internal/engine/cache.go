@@ -4855,6 +4855,8 @@ import (
 // v951: Python: a loop over a call of a module function whose every return is a
 // non-empty list, tuple or set literal, or over a local bound once to one, is fixed; an
 // element read no longer disqualifies a literal local, an element or slice write does.
+// A loop over a local whose binding reaching it in its block is such a literal or call,
+// with nothing writing it up to the loop's end, is fixed however often it is rebound.
 const cacheVersion = "v951"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

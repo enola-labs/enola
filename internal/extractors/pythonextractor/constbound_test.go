@@ -88,6 +88,7 @@ func pyHelperScaling(t *testing.T, body string) int {
 func TestPyLoopOverALiteralAHelperReturnsIsFixed(t *testing.T) {
 	fixed := map[string]string{
 		"local bound to the call": "    for x in xs:\n        slices = fixed(tbl)\n        last = slices[-1]\n        for s in slices:\n            use(x, s, last)",
+		"rebound after the loop":  "    for x in xs:\n        slices = fixed(tbl)\n        note(slices[-1].name)\n        for s in slices:\n            use(x, s)\n        slices = load(x)\n        use(slices)",
 		"call in the loop header": "    for x in xs:\n        for s in fixed_branches(x):\n            use(x, s)",
 	}
 	for name, body := range fixed {
@@ -103,6 +104,9 @@ func TestPyLoopOverALiteralAHelperReturnsIsFixed(t *testing.T) {
 		"name rebound in module":  "    for x in xs:\n        for s in rebound():\n            use(x, s)",
 		"name rebound locally":    "    fixed = load\n    for x in xs:\n        for s in fixed(x):\n            use(x, s)",
 		"result that grows":       "    for x in xs:\n        slices = fixed(tbl)\n        slices.append(x)\n        for s in slices:\n            use(x, s)",
+		"rebound before the loop": "    for x in xs:\n        slices = fixed(tbl)\n        slices = load(x)\n        for s in slices:\n            use(x, s)\n        slices = load(x)",
+		"handed to a call":        "    for x in xs:\n        slices = fixed(tbl)\n        extend_all(slices)\n        for s in slices:\n            use(x, s)\n        slices = load(x)",
+		"grows in the loop":       "    for x in xs:\n        slices = fixed(tbl)\n        for s in slices:\n            slices.append(s)\n        slices = load(x)",
 		"empty placeholder":       "    for x in xs:\n        for s in placeholder():\n            use(x, s)",
 		"slice assigned":          "    for x in xs:\n        slices = fixed(tbl)\n        slices[0:1] = xs\n        for s in slices:\n            use(x, s)",
 	}

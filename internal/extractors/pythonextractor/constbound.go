@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"strconv"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -212,6 +213,7 @@ func pyConstLiteralLocals(body *sitter.Node, src []byte, fixed map[string]bool) 
 	walk(body)
 	var out map[string]bool
 	text := string(src[body.StartByte():body.EndByte()])
+	pyReachingFixedLoops(body, src, fixed, assigned, &out)
 	for fn := range fixed {
 		if assigned[fn] == 0 {
 			if out == nil {
@@ -405,4 +407,171 @@ func pyFixedLiteral(n *sitter.Node) bool {
 		}
 	}
 	return true
+}
+
+// pyLoopKey names a for statement in the map pyConstLiteralLocals returns, for a loop
+// whose iterable is fixed where it runs (pyReachingFixedLoops).
+func pyLoopKey(loop *sitter.Node) string {
+	return "for@" + strconv.FormatUint(uint64(loop.StartByte()), 10)
+}
+
+// pyReachingFixedLoops records the loops over a local whose binding that reaches the
+// loop is a literal collection or a call of one of fixed, even when the function binds
+// the name again elsewhere:
+//
+//	slices = create_slices(tbl)
+//	misc_dash_slices.add(slices[-1].slice_name)
+//	for slc in slices: …
+//	…
+//	slices = update_slice_ids(pos)
+//
+// The binding must be the nearest statement of the loop's own block to assign the
+// name, as a plain `name = …`, and nothing from there to the end of the loop may
+// write the name, grow it, or hand it to a call that could.
+func pyReachingFixedLoops(body *sitter.Node, src []byte, fixed map[string]bool, assigned map[string]int, out *map[string]bool) {
+	var walk func(n *sitter.Node)
+	walk = func(n *sitter.Node) {
+		switch kindOf(n) {
+		case "function_definition", "class_definition", "lambda", "decorated_definition":
+			if n != body {
+				return
+			}
+		}
+		if kindOf(n) == "block" {
+			for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+				loop := n.NamedChild(i)
+				if kindOf(loop) != "for_statement" {
+					continue
+				}
+				it := loop.ChildByFieldName("right")
+				if it == nil || kindOf(it) != "identifier" {
+					continue
+				}
+				if pyFixedBindingReaches(n, i, pyText(it, src), src, fixed, assigned) {
+					if *out == nil {
+						*out = make(map[string]bool)
+					}
+					(*out)[pyLoopKey(loop)] = true
+				}
+			}
+		}
+		for i := uint(0); i < uint(n.ChildCount()); i++ {
+			walk(n.Child(i))
+		}
+	}
+	walk(body)
+}
+
+// pyFixedBindingReaches reports whether the nearest statement before block's child at
+// loopAt that writes name is `name = <fixed literal or call>`, with nothing after it
+// up to the end of the loop writing name.
+func pyFixedBindingReaches(block *sitter.Node, loopAt uint, name string, src []byte, fixed map[string]bool, assigned map[string]int) bool {
+	loop := block.NamedChild(loopAt)
+	if pyMayWrite(loop.ChildByFieldName("body"), name, src) {
+		return false
+	}
+	for j := int(loopAt) - 1; j >= 0; j-- {
+		st := block.NamedChild(uint(j))
+		if !pyMayWrite(st, name, src) {
+			continue
+		}
+		if kindOf(st) != "expression_statement" || st.NamedChildCount() != 1 {
+			return false
+		}
+		as := st.NamedChild(0)
+		if kindOf(as) != "assignment" {
+			return false
+		}
+		left, right := as.ChildByFieldName("left"), as.ChildByFieldName("right")
+		if left == nil || right == nil || kindOf(left) != "identifier" || pyText(left, src) != name || pyMayWrite(right, name, src) {
+			return false
+		}
+		switch kindOf(right) {
+		case "list", "tuple", "set", "dictionary":
+			return true
+		case "call":
+			fn := right.ChildByFieldName("function")
+			return fn != nil && kindOf(fn) == "identifier" && fixed[pyText(fn, src)] && assigned[pyText(fn, src)] == 0
+		}
+		return false
+	}
+	return false
+}
+
+// pyMayWrite reports whether n could change what name holds or how many elements it
+// has: binding it (assignment, loop or with target, walrus, del, global), writing an
+// element or slice of it, calling a mutating method on it, or handing it to a call.
+func pyMayWrite(n *sitter.Node, name string, src []byte) bool {
+	if n == nil {
+		return false
+	}
+	text := string(src[n.StartByte():n.EndByte()])
+	if !strings.Contains(text, name) {
+		return false
+	}
+	for _, m := range pyMutators {
+		if pyNameFollowedBy(text, name, m) {
+			return true
+		}
+	}
+	found := false
+	var walk func(n *sitter.Node)
+	walk = func(n *sitter.Node) {
+		if n == nil || found {
+			return
+		}
+		switch kindOf(n) {
+		case "assignment", "augmented_assignment", "for_statement", "for_in_clause":
+			var sc pyLoopScope
+			pyBindTargetNames(n.ChildByFieldName("left"), src, &sc)
+			idx := map[string]bool{}
+			pySubscriptWrites(n.ChildByFieldName("left"), src, idx)
+			if sc.vars[name] || idx[name] {
+				found = true
+				return
+			}
+		case "delete_statement", "global_statement", "nonlocal_statement":
+			if pyNamesIdentifier(n, name, src) {
+				found = true
+				return
+			}
+		case "as_pattern", "named_expression":
+			if pyNamesIdentifier(n.ChildByFieldName("alias"), name, src) || pyNamesIdentifier(n.ChildByFieldName("name"), name, src) {
+				found = true
+				return
+			}
+		case "argument_list":
+			for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+				a := n.NamedChild(i)
+				if kindOf(a) == "keyword_argument" {
+					a = a.ChildByFieldName("value")
+				}
+				if a != nil && kindOf(a) == "identifier" && pyText(a, src) == name {
+					found = true
+					return
+				}
+			}
+		}
+		for i := uint(0); i < uint(n.ChildCount()); i++ {
+			walk(n.Child(i))
+		}
+	}
+	walk(n)
+	return found
+}
+
+// pyNamesIdentifier reports whether n is, or contains, the identifier name.
+func pyNamesIdentifier(n *sitter.Node, name string, src []byte) bool {
+	if n == nil {
+		return false
+	}
+	if kindOf(n) == "identifier" {
+		return pyText(n, src) == name
+	}
+	for i := uint(0); i < uint(n.NamedChildCount()); i++ {
+		if pyNamesIdentifier(n.NamedChild(i), name, src) {
+			return true
+		}
+	}
+	return false
 }

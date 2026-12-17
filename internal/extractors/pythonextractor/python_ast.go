@@ -2915,6 +2915,9 @@ func pyLoopConstant(node *sitter.Node, src []byte, consts map[string]bool) bool 
 	if kindOf(node) != "for_statement" {
 		return false
 	}
+	if consts[pyLoopKey(node)] {
+		return true // the binding of its iterable that reaches it is fixed (constbound.go)
+	}
 	it := node.ChildByFieldName("right")
 	return it != nil && pyConstantIterable(it, src, consts)
 }
