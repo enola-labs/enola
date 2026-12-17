@@ -5,6 +5,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A new push to a pull request cancels the run for the push before it, which would
+# otherwise hold runners (macOS ones are scarce) for a commit nobody will merge.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
