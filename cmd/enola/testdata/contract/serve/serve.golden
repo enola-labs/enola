@@ -5,7 +5,7 @@ enola: no mcp-arch.yaml in <TMP>, using built-in defaults
 enola serve dev: MCP over Streamable HTTP at http://127.0.0.1:<PORT>/mcp
   Roots:       <TMP>
   Tokens:      1 accepted
-  Limits:      16 concurrent calls, 15m0s per call, sessions idle 30m0s
+  Limits:      <CPUS> concurrent calls, 15m0s per call, sessions idle 30m0s
 --- without a token
 HTTP 401
 --- with a token

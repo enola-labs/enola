@@ -113,6 +113,9 @@ var cliNormalizers = []struct {
 	{regexp.MustCompile(`\b\d+(\.\d+)? (B|KB|MB|GB)\b`), "<SIZE>"},
 	// The history epoch fingerprints the extractor version among other things.
 	{regexp.MustCompile(`"epoch": "[0-9a-f]+"`), `"epoch": "<EPOCH>"`},
+	// serve runs as many tool calls at once as the machine has CPUs.
+	{regexp.MustCompile(`(tool calls running at once; more wait \(default )\d+\)`), "${1}<CPUS>)"},
+	{regexp.MustCompile(`Limits:( +)\d+ concurrent calls`), "Limits:${1}<CPUS> concurrent calls"},
 }
 
 // engineLogLine matches the tagged lines of the standard logger ("[engine] ..."):
@@ -173,7 +176,14 @@ func (s *cliSession) runInput(t *testing.T, stdin string, args ...string) string
 	cmd := exec.CommandContext(ctx, s.bin, args...)
 	cmd.Dir = s.dir
 	// CI is cleared so the answers do not depend on where the suite runs.
-	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1")
+	// The search gate keeps its per-session state in the temporary directory, so
+	// each session gets its own: a shared one carries refusals from an earlier run.
+	tmp := filepath.Join(s.home, "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(sandboxEnv(s.home), "ENOLA_NO_PROMPTS=1", "CI=", "NO_COLOR=1",
+		"TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

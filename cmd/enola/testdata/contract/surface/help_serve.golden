@@ -32,7 +32,7 @@ Flags:
   -http string
     	address to listen on; anything but loopback should sit behind TLS (default "127.0.0.1:7341")
   -max-concurrent int
-    	tool calls running at once; more wait (default 16)
+    	tool calls running at once; more wait (default <CPUS>)
   -memory-budget string
     	unload the least recently used graph when the graphs held exceed this, e.g. 16GiB (default: no budget)
   -output-root string

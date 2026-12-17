@@ -18,6 +18,8 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"runtime"
+	"strings"
 )
 
 // CoverDirEnv names the directory instrumented binaries write their counters to.
@@ -27,7 +29,7 @@ const CoverDirEnv = "ENOLA_TEST_COVERDIR"
 const Module = "github.com/enola-labs/enola/..."
 
 // Command returns the `go build` that writes the package pkg (a path, such as
-// ../../cmd/enola) to out. When CoverDirEnv is set the build is instrumented over the
+// ../../cmd/enola) to out, or to out.exe on Windows. When CoverDirEnv is set the build is instrumented over the
 // whole module in atomic mode, which a -race test run uses too, so covdata can merge
 // the two; and GOCOVERDIR is set in this process for the binary's runs to inherit.
 func Command(ctx context.Context, out, pkg string) (*exec.Cmd, error) {
@@ -40,6 +42,11 @@ func Command(ctx context.Context, out, pkg string) (*exec.Cmd, error) {
 			return nil, err
 		}
 		args = append(args, "-cover", "-covermode=atomic", "-coverpkg="+Module)
+	}
+	// go build -o writes exactly the name it is given, and Windows runs only a file
+	// with an executable extension. exec finds out+".exe" when it is asked for out.
+	if runtime.GOOS == "windows" && !strings.HasSuffix(out, ".exe") {
+		out += ".exe"
 	}
 	args = append(args, "-o", out, pkg)
 	return exec.CommandContext(ctx, goTool(), args...), nil
