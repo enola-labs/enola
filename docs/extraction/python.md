@@ -195,7 +195,9 @@ A node contract may declare its handler by separate keys of one mapping instead 
 `module.class` when that is a symbol in the snapshot, one edge per distinct class. A
 class named by a module-level alias of the same module (`HandlerOld = HandlerNew`,
 assigned once) links the class it binds, with that class as `target`; an alias of an
-imported class does not resolve.
+imported class does not resolve. Nor does an alias anything else may rebind: a `del`, an
+import, a tuple, loop, `with` or conditional target, a `global` write or a later star
+import naming it, or a class name bound by more than one statement before the alias.
 Keys are paired only within one mapping, and the same keys under any other mapping
 (`input_model`, for example) name no handler. Every such mapping is recorded in the
 contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,

@@ -176,9 +176,11 @@ const PropImportFile = "import_file"
 // a multi-repo snapshot holds, which repository each lands in: a list of
 // {kind, target, repo}. A name alone cannot say it when two repositories hold a file
 // at the same path. The writer resolves those relations' target_id inside the named
-// repository only. Relations equal in kind and target pair with the entries of that
-// kind and target in order, the entries sorted by repository, so two steps resolved to
-// two repositories at one path keep two relations and two ids.
+// repository only. While writing, relations equal in kind and target pair with the
+// entries of that kind and target in order, the entries sorted by repository, so two
+// steps resolved to two repositories at one path keep two relations and two ids. The
+// written relations are then sorted by target_id, so a reader finds a relation's
+// repository through its target_id, never by position.
 const PropTargetRepos = "target_repos"
 
 // StorageKindTopic is the storage_kind prop value for a KindStorage fact that

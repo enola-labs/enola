@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"slices"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -236,11 +237,14 @@ func (w *pyWalker) forTargetType(n *sitter.Node, elems map[string]string) string
 }
 
 // collectTypeAliases maps each module-level `Alias = Class` to the class's name as
-// written: an alias the module assigns once, to a capitalized name or dotted
-// name, and defines nothing under.
+// written: an alias the module binds once, to a capitalized name or dotted name, and
+// defines nothing under. Any other binding of the alias (an import, a del, a tuple or
+// conditional target, a global write) drops it, and so does a class name that more
+// than one statement binds before the alias: the alias may hold something else, and
+// a link to the class would then be false.
 func collectTypeAliases(root *sitter.Node, src []byte, defined map[string]bool) map[string]string {
 	out := make(map[string]string)
-	seen := make(map[string]int)
+	at := make(map[string]int)
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		st := root.NamedChild(i)
 		if kindOf(st) != "expression_statement" || st.NamedChild(0) == nil || kindOf(st.NamedChild(0)) != "assignment" {
@@ -248,27 +252,146 @@ func collectTypeAliases(root *sitter.Node, src []byte, defined map[string]bool) 
 		}
 		as := st.NamedChild(0)
 		left, right := as.ChildByFieldName("left"), as.ChildByFieldName("right")
-		if left == nil || kindOf(left) != "identifier" {
-			continue
-		}
-		name := pyText(left, src)
-		seen[name]++
-		if as.ChildByFieldName("type") != nil || right == nil {
+		if left == nil || kindOf(left) != "identifier" || as.ChildByFieldName("type") != nil || right == nil {
 			continue
 		}
 		if k := kindOf(right); k != "identifier" && k != "attribute" {
 			continue
 		}
-		rhs := pyText(right, src)
+		name, rhs := pyText(left, src), pyText(right, src)
 		if !isPyDottedName(rhs) || !pyCapitalized(lastComponent(rhs)) || !pyCapitalized(name) {
 			continue
 		}
-		out[name] = rhs
+		out[name], at[name] = rhs, int(i)
 	}
-	for name := range out {
-		if seen[name] != 1 || defined[name] {
+	if len(out) == 0 {
+		return out
+	}
+	b := pyModuleBindings(root, src)
+	for name, rhs := range out {
+		if len(b.at[name]) != 1 || defined[name] || b.global[name] || b.wildcardAfter(at[name]) {
 			delete(out, name)
+			continue
+		}
+		before, last := 0, -1
+		for _, i := range b.at[firstSeg(rhs)] {
+			if i < at[name] {
+				before, last = before+1, i
+			}
+		}
+		switch {
+		case before > 1, b.wildcardBetween(last, at[name]):
+			delete(out, name) // rebound before the alias: it may hold something else
+		case before == 0 && len(b.at[firstSeg(rhs)]) > 0:
+			delete(out, name) // bound only after the alias, which names nothing yet
 		}
 	}
 	return out
+}
+
+// pyBindings are the names a module binds at module level: at holds, per name, the
+// index of the top-level statement of each binding, wildcard the statements of each
+// `from m import *`, and global the names a function or method declares global.
+type pyBindings struct {
+	at       map[string][]int
+	wildcard []int
+	global   map[string]bool
+}
+
+func (b pyBindings) wildcardAfter(stmt int) bool {
+	return slices.ContainsFunc(b.wildcard, func(i int) bool { return i > stmt })
+}
+
+func (b pyBindings) wildcardBetween(from, to int) bool {
+	return slices.ContainsFunc(b.wildcard, func(i int) bool { return i > from && i < to })
+}
+
+// pyModuleBindings records every module-level binding: assignment, augmented and
+// walrus targets, for, with and except targets, imports, del, and def and class
+// names, including those inside module-level if, try, for, while and with blocks.
+// Function and class bodies bind their own scope and are walked only for `global`.
+func pyModuleBindings(root *sitter.Node, src []byte) pyBindings {
+	b := pyBindings{at: map[string][]int{}, global: map[string]bool{}}
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		b.walk(root.NamedChild(i), src, int(i))
+	}
+	return b
+}
+
+func (b *pyBindings) bind(n *sitter.Node, src []byte, stmt int) {
+	if n == nil {
+		return
+	}
+	switch kindOf(n) {
+	case "identifier":
+		name := pyText(n, src)
+		b.at[name] = append(b.at[name], stmt)
+	case "pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern", "expression_list",
+		"tuple", "list", "parenthesized_expression", "list_splat", "as_pattern_target":
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			b.bind(n.NamedChild(i), src, stmt)
+		}
+	}
+}
+
+func (b *pyBindings) walk(n *sitter.Node, src []byte, stmt int) {
+	if n == nil {
+		return
+	}
+	switch kindOf(n) {
+	case "function_definition", "class_definition":
+		b.bind(n.ChildByFieldName("name"), src, stmt)
+		b.globals(n.ChildByFieldName("body"), src)
+		return
+	case "lambda":
+		return
+	case "import_statement", "import_from_statement", "future_import_statement":
+		for name := range importedNames(n, src) {
+			b.at[name] = append(b.at[name], stmt)
+		}
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			if kindOf(n.NamedChild(i)) == "wildcard_import" {
+				b.wildcard = append(b.wildcard, stmt)
+			}
+		}
+		return
+	case "assignment", "augmented_assignment", "for_statement":
+		b.bind(n.ChildByFieldName("left"), src, stmt)
+	case "named_expression":
+		b.bind(n.ChildByFieldName("name"), src, stmt)
+	case "as_pattern":
+		b.bind(n.ChildByFieldName("alias"), src, stmt)
+	case "delete_statement":
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			b.bind(n.NamedChild(i), src, stmt)
+		}
+		return
+	case "type_alias_statement":
+		if l := n.ChildByFieldName("left"); l != nil && kindOf(l) != "identifier" {
+			b.bind(l.NamedChild(0), src, stmt)
+		} else {
+			b.bind(l, src, stmt)
+		}
+	}
+	for i := uint(0); i < n.NamedChildCount(); i++ {
+		b.walk(n.NamedChild(i), src, stmt)
+	}
+}
+
+// globals records the names a `global` statement anywhere under n declares.
+func (b *pyBindings) globals(n *sitter.Node, src []byte) {
+	if n == nil {
+		return
+	}
+	if kindOf(n) == "global_statement" {
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			if c := n.NamedChild(i); kindOf(c) == "identifier" {
+				b.global[pyText(c, src)] = true
+			}
+		}
+		return
+	}
+	for i := uint(0); i < n.NamedChildCount(); i++ {
+		b.globals(n.NamedChild(i), src)
+	}
 }

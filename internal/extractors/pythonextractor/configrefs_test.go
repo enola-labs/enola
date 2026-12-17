@@ -643,3 +643,52 @@ func str(v any) string {
 	s, _ := v.(string)
 	return s
 }
+
+// A handler naming an alias links the class only while nothing else may bind either
+// name: a later del, import, tuple or conditional target, or a class name rebound
+// before the alias, leaves it unresolved. A class rebound after the alias keeps it.
+func TestContractHandlerNamingARebindingAliasStaysUnresolved(t *testing.T) {
+	cases := []struct{ name, body, want string }{
+		{"assigned once", "Alias = Shield\n", "pkg/ops.Shield"},
+		{"class rebound after", "Alias = Shield\nShield = None\n", "pkg/ops.Shield"},
+		{"deleted", "Alias = Shield\ndel Alias\n", ""},
+		{"import rebinds the alias", "Alias = Shield\nfrom pkg.remote import Away as Alias\n", ""},
+		{"import rebinds the class first", "from pkg.remote import Away as Shield\nAlias = Shield\n", ""},
+		{"value rebinds the class first", "Shield = None\nAlias = Shield\n", ""},
+		{"tuple target", "Alias = Shield\nAlias, flag = Other, 1\n", ""},
+		{"conditional target", "Alias = Shield\nif True:\n    Alias = Other\n", ""},
+		{"for target", "Alias = Shield\nfor Alias in (Other,):\n    pass\n", ""},
+		{"with target", "Alias = Shield\nwith open('x') as Alias:\n    pass\n", ""},
+		{"global write", "Alias = Shield\ndef reset():\n    global Alias\n    Alias = Other\n", ""},
+		{"star import after", "Alias = Shield\nfrom pkg.remote import *\n", ""},
+		{"star import between class and alias", "from pkg.remote import *\nAlias = Shield\n", ""},
+		{"function local", "def build():\n    Alias = Other\nAlias = Shield\n", "pkg/ops.Shield"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := t.TempDir()
+			files := []string{"pkg/__init__.py", "pkg/ops.py", "pkg/remote.py", "job/contract.yaml"}
+			writePy(t, repo, files[0], "")
+			writePy(t, repo, files[1], "class Shield:\n    pass\nclass Other:\n    pass\n"+c.body)
+			writePy(t, repo, files[2], "class Away:\n    pass\n")
+			writePy(t, repo, files[3], "name: probe\nnode_type: compute\nhandler: {module: pkg.ops, class: Alias}\n")
+			ff, err := New().Extract(context.Background(), repo, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var contract facts.Fact
+			for _, f := range ff {
+				if f.Kind == facts.KindFileRef && f.File == files[3] {
+					contract = f
+				}
+			}
+			var want []string
+			if c.want != "" {
+				want = []string{c.want}
+			}
+			if rels := relsByKind(contract, facts.RelCalls); !slices.Equal(rels, want) {
+				t.Errorf("calls = %v, want %v", rels, want)
+			}
+		})
+	}
+}
