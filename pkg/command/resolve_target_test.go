@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestResolveTargetRejectsAPathThatNamesNothing(t *testing.T) {
 	if !strings.Contains(string(out), "is neither a directory (a repository) nor an existing file (a config)") {
 		t.Errorf("the rejection does not say what was wrong with the path:\n%s", out)
 	}
-	if !strings.Contains(string(out), missing) {
+	if !strings.Contains(string(out), strconv.Quote(missing)) {
 		t.Errorf("the rejection does not name the path:\n%s", out)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enola-labs/enola/internal/testutil/testpath"
+
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
@@ -64,7 +66,7 @@ func TestSnapshotIsCurrent_OnlyWhenEveryMemberMatchesItsTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(membersPath, []byte(strings.ReplaceAll(string(raw), repoB, repoB+"-elsewhere")), 0o644); err != nil {
+	if err := os.WriteFile(membersPath, []byte(strings.ReplaceAll(string(raw), jsonBody(repoB), jsonBody(repoB+"-elsewhere"))), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, stale := snapshotIsCurrent(eng, repos); stale == "" {
@@ -121,3 +123,6 @@ func TestSnapshotIsCurrent_RefusesASnapshotHoldingAMemberTheConfigDropped(t *tes
 		t.Errorf("stale = %q, want it to name union_membership and the dropped member", stale)
 	}
 }
+
+// jsonBody is p as it is written inside a JSON string, without the quotes.
+func jsonBody(p string) string { return strings.Trim(testpath.JSON(p), `"`) }
