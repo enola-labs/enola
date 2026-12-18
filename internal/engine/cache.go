@@ -4877,7 +4877,12 @@ import (
 // is capitalized is dropped when NAME is CONSTANT_CASE and neither a class of that module
 // nor a module-level name with a declared type: a method called on a module constant
 // (`settings.MAX_SIZE.lower()`) no longer records a call to a member of a class by that name.
-const cacheVersion = "v956"
+// v957: Python: a class picked from a dict literal of classes and called constructs each
+// class, and a method called on the instance reaches each class's method; a package's
+// `from .mod import *` hands on mod's public names to imports through the package, and a
+// dotted name whose prefix is a class, variable or subpackage of a package no longer binds
+// to the package's like-named re-export.
+const cacheVersion = "v957"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

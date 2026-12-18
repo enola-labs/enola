@@ -230,6 +230,12 @@ type pyWalker struct {
 	deferImplementors bool
 	pendingImpl       []pyImplCall
 
+	// moduleRegistries are the file's module-level dict literals, by name, and
+	// regLocals the current body's locals a class registry flows through. See
+	// classregistry.go.
+	moduleRegistries map[string]*sitter.Node
+	regLocals        pyRegistryLocals
+
 	// localTypes maps a variable name in the current function scope to its
 	// canonical qualified type. Reset at the entry of every handleFunction call.
 	localTypes map[string]string
@@ -690,6 +696,7 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.fixedCalls = fixedLiteralFunctions(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
 	w.typeAliases = collectTypeAliases(root, w.src, w.moduleNames)
+	w.moduleRegistries = collectModuleRegistries(root, w.src)
 	if path.Base(w.relFile) == "__main__.py" {
 		// `python -m pkg` runs the whole file as the program: its module-level code is
 		// the main, and a main guard in it is always true, so it is part of that body.
@@ -1306,7 +1313,14 @@ func (w *pyWalker) handleFromImport(node *sitter.Node) {
 	if len(reexported) > 0 {
 		depProps["reexports"] = reexported
 	}
+	if isInit && firstChildOfKind(node, "wildcard_import") != nil {
+		depProps[propReexportsStar] = true
+	}
 }
+
+// propReexportsStar marks a package's `from .mod import *`: the package hands on
+// every public name mod defines (see buildReexportIndex).
+const propReexportsStar = "reexports_star"
 
 // noteModalImport records that this file imports Modal, gating the generic
 // @app.function()/@app.cls() decorators (see pyWalker.importsModal).
@@ -2029,6 +2043,7 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	}
 	w.inferLocalTypes(params, body)
 	w.queryLocals = w.collectQueryLocals(body)
+	w.regLocals = w.collectRegistryLocals(body)
 	// Set up per-function complexity tracking for this body walk. The props
 	// map is shared by reference with the fact in w.out, so writing to it
 	// after the walk updates the emitted fact.
@@ -2110,6 +2125,7 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	w.localTypes = nil
 	w.localBound = nil
 	w.queryLocals = nil
+	w.regLocals = pyRegistryLocals{}
 	closeImports()
 }
 
@@ -3019,9 +3035,18 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 	}
 
 	switch kindOf(fn) {
+	case "subscript", "call":
+		if classes := w.registryCallee(fn); classes != nil {
+			w.emitRegistryCall(classes, "")
+		}
+
 	case "identifier":
 		name := pyText(fn, w.src)
 		if pyBuiltins[name] {
+			return
+		}
+		if classes := w.regLocals.ctors[name]; classes != nil {
+			w.emitRegistryCall(classes, "")
 			return
 		}
 		if w.localBound[name] {
@@ -3076,6 +3101,11 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		}
 		// Resolve the receiver to a qualified type via localTypes or importMap, or,
 		// for `self.x`, by what the class declares it holds there.
+		if classes := w.registryReceiver(objNode); classes != nil {
+			w.emitRegistryCall(classes, attr)
+			w.recordWrittenIOCall(objNode, obj, attr)
+			return
+		}
 		qualType := w.resolveVarType(obj)
 		if qualType == "" {
 			qualType = w.selfAttrType(objNode)
@@ -3254,6 +3284,9 @@ type pyImplCall struct {
 	owner    int // index into the file's fact slice
 	method   string
 	qualType string
+	// registry, when set, makes this a class-registry binding instead: method
+	// called on (or, when "", a construction of) each class. See classregistry.go.
+	registry []pyRegClass
 }
 
 // applyPendingImplementors answers the held-back lookups against the merged index.
@@ -3263,6 +3296,10 @@ func applyPendingImplementors(ff []facts.Fact, pending []pyImplCall, idx *pySymb
 	}
 	for _, p := range pending {
 		if p.owner < 0 || p.owner >= len(ff) {
+			continue
+		}
+		if p.registry != nil {
+			applyRegistryCall(&ff[p.owner], p, idx)
 			continue
 		}
 		addImplementorCalls(&ff[p.owner], p.method, p.qualType, idx)
@@ -3885,6 +3922,9 @@ type pySymbolIndex struct {
 	// the same module defines (`pkg/mod.Class`): a name configuration may give the
 	// class by, though no symbol carries it.
 	classAliases map[string]string
+	// bareClasses is the set of class names without their module, built on first
+	// use by applyRegistryCall from the merged classes.
+	bareClasses map[string]bool
 }
 
 // indexTree is buildFileIndex over a tree the caller already parsed, so the

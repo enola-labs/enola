@@ -39,6 +39,7 @@ var versionCoverage = map[int][]string{
 	954: {"TestExtract_ScalingDepth_LookBackOverRun", "TestExtract_ScalingDepth_SharedCursorLoop", "TestGolden"},
 	955: {"TestFileRoutes_NextJSVerbsExportedAsConsts", "TestFileRoutes_NextJSPagesAPIServesAnyMethod", "TestDetectRoute_PagesRouter", "TestGolden"},
 	956: {"TestModuleConstantReceiver", "TestModuleClassMethodCall", "TestGolden"},
+	957: {"TestClassRegistryCalls", "TestStarReexport", "TestReexportThroughDroppedModule", "TestGolden"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
