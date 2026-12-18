@@ -83,3 +83,23 @@ func TestParamsAccepts(t *testing.T) {
 		}
 	}
 }
+
+// Two overloads that both take the count differ by type, which the count cannot tell:
+// while the name's own fact is one of them, it decides, as it did before.
+func TestCompounded_CountThatFitsTheNamesOwnFactDecidesNothing(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(facts.Fact{Kind: facts.KindSymbol, Name: "csg.Geometry::GetTopLevelObject", Repo: "r", File: "csg/geom.hpp", Line: 205,
+		Props: map[string]any{"language": "cpp", "symbol_kind": "method", "parameter_count": 2, "parameter_min": 1,
+			"loop_depth": 1, "loop_count": 1, "scaling_loop_depth": 1}})
+	store.Add(facts.Fact{Kind: facts.KindSymbol, Name: "csg.Geometry::GetTopLevelObject", Repo: "r", File: "csg/geom.hpp", Line: 206,
+		Props: map[string]any{"language": "cpp", "symbol_kind": "method", "parameter_count": 1}})
+	store.Add(facts.Fact{Kind: facts.KindSymbol, Name: "csg.Geometry::Save", Repo: "r", File: "csg/geom.cpp", Line: 210,
+		Props: map[string]any{"language": "cpp", "symbol_kind": "method", "loop_depth": 1, "loop_count": 1,
+			"scaling_loop_depth": 1, "calls_in_loop": []string{"csg.Geometry::GetTopLevelObject"},
+			"calls_in_scaling_loop": []string{"csg.Geometry::GetTopLevelObject"}, "calls_in_scaling_loop_depth": []int{1},
+			"calls_in_scaling_loop_args": []int{1}},
+		Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "csg.Geometry::GetTopLevelObject"}}})
+	if f, ok := findFinding(Analyze(store), "csg.Geometry::Save", "compounded"); ok {
+		t.Errorf("one argument fits the loop-free overload the name keeps; got %+v", f)
+	}
+}

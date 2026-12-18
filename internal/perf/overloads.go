@@ -14,9 +14,14 @@ import (
 // (calls_in_scaling_loop_args) and every overload of the name reports its parameters
 // (parameter_count, with parameter_min and parameter_variadic where they differ), a
 // call reaches only the overloads that can take that many arguments. Each overload
-// gets an entry of its own in byName under an overload key, and the call compounds
-// with the deepest of the overloads it can reach. Two overloads of one arity stay
-// undecided between them, so the deeper one is charged.
+// gets an entry of its own in byName under an overload key.
+//
+// The count decides only what it proves. While the name's one fact can still take
+// the call, it is the one read, as before: two overloads of one count differ by
+// type, which the count cannot tell (`GetTopLevelObject(i)` fits both `(int nr)` and
+// `(const Solid *sol, const Surface *surf = NULL)`), and charging the deeper one
+// reported a search the call never makes. When the count rules that fact out, the
+// call compounds with the deepest overload it can reach.
 //
 // Where either side is missing, or no overload takes the count, the call reads the
 // name's one fact as before. The keys never reach a finding's text: overloadName
@@ -107,6 +112,7 @@ func resolveOverloads(funcs []funcInfo, byName map[string]funcInfo) {
 	}
 	keys := map[string][]string{} // name -> overload keys, in fact order
 	accept := map[string]params{} // overload key -> what it accepts
+	own := map[string]string{}    // name -> the key of the fact byName keeps for it
 	for name, idx := range byNameIdx {
 		if len(idx) < 2 {
 			continue
@@ -125,6 +131,9 @@ func resolveOverloads(funcs []funcInfo, byName map[string]funcInfo) {
 			key := name + overloadMark + strconv.Itoa(k)
 			keys[name] = append(keys[name], key)
 			accept[key] = funcs[i].Params
+			if sel, ok := byName[name]; ok && sameFact(sel, funcs[i]) {
+				own[name] = key
+			}
 		}
 	}
 	if len(keys) == 0 {
@@ -136,6 +145,9 @@ func resolveOverloads(funcs []funcInfo, byName map[string]funcInfo) {
 			ks, ok := keys[callee]
 			if !ok || n < 0 {
 				continue
+			}
+			if accept[own[callee]].accepts(n) {
+				continue // the name's own fact can take it: the count proves nothing
 			}
 			var reach []string
 			for _, k := range ks {
