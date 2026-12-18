@@ -4882,7 +4882,14 @@ import (
 // `from .mod import *` hands on mod's public names to imports through the package, and a
 // dotted name whose prefix is a class, variable or subpackage of a package no longer binds
 // to the package's like-named re-export.
-const cacheVersion = "v957"
+// v958: Go: a chi router built as a local and mounted (`r.Mount("/api/v1", v1)`) carries the
+// mount path into the functions it is handed to and the Groups it opens. TypeScript: an
+// axios instance's literal `baseURL` is joined to its calls' paths, in importing files too.
+// Kotlin: a Retrofit builder's literal base path is joined to the relative paths of the
+// interface it creates. Swift: endpoint switches written on one line are read, endpoint
+// properties are paired per declaring type, and the protocol's default prefix applies
+// without an iOS marker on disk.
+const cacheVersion = "v958"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
