@@ -4852,7 +4852,15 @@ import (
 // v950: Python: a module-level alias another statement may rebind (del, import, tuple,
 // loop, with or conditional target, global write, later star import), or whose class
 // name is bound more than once before it, is no alias: no handler link, no loop type.
-const cacheVersion = "v950"
+// v951: C/C++: a loop that also stops when a local counter, starting at a number and
+// stepped once per iteration, reaches a fixed cap (`while (err > tol && iter < maxiter)`)
+// runs a constant number of times, and so does a loop whose counter indexes a fixed-size
+// local array on every iteration (`double sf[1256]; for (j = 0; j < count(); j++) … sf[j]`).
+// v952: C/C++: each scaling-loop call records its argument count
+// (calls_in_scaling_loop_args), and a callable with defaults or variadic parameters its
+// fewest (parameter_min, parameter_variadic), so analyze_performance reads the overload
+// a call reaches.
+const cacheVersion = "v952"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

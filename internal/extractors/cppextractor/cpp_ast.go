@@ -77,6 +77,7 @@ func extractFileASTIn(src []byte, relFile, lang string, macros macroTable, ns []
 		dir:            factpath.Dir(relFile),
 		lang:           lang,
 		moduleOwnerIdx: -1,
+		callArgs:       -1,
 		macros:         macros,
 		nsStack:        slices.Clone(ns),
 		nsBase:         len(ns),
@@ -265,7 +266,10 @@ type astWalker struct {
 	// nil outside a function body walk. loopDepth is the current loop nesting depth;
 	// selfName/selfShort are the enclosing function's full and leaf names (for
 	// direct-recursion detection).
-	metrics   *cppBodyMetrics
+	metrics *cppBodyMetrics
+	// callArgs is the argument count of the call handleCall is reading, -1 outside
+	// one: recordInLoop notes it per in-loop target (calls_in_scaling_loop_args).
+	callArgs  int
 	loopDepth int
 	// scalingDepth counts only input-scaling (unbounded) loops — the Big-O exponent.
 	// repeatDepth counts loops that run a non-constant number of times; it differs from
@@ -348,6 +352,7 @@ type cppBodyMetrics struct {
 	callsInScalingLoop []string        // distinct targets invoked inside a repeating loop (N+1 candidates)
 	inScalingSeen      map[string]bool // dedup set for callsInScalingLoop
 	scalingCallDepth   map[string]int  // deepest scaling nesting each of those is called at (calldepth.go)
+	scalingCallArgs    map[string]int  // argument count each of those is called with; -1 when calls disagree or it is unknown
 	recursive          bool            // body directly calls the enclosing function
 	ioDirect           bool            // body makes a direct file/socket I/O call
 }
@@ -399,6 +404,7 @@ func (w *astWalker) recordInLoop(target string) {
 			w.metrics.inScalingSeen = make(map[string]bool)
 		}
 		w.metrics.scalingCallDepth = noteCallDepth(w.metrics.scalingCallDepth, target, w.scalingDepth)
+		w.metrics.scalingCallArgs = noteCallArgs(w.metrics.scalingCallArgs, target, w.callArgs)
 		if !w.metrics.inScalingSeen[target] {
 			w.metrics.inScalingSeen[target] = true
 			w.metrics.callsInScalingLoop = append(w.metrics.callsInScalingLoop, target)
@@ -1282,6 +1288,7 @@ func (w *astWalker) handleFunctionDefinition(node *sitter.Node) {
 		}
 		props["calls_in_scaling_loop"] = m.callsInScalingLoop
 		props["calls_in_scaling_loop_depth"] = callDepths(m.callsInScalingLoop, m.scalingCallDepth)
+		props["calls_in_scaling_loop_args"] = callArgCounts(m.callsInScalingLoop, m.scalingCallArgs)
 	}
 	if m.recursive {
 		props["recursive_self"] = true
@@ -2671,6 +2678,10 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		// loop raises loop_depth but not scaling_loop_depth (the Big-O exponent); an
 		// infinite loop is discounted from the exponent but still repeats.
 		class := cppSyntacticLoopClass(w.kinds, node, w.src)
+		if class == cppLoopScaling && w.metrics != nil &&
+			(cppCappedIteration(w.kinds, node, w.valueScope.body, w.src) || cppArrayBoundedLoop(w.kinds, node, w.valueScope.body, w.src)) {
+			class = cppLoopConstant // capped.go, arraybound.go
+		}
 		if w.metrics != nil {
 			w.metrics.loopCount++
 			w.metrics.decisions++
@@ -2808,6 +2819,9 @@ func (w *astWalker) emitAssignFuncPtrRef(node *sitter.Node) {
 // function's complexity metrics (recursion + calls_in_loop).
 func (w *astWalker) handleCall(node *sitter.Node) {
 	emitCall := func(kind, target string) { w.addOwnerEdge(kind, target) }
+	outer := w.callArgs
+	w.callArgs = cppArgumentCount(w.kinds, node.ChildByFieldName("arguments"), w.src)
+	defer func() { w.callArgs = outer }()
 	// Functions passed as arguments (callbacks) are references too:
 	// register(foo), request_irq(irq, &handler, ...). Resolved against the
 	// project function index in Extract so non-function args are dropped.
