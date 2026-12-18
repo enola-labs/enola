@@ -622,29 +622,16 @@ func resolvePrefixValue(s string) string {
 // file that declares the endpoint protocol — where the repo-wide default lives.
 var swiftPrefixRequirement = regexp.MustCompile(`urlPrefixComponent\s*:\s*[\w.]+\s*\{\s*get\b`)
 
-// detectDefaultURLPrefix returns the repo-wide default urlPrefixComponent value
-// (e.g. "v2") declared in the endpoint protocol's extension, or "" if none. It
-// looks only in the file that declares the protocol requirement, so a concrete
+// defaultURLPrefixOf returns the repo-wide default urlPrefixComponent value (e.g.
+// "v2") a Swift source declares in the endpoint protocol's extension, or "" if
+// none. Only the file that declares the protocol requirement counts, so a concrete
 // type's single-value override (e.g. `{ "core/v3" }`) cannot be mistaken for the
-// default. Meant to run once per repo before the per-file walk.
-func detectDefaultURLPrefix(repoPath string, files []string) string {
-	for _, relFile := range files {
-		if !isSwiftFile(relFile) || isSwiftTestFile(relFile) {
-			continue
-		}
-		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
-		if err != nil {
-			continue
-		}
-		text := string(src)
-		if !swiftPrefixRequirement.MatchString(text) {
-			continue
-		}
-		if v := defaultPrefixLiteral(text); v != "" {
-			return v
-		}
+// default. prescanSwift takes the first file, in walk order, that yields one.
+func defaultURLPrefixOf(relFile string, src []byte) string {
+	if isSwiftTestFile(relFile) || !swiftPrefixRequirement.Match(src) {
+		return ""
 	}
-	return ""
+	return defaultPrefixLiteral(string(src))
 }
 
 // defaultPrefixLiteral scans every urlPrefixComponent computed property in a
