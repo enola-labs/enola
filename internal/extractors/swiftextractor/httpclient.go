@@ -358,11 +358,31 @@ func extractEndpointFacts(src []byte, relFile, dir, defaultPrefix string) []fact
 		return nil
 	}
 	text := string(src)
-	pathBody, pathIdx := firstPropBody(text, swiftPathProps)
+	if p, _ := firstPropBody(text, swiftPathProps); p == "" {
+		return nil
+	}
+	if m, _ := firstPropBody(text, []string{"method"}); m == "" {
+		return nil // a path property without a method is not the endpoint idiom
+	}
+	api := swiftAPIHint(relFile)
+	host := swiftExternalHost(text)
+	var out []facts.Fact
+	seen := map[string]bool{}
+	for _, scope := range endpointScopes(src) {
+		out = append(out, scopeEndpointFacts(scope, text, relFile, dir, defaultPrefix, api, host, seen)...)
+	}
+	return out
+}
+
+// scopeEndpointFacts is extractEndpointFacts for one type's properties: its path,
+// method and prefix properties paired per case. seen holds the method and path of
+// every route the file has emitted, so two types never repeat one.
+func scopeEndpointFacts(scope endpointScope, text, relFile, dir, defaultPrefix, api, host string, seen map[string]bool) []facts.Fact {
+	pathBody, pathIdx := firstPropBody(scope.text, swiftPathProps)
 	if pathBody == "" {
 		return nil
 	}
-	methodBody, _ := firstPropBody(text, []string{"method"})
+	methodBody, _ := firstPropBody(scope.text, []string{"method"})
 	if methodBody == "" {
 		return nil // a path property without a method is not the endpoint idiom
 	}
@@ -380,14 +400,10 @@ func extractEndpointFacts(src []byte, relFile, dir, defaultPrefix string) []fact
 			methodConst = m[1]
 		}
 	}
-	resolvePrefix := prefixResolver(text, defaultPrefix)
-
-	api := swiftAPIHint(relFile)
-	host := swiftExternalHost(text)
-	line := 1 + strings.Count(text[:pathIdx], "\n")
+	resolvePrefix := prefixResolver(scope.text, defaultPrefix)
+	line := 1 + strings.Count(text[:scope.fileOffset(pathIdx)], "\n")
 
 	var out []facts.Fact
-	seen := map[string]bool{}
 	for label, rawPath := range pathByCase {
 		if label == swiftDefaultLabel {
 			continue // a default: path branch has no concrete case to pair — skip

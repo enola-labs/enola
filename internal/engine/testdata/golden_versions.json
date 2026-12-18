@@ -162,8 +162,8 @@
       "facts": "830978621b883a6c18e71a499ab7b882be0662fc68cfaa9af5cb0d037f46d025"
     },
     "swift_sample": {
-      "input": "38913224b12814b5139049a20c7a61fcc87a45cce57be98a96ed83e380a0f5d6",
-      "facts": "fd2d997b84fdf27861e9e02ed7e813f79afe8e1abe71ede7bcb9f9e40c9f1e77"
+      "input": "e08053d20b84728e0ffd3beed09f31a2d4f61856688f80d0b38cd912386ff15e",
+      "facts": "a8acb23f4b5c730aea3e04d207b6e501423a8f851f536e0ae77a14f14f905558"
     },
     "ts_axios_instance_multirepo": {
       "input": "2cbf01969259e60a49b5d7251b027ca6e57dbe613a3fe368cd23c08f8e28e5ff",
