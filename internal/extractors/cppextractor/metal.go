@@ -155,14 +155,21 @@ func dropUnknownTargets(all []facts.Fact) {
 		}
 		if names, ok := f.PropAny("calls_in_scaling_loop").([]string); ok {
 			depths, _ := f.PropAny("calls_in_scaling_loop_depth").([]int)
-			keptNames, keptDepths := []string{}, []int{}
+			args, _ := f.PropAny("calls_in_scaling_loop_args").([]int)
+			keptNames, keptDepths, keptArgs := []string{}, []int{}, []int{}
 			for i, n := range names {
 				if known[n] && i < len(depths) {
 					keptNames, keptDepths = append(keptNames, n), append(keptDepths, depths[i])
+					if i < len(args) {
+						keptArgs = append(keptArgs, args[i])
+					}
 				}
 			}
 			f.SetProp("calls_in_scaling_loop", keptNames)
 			f.SetProp("calls_in_scaling_loop_depth", keptDepths)
+			if args != nil {
+				f.SetProp("calls_in_scaling_loop_args", keptArgs)
+			}
 		}
 	}
 }

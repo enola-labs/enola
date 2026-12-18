@@ -23,6 +23,7 @@ func (w *astWalker) callableSignature(f *facts.Fact, node, declarator *sitter.No
 	}
 	var types []string
 	variadic := false
+	optional := 0
 	for i := range params.ChildCount() {
 		if nodeText(params.Child(i), w.src) == "..." {
 			variadic = true
@@ -39,6 +40,7 @@ func (w *astWalker) callableSignature(f *facts.Fact, node, declarator *sitter.No
 			packRecorded = true
 		}
 		if d := p.ChildByFieldName("default_value"); d != nil {
+			optional++
 			text = string(w.src[p.StartByte():d.StartByte()])
 			text = strings.TrimSuffix(strings.TrimSpace(text), "=")
 		}
@@ -74,6 +76,17 @@ func (w *astWalker) callableSignature(f *facts.Fact, node, declarator *sitter.No
 	}
 	f.SetProp("signature", signature)
 	f.SetProp("parameter_count", len(types))
+	// The fewest arguments a call can pass, where that is not parameter_count: some
+	// have defaults, or the list ends in `...` or a pack, which also takes any more.
+	// The analyzer matches an in-loop call to an overload by its argument count.
+	required := len(types) - optional
+	if variadic || packRecorded {
+		required--
+		f.SetProp("parameter_variadic", true)
+	}
+	if required != len(types) {
+		f.SetProp("parameter_min", max(required, 0))
+	}
 }
 
 // normalizeCppSignature collapses runs of whitespace to one space and drops the
