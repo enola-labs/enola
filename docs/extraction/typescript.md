@@ -371,7 +371,7 @@ creates it and into files that import it by name, renamed, or as the default exp
 (`export default axios.create(…)`, `export default http`, `export { http as api }`).
 A path with no leading slash is relative to the base. A request helper over such an
 instance (`apiGet(url)` calling `api.get(url)`) carries the base too. The base is no
-segment of the call's own: a call whose path is wholly dynamic (`http.get(`/${resource}`)`)
+segment of the call's own: a call whose path is wholly dynamic (``http.get(`/${resource}`)``)
 gets no route, as without the base.
 
 The base is read, never guessed. It must be a literal, or fold to one through a name
