@@ -31,7 +31,6 @@ package inheritedcalls
 import (
 	"context"
 	"log"
-	"path"
 	"slices"
 	"strings"
 
@@ -142,12 +141,8 @@ var inLoopProps = []string{"calls_in_loop", "calls_in_scaling_loop", "calls_on_l
 
 // renameInLoop replaces resolved member calls' written text in the in-loop lists. It
 // replaces in place, so a list's parallel depths stay aligned.
-//
-// Not in C and C++: their loops over an element's few shape functions or a capped
-// iteration count still count as scaling, so a callee the analyzer could now read
-// compounded a fixed bound into a false nest (24 on one mesh library).
 func renameInLoop(f *facts.Fact, to map[string]string) {
-	if len(to) == 0 || cFamilyFile(f.File) {
+	if len(to) == 0 {
 		return
 	}
 	for _, key := range inLoopProps {
@@ -189,15 +184,6 @@ func inLoopRenames(f *facts.Fact, written map[string]string, rewrite map[[2]stri
 		return written
 	}
 	return out
-}
-
-// cFamilyFile reports a C or C++ source or header.
-func cFamilyFile(file string) bool {
-	switch path.Ext(file) {
-	case ".c", ".h", ".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".tpp", ".inl", ".cu", ".cuh", ".m", ".mm":
-		return true
-	}
-	return false
 }
 
 // memberEdges resolves every PropMemberCalls entry to the declaration it reaches,

@@ -122,8 +122,15 @@ type funcInfo struct {
 	// above from "passes an element" and "loops over a parameter" to "loops over
 	// THE parameter the element arrives in". Either is nil when its extractor does
 	// not report positions, and continuesWalk then falls back to the pair.
-	ElementArg    map[string]int
-	LoopParams    map[int]bool
+	ElementArg map[string]int
+	LoopParams map[int]bool
+	// Params is what this function accepts, CallArgs per CallsInScalingLoop target the
+	// arguments the call passes, and Reach per target the overloads that count can
+	// reach (overloads.go). Reach is set by resolveOverloads; all three are empty
+	// where the extractor does not report them.
+	Params        params
+	CallArgs      map[string]int
+	Reach         map[string][]string
 	Recursive     bool                // extractor flagged a direct self-call
 	PerformsIO    bool                // extractor flagged transitive network/file I/O
 	IOKinds       []string            // ioclosure: what that I/O is (db, file, net), where the extractor tells
@@ -862,6 +869,8 @@ func collect(store *facts.Store) (funcs []funcInfo, routeHandlers, assoc map[str
 			CallsInLoop:         stringSliceProp(f.Props, propCallsInLoop),
 			CallsInScalingLoop:  scalingCalls,
 			CallDepth:           callDepthProp(f.Props, scalingCalls),
+			CallArgs:            callArgsProp(f.Props, scalingCalls),
+			Params:              paramsOf(f.Props),
 			HasScalingLoopCalls: hasScalingCalls,
 			CallsOnLoopElement:  onElementCalls,
 			LoopsOverParam:      boolProp(f.Props, propLoopsOverParam),
@@ -1797,8 +1806,22 @@ func computeEffectiveDepths(funcs map[string]funcInfo) map[string]int {
 	memo := make(map[string]int)
 	visiting := make(map[string]bool)
 
+	// A name and the overload key of the fact byName keeps for it are one function:
+	// read both under the key, so they cannot be memoised apart (overloads.go).
+	canon := map[string]string{}
+	for key, g := range funcs {
+		if name := overloadName(key); name != key {
+			if rep, ok := funcs[name]; ok && sameFact(rep, g) {
+				canon[name] = key
+			}
+		}
+	}
+
 	var dfs func(name string) int
 	dfs = func(name string) int {
+		if key, ok := canon[name]; ok {
+			name = key
+		}
 		f, ok := funcs[name]
 		if !ok {
 			return 0
@@ -1828,29 +1851,37 @@ func computeEffectiveDepths(funcs map[string]funcInfo) map[string]int {
 			onElement[c] = true
 		}
 		for _, callee := range f.scalingLoopCalls() {
-			g, known := funcs[callee]
-			if !known {
-				continue
+			// A call to its own name is the cycle cut's, as it was before overloads
+			// had entries of their own: name is this function's key.
+			targets := []string{name}
+			if callee != f.Name {
+				targets = f.targets(callee)
 			}
-			// The cross-call form of the hierarchical rule the extractor applies
-			// within one body. `for _, x := range xs { g(x) }`, where g loops over
-			// what it was passed, visits each element of each x once across the whole
-			// nest: the callee is finishing this walk, not running one per element.
-			// Adding its depth reported the commonest shape in a traversal-heavy
-			// codebase — a loop that hands each element to a helper — as quadratic.
-			//
-			// Both halves are required. Passing the element proves nothing on its own
-			// (the callee may loop over a global), and looping over a parameter proves
-			// nothing when the caller passes something else.
-			if continuesWalk(f, onElement[callee], callee, g) {
-				continue
-			}
-			// A callee multiplies with the loops AROUND ITS CALL, not with the
-			// function's deepest nest. Adding its depth to the latter charged a helper
-			// called once per row for a matrix the function builds further down.
-			at, _ := f.callDepth(callee)
-			if d := at + dfs(callee); d > best {
-				best = d
+			for _, target := range targets {
+				g, known := funcs[target]
+				if !known {
+					continue
+				}
+				// The cross-call form of the hierarchical rule the extractor applies
+				// within one body. `for _, x := range xs { g(x) }`, where g loops over
+				// what it was passed, visits each element of each x once across the whole
+				// nest: the callee is finishing this walk, not running one per element.
+				// Adding its depth reported the commonest shape in a traversal-heavy
+				// codebase — a loop that hands each element to a helper — as quadratic.
+				//
+				// Both halves are required. Passing the element proves nothing on its own
+				// (the callee may loop over a global), and looping over a parameter proves
+				// nothing when the caller passes something else.
+				if continuesWalk(f, onElement[callee], callee, g) {
+					continue
+				}
+				// A callee multiplies with the loops AROUND ITS CALL, not with the
+				// function's deepest nest. Adding its depth to the latter charged a helper
+				// called once per row for a matrix the function builds further down.
+				at, _ := f.callDepth(callee)
+				if d := at + dfs(target); d > best {
+					best = d
+				}
 			}
 		}
 		visiting[name] = false
@@ -1920,13 +1951,15 @@ func effectiveDepthOf(f funcInfo, eff map[string]int, byName map[string]funcInfo
 		if callee == f.Name {
 			continue
 		}
-		if continuesWalk(f, onElement[callee], callee, byName[callee]) {
-			continue // the callee is finishing this walk, not starting one per element
-		}
-		if d, ok := eff[callee]; ok {
-			at, _ := f.callDepth(callee)
-			if at+d > best {
-				best = at + d
+		for _, target := range f.targets(callee) {
+			if continuesWalk(f, onElement[callee], callee, byName[target]) {
+				continue // the callee is finishing this walk, not starting one per element
+			}
+			if d, ok := eff[target]; ok {
+				at, _ := f.callDepth(callee)
+				if at+d > best {
+					best = at + d
+				}
 			}
 		}
 	}
@@ -1951,16 +1984,21 @@ func callNest(f funcInfo, eff map[string]int, byName map[string]funcInfo) (int, 
 	}
 	best, via := 0, ""
 	for _, callee := range f.scalingLoopCalls() {
-		if callee == f.Name || continuesWalk(f, onElement[callee], callee, byName[callee]) {
+		if callee == f.Name {
 			continue
 		}
-		d := eff[callee]
-		if d < 1 {
-			continue
-		}
-		at, _ := f.callDepth(callee)
-		if n := at + d; n > best || (n == best && callee < via) {
-			best, via = n, callee
+		for _, target := range f.targets(callee) {
+			if continuesWalk(f, onElement[callee], callee, byName[target]) {
+				continue
+			}
+			d := eff[target]
+			if d < 1 {
+				continue
+			}
+			at, _ := f.callDepth(callee)
+			if n := at + d; n > best || (n == best && target < via) {
+				best, via = n, target
+			}
 		}
 	}
 	return best, via
@@ -1969,7 +2007,7 @@ func callNest(f funcInfo, eff map[string]int, byName map[string]funcInfo) (int, 
 // callChain follows a callee down the calls that set its effective depth, to the
 // function whose own loops end the nest: `g`, or `g → h` when g's depth comes from h.
 func callChain(callee string, eff map[string]int, byName map[string]funcInfo) []string {
-	chain := []string{callee}
+	chain := []string{overloadName(callee)}
 	seen := map[string]bool{callee: true}
 	for cur := callee; ; {
 		g, ok := byName[cur]
@@ -1980,7 +2018,7 @@ func callChain(callee string, eff map[string]int, byName map[string]funcInfo) []
 		if next == "" || seen[next] {
 			return chain
 		}
-		chain = append(chain, next)
+		chain = append(chain, overloadName(next))
 		seen[next] = true
 		cur = next
 	}
@@ -2070,6 +2108,7 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 	// Mark the non-scaling special cases before any depth is computed, so the per-name and
 	// per-fact paths below read one shared answer rather than each deriving their own.
 	markNonScaling(funcs, byName, assoc)
+	resolveOverloads(funcs, byName)
 
 	eff := computeEffectiveDepths(byName)
 
@@ -2726,13 +2765,21 @@ func isConfirmedIOCall(target string, byName map[string]funcInfo, ioMethods map[
 func callsInLoopEvidence(f funcInfo, eff map[string]int, byName map[string]funcInfo) []string {
 	var ev []string
 	for _, c := range f.CallsInLoop {
-		cf, ok := byName[c]
-		if !ok || cf.LoopDepth < 1 && eff[c] < 1 {
+		// The overload the call reaches that compounds deepest; the name itself when
+		// the call reaches no overload of its own (overloads.go).
+		k := c
+		for _, t := range f.targets(c) {
+			if k == c || eff[t] > eff[k] {
+				k = t
+			}
+		}
+		cf, ok := byName[k]
+		if !ok || cf.LoopDepth < 1 && eff[k] < 1 {
 			continue
 		}
 		line := fmt.Sprintf("%s (loop_depth=%d)", c, cf.LoopDepth)
-		if chain := callChain(c, eff, byName); len(chain) > 1 {
-			line = fmt.Sprintf("%s (loop_depth=%d, adds %d through %s)", c, cf.LoopDepth, eff[c], strings.Join(chain, " → "))
+		if chain := callChain(k, eff, byName); len(chain) > 1 {
+			line = fmt.Sprintf("%s (loop_depth=%d, adds %d through %s)", c, cf.LoopDepth, eff[k], strings.Join(chain, " → "))
 		}
 		ev = append(ev, line)
 	}

@@ -1,5 +1,5 @@
 {
-  "cache_version": "v951",
+  "cache_version": "v953",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -15,7 +15,7 @@
     },
     "cpp_sample": {
       "input": "370357241d989ca75576ea433648a0c43092313e6d5e93b5ea434dd48a76df99",
-      "facts": "b43ee61469d3cc002d8379632976b00351672eb198597e25662085cb0a21c692"
+      "facts": "a6e09accccb49ec4104bac4eee980c621ed231f1776c4f8618d14beab1a2f419"
     },
     "csharp_aspnet_sample": {
       "input": "467221a64b08a8f6c1ebf7bdf464b162cd52e1b05083d147872b3897a30ec2d4",

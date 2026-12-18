@@ -173,8 +173,9 @@ func TestBind_MemberCallsRenameTheInLoopLists(t *testing.T) {
 	}
 }
 
-// C and C++ in-loop lists keep their written text.
-func TestBind_MemberCallsKeepCFamilyInLoopText(t *testing.T) {
+// C and C++ in-loop lists name the declaration a member call resolves to, as every
+// other language's do.
+func TestBind_MemberCallsRenameCFamilyInLoopText(t *testing.T) {
 	base := symbol("lib.Base", facts.SymbolClass)
 	base.Props[facts.PropFieldTypes] = map[string]any{"helper": "Helper"}
 	handle := symbol("app.Concrete.handle", facts.SymbolMethod)
@@ -188,17 +189,16 @@ func TestBind_MemberCallsKeepCFamilyInLoopText(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := one(s, "app.Concrete.handle")
-	if l := got.PropStrings("calls_in_loop"); !reflect.DeepEqual(l, []string{"helper.work"}) {
+	if l := got.PropStrings("calls_in_loop"); !reflect.DeepEqual(l, []string{"lib.Helper.work"}) {
 		t.Errorf("calls_in_loop = %v", l)
 	}
 	if !reflect.DeepEqual(targets(got), []string{"lib.Helper.work"}) {
-		t.Errorf("the calls edge is still added: %v", targets(got))
+		t.Errorf("the calls edge is missing: %v", targets(got))
 	}
 }
 
 // A call through a subclass made in a loop names the inherited declaration in the
-// in-loop lists too, so the performance analyzer reads the callee. A C++ caller keeps
-// the written text (see renameInLoop).
+// in-loop lists too, so the performance analyzer reads the callee, in C++ as well.
 func TestBind_ACallThroughASubclassInALoopIsRenamed(t *testing.T) {
 	s := store()
 	loop := symbol("app.each", facts.SymbolFunc, calls("app.Concrete.run"))
@@ -222,7 +222,7 @@ func TestBind_ACallThroughASubclassInALoopIsRenamed(t *testing.T) {
 	if got, want := each.PropStrings("calls_on_loop_element"), []string{"lib.Base.run"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("calls_on_loop_element = %v, want %v", got, want)
 	}
-	if got := one(s, "app.native").PropStrings("calls_in_loop"); !reflect.DeepEqual(got, []string{"app.Concrete.run"}) {
-		t.Errorf("C++ calls_in_loop = %v, want the written text", got)
+	if got := one(s, "app.native").PropStrings("calls_in_loop"); !reflect.DeepEqual(got, []string{"lib.Base.run"}) {
+		t.Errorf("C++ calls_in_loop = %v, want the declaration", got)
 	}
 }
