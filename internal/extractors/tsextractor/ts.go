@@ -477,14 +477,15 @@ func (e *TSExtractor) frameworkPasses(kinds *tsutil.KindTable, root *sitter.Node
 	src, relFile := ctx.src, ctx.relFile
 	if ctx.isNextJS {
 		if routeFact := detectRoute(relFile, ctx.nextRoots); routeFact != nil {
-			if file := reexportedDefaultFile(kinds, root, ctx); file != "" && routeFact.PropString("type") == "page" {
+			defaultServed := segmentComponentTypes[routeFact.PropString("type")] || isPagesAPIRoute(*routeFact)
+			if file := reexportedDefaultFile(kinds, root, ctx); file != "" && (routeFact.PropString("type") == "page" || isPagesAPIRoute(*routeFact)) {
 				routeFact.SetProp(propDefaultFrom, file)
 			}
 			names := reexportedNames(kinds, root, ctx)
-			if e, ok := names["default"]; ok && segmentComponentTypes[routeFact.PropString("type")] {
+			if e, ok := names["default"]; ok && defaultServed {
 				routeFact.SetProp(propDefaultNamed, e[0]+"\x00"+e[1])
 			}
-			if routeFact.PropString("type") == "route" {
+			if routeFact.PropString("type") == "route" && routeFact.PropString("router") == "app" {
 				var verbs []string
 				for _, verb := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"} {
 					if e, ok := names[verb]; ok {
@@ -1432,11 +1433,13 @@ func detectRoute(relFile string, roots []string) *facts.Fact {
 
 			routePath := "/" + strings.Join(routeParts, "/")
 
-			// Detect API routes
+			// An API route under pages/api is an endpoint, not a page: its default
+			// export is one function every request reaches whatever its verb, so it
+			// serves any method (facts.MethodAny), which a call of any verb matches.
 			isAPI := len(remaining) > 0 && remaining[0] == "api"
-			method := "GET"
+			method, routeType := "GET", "page"
 			if isAPI {
-				method = "ALL"
+				method, routeType = facts.MethodAny, "route"
 			}
 
 			return &facts.Fact{
@@ -1446,7 +1449,7 @@ func detectRoute(relFile string, roots []string) *facts.Fact {
 				Line: 1,
 				Props: map[string]any{
 					"method":    method,
-					"type":      "page",
+					"type":      routeType,
 					"router":    "pages",
 					"language":  "typescript",
 					"framework": "nextjs",
@@ -1866,8 +1869,11 @@ var reactHTTPMethods = map[string]bool{
 // ios_component/framework classification used by the Swift extractor. body, when
 // non-nil, is scanned for JSX to confirm component-ness in non-TSX files.
 func classifySymbol(kinds *tsutil.KindTable, f *facts.Fact, name string, body *sitter.Node, ctx *extractCtx, symbolKind string) {
-	// Next.js App Router route handler: GET/POST/... in a route.{ts,tsx} file.
-	if symbolKind == facts.SymbolFunc && reactHTTPMethods[name] && isAppRouteFile(ctx.relFile) {
+	// Next.js App Router route handler: GET/POST/... in a route.{ts,tsx} file. The
+	// verb is the export name, whatever the declaration: `export const POST =
+	// withAuth(handler)` is a variable that serves POST as much as a function does.
+	verbHandler := symbolKind == facts.SymbolFunc || symbolKind == facts.SymbolVariable
+	if verbHandler && reactHTTPMethods[name] && isAppRouteFile(ctx.relFile) {
 		f.SetProp("web_component", "route_handler")
 		f.SetProp("method", name)
 		f.SetProp("framework", "nextjs")
@@ -1883,7 +1889,7 @@ func classifySymbol(kinds *tsutil.KindTable, f *facts.Fact, name string, body *s
 		return
 	}
 	// SvelteKit +server.ts HTTP-method export (GET/POST/...) under routes/.
-	if symbolKind == facts.SymbolFunc && reactHTTPMethods[name] && ctx.isSvelteKit &&
+	if verbHandler && reactHTTPMethods[name] && ctx.isSvelteKit &&
 		isUnderRoutesDir(ctx.relFile) && svelteKitFileBasename(ctx.relFile) == "+server" {
 		f.SetProp("web_component", "route_handler")
 		f.SetProp("method", name)
@@ -2041,7 +2047,10 @@ func markNextConventionExports(kinds *tsutil.KindTable, root *sitter.Node, ctx *
 	route := isAppRouteFile(ctx.relFile)
 	for i := range decls {
 		f := &decls[i]
-		if f.Kind != facts.KindSymbol || f.PropString("symbol_kind") != facts.SymbolFunc {
+		// A variable exported under a verb (`const handler = Auth(opts); export
+		// { handler as GET }`) serves it as a function would.
+		kind := f.PropString("symbol_kind")
+		if f.Kind != facts.KindSymbol || kind != facts.SymbolFunc && kind != facts.SymbolVariable {
 			continue
 		}
 		local := f.Name[strings.LastIndexByte(f.Name, '.')+1:]
@@ -2055,9 +2064,18 @@ func markNextConventionExports(kinds *tsutil.KindTable, root *sitter.Node, ctx *
 				f.SetProp("web_component", "route_handler")
 				f.SetProp("method", as)
 				f.SetProp("framework", "nextjs")
-			case nextConventionExports[as]:
+			case nextConventionExports[as] && kind == facts.SymbolFunc:
 				f.SetProp(facts.PropFrameworkRoot, "nextjs")
 			}
+		}
+		var verbs []string
+		for _, as := range aliases[local] {
+			if route && reactHTTPMethods[as] && !slices.Contains(verbs, as) {
+				verbs = append(verbs, as)
+			}
+		}
+		if len(verbs) > 0 {
+			f.SetProp(propVerbAliases, strings.Join(verbs, "\n"))
 		}
 	}
 }

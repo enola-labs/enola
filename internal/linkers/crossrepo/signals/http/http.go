@@ -360,6 +360,7 @@ func resolveCall(m *routeindex.Matcher, server map[string][]routeindex.RouteRef,
 		// un-prefixed path ("/tickets/{}/resolve"), as well as the reverse (a
 		// base-relative client calling a longer server path).
 		call.matches, call.matchedPath, call.viaParam = m.LookupClientMatchesDetailed(server, call.clientPath, call.method)
+		call.matches = noLongerThanAbsolute(f, call.clientPath, call.matches)
 		// A client path with one literal segment ("{}/prepare", an unknown base and a
 		// word) only matches a server path that says no more than that. Joined to
 		// "/admin/v1/shops/requests/{}/prepare" it shares one word, which is no
@@ -903,6 +904,7 @@ func routesCalledBy(m *routeindex.Matcher, server map[string][]routeindex.RouteR
 		return nil
 	}
 	matches, _ := m.LookupClientMatches(server, routeindex.CanonicalLeadingSlash(np), method)
+	matches = noLongerThanAbsolute(f, routeindex.CanonicalLeadingSlash(np), matches)
 	// The thin-path rule resolveCall applies: one word after a base enola could not
 	// read ("{}/details") reaches only a server path that says no more. Without it
 	// here, a call the linker declined was still listed as a caller of every route
@@ -1163,6 +1165,27 @@ func lastSegment(np string) string {
 		return np[i+1:]
 	}
 	return np
+}
+
+// noLongerThanAbsolute keeps, for a call to a hardcoded external host, the matches
+// whose full server path is no longer than the call's path. A URL naming its host
+// states the whole path, so a server path that only ends in it (/oauth/token inside
+// /api/auth/oauth/token) is another endpoint on another host. A longer CLIENT path
+// still matches: a gateway in front of a loaded service adds a prefix, never removes
+// one. Any other call keeps every match.
+func noLongerThanAbsolute(f facts.Fact, clientPath string, refs []routeindex.RouteRef) []routeindex.RouteRef {
+	if len(refs) == 0 || !routeindex.IsExternalClient(f) {
+		return refs
+	}
+	segments := func(p string) int { return len(strings.FieldsFunc(p, func(r rune) bool { return r == '/' })) }
+	limit := segments(clientPath)
+	var out []routeindex.RouteRef
+	for _, r := range refs {
+		if segments(r.FullPath) <= limit {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // atMostOneLiteral keeps the matches whose full server path has at most one literal

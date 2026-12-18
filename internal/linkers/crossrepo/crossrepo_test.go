@@ -288,6 +288,33 @@ func TestComputeLinks_ExternalClientBucketed(t *testing.T) {
 	}
 }
 
+// A call to a hardcoded external host states its whole path, so a loaded route whose
+// path only ends in it (/oauth/token inside /api/auth/oauth/token) is another endpoint:
+// no edge, and the call stays external. One the loaded service serves at that full
+// path, or a longer client path a gateway prefixes, still resolves.
+func TestComputeLinks_ExternalClientMatchesNoLongerServerPath(t *testing.T) {
+	in := []facts.Fact{
+		clientRoute("svc-alpha", "/oauth/token", "POST", map[string]any{"external": true}),
+		serverRoute("svc-beta", "/api/auth/oauth/token", "POST"),
+	}
+	out := ComputeLinks(in, nil, allSignals(), vocab.Default(), 1)
+	if hasServiceEdge(out, "svc-alpha", "svc-beta") {
+		t.Errorf("an external call to /oauth/token linked to a loaded /api/auth/oauth/token")
+	}
+	if ec := edgeCoverageOf(out, "svc-alpha"); ec == nil || ec["external"] != 1 || ec["resolved"] != 0 {
+		t.Errorf("coverage = %v, want the call external and unresolved by any loaded repo", ec)
+	}
+
+	in = []facts.Fact{
+		clientRoute("svc-alpha", "/gw/api/items/{id}", "GET", map[string]any{"external": true}),
+		serverRoute("svc-beta", "/api/items/{itemId}", "GET"),
+	}
+	out = ComputeLinks(in, nil, allSignals(), vocab.Default(), 1)
+	if !hasServiceEdge(out, "svc-alpha", "svc-beta") {
+		t.Errorf("an external call with a gateway prefix lost its edge to the loaded service")
+	}
+}
+
 // TestUnmatchedClientRouteKeys verifies the per-call unresolved verdict mirrors the
 // linker: resolved calls are absent, and each unresolved call carries its reason,
 // while external calls are omitted.
