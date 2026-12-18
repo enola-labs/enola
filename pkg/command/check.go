@@ -288,7 +288,22 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 		}
 		fmt.Fprintf(os.Stderr, "%s check: comparing against %s, where this branch left %s\n", r.name(), short(mb), *baseRef)
 	}
-	if err := snapshotting(ctx, "Checking", repoPaths, func(ctx context.Context) error {
+	// A snapshot on disk that this run would only generate again is graded as it
+	// stands. --write asks for a new one, and --base has just stamped a baseline the
+	// one on disk predates.
+	reused := ""
+	if !*write {
+		baselineAt := ""
+		if base != nil {
+			baselineAt = base.Meta.GeneratedAt
+		} else if pinned, err := readSnapshotMeta(engine.ResolveBaselineDir(eng.GraphDir(repoPaths), *baseline)); err == nil {
+			baselineAt = pinned.GeneratedAt
+		}
+		reused, _ = restoreFreshSnapshot(eng, repoPaths, baselineAt)
+	}
+	if reused != "" {
+		fmt.Fprintf(os.Stderr, "%s check: grading the snapshot written %s, which matches the working tree\n", r.name(), reused)
+	} else if err := snapshotting(ctx, "Checking", repoPaths, func(ctx context.Context) error {
 		for i, repoPath := range repoPaths {
 			if _, err := eng.GenerateSnapshot(ctx, repoPath, i > 0); err != nil {
 				return fmt.Errorf("snapshot generation failed for %s: %w", repoPath, err)
