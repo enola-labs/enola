@@ -6,12 +6,15 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/conformance"
 	"github.com/enola-labs/enola/internal/diff"
 	"github.com/enola-labs/enola/internal/engine"
@@ -25,11 +28,11 @@ import (
 
 // generateSnapshotArgs are the arguments for the generate_snapshot tool.
 type generateSnapshotArgs struct {
-	RepoPath  string   `json:"repo_path,omitempty" jsonschema:"Repository to index. Defaults to the configured repo path."`
+	RepoPath  string   `json:"repo_path,omitempty" jsonschema:"Repository or cluster config file to index. Defaults to the configured repo path."`
 	RepoPaths []string `json:"repo_paths,omitempty" jsonschema:"Several repositories indexed in one call as one linked set, each a service node with the calls between them linked. Resets the store unless append=true. Not combined with repo_path or fresh."`
 	Append    bool     `json:"append,omitempty" jsonschema:"Keep the loaded facts and add this repository, with repo-prefixed file paths. Default false."`
 	Fresh     bool     `json:"fresh,omitempty" jsonschema:"Discard everything loaded and index only repo_path as a single repository, overriding auto-append. Not combined with append."`
-	NoCluster bool     `json:"no_cluster,omitempty" jsonschema:"Index a folder holding several git repositories as ONE repository instead of a cluster. Default false."`
+	NoCluster bool     `json:"no_cluster,omitempty" jsonschema:"Index a folder holding several git repositories as ONE repository instead of a cluster."`
 }
 
 // quotedPaths renders dir's named subdirectories as the JSON list repo_paths takes, so
@@ -77,6 +80,37 @@ func resolveRepoPaths(args generateSnapshotArgs) ([]string, error) {
 	return out, nil
 }
 
+// repoPathForms names what generate_snapshot indexes, for an argument that is none of them.
+const repoPathForms = "Pass a repository directory, a folder holding several git repositories (indexed as a cluster), " +
+	"a cluster config file with a repos: list, or the repositories themselves in one call as repo_paths=[...]."
+
+// clusterConfigRepos reads repo_path naming a file as a cluster config, the way the
+// command line takes one wherever it takes a repository: its repos: list, resolved
+// against the file's own directory (config.RepoPaths), each checked as repo_paths is.
+func clusterConfigRepos(path string, args generateSnapshotArgs) ([]string, error) {
+	if args.NoCluster {
+		return nil, fmt.Errorf("no_cluster=true indexes a folder as one repository, and %s is a file. Pass the repository directory as repo_path instead", path)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return nil, fmt.Errorf("repo_path %s is a file, not a repository, and not a cluster config enola can read (%v). %s", path, err, repoPathForms)
+	}
+	var members []string
+	if len(cfg.Repos) > 0 {
+		if members, err = cfg.RepoPaths(); err != nil {
+			return nil, fmt.Errorf("resolving the repositories of %s: %v", path, err)
+		}
+	}
+	if len(members) == 0 {
+		return nil, fmt.Errorf("repo_path %s is a file with no repos: list, so it names no repositories to index. %s", path, repoPathForms)
+	}
+	resolved, err := resolveRepoPaths(generateSnapshotArgs{RepoPaths: members})
+	if err != nil {
+		return nil, fmt.Errorf("the repositories %s lists: %v", path, err)
+	}
+	return resolved, nil
+}
+
 // registerGenerateSnapshotTool registers the generate_snapshot tool.
 func (s *Server) registerGenerateSnapshotTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
@@ -120,6 +154,25 @@ func (s *Server) registerGenerateSnapshotTool() {
 
 		if args.Fresh && args.Append {
 			return errorResult("fresh and append are mutually exclusive: fresh forces a single-repo reset; append adds to the existing store. Pick one."), nil, nil
+		}
+
+		// A file is a cluster config, as on the command line, or nothing enola can index.
+		// Before this check it went into generation and failed on <file>/enola-intent.yaml.
+		info, err := os.Stat(absRepo)
+		if errors.Is(err, fs.ErrNotExist) {
+			return errorResult(fmt.Sprintf("repo_path %s does not exist. %s", absRepo, repoPathForms)), nil, nil
+		}
+		if err != nil {
+			return errorResult(fmt.Sprintf("repo_path %s cannot be read: %v", absRepo, err)), nil, nil
+		}
+		if !info.IsDir() {
+			members, err := clusterConfigRepos(absRepo, args)
+			if err != nil {
+				return errorResult(err.Error()), nil, nil
+			}
+			s.genMu.Lock()
+			defer s.genMu.Unlock()
+			return s.generateConfigCluster(ctx, absRepo, members, args.Append)
 		}
 
 		// Serialize the whole write side against any other generate_snapshot: the

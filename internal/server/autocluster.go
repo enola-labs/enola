@@ -75,6 +75,24 @@ func (s *Server) generateCluster(ctx context.Context, dir string, names []string
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: summary}}}, nil, nil
 }
 
+// generateConfigCluster indexes the repositories a cluster config file lists, the file
+// given as repo_path the way the command line takes it in place of a repository. It is
+// generateSet with the list read from the file; appendMode adds them to what is loaded,
+// as repo_paths with append=true does. The caller holds genMu.
+func (s *Server) generateConfigCluster(ctx context.Context, path string, repoPaths []string, appendMode bool) (*mcp.CallToolResult, any, error) {
+	set, failed, err := s.indexSet(ctx, repoPaths, appendMode)
+	if err != nil {
+		return errorResult(fmt.Sprintf("snapshot generation failed for %s: %v", failed, err)), nil, nil
+	}
+	lead := fmt.Sprintf("**%s lists %d repositories (%s), indexed as a cluster.** Each one is a service node and the calls between them are linked. Its repos: entries resolve against the file's own folder.",
+		path, len(repoPaths), workspace.Names(set.labels()))
+	if appendMode {
+		lead += " They were added to the repositories already loaded."
+	}
+	summary := lead + "\n\n---\n\n" + s.setSummary(set) + s.multiRepoSummary(set.union(), " (cluster config)", set.labels())
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: summary}}}, nil, nil
+}
+
 // indexSet indexes repoPaths into the store as one linked set (engine.GenerateCluster):
 // linked once, on the last, and published once, so a call running meanwhile is
 // answered from the graph before the set and never from part of it. appendFirst
