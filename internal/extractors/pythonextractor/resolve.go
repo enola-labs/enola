@@ -770,7 +770,11 @@ func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bo
 	// empty fileIdx: this index is keyed by package DIRECTORY, so the sibling-file
 	// fallback has nothing to bind against here.
 	dir, _ := resolveAbsolute(modulePrefix, r.dirs, topPkgs, importerDir, suffixIndex{})
-	if dir == "" {
+	// resolveAbsolute drops trailing segments it cannot place, which reads
+	// `pkg.mod.Cls` as the package `pkg`: the symbol would then be the package's
+	// re-export of a like-named function, not the class's member. Only the package
+	// the whole prefix names re-exports here.
+	if want := strings.ReplaceAll(modulePrefix, ".", "/"); dir == "" || dir != want && !strings.HasSuffix(dir, "/"+want) {
 		return ""
 	}
 	return r.byDir[dir][symbol]

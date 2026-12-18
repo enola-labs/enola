@@ -141,6 +141,11 @@ func TestStarReexport(t *testing.T) {
 		"pkg/__init__.py": `from .a import *
 from .b import *
 from .c import Shared
+from .router import Router
+`,
+		"pkg/router.py": `class Router:
+    def run(self):
+        return 1
 `,
 		"pkg/a.py": `class Alpha:
     def go(self):
@@ -157,6 +162,10 @@ class Shared:
 
 def _private():
     return 0
+
+
+def run():
+    return 2
 `,
 		"pkg/b.py": `class Twice:
     pass
@@ -165,6 +174,11 @@ def _private():
     pass
 `,
 		"use.py": `from pkg import Alpha, Twice, Shared
+from pkg.router import Router
+
+
+def typed(r: Router):
+    return r.run()
 
 
 def build():
@@ -177,6 +191,11 @@ def build():
 	f := pySym(t, ff, "use.build")
 	if !hasRel(f, facts.RelInstantiates, "pkg/a.Alpha") || !hasCall(f, "pkg/a.Alpha.go") {
 		t.Errorf("build: instantiates %v calls %v, want pkg/a.Alpha and pkg/a.Alpha.go", relTargetsOf(f, facts.RelInstantiates), callTargets(f))
+	}
+	// The package re-exports a function named like the class's method: a member of
+	// pkg.router.Router is not the package's name.
+	if f := pySym(t, ff, "use.typed"); !hasCall(f, "pkg/router.Router.run") || hasCall(f, "pkg/a.run") {
+		t.Errorf("typed calls %v, want pkg/router.Router.run only", callTargets(f))
 	}
 	if !hasRel(f, facts.RelInstantiates, "pkg/c.Shared") || hasRel(f, facts.RelInstantiates, "pkg/a.Shared") {
 		t.Errorf("build instantiates %v, want the explicit pkg/c.Shared only", relTargetsOf(f, facts.RelInstantiates))
