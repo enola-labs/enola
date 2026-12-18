@@ -4873,7 +4873,11 @@ import (
 // handled by the exported symbol; a SvelteKit +server verb variable is a route handler
 // too. A Pages Router API file is a route serving any method (*), handled by its
 // default export, no longer a page.
-const cacheVersion = "v955"
+// v956: Python: a call on `mod.NAME` that the walker bound through the module because NAME
+// is capitalized is dropped when NAME is CONSTANT_CASE and neither a class of that module
+// nor a module-level name with a declared type: a method called on a module constant
+// (`settings.MAX_SIZE.lower()`) no longer records a call to a member of a class by that name.
+const cacheVersion = "v956"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

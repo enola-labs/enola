@@ -322,6 +322,9 @@ type pyWalker struct {
 	// emitted as a single KindFileRef fact per file, which the dead-code detector
 	// folds in so top-level/decorator use marks a production symbol used.
 	fileRefs []facts.Relation
+	// fileThroughModule lists the fileRefs calls on a `mod.Cls` receiver (see
+	// propCallsThroughModule).
+	fileThroughModule []string
 	// commandAttaches are the click add_command calls of the file (noteAddCommand).
 	commandAttaches []string
 }
@@ -418,6 +421,12 @@ func (w *pyWalker) noteCallOnLoopElement(call, fn *sitter.Node, target string) {
 // propCallsAsWritten lists, while a file's facts are being resolved, the in-loop
 // calls that are source text and not import paths. resolveCallTargetsWith drops it.
 const propCallsAsWritten = "calls_as_written"
+
+// propCallsThroughModule lists, while a file's facts are being resolved, the calls
+// on a `mod.Cls` receiver that only its capitalized second name made a class.
+// resolveCallTargetsWith drops one whose name is a module constant (see
+// moduleMemberIsClass), and the prop.
+const propCallsThroughModule = "calls_through_module"
 
 // propClassAttrs lists, on a class, the names its body assigns (`id = 1`,
 // `id: Mapped[int] = ...`, an enum's members). An attribute read through the class
@@ -712,6 +721,9 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 		if len(table) > 0 {
 			props[propCommandTable] = table
 		}
+		if len(w.fileThroughModule) > 0 {
+			props[propCallsThroughModule] = w.fileThroughModule
+		}
 		w.out = append(w.out, facts.Fact{
 			Kind:      facts.KindFileRef,
 			Name:      w.relFile,
@@ -852,6 +864,9 @@ func (w *pyWalker) emitFileRef(fn *sitter.Node, called bool) {
 		attr := pyText(attrNode, w.src)
 		if qualType := w.resolveVarType(obj); qualType != "" {
 			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: qualType + "." + attr})
+			if w.throughModuleStep(obj) {
+				w.fileThroughModule = append(w.fileThroughModule, qualType+"."+attr)
+			}
 		}
 	}
 }
@@ -3090,6 +3105,9 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 			Kind:   facts.RelCalls,
 			Target: target,
 		})
+		if w.throughModuleStep(obj) {
+			owner.AddPropStrings(propCallsThroughModule, target)
+		}
 		w.recordCallMetrics(target)
 		w.emitImplementorCalls(w.currentOwnerIdx(), attr, qualType)
 	}
@@ -3154,9 +3172,11 @@ func (w *pyWalker) fullModulePath(obj string) string {
 	// reading as a class. A longer chain (`mod.Cls.objects`, `Cls.Inner.CONST`)
 	// names a member of the class, not the class, and binding it would invent
 	// a target that does not exist; `sys.stdout` is an attribute of a module,
-	// not a class in it, and binding it would guess.
+	// not a class in it, and binding it would guess. Whether a CONSTANT_CASE
+	// second name is a class is known only once every file is read: a call
+	// through it is listed for resolveCallTargetsWith to check.
 	for cut := len(obj); cut > 0; cut = strings.LastIndexByte(obj[:cut], '.') {
-		if cut == len(head) && (strings.Count(obj, ".") != 1 || !pyCapitalized(obj[cut+1:]) || !w.boundModuleName(head)) {
+		if cut == len(head) && !w.moduleStepReceiver(obj) {
 			return ""
 		}
 		if t := w.importMap[obj[:cut]]; t != "" {
@@ -3167,6 +3187,30 @@ func (w *pyWalker) fullModulePath(obj string) string {
 		}
 	}
 	return ""
+}
+
+// moduleStepReceiver says whether fullModulePath may bind obj through its first
+// segment alone: exactly `mod.Cls`, the first name a bound module, the second
+// capitalized. A capitalized name may still be a module constant or instance
+// (`settings.MAX_SIZE`), so a call through such a receiver is listed in
+// propCallsThroughModule.
+func (w *pyWalker) moduleStepReceiver(obj string) bool {
+	head, name, ok := strings.Cut(obj, ".")
+	return ok && !strings.Contains(name, ".") && pyCapitalized(name) && w.boundModuleName(head)
+}
+
+// throughModuleStep says whether a call on obj resolved its receiver by the
+// single-segment step of fullModulePath: no local types obj, no import binds a
+// longer prefix of it, and the step admits it.
+func (w *pyWalker) throughModuleStep(obj string) bool {
+	if w.localTypes != nil && w.localTypes[obj] != "" {
+		return false
+	}
+	head := firstSeg(obj)
+	if w.localBound[head] || w.importMap[obj] != "" || w.fromModules[obj] && w.importMap[head] == head {
+		return false
+	}
+	return w.moduleStepReceiver(obj) && w.importMap[head] != ""
 }
 
 // boundModuleName says whether the name an import bound is a module, as
