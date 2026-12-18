@@ -413,6 +413,7 @@ Next.js, Nuxt and SvelteKit routes have no decorator to read; the path *is* the 
 app/(app)/settings/page.tsx              → route /settings       framework=nextjs, type=page
 app/api/visualize/route.ts               → route GET /api/visualize, POST /api/visualize   type=route
 pages/about.tsx                          → route /about          framework=nextjs, type=page
+pages/api/hello.ts                       → route * /api/hello    type=route, router=pages
 pages/about.vue                          → route /about          framework=nuxt
 src/routes/+page.svelte                  → route /               type=page
 src/routes/about/+page.svelte            → route /about          type=page
@@ -428,8 +429,15 @@ rather than an endpoint and emits no route of its own, and a `.svelte` file outs
 
 A page is handled by its component: the function its file tags as one, which a
 Next.js page exports beside `generateMetadata`, or else its one exported function. An
-App Router `route.ts` is one route per HTTP verb it exports, each handled by that
-function; one that exports none stays a single route with method `ALL`.
+App Router `route.ts` is one route per HTTP verb it exports, each handled by the
+symbol exported under that verb, whatever its declaration: `export async function
+POST()`, `export const POST = withAuth(handler)` (handled by the variable `POST`) and
+`const handler = Auth(opts); export { handler as GET, handler as POST }` (both handled
+by `handler`). One that exports none stays a single route with method `ALL`. A SvelteKit
+`+server.ts` verb is tagged as a route handler in the same forms; its route stays one
+route with method `ALL`. A Pages Router API file (`pages/api/`) is an endpoint, not a
+page: one route with method `*` (it serves every verb, so a call with any verb matches
+it), handled by its default export.
 
 Next.js is detected per package: a package whose own `package.json` or `next.config`
 declares it is a Next.js app, though the repository's root package is not one, unless

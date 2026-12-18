@@ -37,6 +37,7 @@ var versionCoverage = map[int][]string{
 	952: {"TestCppCallableRecordsItsFewestArguments", "TestCppScalingLoopCallsRecordTheirArgumentCount", "TestGolden"},
 	953: {"TestPyLoopOverALiteralAHelperReturnsIsFixed", "TestPyConstantLoopsAddNoScalingDepth", "TestPyLoopsThatOnlyLookConstantStillScale", "TestPyLoopsThatOnlyResembleBatchingKeepTheirCalls", "TestGolden"},
 	954: {"TestExtract_ScalingDepth_LookBackOverRun", "TestExtract_ScalingDepth_SharedCursorLoop", "TestGolden"},
+	955: {"TestFileRoutes_NextJSVerbsExportedAsConsts", "TestFileRoutes_NextJSPagesAPIServesAnyMethod", "TestDetectRoute_PagesRouter", "TestGolden"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},

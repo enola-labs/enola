@@ -4868,7 +4868,12 @@ import (
 // v954: Go: a loop walking back from an enclosing loop's forward-only cursor over a run of
 // literal-class bytes, at a position its branch requires to be outside that class, adds
 // no scaling level.
-const cacheVersion = "v954"
+// v955: TypeScript: an App Router route.ts verb exported as a variable (`export const
+// POST = withAuth(handler)`) or under an alias of a variable is that verb's route,
+// handled by the exported symbol; a SvelteKit +server verb variable is a route handler
+// too. A Pages Router API file is a route serving any method (*), handled by its
+// default export, no longer a page.
+const cacheVersion = "v955"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

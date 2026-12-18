@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"testing"
@@ -307,5 +308,120 @@ export default GroupsPage;
 	}
 	if len(got) != len(want) {
 		t.Errorf("Next.js routes = %v, want exactly %v", got, want)
+	}
+}
+
+// The verb an App Router route.ts serves is the name it exports, whatever the
+// declaration: a wrapped handler (`export const POST = withAuth(handler)`), an
+// arrow, and a variable exported under verb aliases are each that verb's route,
+// handled by the exported symbol. A SvelteKit +server.ts tags the same forms.
+func TestFileRoutes_NextJSVerbsExportedAsConsts(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/app/api/totp/disable/route.ts": `import { withAuth } from "../../../lib/auth";
+
+async function handler(req: Request) {
+	return Response.json({});
+}
+
+export const POST = withAuth(handler);
+`,
+		"src/app/api/items/route.ts": `export const GET = async (req: Request) => Response.json([]);
+export let DELETE = withAuth(async () => Response.json({}));
+`,
+		"src/app/api/auth/session/route.ts": `const handler = Auth({ providers: [] });
+
+export { handler as GET, handler as POST };
+`,
+		"src/app/api/health/route.ts": `export const dynamic = "force-dynamic";
+`,
+	}, true)
+	got := map[string][]string{}
+	for _, f := range ff {
+		if f.Kind == facts.KindSymbol && f.PropString(propVerbAliases) != "" {
+			t.Errorf("%s keeps the extractor note %s", f.Name, propVerbAliases)
+		}
+		if f.Kind != facts.KindRoute || f.PropString("framework") != "nextjs" {
+			continue
+		}
+		targets := []string{}
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelHandledBy {
+				targets = append(targets, r.Target)
+			}
+		}
+		got[f.PropString("method")+" "+f.Name] = targets
+	}
+	want := map[string][]string{
+		"POST /api/totp/disable": {"src/app/api/totp/disable.POST"},
+		"GET /api/items":         {"src/app/api/items.GET"},
+		"DELETE /api/items":      {"src/app/api/items.DELETE"},
+		"GET /api/auth/session":  {"src/app/api/auth/session.handler"},
+		"POST /api/auth/session": {"src/app/api/auth/session.handler"},
+		"ALL /api/health":        {},
+	}
+	if len(got) != len(want) {
+		t.Errorf("routes = %v, want %v", got, want)
+	}
+	for key, targets := range want {
+		if have, ok := got[key]; !ok || !slices.Equal(have, targets) {
+			t.Errorf("%s handled_by = %v (present %v), want %v", key, have, ok, targets)
+		}
+	}
+
+	sk := extractAllSvelteKit(t, map[string]string{
+		"src/routes/api/users/+server.ts": `import type { RequestHandler } from "./$types";
+export const GET: RequestHandler = async () => new Response();
+export const POST = withAuth(async () => new Response());
+`,
+	})
+	for _, name := range []string{"src/routes/api/users.GET", "src/routes/api/users.POST"} {
+		f, ok := findFact(sk, name)
+		if !ok || f.PropString("web_component") != "route_handler" || f.PropString("framework") != "sveltekit" {
+			t.Errorf("%s = %v (found %v), want a sveltekit route_handler", name, f.Props, ok)
+		}
+	}
+}
+
+// A Pages Router API file is an endpoint that serves every verb, handled by its
+// default export, declared in the file or re-exported from another module.
+func TestFileRoutes_NextJSPagesAPIServesAnyMethod(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/pages/api/auth/verify-email.ts": `export { default } from "../../../lib/auth/verifyEmail";
+`,
+		"src/lib/auth/verifyEmail.ts": `export default async function handler(req: any, res: any) {
+	res.status(200).end();
+}
+`,
+		"src/pages/api/hello.ts": `export const config = { api: { bodyParser: false } };
+
+export default function handler(req: any, res: any) {
+	res.json({});
+}
+`,
+		"src/pages/about.tsx": `export default function About() {
+	return <div />;
+}
+`,
+	}, true)
+	got := map[string]string{}
+	for _, f := range ff {
+		if f.Kind != facts.KindRoute || f.PropString("framework") != "nextjs" {
+			continue
+		}
+		var target string
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelHandledBy {
+				target = r.Target
+			}
+		}
+		got[f.PropString("method")+" "+f.Name+" "+f.PropString("type")] = target
+	}
+	want := map[string]string{
+		"* /api/auth/verify-email route": "src/lib/auth.handler",
+		"* /api/hello route":             "src/pages/api.handler",
+		"GET /about page":                "src/pages.About",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("routes = %v, want %v", got, want)
 	}
 }
