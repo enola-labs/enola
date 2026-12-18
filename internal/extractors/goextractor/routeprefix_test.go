@@ -776,3 +776,123 @@ func TestImportAlias_BareVersionSegment(t *testing.T) {
 		}
 	}
 }
+
+// A router built in a local variable, handed to registration functions and then
+// mounted, serves what those functions register under the mount: directly, through
+// a Group, beside routes the function registers on it itself, and inside a Route.
+func TestExtractRoutes_MountOfALocalRouterFilledByFunctions(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"internal/server/routes.go": `package server
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func Direct() http.Handler {
+	r := chi.NewRouter()
+	v1 := chi.NewRouter()
+	v1.Get("/health", health)
+	mountProducts(v1)
+	r.Mount("/api/v1", v1)
+	return r
+}
+
+func Grouped() http.Handler {
+	r := chi.NewRouter()
+	v2 := chi.NewRouter()
+	v2.Group(func(g chi.Router) {
+		g.Use(auth)
+		mountOrders(g)
+	})
+	r.Mount("/api/v2", v2)
+	return r
+}
+
+func Nested() http.Handler {
+	r := chi.NewRouter()
+	r.Route("/api", func(api chi.Router) {
+		v3 := chi.NewRouter()
+		v3.Get("/status", health)
+		mountCarts(v3)
+		api.Mount("/v3", v3)
+	})
+	return r
+}
+
+func mountProducts(r chi.Router) { r.Get("/products", health) }
+func mountOrders(r chi.Router)   { r.Post("/orders", health) }
+func mountCarts(r chi.Router)    { r.Get("/carts", health) }
+
+func health(w http.ResponseWriter, req *http.Request) {}
+func auth(next http.Handler) http.Handler            { return next }
+`,
+	})
+	get, post := routeNames(ff, "GET"), routeNames(ff, "POST")
+	for _, want := range []string{"/api/v1/health", "/api/v1/products", "/api/v3/status", "/api/v3/carts"} {
+		if !get[want] {
+			t.Errorf("want GET %s; got %v", want, get)
+		}
+	}
+	if !post["/api/v2/orders"] {
+		t.Errorf("want POST /api/v2/orders; got %v", post)
+	}
+	for _, bare := range []string{"/products", "/carts", "/v3/status", "/v3/carts", "/health"} {
+		if get[bare] {
+			t.Errorf("GET %s is served under its mount only; got %v", bare, get)
+		}
+	}
+	if post["/orders"] {
+		t.Errorf("POST /orders is served under its mount only; got %v", post)
+	}
+	if use := routeNames(ff, "USE"); !use["/api/v2"] || len(use) != 1 {
+		t.Errorf("want the group's middleware at /api/v2 only; got %v", use)
+	}
+}
+
+// A local router mounted under a path that cannot be read, or mounted twice,
+// keeps the routes its functions register at their own path rather than a guess.
+func TestExtractRoutes_MountOfALocalRouter_UnreadablePathIsNotGuessed(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"internal/server/routes.go": `package server
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func Dynamic(base string) http.Handler {
+	r := chi.NewRouter()
+	v1 := chi.NewRouter()
+	mountProducts(v1)
+	r.Mount(base+"/v1", v1)
+	return r
+}
+
+func Twice() http.Handler {
+	r := chi.NewRouter()
+	v2 := chi.NewRouter()
+	mountOrders(v2)
+	r.Mount("/a", v2)
+	r.Mount("/b", v2)
+	return r
+}
+
+func mountProducts(r chi.Router) { r.Get("/products", health) }
+func mountOrders(r chi.Router)   { r.Get("/orders", health) }
+
+func health(w http.ResponseWriter, req *http.Request) {}
+`,
+	})
+	get := routeNames(ff, "GET")
+	for _, want := range []string{"/products", "/orders"} {
+		if !get[want] {
+			t.Errorf("want GET %s; got %v", want, get)
+		}
+	}
+	if len(get) != 2 {
+		t.Errorf("want only the bare paths; got %v", get)
+	}
+}
