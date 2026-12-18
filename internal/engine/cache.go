@@ -4865,7 +4865,10 @@ import (
 // element read no longer disqualifies a literal local, an element or slice write does.
 // A loop over a local whose binding reaching it in its block is such a literal or call,
 // with nothing writing it up to the loop's end, is fixed however often it is rebound.
-const cacheVersion = "v953"
+// v954: Go: a loop walking back from an enclosing loop's forward-only cursor over a run of
+// literal-class bytes, at a position its branch requires to be outside that class, adds
+// no scaling level.
+const cacheVersion = "v954"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

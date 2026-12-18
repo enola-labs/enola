@@ -488,6 +488,122 @@ func PerElement(b []byte, other []byte) int {
 	}
 }
 
+// A loop that walks back from the outer cursor over a run of bytes of one class,
+// at a position the enclosing branch requires to hold a byte outside that class,
+// covers each run once across the scan: the runs before different positions do not
+// overlap. Without the guard, or with a test that is not a fixed class, the same
+// shape re-walks a run from every position in it and stays quadratic.
+func TestExtract_ScalingDepth_LookBackOverRun(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"pkg/x.go": `package pkg
+
+func SwitchGuard(src []byte) int {
+	n := 0
+	for i := 0; i < len(src); i++ {
+		switch {
+		case src[i] == '"':
+			i += 2
+		case src[i] == '}' && i > 0 && (src[i-1] == ' ' || src[i-1] == '\t'):
+			j := i - 1
+			for j >= 0 && (src[j] == ' ' || src[j] == '\t') {
+				j--
+			}
+			n += i - j
+		}
+	}
+	return n
+}
+
+func IfGuard(src []byte) int {
+	n := 0
+	for i := range src {
+		if src[i] == ';' {
+			j := i - 1
+			for j >= 0 && src[j] == ' ' {
+				j--
+			}
+			n += i - j
+		}
+	}
+	return n
+}
+
+func NoGuard(src []byte) int {
+	n := 0
+	for i := 0; i < len(src); i++ {
+		j := i - 1
+		for j >= 0 && src[j] == ' ' {
+			j--
+		}
+		n += i - j
+	}
+	return n
+}
+
+func GuardInClass(src []byte) int {
+	n := 0
+	for i := 0; i < len(src); i++ {
+		if src[i] == ' ' {
+			j := i - 1
+			for j >= 0 && src[j] == ' ' {
+				j--
+			}
+			n += i - j
+		}
+	}
+	return n
+}
+
+func VariableClass(src []byte, c byte) int {
+	n := 0
+	for i := 0; i < len(src); i++ {
+		if src[i] == '}' {
+			j := i - 1
+			for j >= 0 && src[j] != c {
+				j--
+			}
+			n += i - j
+		}
+	}
+	return n
+}
+
+func CursorMovesBack(src []byte) int {
+	n := 0
+	for i := 0; i < len(src); i++ {
+		if src[i] == '}' {
+			j := i - 1
+			for j >= 0 && src[j] == ' ' {
+				j--
+			}
+			n += i - j
+			i = n % len(src)
+		}
+	}
+	return n
+}
+`,
+	})
+	for _, c := range []struct {
+		fn   string
+		want int
+	}{
+		{"pkg.SwitchGuard", 1},
+		{"pkg.IfGuard", 1},
+		// The controls: no guard re-walks a run of spaces from every position in it,
+		// a guard byte inside the class does the same, a class that is not literal is
+		// no class, and a cursor set backwards revisits positions.
+		{"pkg.NoGuard", 2},
+		{"pkg.GuardInClass", 2},
+		{"pkg.VariableClass", 2},
+		{"pkg.CursorMovesBack", 2},
+	} {
+		if got := scalingLoopDepthOf(ff, c.fn); got != c.want {
+			t.Errorf("%s: scaling_loop_depth = %d, want %d", c.fn, got, c.want)
+		}
+	}
+}
+
 // A collection rebuilt from a literal on every iteration holds a fixed number of
 // entries; one initialised outside the loop that fills it is an accumulator and grows
 // with whatever the loop walks. The two look alike and must not be treated alike.
