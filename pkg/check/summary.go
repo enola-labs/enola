@@ -623,8 +623,12 @@ func plainFinding(in facts.Insight) plain.Item {
 			it.Text = "Repeats work inside a loop. enola reads the code and does not measure it, so this only matters if the input grows large."
 		}
 	case "unused-routes":
-		if strings.HasPrefix(t, "Unused endpoint candidates:") {
+		switch {
+		case strings.HasPrefix(t, "Unused endpoint candidates:"):
 			it.Text = "Some endpoints have no caller among the clients analysed: " + strings.TrimSpace(strings.TrimPrefix(t, "Unused endpoint candidates:")) + "."
+		case strings.HasPrefix(t, diff.LostCallerTitlePrefix):
+			it.Subject = strings.TrimPrefix(t, diff.LostCallerTitlePrefix)
+			it.Text = "A client called this endpoint before the change and none of the clients analysed calls it now."
 		}
 	}
 	return it

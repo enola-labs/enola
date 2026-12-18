@@ -144,6 +144,17 @@ the entities the claim is about. There are twenty-four, and they fall into six k
   one path registered in two or more files is reported as well: a router serves one
   registration, so the other handler never runs. Middleware on a prefix and a Next.js
   layout, loading or error file beside its page do not count.
+  The per-repo finding counts routes, so a route losing its last caller only moves a
+  number inside a finding the baseline already had. `enola check` and `diff_snapshot`
+  therefore report that one on its own, from the pair of snapshots: a server route a
+  client matched in the baseline (`matched_by_clients`) that no client matches now
+  (`unmatched_by_clients`) is a new `unused-routes` finding, "Endpoint lost its last
+  caller: GET /path in repo", at confidence 0.6, citing the route and the client call
+  sites that matched it in the baseline. `--fail-on=unused-routes --min-confidence=0.6`
+  fails on it. A route that is new and not yet called, one already unmatched in the
+  baseline, and one that was removed are not reported. Nor is anything when a repository
+  in the baseline is missing from the current snapshot: its calls are no longer measured,
+  which is not the same as gone, and the gate declines that pair anyway.
 - **The declaration-shaped ones.** Every explainer above keys off symbols, modules and
   their dependency edges, which left the route, storage and association facts the
   extractors emit feeding nothing. `domain` asks the questions those facts answer —

@@ -327,7 +327,8 @@ type SnapshotDiff struct {
 	// Findings delta (the ratchet core). FindingsNew are regressions introduced
 	// by the change; FindingsResolved are issues the change cleared. Each carries
 	// through its original Confidence and Description (caveats intact) untouched —
-	// the diff manufactures no verdicts. Only findings with a STRUCTURAL CAUSE in
+	// the diff manufactures no verdicts, with one exception that needs the pair:
+	// a server route that lost its last client caller (lostCallerFindings). Only findings with a STRUCTURAL CAUSE in
 	// this change (an evidence entity that was added/removed/changed) land here.
 	FindingsNew      []facts.Insight `json:"findings_new,omitempty"`
 	FindingsResolved []facts.Insight `json:"findings_resolved,omitempty"`
@@ -569,6 +570,9 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 			}
 		}
 	}
+
+	// Derived from the pair rather than read from either snapshot: see lostCallerFindings.
+	d.FindingsNew = append(d.FindingsNew, lostCallerFindings(d, baseline, current)...)
 
 	d.sortAll()
 	return d
@@ -1270,6 +1274,9 @@ func evidenceJSON(ev []facts.Evidence) string {
 func findingKey(in facts.Insight) string {
 	if in.Source == "cycles" {
 		return in.Source + "\x00" + sortedEvidenceEntities(in)
+	}
+	if isLostCaller(in) {
+		return lostCallerKey(in)
 	}
 	return in.Source + "\x00" + normalizeTitle(in.Title)
 }
