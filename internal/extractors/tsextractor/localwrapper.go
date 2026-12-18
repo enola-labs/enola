@@ -269,6 +269,12 @@ func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module
 			return
 		}
 		full := through + *prefix
+		if base := callInstanceBase(kinds, call, src, module); base != "" && through == "" && !isAbsoluteURL(*prefix) {
+			full = base
+			if *prefix != "" {
+				full = joinInstanceBase(base, *prefix)
+			}
+		}
 		if found == nil {
 			found = &localWrapper{prefix: full, framework: framework, method: method}
 		} else if found.prefix != full {

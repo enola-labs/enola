@@ -43,6 +43,7 @@ type repoCtx struct {
 	stars              *starExports      // what each module exports, re-exports followed; see barrel.go
 	grpcStubs          *grpcStubIndex
 	requestHelpers     *requestHelperIndex // exported request helpers, by file; see importedwrapper.go
+	axiosBases         axiosBaseIndex      // exported axios instances with a base, by file; see axiosbase.go
 }
 
 type callScope struct {

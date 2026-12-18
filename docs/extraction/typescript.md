@@ -345,6 +345,41 @@ misses carry **different reasons**: `/healthcheck` is too generic to attribute t
 server with confidence, while `/not/served/anywhere` has no candidate at all. The service
 tally is `detected: 4, resolved: 2, unresolved: 2` — reported, not rounded up.
 
+### Calls through an axios instance
+
+```ts
+// src/http.ts
+export const http = axios.create({ baseURL: "/api/v1" });
+
+// src/catalog.ts
+import { http } from "./http";
+http.get("/products");
+http.get(`/products/${id}`);
+http.get("promotions");
+```
+
+```
+route  /api/v1/products      props: role=client, framework=axios, instance_base=/api/v1
+route  /api/v1/products/{}   props: role=client, framework=axios, instance_base=/api/v1
+route  /api/v1/promotions    props: role=client, framework=axios, instance_base=/api/v1
+```
+
+axios sends a request on an instance to its `baseURL` joined with the call's path by
+one slash, so that is where the route is stored, and `instance_base` names the prefix
+the source did not write at the call. The instance is followed in the file that
+creates it and into files that import it by name, renamed, or as the default export
+(`export default axios.create(…)`, `export default http`, `export { http as api }`).
+A path with no leading slash is relative to the base. A request helper over such an
+instance (`apiGet(url)` calling `api.get(url)`) carries the base too.
+
+The base is read, never guessed. It must be a literal, or fold to one through a name
+bound once in the creating file (`const BASE = "/api/v1"`). An absolute base
+(`https://api.example.com/api/v1`) contributes its path. A base set at run time stays
+unknown, and those calls keep the path they pass: `baseURL: process.env.X`, any
+`.baseURL =` assignment in the creating file, and `<instance>.defaults.baseURL =` in
+the calling file. An instance re-exported through another module, or reached through
+another object (`store.http.get(…)`), is not followed.
+
 ## Declared in-house clients
 
 A client the config declares under `clients:` (see
@@ -865,8 +900,9 @@ production messaging operations.
 - **Prefetch and refetch helpers** are separated from real request boundaries, so a
   query-cache warm-up does not double-count as an outbound call.
 - **Paths without a leading `/`.** A bare `"users"` string is too ambiguous to treat as a
-  request path — *unless* the receiver's declared type is Angular's `HttpClient`, which
-  settles what the call is before the argument is read.
+  request path — *unless* the receiver's declared type is Angular's `HttpClient`, or the
+  receiver is an axios instance with a known `baseURL`, either of which settles what the
+  call is before the argument is read.
 - **Runtime-registered routes** — an Express router assembled in a loop over a config
   array is not unrolled, and a mount whose prefix is a variable rather than a literal
   is not resolved.
