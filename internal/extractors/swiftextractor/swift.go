@@ -144,12 +144,10 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	}
 
 	// The repo-wide default urlPrefixComponent (e.g. "v2") that endpoint types
-	// inherit when they declare no prefix of their own. Only iOS uses the endpoint
-	// idiom, so the scan is gated on isiOS to avoid a wasted read pass elsewhere.
-	var defaultURLPrefix string
-	if isiOS {
-		defaultURLPrefix = detectDefaultURLPrefix(repoPath, files)
-	}
+	// inherit when they declare no prefix of their own. The protocol requirement is
+	// the evidence, so it applies wherever it is declared: an app with no Info.plist
+	// or asset catalog on disk, or a networking package, as much as an iOS target.
+	defaultURLPrefix := pre.defaultURLPrefix
 
 	// Request base classes gate their pass: without a type whose initializer takes an
 	// `endpoint:` path and a defaulted `method:`, no file emits a request through one.

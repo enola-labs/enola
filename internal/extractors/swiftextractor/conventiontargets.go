@@ -57,6 +57,9 @@ type swiftPrescan struct {
 	// from the text: `T.make()` calls a member of T's constraint, not of a framework
 	// type named T (resolveRootedCalls).
 	generics map[string]bool
+	// defaultURLPrefix is the repo-wide default urlPrefixComponent the endpoint
+	// protocol's extension declares (defaultURLPrefixOf), or "".
+	defaultURLPrefix string
 }
 
 // swiftTypeDeclName matches a type declaration's keyword and name.
@@ -95,6 +98,9 @@ func prescanSwift(repoPath string, files []string) swiftPrescan {
 					out.generics[string(p[1])] = true
 				}
 			}
+		}
+		if out.defaultURLPrefix == "" {
+			out.defaultURLPrefix = defaultURLPrefixOf(relFile, src)
 		}
 		if isSwiftTestFile(relFile) || !bytes.Contains(src, []byte("endpoint")) {
 			continue
