@@ -1,6 +1,8 @@
 package cppextractor
 
 import (
+	"bytes"
+
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
@@ -64,7 +66,10 @@ func cppArrayBoundedLoop(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src
 			}
 			scope := fnBody
 			if cppForDeclares(kinds, loop, ix.counter, src) {
-				scope = loop
+				// A copy: the walk below leaks its root, and loop is the caller's
+				// by-value node, which would then move to the heap on every call.
+				own := *loop
+				scope = &own
 			}
 			argRead := func(u cppNameUse) bool {
 				if kindOf(kinds, u.parent) != "argument_list" {
@@ -148,6 +153,12 @@ func cppPlainIndex(kinds *tsutil.KindTable, n *sitter.Node, src []byte) (cppInde
 // a local array with a number for its first dimension, before loop and in a block that
 // holds it.
 func cppFixedLocalArray(kinds *tsutil.KindTable, fnBody, loop *sitter.Node, name string, src []byte) bool {
+	// Walking the body allocates a node per child, once per subscript of every scaling
+	// loop. The declaration has to be written `name[<digit>` between the function's start
+	// and the loop, so a scan of those bytes rules out most subscripts without the walk.
+	if loop.StartByte() < fnBody.StartByte() || !cppSizedArrayText(src[fnBody.StartByte():loop.StartByte()], name) {
+		return false
+	}
 	var decls []*sitter.Node
 	var walk func(n, parent *sitter.Node)
 	walk = func(n, parent *sitter.Node) {
@@ -288,5 +299,38 @@ func cppLastName(kinds *tsutil.KindTable, n *sitter.Node, src []byte) string {
 			}
 		}
 		return nodeText(n, src)
+	}
+}
+
+// cppSizedArrayText reports whether text holds name as a whole word followed by `[`
+// and a digit, spaces allowed between them: what a fixed-size array declaration needs.
+func cppSizedArrayText(text []byte, name string) bool {
+	word := func(b byte) bool {
+		return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+	}
+	space := func(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+	for i := 0; ; {
+		j := bytes.Index(text[i:], []byte(name))
+		if j < 0 {
+			return false
+		}
+		start, k := i+j, i+j+len(name)
+		i = start + 1
+		if (start > 0 && word(text[start-1])) || (k < len(text) && word(text[k])) {
+			continue
+		}
+		for k < len(text) && space(text[k]) {
+			k++
+		}
+		if k >= len(text) || text[k] != '[' {
+			continue
+		}
+		k++
+		for k < len(text) && space(text[k]) {
+			k++
+		}
+		if k < len(text) && text[k] >= '0' && text[k] <= '9' {
+			return true
+		}
 	}
 }

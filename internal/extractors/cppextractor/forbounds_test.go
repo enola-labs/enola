@@ -98,3 +98,24 @@ func TestCppArrayBoundedLoopIsConstant(t *testing.T) {
 		}
 	}
 }
+
+func TestCppSizedArrayText(t *testing.T) {
+	for _, c := range []struct {
+		text, name string
+		want       bool
+	}{
+		{"double pnt[3];", "pnt", true},
+		{"int buf [ 100 ] = {0};", "buf", true},
+		{"char x[8][3];", "x", true},
+		{"int a; double pnt[\n3];", "pnt", true},
+		{"int pnts[3]; pnt = q;", "pnt", false},
+		{"int npnt[3];", "pnt", false},
+		{"std::vector<int> pnt;", "pnt", false},
+		{"int pnt[N];", "pnt", false},
+		{"p = pnt[i]; int a[2];", "pnt", false},
+	} {
+		if got := cppSizedArrayText([]byte(c.text), c.name); got != c.want {
+			t.Errorf("%q %s: got %v, want %v", c.text, c.name, got, c.want)
+		}
+	}
+}
