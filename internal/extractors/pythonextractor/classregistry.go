@@ -42,27 +42,34 @@ type pyRegistryLocals struct {
 // resolved when a function reads them, once every import of the file is bound.
 func collectModuleRegistries(root *sitter.Node, src []byte) map[string]*sitter.Node {
 	var out map[string]*sitter.Node
-	assigned := map[string]int{}
-	for i := uint(0); i < uint(root.ChildCount()); i++ {
-		stmt := root.Child(i)
-		if kindOf(stmt) != "expression_statement" || stmt.NamedChildCount() != 1 {
-			continue
-		}
-		asg := stmt.NamedChild(0)
-		if kindOf(asg) != "assignment" {
-			continue
-		}
-		left := asg.ChildByFieldName("left")
-		if kindOf(left) != "identifier" {
-			continue
-		}
-		name := pyText(left, src)
-		assigned[name]++
-		if right := asg.ChildByFieldName("right"); kindOf(right) == "dictionary" {
-			if out == nil {
-				out = map[string]*sitter.Node{}
+	var assigned map[string]int
+	for pass := 0; pass < 2; pass++ {
+		for i := uint(0); i < uint(root.ChildCount()); i++ {
+			stmt := root.Child(i)
+			if kindOf(stmt) != "expression_statement" || stmt.NamedChildCount() != 1 {
+				continue
 			}
-			out[name] = right
+			asg := stmt.NamedChild(0)
+			left := asg.ChildByFieldName("left")
+			if kindOf(asg) != "assignment" || kindOf(left) != "identifier" {
+				continue
+			}
+			if pass == 0 {
+				if kindOf(asg.ChildByFieldName("right")) == "dictionary" {
+					if out == nil {
+						out = map[string]*sitter.Node{}
+					}
+					out[pyText(left, src)] = asg.ChildByFieldName("right")
+				}
+				continue
+			}
+			assigned[pyText(left, src)]++
+		}
+		if out == nil {
+			return nil // no dict literal: the common file skips the count
+		}
+		if assigned == nil {
+			assigned = make(map[string]int, len(out))
 		}
 	}
 	for name := range out {
@@ -77,7 +84,7 @@ func collectModuleRegistries(root *sitter.Node, src []byte) map[string]*sitter.N
 // crossing into nested scopes, for the locals a class registry flows through.
 func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 	var r pyRegistryLocals
-	if body == nil || (len(w.moduleRegistries) == 0 && !pyHasDictAssignment(body)) {
+	if body == nil || !pyHasDictAssignment(body) && !w.mentionsModuleRegistry(body) {
 		return r
 	}
 	assigned := map[string]int{}
@@ -132,6 +139,24 @@ func pyEachScopeAssignment(n *sitter.Node, fn func(*sitter.Node)) {
 	for i := uint(0); i < uint(n.ChildCount()); i++ {
 		pyEachScopeAssignment(n.Child(i), fn)
 	}
+}
+
+// mentionsModuleRegistry says whether a body names one of the file's module-level
+// dict literals, without allocating: most bodies do not, and skip the pass.
+func (w *pyWalker) mentionsModuleRegistry(n *sitter.Node) bool {
+	if len(w.moduleRegistries) == 0 {
+		return false
+	}
+	if kindOf(n) == "identifier" {
+		_, ok := w.moduleRegistries[string(w.src[n.StartByte():n.EndByte()])]
+		return ok
+	}
+	for i := uint(0); i < uint(n.ChildCount()); i++ {
+		if w.mentionsModuleRegistry(n.Child(i)) {
+			return true
+		}
+	}
+	return false
 }
 
 // pyHasDictAssignment says whether a body assigns a dict literal anywhere in its
