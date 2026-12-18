@@ -455,6 +455,9 @@ func analyzeRouterFunc(rf routerFunc, seed string, mounted bool, index map[strin
 	if rf.hasParam && !mounted {
 		prefixes[rf.paramName] = seed
 	}
+	// A local router the function mounts carries the mount into every function
+	// it is handed to, though the Mount comes after those calls.
+	mounts := seedLocalMounts(prefixes, rf.fn.Body)
 	// Build the same resolution context the call-graph extractor uses, so a
 	// registration call reached through a variable or field (h.RegisterRoutes,
 	// app.SettingsHandler.RegisterRoutes) resolves to the method's funcKey.
@@ -481,10 +484,13 @@ func analyzeRouterFunc(rf routerFunc, seed string, mounted bool, index map[strin
 			}
 		case *ast.AssignStmt:
 			if v := newRouterLocalVar(node, rf.aliases); v != "" {
-				prefixes[v] = ""
-				// The router this function builds is the one its caller mounted.
-				if mounted && v == rf.rootVar {
+				switch {
+				case mounted && v == rf.rootVar:
+					// The router this function builds is the one its caller mounted.
 					prefixes[v] = seed
+				case mounts.place(v, prefixes):
+				default:
+					prefixes[v] = ""
 				}
 			}
 			applySubrouterAssign(node, prefixes)

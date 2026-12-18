@@ -72,8 +72,8 @@ func extractRoutes(fset *token.FileSet, f *ast.File, relFile, pkgDir string, rou
 				}
 				seedReceiverRouters(prefixes, pkgDir, recvVar, recvType, routes.routerFields)
 			}
-			seedLocalMounts(prefixes, fn.Body)
-			w := &routeWalk{fset: fset, prefixes: prefixes, closures: map[string]*ast.FuncLit{}, framework: framework, relFile: relFile, pkgDir: pkgDir, result: &result, recvVar: recvVar, recvType: recvType,
+			mounts := seedLocalMounts(prefixes, fn.Body)
+			w := &routeWalk{fset: fset, prefixes: prefixes, mounts: mounts, closures: map[string]*ast.FuncLit{}, framework: framework, relFile: relFile, pkgDir: pkgDir, result: &result, recvVar: recvVar, recvType: recvType,
 				helpers: routes.helpers, imports: fileImports, funcName: funcKeyFor(fn, pkgDir), paramMux: routes.muxParams[funcKeyFor(fn, pkgDir)]}
 			for _, stmt := range fn.Body.List {
 				w.stmt(stmt)
@@ -175,6 +175,8 @@ type routeWalk struct {
 	// paramMux is the function's router parameter and the mux every caller hands
 	// it, when that is one (muxparam.go).
 	paramMux paramMux
+	// mounts are the local routers the function mounts (seedLocalMounts).
+	mounts localMounts
 }
 
 // noteLocalMux records a local the function builds a fresh router into: a
@@ -384,6 +386,12 @@ func (w *routeWalk) stmt(stmt ast.Stmt) {
 						w.localMuxes[name] = 0
 					}
 				}
+			}
+		}
+		// A mounted local takes its parent's prefix as it stands where it is built.
+		if s.Tok == token.DEFINE && len(s.Lhs) == 1 {
+			if name := identName(s.Lhs[0]); name != "" {
+				w.mounts.place(name, w.prefixes)
 			}
 		}
 		// Track subrouter assignments: apiRouter := router.PathPrefix("/api").Subrouter()
@@ -1168,11 +1176,32 @@ func handlerTarget(handler, pkgDir string, fileImports map[string]string) string
 // The Mount usually comes after the routes, so the walk, which reads in source
 // order, would meet them first; the mounts are read ahead of it. A router mounted on
 // a mounted router composes both paths. A mount whose path cannot be read, and a
-// variable mounted twice, seed nothing.
-func seedLocalMounts(prefixes map[string]string, body *ast.BlockStmt) {
-	type mount struct{ parent, path string }
-	mounts := map[string]mount{}
-	twice := map[string]bool{}
+// variable mounted twice, seed nothing. The mounts are returned so a walk can
+// place the router again where it is built (see localMounts.place).
+func seedLocalMounts(prefixes map[string]string, body *ast.BlockStmt) localMounts {
+	lm := readLocalMounts(prefixes, body)
+	for name := range lm.mounts {
+		if _, set := prefixes[name]; set {
+			continue // a parameter or field already seeded keeps its own prefix
+		}
+		lm.place(name, prefixes)
+	}
+	return lm
+}
+
+// localMounts are the local router variables a function body mounts, each with
+// the router it is mounted on and the path.
+type localMounts struct {
+	mounts map[string]localMount
+	twice  map[string]bool
+}
+
+type localMount struct{ parent, path string }
+
+// readLocalMounts reads every `parent.Mount(path, child)` of a body whose child is
+// a variable.
+func readLocalMounts(prefixes map[string]string, body *ast.BlockStmt) localMounts {
+	lm := localMounts{mounts: map[string]localMount{}, twice: map[string]bool{}}
 	ast.Inspect(body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -1188,34 +1217,47 @@ func seedLocalMounts(prefixes map[string]string, body *ast.BlockStmt) {
 		}
 		path, ok := pathArg(call.Args[0], prefixes)
 		if !ok {
-			twice[child.Name] = true // unreadable: mounted somewhere this cannot name
+			lm.twice[child.Name] = true // unreadable: mounted somewhere this cannot name
 			return true
 		}
-		if _, seen := mounts[child.Name]; seen {
-			twice[child.Name] = true
+		if _, seen := lm.mounts[child.Name]; seen {
+			lm.twice[child.Name] = true
 		}
-		mounts[child.Name] = mount{routerVarName(sel.X), path}
+		lm.mounts[child.Name] = localMount{routerVarName(sel.X), path}
 		return true
 	})
-	var resolve func(name string, depth int) (string, bool)
-	resolve = func(name string, depth int) (string, bool) {
-		m, ok := mounts[name]
-		if !ok || twice[name] || depth > 8 {
-			return "", false
-		}
-		parent := prefixes[m.parent]
-		if up, ok := resolve(m.parent, depth+1); ok {
-			parent = up
-		}
-		// A mount at "" or "/" adds nothing: its routes keep their own paths.
-		return strings.TrimSuffix(joinRoutePath(parent, m.path), "/"), true
+	return lm
+}
+
+// place sets the prefix of a mounted local router from the prefix its parent has
+// now, and reports whether name is one. Read ahead of the walk, a parent that is a
+// Route callback's parameter has no prefix yet:
+//
+//	r.Route("/api", func(api chi.Router) {
+//		v1 := chi.NewRouter()
+//		register(v1)           // served under /api/v1
+//		api.Mount("/v1", v1)
+//	})
+//
+// so a walk places the router again at the statement that builds it, where the
+// callback's prefix is in force.
+func (lm localMounts) place(name string, prefixes map[string]string) bool {
+	p, ok := lm.resolve(name, prefixes, 0)
+	if ok {
+		prefixes[name] = p
 	}
-	for name := range mounts {
-		if _, set := prefixes[name]; set {
-			continue // a parameter or field already seeded keeps its own prefix
-		}
-		if p, ok := resolve(name, 0); ok {
-			prefixes[name] = p
-		}
+	return ok
+}
+
+func (lm localMounts) resolve(name string, prefixes map[string]string, depth int) (string, bool) {
+	m, ok := lm.mounts[name]
+	if !ok || lm.twice[name] || depth > 8 {
+		return "", false
 	}
+	parent := prefixes[m.parent]
+	if up, ok := lm.resolve(m.parent, prefixes, depth+1); ok {
+		parent = up
+	}
+	// A mount at "" or "/" adds nothing: its routes keep their own paths.
+	return strings.TrimSuffix(joinRoutePath(parent, m.path), "/"), true
 }
