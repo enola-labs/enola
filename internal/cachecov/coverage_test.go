@@ -34,6 +34,7 @@ import (
 // implicit baseline (no changelog line), so coverage starts at v2.
 var versionCoverage = map[int][]string{
 	951: {"TestCppArrayBoundedLoopIsConstant", "TestCppCappedIterationLoopIsConstant", "TestCppDescendingLoopToALiteralStillScales", "TestGolden"},
+	952: {"TestCppCallableRecordsItsFewestArguments", "TestCppScalingLoopCallsRecordTheirArgumentCount", "TestGolden"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},

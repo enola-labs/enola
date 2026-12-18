@@ -199,7 +199,7 @@ func (tp *testPass) resolve(ctx context.Context, repoPath string, prod []facts.F
 // resolutionProps are the props of a production declaration that resolution and
 // the inherited-calls binder read.
 var resolutionProps = []string{
-	"signature", "parameter_count",
+	"signature", "parameter_count", "parameter_min", "parameter_variadic",
 	"type_parameters", "template_bases",
 	"pointee_type", "cpp_static_fields",
 	"nested_type", propPreprocAlternative,

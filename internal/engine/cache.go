@@ -4856,7 +4856,11 @@ import (
 // stepped once per iteration, reaches a fixed cap (`while (err > tol && iter < maxiter)`)
 // runs a constant number of times, and so does a loop whose counter indexes a fixed-size
 // local array on every iteration (`double sf[1256]; for (j = 0; j < count(); j++) … sf[j]`).
-const cacheVersion = "v951"
+// v952: C/C++: each scaling-loop call records its argument count
+// (calls_in_scaling_loop_args), and a callable with defaults or variadic parameters its
+// fewest (parameter_min, parameter_variadic), so analyze_performance reads the overload
+// a call reaches.
+const cacheVersion = "v952"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
