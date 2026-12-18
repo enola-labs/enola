@@ -1,6 +1,10 @@
 package pythonextractor
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/enola-labs/enola/internal/facts"
+)
 
 // A classmethod called through the module that holds the class
 // (`chart.ChartDAO.find_all()` after `from app.daos import chart`) is the same
@@ -149,6 +153,10 @@ SQL_CONN: str | None = None
 PRIORITY = {"a": 1}
 COMMS: Decoder = Decoder()
 `,
+		"src/app/boot.py": `from app import settings
+
+PREFIX = settings.SQL_CONN.lower()
+`,
 		"src/app/user.py": `from app import settings
 from app import daos
 
@@ -198,6 +206,9 @@ def star_class():
 		t.Errorf("star_class calls nothing, want the call through daos.StarDAO")
 	}
 	for _, f := range ff {
+		if f.Kind == facts.KindFileRef && f.File == "src/app/boot.py" && len(callTargets(f)) != 0 {
+			t.Errorf("module-level code calls %v, want none", callTargets(f))
+		}
 		if f.PropAny(propCallsThroughModule) != nil {
 			t.Errorf("%s keeps the working prop %s", f.Name, propCallsThroughModule)
 		}

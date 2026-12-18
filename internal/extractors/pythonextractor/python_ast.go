@@ -322,6 +322,9 @@ type pyWalker struct {
 	// emitted as a single KindFileRef fact per file, which the dead-code detector
 	// folds in so top-level/decorator use marks a production symbol used.
 	fileRefs []facts.Relation
+	// fileThroughModule lists the fileRefs calls on a `mod.Cls` receiver (see
+	// propCallsThroughModule).
+	fileThroughModule []string
 	// commandAttaches are the click add_command calls of the file (noteAddCommand).
 	commandAttaches []string
 }
@@ -718,6 +721,9 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 		if len(table) > 0 {
 			props[propCommandTable] = table
 		}
+		if len(w.fileThroughModule) > 0 {
+			props[propCallsThroughModule] = w.fileThroughModule
+		}
 		w.out = append(w.out, facts.Fact{
 			Kind:      facts.KindFileRef,
 			Name:      w.relFile,
@@ -858,6 +864,9 @@ func (w *pyWalker) emitFileRef(fn *sitter.Node, called bool) {
 		attr := pyText(attrNode, w.src)
 		if qualType := w.resolveVarType(obj); qualType != "" {
 			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: qualType + "." + attr})
+			if w.throughModuleStep(obj) {
+				w.fileThroughModule = append(w.fileThroughModule, qualType+"."+attr)
+			}
 		}
 	}
 }
