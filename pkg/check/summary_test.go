@@ -135,6 +135,7 @@ func TestPlainFinding(t *testing.T) {
 		{facts.Insight{Source: "dependency-depth", Title: "Deep dependency chain: app/(use-page-wrapper)/apps/(homepage)/step2 (depth 15)"}, "app/(use-page-wrapper)/apps/(homepage)/step2", "a chain of 15 modules"},
 		{facts.Insight{Source: "cycles", Title: "Cyclic dependency detected (3 modules, no file cycle)"}, "", "Creates a loop: 3 modules"},
 		{facts.Insight{Source: "cycles", Title: "Highly coupled module cluster (11 modules)"}, "", "Creates a loop: 11 modules"},
+		{facts.Insight{Source: "unused-routes", Title: diff.LostCallerTitlePrefix + "GET /api/v1/promotions in api"}, "GET /api/v1/promotions in api", "none of the clients analysed calls it now"},
 		// An explainer the summary has no sentence for keeps its title.
 		{facts.Insight{Source: "packwerk", Title: "Privacy violation: a uses b"}, "", "Privacy violation: a uses b"},
 	}

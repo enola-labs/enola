@@ -165,7 +165,7 @@ Two separate things decide that, and confusing them is the fastest way to be sur
 - an import chain ten modules deep (`dependency-depth`)
 - a function far more complicated than the rest of your code (`complexity-outliers`)
 - a package that exports almost everything it contains, instead of a small surface (`exported-surface`)
-- API routes that nothing in the code you loaded ever calls (`unused-routes`)
+- API routes that nothing in the code you loaded ever calls (`unused-routes`), including, in a multi-repo snapshot, a route a client called in the baseline that no client calls now
 - outbound calls enola could not match to any route it loaded (`coverage`)
 - messaging call sites without an AsyncAPI contract, and contract operations without detected code (`messaging-coverage`)
 - which repositories in a cluster ended up depending on which (`crossrepo`)
