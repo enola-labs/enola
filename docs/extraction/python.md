@@ -56,6 +56,15 @@ same thing, which is how a lazily loaded module-level name works. `import a.b` i
 `a.b.f()`, and a relative import of a name a package re-exports is the definition.
 A name a package re-exports wins over a submodule of the same name: beside `models/Entry.py`,
 `from .models import Entry` is the class `models/__init__.py` imports from it.
+A package's `from .mod import *` re-exports every public name `mod` defines (not one
+starting with `_`; `__all__` is not read). An explicit import of the same name in the
+package wins, and a name two star imports of the package both define is not bound.
+A dotted name reaches a package's re-export only through the package itself or a module of
+it: `pkg.mod.Name` where the file of module `pkg.mod` exists, or where nothing in the
+repository is at its path (a module the package installs at runtime, as a deprecation shim
+does). Through a
+class (`pkg.mod.Cls.run`), a variable, or a subpackage, the name is not the package's like-named
+re-export.
 An ordinary module re-exports too: what it imports at module level can be imported from it,
 through any chain of modules. An import inside a function or under `if TYPE_CHECKING:` is no
 attribute of the module and is not followed.
@@ -71,7 +80,14 @@ The same member reached through its module — `chart.ChartDAO.find_all()` after
 `ChartDAO` imported by name. Only that exact `mod.Cls` receiver is: a longer
 chain through the class (`chart.ChartDAO.objects.filter()`, or a nested name
 through `ChartDAO` itself) records nothing, and neither does a receiver no
-import binds.
+import binds. A CONSTANT_CASE second name (no lowercase letter) is taken for a
+module constant unless the module defines or re-exports a class by that name, so a
+method called on it (`settings.SQL_CONN.lower()`) records nothing; one called on a
+module-level name with a declared type (`COMMS: Decoder`) is that type's method.
+Any other capitalized name reads as a class: a star import or a module
+`__getattr__` can supply one the module's own definitions do not list, so a
+capitalized module instance (`settings.Session.remove()`) is still recorded as a
+member of a class by that name.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
@@ -110,6 +126,24 @@ level, and through a module (`pkg.cart.Cart()`), the edge is a `calls` edge. A c
 outside the repository, or a name nothing binds (a star import), keeps the name as written
 and links to nothing: it is not guessed from the short name. A name a parameter or local
 hides has no edge.
+
+A class picked at runtime from a dict of classes is every class the dict holds:
+
+```python
+table = {Kind.a: AMigrator, Kind.b: BMigrator}   # in the function, or at module level
+ctor = table.get(kind, None)                      # or table[kind]
+migrator = ctor(**args)                           # or table[kind](...), table.get(kind)(...)
+migrator.migrate()
+```
+
+The construction `instantiates` `AMigrator` and `BMigrator`, and `migrator.migrate()`
+`calls` `AMigrator.migrate` and `BMigrator.migrate`; one a class inherits is found through its
+bases, as for any typed receiver. The edges are plain ones, like the calls fanned out to the
+implementors of an abstract method. The binding is narrow: the dict is a literal assigned
+once, with at least two values, every value names a class of the repository (one function,
+constant, library class or `**spread` among them binds nothing), a `.get` default is `None`
+or a class, and every local in the chain is assigned once. A dict imported from another
+module is not followed.
 
 ### Module-level code is not lost
 

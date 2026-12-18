@@ -31,6 +31,12 @@ var segmentComponentTypes = map[string]bool{
 	"page": true, "layout": true, "loading": true, "error": true, "template": true, "not-found": true,
 }
 
+// isPagesAPIRoute reports whether f is a Next.js Pages Router API route (pages/api/),
+// an endpoint its file's default export serves, as a page is served by its component.
+func isPagesAPIRoute(f facts.Fact) bool {
+	return f.PropString("framework") == "nextjs" && f.PropString("router") == "pages" && f.PropString("type") == "route"
+}
+
 // fileRouteFrameworks are the frameworks whose page routes are named by file.
 var fileRouteFrameworks = map[string]bool{"nuxt": true, "sveltekit": true, "nextjs": true}
 
@@ -53,7 +59,8 @@ func bindFileRouteHandlers(allFacts []facts.Fact, reach []*fileReach) {
 	var defaults map[string]string   // file -> the function it default-exports
 	for i := range allFacts {
 		f := &allFacts[i]
-		if f.Kind != facts.KindRoute || !segmentComponentTypes[f.PropString("type")] || !fileRouteFrameworks[f.PropString("framework")] {
+		if f.Kind != facts.KindRoute || !fileRouteFrameworks[f.PropString("framework")] ||
+			!segmentComponentTypes[f.PropString("type")] && !isPagesAPIRoute(*f) {
 			continue
 		}
 		if components == nil {
@@ -190,22 +197,38 @@ func svelteKitActionRoutes(allFacts []facts.Fact) []facts.Fact {
 }
 
 // nextRouteVerbs splits each Next.js App Router route.ts into one route per HTTP verb
-// the file exports, handled by that function: `export async function POST()` is the
-// POST route. A route.ts that exports no verb keeps its one ALL route.
+// the file exports, handled by the symbol exported under that verb: `export async
+// function POST()` is the POST route, and so are `export const POST =
+// withAuth(handler)` and `export { handler as POST }`. A route.ts that exports no
+// verb keeps its one ALL route.
 func nextRouteVerbs(allFacts []facts.Fact, reach []*fileReach) []facts.Fact {
-	var verbs map[string][]facts.Fact // file -> its exported verb functions
+	type verbHandler struct {
+		verb, symbol string
+		line         int
+	}
+	var verbs map[string][]verbHandler // file -> the verbs it exports and their symbols
 	out := allFacts[:0:0]
 	for _, f := range allFacts {
-		if f.Kind != facts.KindRoute || f.PropString("framework") != "nextjs" || f.PropString("type") != "route" {
+		if f.Kind != facts.KindRoute || f.PropString("framework") != "nextjs" || f.PropString("type") != "route" ||
+			f.PropString("router") != "app" {
 			out = append(out, f)
 			continue
 		}
 		if verbs == nil {
-			verbs = map[string][]facts.Fact{}
+			verbs = map[string][]verbHandler{}
 			for _, s := range allFacts {
-				if s.Kind == facts.KindSymbol && s.PropString("web_component") == "route_handler" &&
-					s.PropBool("exported") && s.PropString("method") != "" {
-					verbs[s.File] = append(verbs[s.File], s)
+				if s.Kind != facts.KindSymbol {
+					continue
+				}
+				if s.PropString("web_component") == "route_handler" && s.PropBool("exported") && s.PropString("method") != "" {
+					verbs[s.File] = append(verbs[s.File], verbHandler{s.PropString("method"), s.Name, s.Line})
+				}
+				if aliased := s.PropString(propVerbAliases); aliased != "" {
+					for _, v := range strings.Split(aliased, "\n") {
+						if !slices.ContainsFunc(verbs[s.File], func(h verbHandler) bool { return h.verb == v }) {
+							verbs[s.File] = append(verbs[s.File], verbHandler{v, s.Name, s.Line})
+						}
+					}
 				}
 			}
 		}
@@ -223,10 +246,15 @@ func nextRouteVerbs(allFacts []facts.Fact, reach []*fileReach) []facts.Fact {
 		for _, h := range handlers {
 			route := f
 			route.Props = maps.Clone(f.Props)
-			route.Props["method"] = h.PropString("method")
-			route.Line = h.Line
-			route.Relations = append(slices.Clone(f.Relations), facts.Relation{Kind: facts.RelHandledBy, Target: h.Name})
+			route.Props["method"] = h.verb
+			route.Line = h.line
+			route.Relations = append(slices.Clone(f.Relations), facts.Relation{Kind: facts.RelHandledBy, Target: h.symbol})
 			out = append(out, route)
+		}
+	}
+	for i := range out {
+		if out[i].Kind == facts.KindSymbol && out[i].PropString(propVerbAliases) != "" {
+			out[i].DelProp(propVerbAliases)
 		}
 	}
 	return out
@@ -244,6 +272,10 @@ const (
 	// propVerbsFrom is, on a route handler file, the HTTP verbs it exports without
 	// declaring them: "VERB\x00file\x00name", one per line.
 	propVerbsFrom = "verbs_from"
+	// propVerbAliases is, on a symbol of a route handler file, the HTTP verbs it is
+	// exported as under an alias (`export { handler as GET, handler as POST }`), one
+	// per line. A note to nextRouteVerbs.
+	propVerbAliases = "verb_aliases"
 )
 
 // reexportedVerbRoutes splits a route file that re-exports its verb handlers into one

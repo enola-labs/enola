@@ -230,6 +230,12 @@ type pyWalker struct {
 	deferImplementors bool
 	pendingImpl       []pyImplCall
 
+	// moduleRegistries are the file's module-level dict literals, by name, and
+	// regLocals the current body's locals a class registry flows through. See
+	// classregistry.go.
+	moduleRegistries map[string]*sitter.Node
+	regLocals        pyRegistryLocals
+
 	// localTypes maps a variable name in the current function scope to its
 	// canonical qualified type. Reset at the entry of every handleFunction call.
 	localTypes map[string]string
@@ -322,6 +328,9 @@ type pyWalker struct {
 	// emitted as a single KindFileRef fact per file, which the dead-code detector
 	// folds in so top-level/decorator use marks a production symbol used.
 	fileRefs []facts.Relation
+	// fileThroughModule lists the fileRefs calls on a `mod.Cls` receiver (see
+	// propCallsThroughModule).
+	fileThroughModule []string
 	// commandAttaches are the click add_command calls of the file (noteAddCommand).
 	commandAttaches []string
 }
@@ -418,6 +427,12 @@ func (w *pyWalker) noteCallOnLoopElement(call, fn *sitter.Node, target string) {
 // propCallsAsWritten lists, while a file's facts are being resolved, the in-loop
 // calls that are source text and not import paths. resolveCallTargetsWith drops it.
 const propCallsAsWritten = "calls_as_written"
+
+// propCallsThroughModule lists, while a file's facts are being resolved, the calls
+// on a `mod.Cls` receiver that only its capitalized second name made a class.
+// resolveCallTargetsWith drops one whose name is a module constant (see
+// moduleMemberIsClass), and the prop.
+const propCallsThroughModule = "calls_through_module"
 
 // propClassAttrs lists, on a class, the names its body assigns (`id = 1`,
 // `id: Mapped[int] = ...`, an enum's members). An attribute read through the class
@@ -681,6 +696,7 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 	w.fixedCalls = fixedLiteralFunctions(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
 	w.typeAliases = collectTypeAliases(root, w.src, w.moduleNames)
+	w.moduleRegistries = collectModuleRegistries(root, w.src)
 	if path.Base(w.relFile) == "__main__.py" {
 		// `python -m pkg` runs the whole file as the program: its module-level code is
 		// the main, and a main guard in it is always true, so it is part of that body.
@@ -711,6 +727,9 @@ func (w *pyWalker) walkModule(root *sitter.Node) {
 		}
 		if len(table) > 0 {
 			props[propCommandTable] = table
+		}
+		if len(w.fileThroughModule) > 0 {
+			props[propCallsThroughModule] = w.fileThroughModule
 		}
 		w.out = append(w.out, facts.Fact{
 			Kind:      facts.KindFileRef,
@@ -852,6 +871,9 @@ func (w *pyWalker) emitFileRef(fn *sitter.Node, called bool) {
 		attr := pyText(attrNode, w.src)
 		if qualType := w.resolveVarType(obj); qualType != "" {
 			w.fileRefs = append(w.fileRefs, facts.Relation{Kind: facts.RelCalls, Target: qualType + "." + attr})
+			if w.throughModuleStep(obj) {
+				w.fileThroughModule = append(w.fileThroughModule, qualType+"."+attr)
+			}
 		}
 	}
 }
@@ -1291,7 +1313,14 @@ func (w *pyWalker) handleFromImport(node *sitter.Node) {
 	if len(reexported) > 0 {
 		depProps["reexports"] = reexported
 	}
+	if isInit && firstChildOfKind(node, "wildcard_import") != nil {
+		depProps[propReexportsStar] = true
+	}
 }
+
+// propReexportsStar marks a package's `from .mod import *`: the package hands on
+// every public name mod defines (see buildReexportIndex).
+const propReexportsStar = "reexports_star"
 
 // noteModalImport records that this file imports Modal, gating the generic
 // @app.function()/@app.cls() decorators (see pyWalker.importsModal).
@@ -2014,6 +2043,7 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	}
 	w.inferLocalTypes(params, body)
 	w.queryLocals = w.collectQueryLocals(body)
+	w.regLocals = w.collectRegistryLocals(body)
 	// Set up per-function complexity tracking for this body walk. The props
 	// map is shared by reference with the fact in w.out, so writing to it
 	// after the walk updates the emitted fact.
@@ -2095,6 +2125,7 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	w.localTypes = nil
 	w.localBound = nil
 	w.queryLocals = nil
+	w.regLocals = pyRegistryLocals{}
 	closeImports()
 }
 
@@ -3004,9 +3035,18 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 	}
 
 	switch kindOf(fn) {
+	case "subscript", "call":
+		if classes := w.registryCallee(fn); classes != nil {
+			w.emitRegistryCall(classes, "")
+		}
+
 	case "identifier":
 		name := pyText(fn, w.src)
 		if pyBuiltins[name] {
+			return
+		}
+		if classes := w.regLocals.ctors[name]; classes != nil {
+			w.emitRegistryCall(classes, "")
 			return
 		}
 		if w.localBound[name] {
@@ -3061,6 +3101,11 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		}
 		// Resolve the receiver to a qualified type via localTypes or importMap, or,
 		// for `self.x`, by what the class declares it holds there.
+		if classes := w.registryReceiver(objNode); classes != nil {
+			w.emitRegistryCall(classes, attr)
+			w.recordWrittenIOCall(objNode, obj, attr)
+			return
+		}
 		qualType := w.resolveVarType(obj)
 		if qualType == "" {
 			qualType = w.selfAttrType(objNode)
@@ -3090,6 +3135,9 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 			Kind:   facts.RelCalls,
 			Target: target,
 		})
+		if w.throughModuleStep(obj) {
+			owner.AddPropStrings(propCallsThroughModule, target)
+		}
 		w.recordCallMetrics(target)
 		w.emitImplementorCalls(w.currentOwnerIdx(), attr, qualType)
 	}
@@ -3154,9 +3202,11 @@ func (w *pyWalker) fullModulePath(obj string) string {
 	// reading as a class. A longer chain (`mod.Cls.objects`, `Cls.Inner.CONST`)
 	// names a member of the class, not the class, and binding it would invent
 	// a target that does not exist; `sys.stdout` is an attribute of a module,
-	// not a class in it, and binding it would guess.
+	// not a class in it, and binding it would guess. Whether a CONSTANT_CASE
+	// second name is a class is known only once every file is read: a call
+	// through it is listed for resolveCallTargetsWith to check.
 	for cut := len(obj); cut > 0; cut = strings.LastIndexByte(obj[:cut], '.') {
-		if cut == len(head) && (strings.Count(obj, ".") != 1 || !pyCapitalized(obj[cut+1:]) || !w.boundModuleName(head)) {
+		if cut == len(head) && !w.moduleStepReceiver(obj) {
 			return ""
 		}
 		if t := w.importMap[obj[:cut]]; t != "" {
@@ -3167,6 +3217,30 @@ func (w *pyWalker) fullModulePath(obj string) string {
 		}
 	}
 	return ""
+}
+
+// moduleStepReceiver says whether fullModulePath may bind obj through its first
+// segment alone: exactly `mod.Cls`, the first name a bound module, the second
+// capitalized. A capitalized name may still be a module constant or instance
+// (`settings.MAX_SIZE`), so a call through such a receiver is listed in
+// propCallsThroughModule.
+func (w *pyWalker) moduleStepReceiver(obj string) bool {
+	head, name, ok := strings.Cut(obj, ".")
+	return ok && !strings.Contains(name, ".") && pyCapitalized(name) && w.boundModuleName(head)
+}
+
+// throughModuleStep says whether a call on obj resolved its receiver by the
+// single-segment step of fullModulePath: no local types obj, no import binds a
+// longer prefix of it, and the step admits it.
+func (w *pyWalker) throughModuleStep(obj string) bool {
+	if w.localTypes != nil && w.localTypes[obj] != "" {
+		return false
+	}
+	head := firstSeg(obj)
+	if w.localBound[head] || w.importMap[obj] != "" || w.fromModules[obj] && w.importMap[head] == head {
+		return false
+	}
+	return w.moduleStepReceiver(obj) && w.importMap[head] != ""
 }
 
 // boundModuleName says whether the name an import bound is a module, as
@@ -3210,6 +3284,9 @@ type pyImplCall struct {
 	owner    int // index into the file's fact slice
 	method   string
 	qualType string
+	// registry, when set, makes this a class-registry binding instead: method
+	// called on (or, when "", a construction of) each class. See classregistry.go.
+	registry []pyRegClass
 }
 
 // applyPendingImplementors answers the held-back lookups against the merged index.
@@ -3219,6 +3296,10 @@ func applyPendingImplementors(ff []facts.Fact, pending []pyImplCall, idx *pySymb
 	}
 	for _, p := range pending {
 		if p.owner < 0 || p.owner >= len(ff) {
+			continue
+		}
+		if p.registry != nil {
+			applyRegistryCall(&ff[p.owner], p, idx)
 			continue
 		}
 		addImplementorCalls(&ff[p.owner], p.method, p.qualType, idx)
@@ -3841,6 +3922,9 @@ type pySymbolIndex struct {
 	// the same module defines (`pkg/mod.Class`): a name configuration may give the
 	// class by, though no symbol carries it.
 	classAliases map[string]string
+	// bareClasses is the set of class names without their module, built on first
+	// use by applyRegistryCall from the merged classes.
+	bareClasses map[string]bool
 }
 
 // indexTree is buildFileIndex over a tree the caller already parsed, so the

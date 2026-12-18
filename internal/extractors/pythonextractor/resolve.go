@@ -210,6 +210,8 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		// dropped: this is the one place that knows a target is a library's and
 		// not a like-named module of this repository. See ioprim.go.
 		var lib pyLibraryCalls
+		through := stringSliceProp(f.Props, propCallsThroughModule)
+		f.DelProp(propCallsThroughModule)
 		out := f.Relations[:0]
 		for _, rel := range f.Relations {
 			var literal bool
@@ -242,6 +244,10 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 					continue // factory strings must name a declared symbol
 				}
 				rel.Target = resolved
+			}
+			if rel.Kind == facts.RelCalls && slices.Contains(through, rel.Target) &&
+				!moduleMemberIsClass(rel.Target, classes, globals, fileIdx, topPkgs, importerDir, reexports) {
+				continue
 			}
 			if (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) && isDottedCallTarget(rel.Target) {
 				resolved, keep := resolve(rel.Target)
@@ -380,6 +386,33 @@ func methodOfGlobal(target string, globals map[string]string, fileIdx suffixInde
 		}
 	}
 	return ""
+}
+
+// moduleMemberIsClass says, for a call `pkg.mod.Name.method` the walker bound through
+// a module only because Name is capitalized, whether Name may be a class. A class the
+// module defines or re-exports by name is, and a module-level name whose declared type
+// gives the method its owner is kept for that type. Otherwise a CONSTANT_CASE name is a
+// constant: the module's definitions cannot rule a class out, since a star import or a
+// module __getattr__ supplies names no index here lists.
+func moduleMemberIsClass(target string, classes map[string]bool, globals map[string]string, fileIdx suffixIndex, topPkgs map[string]bool, importerDir string, reexports reexportIndex) bool {
+	holder := target[:max(strings.LastIndexByte(target, '.'), 0)]
+	ni := strings.LastIndexByte(holder, '.')
+	if ni <= 0 {
+		return true
+	}
+	prefix, name := holder[:ni], holder[ni+1:]
+	if !pyConstantName(name) || methodOfGlobal(target, globals, fileIdx, topPkgs, importerDir, reexports) != "" {
+		return true
+	}
+	if mod := reexports.lookup(prefix, name, topPkgs, importerDir); mod != "" && classes[mod+"."+name] {
+		return true
+	}
+	for _, module := range []string{prefix, prefix + ".__init__"} {
+		if dir := resolveModuleExact(module, fileIdx, topPkgs, importerDir); dir != "" && classes[dir+"."+name] {
+			return true
+		}
+	}
+	return false
 }
 
 // pyLibraryTarget names a call that left the repository. resolveDottedTarget
@@ -532,6 +565,11 @@ type reexportIndex struct {
 	// can be matched the same way resolveAbsolute matches module paths (import
 	// paths are relative to a source root, so dots do not map 1:1 onto slashes).
 	dirs suffixIndex
+	// files are the module files ("pkg/mod" for pkg/mod.py), so a lookup can tell
+	// a prefix that ends in a module of the package from one that does not.
+	files map[string]bool
+	// dirsOnDisk are the repository's directories (see pyLayout).
+	dirsOnDisk map[string]bool
 }
 
 // buildReexportIndex reads the re-export data the walker already emits on every
@@ -592,6 +630,11 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 		delete(byDir[dir], n)
 	}
 
+	// `from .mod import *` hands on every public name mod defines. A name an
+	// explicit import of the package binds keeps that binding, and one two star
+	// sources both define is dropped, as above.
+	addStarReexports(allFacts, byDir)
+
 	// A package's __init__.py also DEFINES symbols, not only re-exports them, and
 	// those were invisible here. `from pkg import helper` emits the call target
 	// "pkg.helper", whose module prefix "pkg" names a directory rather than a
@@ -629,7 +672,88 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 			dirs[d] = true
 		}
 	}
-	return reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+	r := reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+	if layout != nil {
+		r.files, r.dirsOnDisk = layout.modules, layout.dirs
+	}
+	return r
+}
+
+// addStarReexports adds to byDir the names each package's star imports hand on: the
+// top-level names, not private ones, that the source module's symbols declare. A
+// module's __all__ is not read: a name it leaves out is one no caller imports
+// through the package.
+func addStarReexports(allFacts []facts.Fact, byDir map[string]map[string]string) {
+	stars := map[string][]string{} // package dir -> star source modules
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindDependency || !isInitFile(f.File) || f.PropAny(propReexportsStar) != true {
+			continue
+		}
+		for _, rel := range f.Relations {
+			if rel.Kind == facts.RelImports && strings.ContainsRune(rel.Target, '/') {
+				dir := fileDir(f.File)
+				stars[dir] = append(stars[dir], rel.Target)
+				break
+			}
+		}
+	}
+	if len(stars) == 0 {
+		return
+	}
+	sources := map[string]bool{}
+	for _, mods := range stars {
+		for _, m := range mods {
+			sources[m] = true
+		}
+	}
+	defined := map[string]map[string]bool{} // source module -> public top-level names
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindSymbol {
+			continue
+		}
+		module := strings.TrimSuffix(f.File, ".py")
+		if !sources[module] {
+			continue
+		}
+		rest, ok := strings.CutPrefix(f.Name, module+".")
+		if !ok || rest == "" {
+			continue
+		}
+		name := firstSeg(rest)
+		if strings.HasPrefix(name, "_") {
+			continue
+		}
+		if defined[module] == nil {
+			defined[module] = map[string]bool{}
+		}
+		defined[module][name] = true
+	}
+	for dir, mods := range stars {
+		from := map[string]string{}
+		ambiguous := map[string]bool{}
+		for _, m := range mods {
+			for name := range defined[m] {
+				if prev, ok := from[name]; ok && prev != m {
+					ambiguous[name] = true
+				}
+				from[name] = m
+			}
+		}
+		for name, m := range from {
+			if ambiguous[name] {
+				continue
+			}
+			if _, explicit := byDir[dir][name]; explicit {
+				continue
+			}
+			if byDir[dir] == nil {
+				byDir[dir] = map[string]string{}
+			}
+			byDir[dir][name] = m
+		}
+	}
 }
 
 // moduleImports reads the module-level from-imports of every ordinary module. An
@@ -691,7 +815,39 @@ func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bo
 	if dir == "" {
 		return ""
 	}
+	// resolveAbsolute drops trailing segments it cannot place. A dropped tail that
+	// is a module file of the package (`pkg.mod` for pkg/mod.py) reaches the name
+	// the package re-exports from it; any other tail, a class (`pkg.mod.Cls`), a
+	// variable or a subpackage, would read a member of it as the package's
+	// like-named re-export.
+	if !r.namesPackageModule(dir, modulePrefix) {
+		return ""
+	}
 	return r.byDir[dir][symbol]
+}
+
+// namesPackageModule says whether a dotted prefix that resolveAbsolute placed at
+// package dir names that package, or a module of it, with the segments it dropped:
+// a module file, or one name that is neither a file, a directory, a class nor a name
+// the package binds, which is a module it installs at runtime (a deprecation
+// shim's).
+func (r reexportIndex) namesPackageModule(dir, prefix string) bool {
+	segs := strings.Split(prefix, ".")
+	for end := len(segs); end >= 1; end-- {
+		kept := strings.Join(segs[:end], "/")
+		if dir != kept && !strings.HasSuffix(dir, "/"+kept) {
+			continue
+		}
+		if end == len(segs) {
+			return true
+		}
+		mod := dir + "/" + strings.Join(segs[end:], "/")
+		if r.files[mod] {
+			return true
+		}
+		return end == len(segs)-1 && !pyCapitalized(segs[end]) && !r.dirsOnDisk[mod] && r.byDir[dir][segs[end]] == ""
+	}
+	return false
 }
 
 // shadowsSubmodule reports whether module file mod (`pkg/User` for pkg/User.py) is,
@@ -902,6 +1058,10 @@ type pyLayout struct {
 	packages map[string]bool
 	// projects are the directories holding a file that makes them a distribution.
 	projects map[string]bool
+	// modules are the module files ("pkg/mod" for pkg/mod.py, "pkg/__init__").
+	modules map[string]bool
+	// dirs are the directories that hold a file, at any depth.
+	dirs map[string]bool
 }
 
 // pyProjectFiles make their directory a project that is installed as one unit.
@@ -909,8 +1069,14 @@ var pyProjectFiles = map[string]bool{"pyproject.toml": true, "setup.py": true, "
 
 // readLayout reads the layout of a repository's files, not only its Python ones.
 func readLayout(files []string) *pyLayout {
-	l := &pyLayout{packages: make(map[string]bool), projects: make(map[string]bool)}
+	l := &pyLayout{packages: make(map[string]bool), projects: make(map[string]bool), modules: make(map[string]bool), dirs: make(map[string]bool)}
 	for _, f := range files {
+		for d := fileDir(f); d != "." && d != "" && !l.dirs[d]; d = fileDir(d) {
+			l.dirs[d] = true
+		}
+		if strings.HasSuffix(f, ".py") {
+			l.modules[strings.TrimSuffix(f, ".py")] = true
+		}
 		dir := fileDir(f)
 		if dir == "." {
 			dir = ""

@@ -131,11 +131,13 @@ func TestDetectRoute_PagesRouter(t *testing.T) {
 		file       string
 		wantRoute  string
 		wantMethod string
+		wantType   string
 	}{
-		{"index page", "pages/index.tsx", "/", "GET"},
-		{"about page", "pages/about.tsx", "/about", "GET"},
-		{"dynamic", "pages/users/[id].tsx", "/users/[id]", "GET"},
-		{"api route", "pages/api/hello.ts", "/api/hello", "ALL"},
+		{"index page", "pages/index.tsx", "/", "GET", "page"},
+		{"about page", "pages/about.tsx", "/about", "GET", "page"},
+		{"dynamic", "pages/users/[id].tsx", "/users/[id]", "GET", "page"},
+		// An API route is an endpoint serving every verb, not a page.
+		{"api route", "pages/api/hello.ts", "/api/hello", facts.MethodAny, "route"},
 	}
 
 	for _, tt := range tests {
@@ -152,6 +154,9 @@ func TestDetectRoute_PagesRouter(t *testing.T) {
 			}
 			if got.Props["router"] != "pages" {
 				t.Errorf("router = %v, want pages", got.Props["router"])
+			}
+			if got.Props["type"] != tt.wantType {
+				t.Errorf("type = %v, want %s", got.Props["type"], tt.wantType)
 			}
 		})
 	}
