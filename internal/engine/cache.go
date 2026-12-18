@@ -4868,7 +4868,10 @@ import (
 // v954: Go: a loop walking back from an enclosing loop's forward-only cursor over a run of
 // literal-class bytes, at a position its branch requires to be outside that class, adds
 // no scaling level.
-const cacheVersion = "v954"
+// v955: Python: a class picked from a dict literal of classes and called constructs each
+// class, and a method called on the instance reaches each class's method; a package's
+// `from .mod import *` hands on mod's public names to imports through the package.
+const cacheVersion = "v955"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

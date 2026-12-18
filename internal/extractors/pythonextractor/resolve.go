@@ -592,6 +592,11 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 		delete(byDir[dir], n)
 	}
 
+	// `from .mod import *` hands on every public name mod defines. A name an
+	// explicit import of the package binds keeps that binding, and one two star
+	// sources both define is dropped, as above.
+	addStarReexports(allFacts, byDir)
+
 	// A package's __init__.py also DEFINES symbols, not only re-exports them, and
 	// those were invisible here. `from pkg import helper` emits the call target
 	// "pkg.helper", whose module prefix "pkg" names a directory rather than a
@@ -630,6 +635,83 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 		}
 	}
 	return reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+}
+
+// addStarReexports adds to byDir the names each package's star imports hand on: the
+// top-level names, not private ones, that the source module's symbols declare. A
+// module's __all__ is not read: a name it leaves out is one no caller imports
+// through the package.
+func addStarReexports(allFacts []facts.Fact, byDir map[string]map[string]string) {
+	stars := map[string][]string{} // package dir -> star source modules
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindDependency || !isInitFile(f.File) || f.PropAny(propReexportsStar) != true {
+			continue
+		}
+		for _, rel := range f.Relations {
+			if rel.Kind == facts.RelImports && strings.ContainsRune(rel.Target, '/') {
+				dir := fileDir(f.File)
+				stars[dir] = append(stars[dir], rel.Target)
+				break
+			}
+		}
+	}
+	if len(stars) == 0 {
+		return
+	}
+	sources := map[string]bool{}
+	for _, mods := range stars {
+		for _, m := range mods {
+			sources[m] = true
+		}
+	}
+	defined := map[string]map[string]bool{} // source module -> public top-level names
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindSymbol {
+			continue
+		}
+		module := strings.TrimSuffix(f.File, ".py")
+		if !sources[module] {
+			continue
+		}
+		rest, ok := strings.CutPrefix(f.Name, module+".")
+		if !ok || rest == "" {
+			continue
+		}
+		name := firstSeg(rest)
+		if strings.HasPrefix(name, "_") {
+			continue
+		}
+		if defined[module] == nil {
+			defined[module] = map[string]bool{}
+		}
+		defined[module][name] = true
+	}
+	for dir, mods := range stars {
+		from := map[string]string{}
+		ambiguous := map[string]bool{}
+		for _, m := range mods {
+			for name := range defined[m] {
+				if prev, ok := from[name]; ok && prev != m {
+					ambiguous[name] = true
+				}
+				from[name] = m
+			}
+		}
+		for name, m := range from {
+			if ambiguous[name] {
+				continue
+			}
+			if _, explicit := byDir[dir][name]; explicit {
+				continue
+			}
+			if byDir[dir] == nil {
+				byDir[dir] = map[string]string{}
+			}
+			byDir[dir][name] = m
+		}
+	}
 }
 
 // moduleImports reads the module-level from-imports of every ordinary module. An
