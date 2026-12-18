@@ -41,6 +41,9 @@ type localWrapper struct {
 	// `fetchPost(url)` calling fetch with method POST; "" when the caller's options
 	// decide it.
 	method string
+	// based is how many leading bytes of prefix are an axios instance's base rather than
+	// text the helper wrote: the base is no segment of the request's own (axiosbase.go).
+	based int
 }
 
 // localWrapperFacts emits a client route for every call in this file to a request
@@ -114,7 +117,7 @@ func wrapperCallFact(kinds *tsutil.KindTable, call *sitter.Node, ctx *extractCtx
 		return facts.Fact{}, false
 	}
 	path, ok := rootRequestPath(w.prefix + raw)
-	if !ok {
+	if !ok || (w.based > 0 && !ownsASegment(w.prefix[w.based:]+raw)) {
 		return facts.Fact{}, false
 	}
 	verb := "GET" // what fetch and axios do when nothing says otherwise
@@ -244,12 +247,13 @@ func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module
 	agree := true
 	walkCalls(kinds, body, func(call *sitter.Node) {
 		framework, through, method := requestLibrary(kinds, call, src, module), "", ""
+		based := 0
 		args := callArguments(kinds, call)
 		if framework != "" {
 			method = requestVerb(kinds, call, args, src)
 		} else if inner != nil {
 			if w, ok := inner(call); ok {
-				framework, through, method = w.framework, w.prefix, w.method
+				framework, through, method, based = w.framework, w.prefix, w.method, w.based
 				if len(args) > 1 {
 					if v := objectVerb(kinds, args[1], src, "method"); v != "" {
 						method = v
@@ -270,14 +274,14 @@ func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module
 		}
 		full := through + *prefix
 		if base := callInstanceBase(kinds, call, src, module); base != "" && through == "" && !isAbsoluteURL(*prefix) {
-			full = base
+			full, based = base, len(base)
 			if *prefix != "" {
 				full = joinInstanceBase(base, *prefix)
 			}
 		}
 		if found == nil {
-			found = &localWrapper{prefix: full, framework: framework, method: method}
-		} else if found.prefix != full {
+			found = &localWrapper{prefix: full, framework: framework, method: method, based: based}
+		} else if found.prefix != full || found.based != based {
 			agree = false
 		} else if found.method != method {
 			found.method = "" // its requests differ: the caller's options decide

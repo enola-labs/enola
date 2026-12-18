@@ -416,7 +416,9 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 		method := strings.ToUpper(string(src[m[2]:m[3]]))
 		raw, _ := lits.at(m, 2, 3, 4)
 		if base, ok := instanceReceiver(src, m[0], instances); ok {
-			addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
+			if ownsASegment(raw) {
+				addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
+			}
 			continue
 		}
 		add(raw, method, verbFramework(recv), m[0], "")
@@ -451,7 +453,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 			recv := identifierEndingAt(src, m[0])
 			if base, ok := instanceReceiver(src, m[0], instances); ok {
 				raw, _ := lits.at(m, 2, 3, 4)
-				if instanceRelativePath(raw) {
+				if instanceRelativePath(raw) && ownsASegment(raw) {
 					method := strings.ToUpper(string(src[m[2]:m[3]]))
 					addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
 				}

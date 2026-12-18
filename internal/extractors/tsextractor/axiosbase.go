@@ -360,3 +360,11 @@ func callInstanceBase(kinds *tsutil.KindTable, call *sitter.Node, src []byte, mo
 	}
 	return base
 }
+
+// ownsASegment reports a request path that names something besides an instance's base:
+// a literal segment of its own. `/${resource}` under a base of /api/v1 is the base and
+// a placeholder, which is as unknown as the path was without the base.
+func ownsASegment(path string) bool {
+	_, ok := cleanTSPath("/"+strings.TrimLeft(path, "/"), nil)
+	return ok
+}

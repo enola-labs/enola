@@ -202,6 +202,7 @@ export async function apiPatch<T>(url: string, data?: unknown) {
 }
 
 export const ping = () => apiGet('/ping')
+export const any = (resource: string) => apiGet(` + "`/${resource}`" + `)
 `,
 		"src/data/tickets.ts": `import { apiGet, apiPatch } from '../utilities/api'
 
@@ -211,4 +212,20 @@ export const moveTicket = (id: number) => apiPatch(` + "`/tickets/${id}`" + `, {
 	})
 	wantClientRoutes(t, ff, "src/utilities/api.ts", "GET /api/v2/ping")
 	wantClientRoutes(t, ff, "src/data/tickets.ts", "GET /api/v2/teams", "PATCH /api/v2/admin/tickets/{}")
+}
+
+// The base is no segment of the call's own: a call whose path is wholly dynamic,
+// `http.get(`/${resource}`)`, names nothing, and stays without a route as it was
+// without the base.
+func TestAxiosInstanceBase_DynamicPathStaysDropped(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"src/api.ts": `import axios from "axios";
+const http = axios.create({ baseURL: "/api/v1" });
+export const all = (resource: string) => http.get(` + "`/${resource}`" + `);
+export const one = (resource: string, id: string) => http.put(` + "`/${resource}/${id}`" + `);
+export const rel = (resource: string) => http.get(` + "`${resource}`" + `);
+export const kept = (id: string) => http.get(` + "`/cases/${id}`" + `);
+`,
+	})
+	wantClientRoutes(t, ff, "src/api.ts", "GET /api/v1/cases/{}")
 }
