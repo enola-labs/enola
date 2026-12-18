@@ -4860,7 +4860,12 @@ import (
 // (calls_in_scaling_loop_args), and a callable with defaults or variadic parameters its
 // fewest (parameter_min, parameter_variadic), so analyze_performance reads the overload
 // a call reaches.
-const cacheVersion = "v952"
+// v953: Python: a loop over a call of a module function whose every return is a
+// non-empty list, tuple or set literal, or over a local bound once to one, is fixed; an
+// element read no longer disqualifies a literal local, an element or slice write does.
+// A loop over a local whose binding reaching it in its block is such a literal or call,
+// with nothing writing it up to the loop's end, is fixed however often it is rebound.
+const cacheVersion = "v953"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

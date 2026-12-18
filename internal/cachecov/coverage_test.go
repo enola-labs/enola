@@ -35,6 +35,7 @@ import (
 var versionCoverage = map[int][]string{
 	951: {"TestCppArrayBoundedLoopIsConstant", "TestCppCappedIterationLoopIsConstant", "TestCppDescendingLoopToALiteralStillScales", "TestGolden"},
 	952: {"TestCppCallableRecordsItsFewestArguments", "TestCppScalingLoopCallsRecordTheirArgumentCount", "TestGolden"},
+	953: {"TestPyLoopOverALiteralAHelperReturnsIsFixed", "TestPyConstantLoopsAddNoScalingDepth", "TestPyLoopsThatOnlyLookConstantStillScale", "TestPyLoopsThatOnlyResembleBatchingKeepTheirCalls", "TestGolden"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},
