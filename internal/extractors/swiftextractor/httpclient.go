@@ -518,7 +518,7 @@ func switchReturns(body string, valueRe *regexp.Regexp) map[string]string {
 	}
 	var cur []string
 	inLabels := false // accumulating a case-label list that spans multiple lines (before its ':')
-	for _, ln := range strings.Split(body, "\n") {
+	for _, ln := range strings.Split(splitSwitchClauses(body), "\n") {
 		t := strings.TrimSpace(ln)
 		switch {
 		case strings.HasPrefix(t, "case "):
@@ -544,6 +544,78 @@ func switchReturns(body string, valueRe *regexp.Regexp) map[string]string {
 		}
 	}
 	return out
+}
+
+// swiftSwitchWord finds the `switch` keyword of a property body.
+var swiftSwitchWord = regexp.MustCompile(`\bswitch\b`)
+
+// splitSwitchClauses starts every clause of the body's first switch on a line of its
+// own, so `switch self { case .a: return "x"; case .b: return "y" }` reads like the
+// multi-line form. A clause starts at a `case ` or `default:` directly after `{`, `;`
+// or `}` at the depth of the switch's own braces; one already at the start of a line
+// is left alone, as is a `case` in a nested block, an `if case`, or a string literal.
+func splitSwitchClauses(body string) string {
+	sw := swiftSwitchWord.FindStringIndex(body)
+	if sw == nil {
+		return body
+	}
+	var b strings.Builder
+	b.Grow(len(body) + 16)
+	depth, clauseDepth := 0, -1
+	inString := false
+	prev := byte(0)    // the last non-space byte outside a string literal
+	lineStart := false // only spaces since the last newline
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if inString {
+			b.WriteByte(c)
+			switch c {
+			case '\\':
+				if i+1 < len(body) {
+					i++
+					b.WriteByte(body[i])
+				}
+			case '"':
+				inString = false
+				prev, lineStart = c, false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString, lineStart = true, false
+		case '{':
+			depth++
+			if clauseDepth < 0 && i > sw[0] {
+				clauseDepth = depth
+			}
+		case '}':
+			depth--
+		}
+		if depth == clauseDepth && !lineStart && (prev == '{' || prev == ';' || prev == '}') && startsSwitchClause(body[i:]) {
+			b.WriteByte('\n')
+		}
+		b.WriteByte(c)
+		switch c {
+		case '\n':
+			lineStart = true
+		case ' ', '\t', '\r':
+		default:
+			prev, lineStart = c, false
+		}
+	}
+	return b.String()
+}
+
+// startsSwitchClause reports whether s begins with a `case ` or `default:` label.
+func startsSwitchClause(s string) bool {
+	if rest, ok := strings.CutPrefix(s, "case"); ok {
+		return rest != "" && (rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\n')
+	}
+	if rest, ok := strings.CutPrefix(s, "default"); ok {
+		return strings.HasPrefix(strings.TrimLeft(rest, " \t"), ":")
+	}
+	return false
 }
 
 // caseLabels extracts the enum-case labels of a `case .a, .b(let x):` line, up to
