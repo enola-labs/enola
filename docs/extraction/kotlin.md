@@ -79,9 +79,39 @@ symbol …ApiService.getActiveUsers   props: io_direct=true, performs_io=true, r
 ```
 
 Note that `auth/login` is stored **without** a leading slash, exactly as written. Retrofit
-resolves relative paths against the client's base URL, and enola does not invent the
-missing segment — the path is recorded as declared, and matching handles the difference.
-Inventing a leading `/` would produce a confident edge to the wrong route.
+resolves relative paths against the base URL of the Retrofit instance that creates the
+interface, so `@GET("products")` under `.baseUrl("https://host/api/v1/")` requests
+`/api/v1/products`. enola joins that path when it can read it with certainty:
+
+```kotlin
+val api = Retrofit.Builder()
+    .baseUrl(BuildConfig.API_BASE_URL)   // buildConfigField("String", "API_BASE_URL", "\"https://host/api/v1/\"")
+    .build()
+    .create(ApiService::class.java)
+```
+
+```
+route  /api/users/active   ApiService.kt:19    (a leading slash replaces the base path)
+route  /api/v1/auth/login  ApiService.kt:22
+route  /api/v1/topics      ApiService.kt:25
+```
+
+The builder is tied to the interface named in `.create(X::class.java)` or `.create<X>()`,
+directly on the chain or on the property the built instance is kept in. The base URL is
+read from a string literal, a `const val` holding one, or a `BuildConfig` field set by a
+literal `buildConfigField` in the module's `build.gradle.kts` or `build.gradle`. A field
+set per build type or flavor counts only when every value has the same path. A function
+parameter counts by its default only when the function has callers in the repository and
+none of them passes that argument; with no visible caller, a DI framework or reflection
+supplies the value.
+
+Otherwise the path is stored as written: when the base URL is computed, when two builders
+create the interface with different paths, when the base path does not end in `/`
+(Retrofit rejects it), and when the base URL is a host alone (`auth/login` is then what
+it is). Matching reconciles a relative path of two or more segments with the server's by
+suffix; a single-segment one matches exactly only, so it reaches a backend under a
+version prefix only through a base path enola could read. Inventing a prefix would
+produce a confident edge to the wrong route.
 
 ## Room — storage with its DAO
 
