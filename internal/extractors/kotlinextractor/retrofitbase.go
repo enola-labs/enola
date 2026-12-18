@@ -403,10 +403,12 @@ func retrofitInterfaceOf(f *facts.Fact) (string, string) {
 
 // relativeClientPath reports whether Retrofit resolves the annotation path against
 // the base URL's path: no leading slash, no scheme, no dot segment, and not a
-// template the extractor could not read (which may itself be a URL).
+// template the extractor could not read (which may itself be a URL). A leading
+// path parameter ("{id}/details") is relative: Retrofit encodes its value, so it
+// cannot replace the base path.
 func relativeClientPath(p string) bool {
 	return p != "" && !strings.HasPrefix(p, "/") && !strings.Contains(p, "://") &&
-		!strings.HasPrefix(p, ".") && !strings.HasPrefix(p, "$") && !strings.HasPrefix(p, "{")
+		!strings.HasPrefix(p, ".") && !strings.HasPrefix(p, "$")
 }
 
 // builderBasePath returns the path of a builder's base URL ("/api/v1/", or "/" for

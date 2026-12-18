@@ -319,3 +319,14 @@ func TestRetrofitBaseURL_ParameterDefaultOwners(t *testing.T) {
 	assertRoutes(t, run("package x\n\nclass Factory {\n    fun makeApi"+body+"}\n", "package x\n\nval api = Factory().makeApi()\n"), asWritten...)
 	assertRoutes(t, run("package x\n\nclass Factory {\n    companion object {\n        fun makeApi"+body+"    }\n}\n", "package x\n\nval api = Factory.makeApi()\n"), joined...)
 }
+
+// A path that starts with a path parameter is relative too; one whose constant the
+// extractor could not read is left alone, since it may hold a URL of its own.
+func TestRetrofitBaseURL_LeadingParameterAndTemplate(t *testing.T) {
+	api := "package x\n\ninterface Api {\n    @GET(\"{id}/details\")\n    fun d(id: String): String\n\n    @GET(\"${Other.PATH}/x\")\n    fun o(): String\n}\n"
+	got := retrofitRouteNames(t, map[string]string{
+		"src/main/java/x/Api.kt":    api,
+		"src/main/java/x/Client.kt": builderFile(`"https://api.example/api/v1/"`),
+	})
+	assertRoutes(t, got, "GET /api/v1/{id}/details", "GET ${Other.PATH}/x")
+}
