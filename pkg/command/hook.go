@@ -634,9 +634,13 @@ func (r *Runner) gradeQuietly(ctx context.Context, repoDir string) (check.Verdic
 	// Read-only, exactly like `enola check`: the hook must not mutate the repository's
 	// snapshot state as a side effect of observing it.
 	eng.SetPersistCache(false)
-	for i, p := range repoPaths {
-		if _, err := eng.GenerateSnapshot(ctx, p, i > 0); err != nil {
-			return check.Verdict{}, outDir, false
+	// And like `enola check`, it grades the snapshot on disk when this run would only
+	// generate it again: on a tree the session has not touched, that is every Stop.
+	if _, stale := restoreFreshSnapshot(eng, repoPaths, base.Meta.GeneratedAt); stale != "" {
+		for i, p := range repoPaths {
+			if _, err := eng.GenerateSnapshot(ctx, p, i > 0); err != nil {
+				return check.Verdict{}, outDir, false
+			}
 		}
 	}
 	snap := eng.Snapshot()
