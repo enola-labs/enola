@@ -210,6 +210,8 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		// dropped: this is the one place that knows a target is a library's and
 		// not a like-named module of this repository. See ioprim.go.
 		var lib pyLibraryCalls
+		through := stringSliceProp(f.Props, propCallsThroughModule)
+		f.DelProp(propCallsThroughModule)
 		out := f.Relations[:0]
 		for _, rel := range f.Relations {
 			var literal bool
@@ -242,6 +244,10 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 					continue // factory strings must name a declared symbol
 				}
 				rel.Target = resolved
+			}
+			if rel.Kind == facts.RelCalls && slices.Contains(through, rel.Target) &&
+				!moduleMemberIsClass(rel.Target, classes, globals, fileIdx, topPkgs, importerDir, reexports) {
+				continue
 			}
 			if (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) && isDottedCallTarget(rel.Target) {
 				resolved, keep := resolve(rel.Target)
@@ -380,6 +386,33 @@ func methodOfGlobal(target string, globals map[string]string, fileIdx suffixInde
 		}
 	}
 	return ""
+}
+
+// moduleMemberIsClass says, for a call `pkg.mod.Name.method` the walker bound through
+// a module only because Name is capitalized, whether Name may be a class. A class the
+// module defines or re-exports by name is, and a module-level name whose declared type
+// gives the method its owner is kept for that type. Otherwise a CONSTANT_CASE name is a
+// constant: the module's definitions cannot rule a class out, since a star import or a
+// module __getattr__ supplies names no index here lists.
+func moduleMemberIsClass(target string, classes map[string]bool, globals map[string]string, fileIdx suffixIndex, topPkgs map[string]bool, importerDir string, reexports reexportIndex) bool {
+	holder := target[:max(strings.LastIndexByte(target, '.'), 0)]
+	ni := strings.LastIndexByte(holder, '.')
+	if ni <= 0 {
+		return true
+	}
+	prefix, name := holder[:ni], holder[ni+1:]
+	if !pyConstantName(name) || methodOfGlobal(target, globals, fileIdx, topPkgs, importerDir, reexports) != "" {
+		return true
+	}
+	if mod := reexports.lookup(prefix, name, topPkgs, importerDir); mod != "" && classes[mod+"."+name] {
+		return true
+	}
+	for _, module := range []string{prefix, prefix + ".__init__"} {
+		if dir := resolveModuleExact(module, fileIdx, topPkgs, importerDir); dir != "" && classes[dir+"."+name] {
+			return true
+		}
+	}
+	return false
 }
 
 // pyLibraryTarget names a call that left the repository. resolveDottedTarget

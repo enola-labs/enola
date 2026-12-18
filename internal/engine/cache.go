@@ -4868,7 +4868,11 @@ import (
 // v954: Go: a loop walking back from an enclosing loop's forward-only cursor over a run of
 // literal-class bytes, at a position its branch requires to be outside that class, adds
 // no scaling level.
-const cacheVersion = "v954"
+// v955: Python: a call on `mod.NAME` that the walker bound through the module because NAME
+// is capitalized is dropped when NAME is CONSTANT_CASE and neither a class of that module
+// nor a module-level name with a declared type: a method called on a module constant
+// (`settings.MAX_SIZE.lower()`) no longer records a call to a member of a class by that name.
+const cacheVersion = "v955"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

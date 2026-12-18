@@ -71,7 +71,14 @@ The same member reached through its module — `chart.ChartDAO.find_all()` after
 `ChartDAO` imported by name. Only that exact `mod.Cls` receiver is: a longer
 chain through the class (`chart.ChartDAO.objects.filter()`, or a nested name
 through `ChartDAO` itself) records nothing, and neither does a receiver no
-import binds.
+import binds. A CONSTANT_CASE second name (no lowercase letter) is taken for a
+module constant unless the module defines or re-exports a class by that name, so a
+method called on it (`settings.SQL_CONN.lower()`) records nothing; one called on a
+module-level name with a declared type (`COMMS: Decoder`) is that type's method.
+Any other capitalized name reads as a class: a star import or a module
+`__getattr__` can supply one the module's own definitions do not list, so a
+capitalized module instance (`settings.Session.remove()`) is still recorded as a
+member of a class by that name.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
