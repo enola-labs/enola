@@ -143,10 +143,16 @@ func counterpartToSide(r ConstraintRule) string {
 	return SideTarget
 }
 
-// AllRuleVias is the rule-via vocabulary as an ordered slice — the same closed
-// set AllowedRuleVias tests membership in, kept beside it so widening one
-// widens the other in the same change.
+// AllRuleVias is the rule-via vocabulary the walking forms default to, as an
+// ordered slice. AllowedRuleVias tests membership in it and in NamedRuleVias,
+// kept beside it so widening one widens the other in the same change.
 var AllRuleVias = []string{"calls", "depends_on", "implements", "imports"}
+
+// NamedRuleVias are edge kinds a rule may name in via but no form walks unless it
+// does. A requests edge joins a client call site to the server route another
+// repository serves: one hop between repositories, which private, independent and
+// a forbid_reach without a via were never written to cross.
+var NamedRuleVias = []string{"requests"}
 
 // PathTargetVia names the edge kinds whose target is a PATH rather than a fact
 // name in the general case, so a component can only be NAMED by one through the

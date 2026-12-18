@@ -367,6 +367,41 @@ func (s *Store) targetFactIn(target, repo string) int {
 	return pick
 }
 
+// RouteRef is one server route a client route's matched_routes names: the repository
+// and file that complete its identity beside the name. File is as the server route's
+// fact carries it.
+type RouteRef struct{ Repo, File string }
+
+// RequestedRoutes reads a client route's PropMatchedRoutes as the server routes its
+// requests relations name, by route name, each distinct (repo, file) once and only in
+// another repository, in the order the entries list them: the relations the
+// unmatched-routes binder wrote from the same entries. Nil when there are none.
+func RequestedRoutes(f *Fact) map[string][]RouteRef {
+	refs, _ := f.PropAny(PropMatchedRoutes).([]any)
+	var out map[string][]RouteRef
+	for _, r := range refs {
+		entry, ok := r.(map[string]any)
+		if !ok {
+			continue
+		}
+		repo, _ := entry["repo"].(string)
+		name, _ := entry["name"].(string)
+		file, _ := entry["file"].(string)
+		if repo == "" || name == "" || repo == f.Repo {
+			continue
+		}
+		ref := RouteRef{Repo: repo, File: file}
+		if slices.Contains(out[name], ref) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]RouteRef{}
+		}
+		out[name] = append(out[name], ref)
+	}
+	return out
+}
+
 // targetRepos reads a fact's PropTargetRepos as the repositories its relations land
 // in, by kind and target, each list sorted. Nil when the fact has none.
 func targetRepos(f *Fact) map[Relation][]string {

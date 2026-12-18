@@ -3,6 +3,7 @@ package intent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,6 +98,13 @@ func TestDeclarationValidate_ConstraintVocabulary(t *testing.T) {
 	if err := constraintDecl([]ConstraintComponent{good, adapters}, []ConstraintRule{rule}).Validate(); err != nil {
 		t.Fatalf("a well-formed constraint block must validate, got: %v", err)
 	}
+	requests := ConstraintRule{ID: "web-only-admin", Forbid: "domain", To: "adapters", Via: "requests", Because: "the admin routes serve one client"}
+	if err := constraintDecl([]ConstraintComponent{good, adapters}, []ConstraintRule{requests}).Validate(); err != nil {
+		t.Fatalf("a forbid over requests must validate, got: %v", err)
+	}
+	if got := RuleVias(ConstraintRule{Private: "domain"}); slices.Contains(got, "requests") {
+		t.Fatalf("private walks %v by default; requests is walked only where a rule names it", got)
+	}
 	for name, tc := range map[string]struct {
 		components []ConstraintComponent
 		rules      []ConstraintRule
@@ -152,6 +160,9 @@ func TestDeclarationValidate_ConstraintVocabulary(t *testing.T) {
 		"forbid_reach via vocabulary is closed": {
 			[]ConstraintComponent{good, adapters},
 			[]ConstraintRule{{ID: "r", ForbidReach: "domain", To: "adapters", Via: "uses", Because: "x"}}, "calls, depends_on, implements, imports"},
+		"forbid_reach over requests rejected": {
+			[]ConstraintComponent{good, adapters},
+			[]ConstraintRule{{ID: "r", ForbidReach: "domain", To: "adapters", Via: "requests", Because: "x"}}, "declare it as forbid"},
 		"forbid_reach undeclared component rejected": {
 			[]ConstraintComponent{good},
 			[]ConstraintRule{{ID: "r", ForbidReach: "domain", To: "adapters", Because: "x"}}, "names no declared component"},

@@ -154,6 +154,11 @@ dependency  web -> api   type=cross_repo  confidence=verified  via=[http-client]
                          endpoints=[GET /api/v2/orders, GET /api/v2/orders/{id}]
 ```
 
+Each client call site the edge rests on also records the server route it reaches, as a
+`requests` relation whose `target_id` is that route's fact. That is the edge a
+[constraint rule](CONSTRAINTS.md#cross-repo-rules) reads to keep one client off part of
+another service's API.
+
 The same shape appears in Axum's `.nest()`, FastAPI's `include_router(prefix=…)`, Rails'
 `scope`/`namespace`, and Swift endpoint enums whose version prefix lives in a protocol
 extension several files away. [EXTENDING.md](EXTENDING.md) covers teaching enola a

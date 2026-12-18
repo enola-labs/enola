@@ -398,6 +398,13 @@ func NewGraphWithAliases(ff []Fact, aliases map[string]FactKey) *Graph {
 		src := b.srcID(nameID[fi], f.Name)
 		fam := codeFamily(&f)
 		for _, rel := range f.Relations {
+			if rel.Kind == RelRequests {
+				// A call site and the route it requests usually share a name, so in a
+				// name-keyed graph the edge is a self-loop, or one joining two clients'
+				// same-named routes. Its target is the server route's fact, which only
+				// target_id names; the service's depends_on is the edge to follow.
+				continue
+			}
 			target, repo := rel.Target, f.Repo
 			if !g.declares(target) {
 				if k, ok := aliases[target]; ok && g.declares(k.Name) {

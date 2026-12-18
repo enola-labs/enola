@@ -153,6 +153,7 @@ const (
 	RelSubscribes    = "subscribes"     // Source code handles the target event or job queue. Never coupling.
 	RelExercises     = "exercises"      // A test file requests, visits or sends target: a server route, a page route or a GraphQL operation. Written by the post-link test-exercises binder; never coupling.
 	RelNames         = "names"          // Source names target by symbol literal without calling it: a method name passed as data (`perform_async(id, :on_done)`) for something else to dispatch. A reference, not a call; read by dead-code questions, ignored by call metrics.
+	RelRequests      = "requests"       // A client route (an HTTP call site) requests target, the server route of another repository the cross-repo linker matched it to; its target_id names that route's fact. Written post-link; never coupling and not in the graph, so flows, impact and traversal do not follow it.
 )
 
 // PropTargetFile is the repo-relative file a producer reports a relation's

@@ -41,6 +41,7 @@ var versionCoverage = map[int][]string{
 	956: {"TestModuleConstantReceiver", "TestModuleClassMethodCall", "TestGolden"},
 	957: {"TestClassRegistryCalls", "TestStarReexport", "TestReexportThroughDroppedModule", "TestGolden"},
 	958: {"TestExtractRoutes_MountOfALocalRouterFilledByFunctions", "TestAxiosInstanceBase_ImportedInstance", "TestRetrofitBaseURL_LiteralWithPath", "TestRetrofitBaseURL_BuildConfigField", "TestEndpointDocExample", "TestExtractEndpointFacts_FiveTypesInOneFile", "TestDefaultPrefixWithoutIOSMarkers", "TestGolden"},
+	959: {"TestRequestsJoinsEachClientCallToTheMatchedServerRoute", "TestRequestsFollowTheLinkerAcrossRebinds", "TestGolden"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},

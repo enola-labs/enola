@@ -230,9 +230,10 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
   `probable` under the rule the service edge uses. Only the chosen provider's
   routes are listed, so a call several repositories serve with nothing to choose
   between them has none. A call its own repository serves keeps its match,
-  although it draws no service edge. This is a prop rather than a relation
-  because a call and the route it reaches usually share a name, and a relation
-  names its target by name.
+  although it draws no service edge. The entries in another repository are
+  also written as `requests` relations, whose `target_id` the writer takes
+  from these entries: a call and the route it reaches usually share a name,
+  and a relation names its target by name.
 - `caller`, `caller_id` (client routes): the symbol whose body makes the call,
   the innermost function containing the call site that has a symbol of its own.
   `caller_id` is that symbol's fact id; the symbol is always declared in the call
@@ -446,6 +447,7 @@ revision of each repository is its `git.commit` in `members.json`.
 | `publishes` | Source code emits, sends or enqueues the target event or job queue (a `storage` fact, `storage_kind` `topic`). Never coupling; `impact_analysis` and `traverse` follow it |
 | `subscribes` | Source code handles the target event or job queue. Never coupling; `impact_analysis` and `traverse` follow it |
 | `exercises` | A test file (`test_ref`) hits target: a server route it requests or intercepts, a page route it visits, a GraphQL operation it sends. Added post-link, matching the test's calls against every loaded route the way the HTTP linker matches a client call. Never coupling: fan-in, hotspots and package metrics ignore it, `impact_analysis` and `traverse` follow it |
+| `requests` | A client route (an HTTP call site) requests target, the server route of another repository the cross-repo HTTP linker matched it to: one relation per entry of the call's `matched_routes` in another repository, `verified` or `probable`. The call and the route often share a name, so the writer resolves `target_id` from the `matched_routes` entry, never by name. Added post-link. Never coupling and not in the graph: flows, `impact_analysis`, `traverse`, cycles and package metrics ignore it; constraint rules read it with `via: requests`, and snapshot diffs count it |
 | `names` | Source names target without calling it — a method name passed as data for something else to dispatch, a PHP class written as `Foo::class`, an enum case, a class constant or a static property, a Metal function a Swift symbol gives to Metal by its string name, or a type a Metal function or type uses. A reference, not a call |
 
 ## Route sources
