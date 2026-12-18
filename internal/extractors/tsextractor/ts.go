@@ -285,14 +285,21 @@ func (e *TSExtractor) extractFile(src []byte, relFile string, rc *repoCtx, alias
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(sitter.NewLanguage(lang)); err != nil {
-		result, _ := sourcePatternFacts(src, src, relFile, rc)
+		result, _ := sourcePatternFacts(src, src, relFile, rc, nil)
 		return tsFileResult{facts: result}
 	}
 	tree := parser.Parse(src, nil)
 	defer tree.Close()
 	root := tree.RootNode()
 
-	result, hosts := sourcePatternFacts(src, blankCommentsIn(root, src), relFile, rc)
+	var instances map[string]string
+	if !facts.IsTestPath(relFile) && (len(rc.axiosBases) > 0 || mayCreateAxiosInstance(src)) {
+		resolve := func(spec string) (string, bool) {
+			return importedFile(spec, &extractCtx{relFile: relFile, dir: factpath.Dir(relFile), aliases: aliases, knownFiles: rc.knownFiles, files: rc.files})
+		}
+		instances = axiosInstanceBases(kinds, root, src, rc.axiosBases, resolve)
+	}
+	result, hosts := sourcePatternFacts(src, blankCommentsIn(root, src), relFile, rc, instances)
 
 	if !facts.IsTestPath(relFile) {
 		result = append(result, astPatternFacts(kinds, root, src, relFile, isTSX, rc.graphqlServer)...)
@@ -358,7 +365,7 @@ func (e *TSExtractor) extractNonScript(kinds *tsutil.KindTable, src []byte, relF
 // code is src with every comment blanked to spaces (offsets kept, so lines stay
 // true). The route-call passes read it: they are regular expressions, and a usage
 // example in a comment reads exactly like a call.
-func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx) ([]facts.Fact, clientHosts) {
+func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx, instances map[string]string) ([]facts.Fact, clientHosts) {
 	var result []facts.Fact
 	var hosts clientHosts
 	// Parse openapi-typescript generated files for backend API route dependencies.
@@ -380,7 +387,7 @@ func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx) ([]facts.
 			result = append(result, extractGraphQLServerSDL(src, relFile)...)
 		}
 		var clientFacts []facts.Fact
-		clientFacts, hosts = extractHTTPClientFactsCounted(code, relFile)
+		clientFacts, hosts = extractHTTPClientFactsWith(code, relFile, instances)
 		result = append(result, clientFacts...)
 		// Call-registered server routes (Express/Fastify/Hono/Koa). Same test-path
 		// gate: an e2e suite that spins up its own app would otherwise contribute

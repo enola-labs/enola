@@ -165,6 +165,10 @@
       "input": "3cab2fee87730ccce24b63c162c41e2e27d88923b08864ba1ef5bda0c894e096",
       "facts": "8a6b387004b68abd9016ad71172b16c9da0fb59d234bf0d7564df4e113d6714b"
     },
+    "ts_axios_instance_multirepo": {
+      "input": "2cbf01969259e60a49b5d7251b027ca6e57dbe613a3fe368cd23c08f8e28e5ff",
+      "facts": "55d3f2996ae1b1ff2fe3618f34b760e20d3f19a2d02be842f064cb6dd30f9b26"
+    },
     "ts_custom_client_configured": {
       "input": "98ff702a08188d562df2c36a0c7be073e4435c043cabe9f8f2df721fa9179134",
       "facts": "bd8720cc5081845993a6ba16b2b4b09f6631b20b33d1f04c46ed564ff39e87f4"
