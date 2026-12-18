@@ -59,6 +59,12 @@ A name a package re-exports wins over a submodule of the same name: beside `mode
 A package's `from .mod import *` re-exports every public name `mod` defines (not one
 starting with `_`; `__all__` is not read). An explicit import of the same name in the
 package wins, and a name two star imports of the package both define is not bound.
+A dotted name reaches a package's re-export only through the package itself or a module of
+it: `pkg.mod.Name` where the file of module `pkg.mod` exists, or where nothing in the
+repository is at its path (a module the package installs at runtime, as a deprecation shim
+does). Through a
+class (`pkg.mod.Cls.run`), a variable, or a subpackage, the name is not the package's like-named
+re-export.
 An ordinary module re-exports too: what it imports at module level can be imported from it,
 through any chain of modules. An import inside a function or under `if TYPE_CHECKING:` is no
 attribute of the module and is not followed.

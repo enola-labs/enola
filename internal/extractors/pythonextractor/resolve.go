@@ -532,6 +532,11 @@ type reexportIndex struct {
 	// can be matched the same way resolveAbsolute matches module paths (import
 	// paths are relative to a source root, so dots do not map 1:1 onto slashes).
 	dirs suffixIndex
+	// files are the module files ("pkg/mod" for pkg/mod.py), so a lookup can tell
+	// a prefix that ends in a module of the package from one that does not.
+	files map[string]bool
+	// dirsOnDisk are the repository's directories (see pyLayout).
+	dirsOnDisk map[string]bool
 }
 
 // buildReexportIndex reads the re-export data the walker already emits on every
@@ -634,7 +639,11 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 			dirs[d] = true
 		}
 	}
-	return reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+	r := reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+	if layout != nil {
+		r.files, r.dirsOnDisk = layout.modules, layout.dirs
+	}
+	return r
 }
 
 // addStarReexports adds to byDir the names each package's star imports hand on: the
@@ -770,14 +779,42 @@ func (r reexportIndex) lookup(modulePrefix, symbol string, topPkgs map[string]bo
 	// empty fileIdx: this index is keyed by package DIRECTORY, so the sibling-file
 	// fallback has nothing to bind against here.
 	dir, _ := resolveAbsolute(modulePrefix, r.dirs, topPkgs, importerDir, suffixIndex{})
-	// resolveAbsolute drops trailing segments it cannot place, which reads
-	// `pkg.mod.Cls` as the package `pkg`: the symbol would then be the package's
-	// re-export of a like-named function, not the class's member. Only the package
-	// the whole prefix names re-exports here.
-	if want := strings.ReplaceAll(modulePrefix, ".", "/"); dir == "" || dir != want && !strings.HasSuffix(dir, "/"+want) {
+	if dir == "" {
+		return ""
+	}
+	// resolveAbsolute drops trailing segments it cannot place. A dropped tail that
+	// is a module file of the package (`pkg.mod` for pkg/mod.py) reaches the name
+	// the package re-exports from it; any other tail, a class (`pkg.mod.Cls`), a
+	// variable or a subpackage, would read a member of it as the package's
+	// like-named re-export.
+	if !r.namesPackageModule(dir, modulePrefix) {
 		return ""
 	}
 	return r.byDir[dir][symbol]
+}
+
+// namesPackageModule says whether a dotted prefix that resolveAbsolute placed at
+// package dir names that package, or a module of it, with the segments it dropped:
+// a module file, or one name that is neither a file, a directory, a class nor a name
+// the package binds, which is a module it installs at runtime (a deprecation
+// shim's).
+func (r reexportIndex) namesPackageModule(dir, prefix string) bool {
+	segs := strings.Split(prefix, ".")
+	for end := len(segs); end >= 1; end-- {
+		kept := strings.Join(segs[:end], "/")
+		if dir != kept && !strings.HasSuffix(dir, "/"+kept) {
+			continue
+		}
+		if end == len(segs) {
+			return true
+		}
+		mod := dir + "/" + strings.Join(segs[end:], "/")
+		if r.files[mod] {
+			return true
+		}
+		return end == len(segs)-1 && !pyCapitalized(segs[end]) && !r.dirsOnDisk[mod] && r.byDir[dir][segs[end]] == ""
+	}
+	return false
 }
 
 // shadowsSubmodule reports whether module file mod (`pkg/User` for pkg/User.py) is,
@@ -988,6 +1025,10 @@ type pyLayout struct {
 	packages map[string]bool
 	// projects are the directories holding a file that makes them a distribution.
 	projects map[string]bool
+	// modules are the module files ("pkg/mod" for pkg/mod.py, "pkg/__init__").
+	modules map[string]bool
+	// dirs are the directories that hold a file, at any depth.
+	dirs map[string]bool
 }
 
 // pyProjectFiles make their directory a project that is installed as one unit.
@@ -995,8 +1036,14 @@ var pyProjectFiles = map[string]bool{"pyproject.toml": true, "setup.py": true, "
 
 // readLayout reads the layout of a repository's files, not only its Python ones.
 func readLayout(files []string) *pyLayout {
-	l := &pyLayout{packages: make(map[string]bool), projects: make(map[string]bool)}
+	l := &pyLayout{packages: make(map[string]bool), projects: make(map[string]bool), modules: make(map[string]bool), dirs: make(map[string]bool)}
 	for _, f := range files {
+		for d := fileDir(f); d != "." && d != "" && !l.dirs[d]; d = fileDir(d) {
+			l.dirs[d] = true
+		}
+		if strings.HasSuffix(f, ".py") {
+			l.modules[strings.TrimSuffix(f, ".py")] = true
+		}
 		dir := fileDir(f)
 		if dir == "." {
 			dir = ""

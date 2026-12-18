@@ -204,3 +204,36 @@ def build():
 		t.Errorf("build instantiates %v, want no binding for a name two star sources define", relTargetsOf(f, facts.RelInstantiates))
 	}
 }
+
+// A dotted prefix that names a module the package installs at runtime (a
+// deprecation shim's, with no file) reaches the package's re-export; one that
+// names a directory, which is a subpackage and not the package, does not.
+func TestReexportThroughDroppedModule(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py": `from .a import Alpha, Beta
+`,
+		"pkg/a.py": `class Alpha:
+    pass
+
+
+class Beta:
+    pass
+`,
+		"pkg/data/readme.txt": "",
+		"use.py": `from pkg.shim import Alpha
+from pkg.data import Beta
+
+
+def build():
+    Alpha()
+    Beta()
+`,
+	})
+	f := pySym(t, ff, "use.build")
+	if !hasRel(f, facts.RelInstantiates, "pkg/a.Alpha") {
+		t.Errorf("build instantiates %v, want pkg/a.Alpha through the runtime module", relTargetsOf(f, facts.RelInstantiates))
+	}
+	if hasRel(f, facts.RelInstantiates, "pkg/a.Beta") {
+		t.Errorf("build instantiates %v, want no pkg/a.Beta through a directory", relTargetsOf(f, facts.RelInstantiates))
+	}
+}

@@ -4870,7 +4870,9 @@ import (
 // no scaling level.
 // v955: Python: a class picked from a dict literal of classes and called constructs each
 // class, and a method called on the instance reaches each class's method; a package's
-// `from .mod import *` hands on mod's public names to imports through the package.
+// `from .mod import *` hands on mod's public names to imports through the package, and a
+// dotted name whose prefix is a class, variable or subpackage of a package no longer binds
+// to the package's like-named re-export.
 const cacheVersion = "v955"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
