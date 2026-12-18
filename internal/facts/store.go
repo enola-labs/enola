@@ -1568,13 +1568,29 @@ func (s *Store) wireLine(f Fact, ws *wireScratch) ([]byte, error) {
 		importFile = f.PropString(PropImportFile)
 	}
 	placed := targetRepos(&f)
+	var requested map[string][]RouteRef
+	if f.Kind == KindRoute {
+		requested = RequestedRoutes(&f)
+	}
 	var seen map[Relation]int
 	for _, r := range f.Relations {
 		wr := wireRelation{Relation: r}
 		if r.Kind == RelImports {
 			wr.TargetFile = importFile
 		}
-		if repos, ok := placed[r]; ok {
+		if r.Kind == RelRequests {
+			// The server route the linker matched, by its identity in
+			// matched_routes: never by name, which the call site itself often
+			// shares. A relation with no entry behind it gets no id.
+			if seen == nil {
+				seen = map[Relation]int{}
+			}
+			n := seen[r]
+			seen[r] = n + 1
+			if refs := requested[r.Target]; n < len(refs) {
+				wr.TargetID, ws.ids = factIDInto(ws.ids, refs[n].Repo, KindRoute, r.Target, identityFile(refs[n].Repo, refs[n].File, f.RepoPrefixed))
+			}
+		} else if repos, ok := placed[r]; ok {
 			// The producer named the repository: resolve there or not at all, so a
 			// same-named fact elsewhere, the caller's own included, never takes it.
 			if seen == nil {
