@@ -358,11 +358,31 @@ func extractEndpointFacts(src []byte, relFile, dir, defaultPrefix string) []fact
 		return nil
 	}
 	text := string(src)
-	pathBody, pathIdx := firstPropBody(text, swiftPathProps)
+	if p, _ := firstPropBody(text, swiftPathProps); p == "" {
+		return nil
+	}
+	if m, _ := firstPropBody(text, []string{"method"}); m == "" {
+		return nil // a path property without a method is not the endpoint idiom
+	}
+	api := swiftAPIHint(relFile)
+	host := swiftExternalHost(text)
+	var out []facts.Fact
+	seen := map[string]bool{}
+	for _, scope := range endpointScopes(src) {
+		out = append(out, scopeEndpointFacts(scope, text, relFile, dir, defaultPrefix, api, host, seen)...)
+	}
+	return out
+}
+
+// scopeEndpointFacts is extractEndpointFacts for one type's properties: its path,
+// method and prefix properties paired per case. seen holds the method and path of
+// every route the file has emitted, so two types never repeat one.
+func scopeEndpointFacts(scope endpointScope, text, relFile, dir, defaultPrefix, api, host string, seen map[string]bool) []facts.Fact {
+	pathBody, pathIdx := firstPropBody(scope.text, swiftPathProps)
 	if pathBody == "" {
 		return nil
 	}
-	methodBody, _ := firstPropBody(text, []string{"method"})
+	methodBody, _ := firstPropBody(scope.text, []string{"method"})
 	if methodBody == "" {
 		return nil // a path property without a method is not the endpoint idiom
 	}
@@ -380,14 +400,10 @@ func extractEndpointFacts(src []byte, relFile, dir, defaultPrefix string) []fact
 			methodConst = m[1]
 		}
 	}
-	resolvePrefix := prefixResolver(text, defaultPrefix)
-
-	api := swiftAPIHint(relFile)
-	host := swiftExternalHost(text)
-	line := 1 + strings.Count(text[:pathIdx], "\n")
+	resolvePrefix := prefixResolver(scope.text, defaultPrefix)
+	line := 1 + strings.Count(text[:scope.fileOffset(pathIdx)], "\n")
 
 	var out []facts.Fact
-	seen := map[string]bool{}
 	for label, rawPath := range pathByCase {
 		if label == swiftDefaultLabel {
 			continue // a default: path branch has no concrete case to pair — skip
@@ -518,7 +534,7 @@ func switchReturns(body string, valueRe *regexp.Regexp) map[string]string {
 	}
 	var cur []string
 	inLabels := false // accumulating a case-label list that spans multiple lines (before its ':')
-	for _, ln := range strings.Split(body, "\n") {
+	for _, ln := range strings.Split(splitSwitchClauses(body), "\n") {
 		t := strings.TrimSpace(ln)
 		switch {
 		case strings.HasPrefix(t, "case "):
@@ -544,6 +560,78 @@ func switchReturns(body string, valueRe *regexp.Regexp) map[string]string {
 		}
 	}
 	return out
+}
+
+// swiftSwitchWord finds the `switch` keyword of a property body.
+var swiftSwitchWord = regexp.MustCompile(`\bswitch\b`)
+
+// splitSwitchClauses starts every clause of the body's first switch on a line of its
+// own, so `switch self { case .a: return "x"; case .b: return "y" }` reads like the
+// multi-line form. A clause starts at a `case ` or `default:` directly after `{`, `;`
+// or `}` at the depth of the switch's own braces; one already at the start of a line
+// is left alone, as is a `case` in a nested block, an `if case`, or a string literal.
+func splitSwitchClauses(body string) string {
+	sw := swiftSwitchWord.FindStringIndex(body)
+	if sw == nil {
+		return body
+	}
+	var b strings.Builder
+	b.Grow(len(body) + 16)
+	depth, clauseDepth := 0, -1
+	inString := false
+	prev := byte(0)    // the last non-space byte outside a string literal
+	lineStart := false // only spaces since the last newline
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if inString {
+			b.WriteByte(c)
+			switch c {
+			case '\\':
+				if i+1 < len(body) {
+					i++
+					b.WriteByte(body[i])
+				}
+			case '"':
+				inString = false
+				prev, lineStart = c, false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString, lineStart = true, false
+		case '{':
+			depth++
+			if clauseDepth < 0 && i > sw[0] {
+				clauseDepth = depth
+			}
+		case '}':
+			depth--
+		}
+		if depth == clauseDepth && !lineStart && (prev == '{' || prev == ';' || prev == '}') && startsSwitchClause(body[i:]) {
+			b.WriteByte('\n')
+		}
+		b.WriteByte(c)
+		switch c {
+		case '\n':
+			lineStart = true
+		case ' ', '\t', '\r':
+		default:
+			prev, lineStart = c, false
+		}
+	}
+	return b.String()
+}
+
+// startsSwitchClause reports whether s begins with a `case ` or `default:` label.
+func startsSwitchClause(s string) bool {
+	if rest, ok := strings.CutPrefix(s, "case"); ok {
+		return rest != "" && (rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\n')
+	}
+	if rest, ok := strings.CutPrefix(s, "default"); ok {
+		return strings.HasPrefix(strings.TrimLeft(rest, " \t"), ":")
+	}
+	return false
 }
 
 // caseLabels extracts the enum-case labels of a `case .a, .b(let x):` line, up to
@@ -622,29 +710,16 @@ func resolvePrefixValue(s string) string {
 // file that declares the endpoint protocol — where the repo-wide default lives.
 var swiftPrefixRequirement = regexp.MustCompile(`urlPrefixComponent\s*:\s*[\w.]+\s*\{\s*get\b`)
 
-// detectDefaultURLPrefix returns the repo-wide default urlPrefixComponent value
-// (e.g. "v2") declared in the endpoint protocol's extension, or "" if none. It
-// looks only in the file that declares the protocol requirement, so a concrete
+// defaultURLPrefixOf returns the repo-wide default urlPrefixComponent value (e.g.
+// "v2") a Swift source declares in the endpoint protocol's extension, or "" if
+// none. Only the file that declares the protocol requirement counts, so a concrete
 // type's single-value override (e.g. `{ "core/v3" }`) cannot be mistaken for the
-// default. Meant to run once per repo before the per-file walk.
-func detectDefaultURLPrefix(repoPath string, files []string) string {
-	for _, relFile := range files {
-		if !isSwiftFile(relFile) || isSwiftTestFile(relFile) {
-			continue
-		}
-		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
-		if err != nil {
-			continue
-		}
-		text := string(src)
-		if !swiftPrefixRequirement.MatchString(text) {
-			continue
-		}
-		if v := defaultPrefixLiteral(text); v != "" {
-			return v
-		}
+// default. prescanSwift takes the first file, in walk order, that yields one.
+func defaultURLPrefixOf(relFile string, src []byte) string {
+	if isSwiftTestFile(relFile) || !swiftPrefixRequirement.Match(src) {
+		return ""
 	}
-	return ""
+	return defaultPrefixLiteral(string(src))
 }
 
 // defaultPrefixLiteral scans every urlPrefixComponent computed property in a

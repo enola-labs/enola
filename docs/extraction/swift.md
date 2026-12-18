@@ -172,8 +172,10 @@ extension ReportsEndpoint {
 ```
 
 Every case inherits `"v2"`, so the client routes are `v2/reports.json` for `GET` and for
-`POST` — composed across a protocol extension that may be three files away. A direct
-`URLSession` call is picked up too:
+`POST` — composed across a protocol extension that may be three files away. The default
+is read from whichever file declares the `urlPrefixComponent` requirement, so an app whose
+Info.plist is generated and that has no asset catalog, or a networking Swift package, gets
+it too. A direct `URLSession` call is picked up too:
 
 ```
 route  feed/items   Sources/CoreKit/Networking.swift:17

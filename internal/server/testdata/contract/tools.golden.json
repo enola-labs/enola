@@ -383,11 +383,11 @@
           "type": "boolean"
         },
         "no_cluster": {
-          "description": "Index a folder holding several git repositories as ONE repository instead of a cluster. Default false.",
+          "description": "Index a folder holding several git repositories as ONE repository instead of a cluster.",
           "type": "boolean"
         },
         "repo_path": {
-          "description": "Repository to index. Defaults to the configured repo path.",
+          "description": "Repository or cluster config file to index. Defaults to the configured repo path.",
           "type": "string"
         },
         "repo_paths": {

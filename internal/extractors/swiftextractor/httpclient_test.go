@@ -241,8 +241,8 @@ public extension APIEndpoint {
 	// A concrete single-value override — must NOT be picked as the default.
 	mustWrite(t, dir, concrete, "struct WidgetEndpoint: APIEndpoint {\n   var urlPrefixComponent: String { \"core/v3\" }\n}\n")
 
-	if got := detectDefaultURLPrefix(dir, []string{concrete, protoFile}); got != "v2" {
-		t.Errorf("detectDefaultURLPrefix = %q, want v2 (from the protocol file, ignoring the concrete override)", got)
+	if got := prescanSwift(dir, []string{concrete, protoFile}).defaultURLPrefix; got != "v2" {
+		t.Errorf("default prefix = %q, want v2 (from the protocol file, ignoring the concrete override)", got)
 	}
 }
 

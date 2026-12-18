@@ -234,6 +234,13 @@ func (c *clientHosts) merge(o clientHosts) {
 }
 
 func extractHTTPClientFactsCounted(src []byte, relFile string) ([]facts.Fact, clientHosts) {
+	return extractHTTPClientFactsWith(src, relFile, nil)
+}
+
+// extractHTTPClientFactsWith is extractHTTPClientFactsCounted for a file whose axios
+// instances are known: instances maps each name the file calls one by to the base
+// path its requests go under (see axiosbase.go).
+func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string]string) ([]facts.Fact, clientHosts) {
 	dir := factpath.Dir(relFile)
 	api := tsAPIHint(relFile)
 	fileFactoryHint := factoryHint(src)
@@ -251,11 +258,15 @@ func extractHTTPClientFactsCounted(src []byte, relFile string) ([]facts.Fact, cl
 	var hosts clientHosts
 	seen := map[string]bool{}
 	refusedAt := map[string]bool{}
+	var addBased func(rawPath, method, framework string, off int, derived, instanceBase string)
 	// add appends a client-route fact, de-duplicating on method+path+line so the
 	// passes below cannot double-emit the same call site. A non-empty derived
 	// names the litfold derivation form that produced the raw path, so a reader
 	// can tell a derived literal from an inline one.
 	add := func(rawPath, method, framework string, off int, derived string) {
+		addBased(rawPath, method, framework, off, derived, "")
+	}
+	addBased = func(rawPath, method, framework string, off int, derived, instanceBase string) {
 		if bases == nil {
 			bases = fileBaseLiterals(src)
 		}
@@ -300,6 +311,9 @@ func extractHTTPClientFactsCounted(src []byte, relFile string) ([]facts.Fact, cl
 		}
 		if derived != "" {
 			props["derived"] = derived
+		}
+		if instanceBase != "" {
+			props["instance_base"] = instanceBase
 		}
 		if h, from := tsBaseHint(rawPath); h != "" {
 			props["target_hint"] = h
@@ -401,6 +415,12 @@ func extractHTTPClientFactsCounted(src []byte, relFile string) ([]facts.Fact, cl
 		}
 		method := strings.ToUpper(string(src[m[2]:m[3]]))
 		raw, _ := lits.at(m, 2, 3, 4)
+		if base, ok := instanceReceiver(src, m[0], instances); ok {
+			if ownsASegment(raw) {
+				addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
+			}
+			continue
+		}
 		add(raw, method, verbFramework(recv), m[0], "")
 	}
 
@@ -425,9 +445,20 @@ func extractHTTPClientFactsCounted(src []byte, relFile string) ([]facts.Fact, cl
 	// map.get("a/b") out; here the receiver is the evidence instead, so only a call
 	// on a name bound to a client constructor or factory is read, and the path is
 	// rooted at the base it is relative to.
-	if clients := builtClients(src); len(clients) > 0 {
+	//
+	// An axios instance with a base is the same evidence: its paths are relative to
+	// the base whether or not they start with a slash, so one segment is enough.
+	if clients := builtClients(src); len(clients) > 0 || len(instances) > 0 {
 		for _, m := range relativeVerbCall.FindAllSubmatchIndex(src, -1) {
 			recv := identifierEndingAt(src, m[0])
+			if base, ok := instanceReceiver(src, m[0], instances); ok {
+				raw, _ := lits.at(m, 2, 3, 4)
+				if instanceRelativePath(raw) && ownsASegment(raw) {
+					method := strings.ToUpper(string(src[m[2]:m[3]]))
+					addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
+				}
+				continue
+			}
 			if !clients[recv] {
 				continue
 			}
@@ -888,6 +919,18 @@ var mimeTypeHeads = map[string]bool{"application": true, "image": true, "text": 
 // not a media type. A fragment of source or prose has a space, a quote, a
 // parenthesis or a comma, and a single word is as likely a key or a name as a path.
 func relativeRequestPath(raw string) bool {
+	return relativePathShape(raw, 2)
+}
+
+// instanceRelativePath is relativeRequestPath for a call on an axios instance with a
+// base: the receiver settles that the argument is a path, so one segment is one.
+func instanceRelativePath(raw string) bool {
+	return relativePathShape(raw, 1)
+}
+
+// relativePathShape is the shape test of relativeRequestPath with the fewest segments
+// a path may have.
+func relativePathShape(raw string, minSegments int) bool {
 	p, ok := collapseInterpolations(raw)
 	if !ok {
 		return false
@@ -896,7 +939,7 @@ func relativeRequestPath(raw string) bool {
 		p = p[:i]
 	}
 	segs := strings.Split(p, "/")
-	if len(segs) < 2 || mimeTypeHeads[segs[0]] {
+	if len(segs) < minSegments || mimeTypeHeads[segs[0]] {
 		return false
 	}
 	head := segs[0]

@@ -1,5 +1,5 @@
 {
-  "cache_version": "v957",
+  "cache_version": "v958",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -162,8 +162,12 @@
       "facts": "830978621b883a6c18e71a499ab7b882be0662fc68cfaa9af5cb0d037f46d025"
     },
     "swift_sample": {
-      "input": "3cab2fee87730ccce24b63c162c41e2e27d88923b08864ba1ef5bda0c894e096",
-      "facts": "8a6b387004b68abd9016ad71172b16c9da0fb59d234bf0d7564df4e113d6714b"
+      "input": "e08053d20b84728e0ffd3beed09f31a2d4f61856688f80d0b38cd912386ff15e",
+      "facts": "a8acb23f4b5c730aea3e04d207b6e501423a8f851f536e0ae77a14f14f905558"
+    },
+    "ts_axios_instance_multirepo": {
+      "input": "2cbf01969259e60a49b5d7251b027ca6e57dbe613a3fe368cd23c08f8e28e5ff",
+      "facts": "55d3f2996ae1b1ff2fe3618f34b760e20d3f19a2d02be842f064cb6dd30f9b26"
     },
     "ts_custom_client_configured": {
       "input": "98ff702a08188d562df2c36a0c7be073e4435c043cabe9f8f2df721fa9179134",

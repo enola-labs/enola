@@ -328,6 +328,13 @@ var fixtures = []fixture{
 	// nobody, so it stays unresolved — the control that the linker is matching real
 	// paths rather than accepting anything.
 	{name: "ts_express_multirepo", subRepos: []string{"server", "consumer"}},
+	// A versioned Express API and a web client that calls it only through axios
+	// instances: one exported by name, one as a default export, one created and used
+	// in the same file, and one whose base is known only at run time. Each instance
+	// call is stored at baseURL joined with its path, so all four served routes resolve,
+	// the single-segment ones included; the run-time base stays unprefixed and
+	// unresolved.
+	{name: "ts_axios_instance_multirepo", subRepos: []string{"server", "web"}},
 	// A declared layer order, end to end — the fixture for issue #242. It pins the
 	// findings as well as the facts (goldenInsights), because every fact behind a
 	// layer order can be correct while the CONCLUSION drawn from them is that the
