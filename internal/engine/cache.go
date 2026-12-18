@@ -4854,7 +4854,8 @@ import (
 // name is bound more than once before it, is no alias: no handler link, no loop type.
 // v951: C/C++: a loop that also stops when a local counter, starting at a number and
 // stepped once per iteration, reaches a fixed cap (`while (err > tol && iter < maxiter)`)
-// runs a constant number of times.
+// runs a constant number of times, and so does a loop whose counter indexes a fixed-size
+// local array on every iteration (`double sf[1256]; for (j = 0; j < count(); j++) … sf[j]`).
 const cacheVersion = "v951"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

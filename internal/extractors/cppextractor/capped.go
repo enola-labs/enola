@@ -58,7 +58,7 @@ func cppCappedIteration(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src 
 		if !cppFixedCap(kinds, cap, fnBody, src) {
 			continue
 		}
-		if cppCountsOncePerIteration(kinds, loop, fnBody, counter, src) {
+		if cppCountsOncePerIteration(kinds, loop, fnBody, counter, src, nil) {
 			return true
 		}
 	}
@@ -205,9 +205,11 @@ func cppNumberInit(kinds *tsutil.KindTable, decl *sitter.Node, src []byte) bool 
 }
 
 // cppCountsOncePerIteration reports whether counter is a local that starts at a
-// number and that loop steps forward once per iteration, with nothing else writing it.
-func cppCountsOncePerIteration(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, counter string, src []byte) bool {
-	uses := cppNameUses(kinds, fnBody, counter, src)
+// number and that loop steps forward once per iteration, with nothing else in scope
+// writing it. scope is the function body, or the loop when its initialiser declares
+// the counter; read, if set, accepts further uses as reads.
+func cppCountsOncePerIteration(kinds *tsutil.KindTable, loop, scope *sitter.Node, counter string, src []byte, read func(cppNameUse) bool) bool {
+	uses := cppNameUses(kinds, scope, counter, src)
 	if len(uses.decls) != 1 {
 		return false
 	}
@@ -253,7 +255,7 @@ func cppCountsOncePerIteration(kinds *tsutil.KindTable, loop, fnBody *sitter.Nod
 		return false
 	}
 	for _, o := range uses.other {
-		if cppWithin(o.id, step) || (init != nil && cppWithin(o.id, init)) {
+		if cppWithin(o.id, step) || (init != nil && cppWithin(o.id, init)) || (read != nil && read(o)) {
 			continue
 		}
 		return false

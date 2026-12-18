@@ -65,3 +65,36 @@ func TestCppCappedIterationLoopIsConstant(t *testing.T) {
 		}
 	}
 }
+
+// A loop whose counter indexes a fixed local array every iteration runs at most the
+// array's length times: a per-element loop over shape functions bounded by a call.
+func TestCppArrayBoundedLoopIsConstant(t *testing.T) {
+	constant := map[string]string{
+		"shape functions": "int count();\nvoid *node(int j);\nvoid run() {\n  double x = 0, sf[1256];\n  for (int j = 0; j < count(); j++) { x += sf[j] * use(node(j)); }\n}",
+		"writes a buffer": "int count();\nvoid run(unsigned *col) {\n  unsigned char r[100];\n  int npe = count();\n  for (int i = 0; i < npe; i++) { r[i] = red(col[i]); }\n}",
+		"first dimension": "int count();\nvoid run() {\n  double v[4][3];\n  for (int j = 0; j < count(); j++) { v[j][0] = work(); }\n}",
+		"while with step": "bool more();\nvoid run() {\n  int buf[16];\n  int k = 0;\n  while (more()) { buf[k] = work(); k++; }\n}",
+	}
+	for name, body := range constant {
+		if got := intProp(t, cppLoopFn(t, body), "scaling_loop_depth"); got != 0 {
+			t.Errorf("%s: scaling_loop_depth = %d, want 0", name, got)
+		}
+	}
+	scales := map[string]string{
+		"array is a parameter":     "int count();\nvoid run(double sf[8]) {\n  double x = 0;\n  for (int j = 0; j < count(); j++) { x += sf[j]; }\n}",
+		"index only in a branch":   "int count();\nbool ok();\nvoid run() {\n  double sf[8];\n  for (int j = 0; j < count(); j++) { if (ok()) sf[j] = 1; work(); }\n}",
+		"continue skips the index": "int count();\nbool skip();\nvoid run() {\n  double sf[8];\n  for (int j = 0; j < count(); j++) { if (skip()) continue; sf[j] = 1; }\n}",
+		"index after a short-cut":  "int count();\nbool ok();\nvoid run() {\n  double sf[8];\n  for (int j = 0; j < count(); j++) { if (ok() && sf[j] > 0) work(); }\n}",
+		"size is not a number":     "int count();\nvoid run(int n) {\n  double sf[n];\n  for (int j = 0; j < count(); j++) { sf[j] = work(); }\n}",
+		"a vector, not an array":   "int count();\nvoid run(int n) {\n  std::vector<double> sf(n);\n  for (int j = 0; j < count(); j++) { sf[j] = work(); }\n}",
+		"offset index":             "int count();\nvoid run() {\n  double sf[8];\n  for (int j = 0; j < count(); j++) { sf[j + 1] = work(); }\n}",
+		"counter reset":            "int count();\nbool again();\nvoid run() {\n  double sf[8];\n  for (int j = 0; j < count(); j++) { sf[j] = work(); if (again()) j = 0; }\n}",
+		"counter handed by ref":    "int count();\nvoid step(int &k);\nvoid run() {\n  double sf[8];\n  for (int j = 0; j < count(); j++) { sf[j] = work(); step(j); }\n}",
+		"counter starts anywhere":  "int count();\nvoid run(int s) {\n  double sf[8];\n  for (int j = s; j < count(); j++) { sf[j] = work(); }\n}",
+	}
+	for name, body := range scales {
+		if got := intProp(t, cppLoopFn(t, body), "scaling_loop_depth"); got != 1 {
+			t.Errorf("%s: scaling_loop_depth = %d, want 1", name, got)
+		}
+	}
+}
