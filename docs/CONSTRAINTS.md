@@ -1401,7 +1401,9 @@ rules:
     because: "the admin endpoints are for the web back office"
 ```
 
-The component holds the server routes declared in that file. A breach
+The component holds the server routes declared in that file, and the
+routes whose handler is declared there, wherever a router registers
+them. A breach
 names the client call site and the server route it requests
 (`api/v1/admin/orders -> /api/v1/admin/orders via requests`), and
 the web client's call to the same route is no breach. A call site

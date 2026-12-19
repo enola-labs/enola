@@ -93,6 +93,10 @@ type resolver struct {
 	// memberRoutes indexes, per component, its route members by repository,
 	// name and file, built on first use by a requests edge.
 	memberRoutes map[string]map[[3]string]bool
+	// memberSymbols indexes, per component, its members by repository and name,
+	// built on first use by a requests edge whose route is not itself a member.
+	memberSymbols map[string]map[[2]string]bool
+	store         *facts.Store
 }
 
 func newResolver(store *facts.Store, components map[string]component, members map[string]map[string]bool, memberFacts, carried map[string][]facts.Fact, ground *grounding) *resolver {
@@ -104,6 +108,7 @@ func newResolver(store *facts.Store, components map[string]component, members ma
 		ground:      ground,
 		methods:     newMethodIndex(store),
 		owned:       map[string]*ownedFacts{},
+		store:       store,
 	}
 }
 
@@ -228,7 +233,8 @@ func (rs *resolver) target(r rule, name string, rel facts.Relation, from facts.F
 // The edge names a server route by a name the call site, and other clients' call
 // sites, often share, so a name alone would land it on whichever component holds a
 // client route of that name. It lands only on the route the linker matched: a member
-// with the name, in the repository and file the call's matched_routes records.
+// with the name, in the repository and file the call's matched_routes records, or
+// that route when a member of the component handles it.
 func (rs *resolver) requestLands(name string, rel facts.Relation, from facts.Fact) bool {
 	refs := facts.RequestedRoutes(&from)[rel.Target]
 	if len(refs) == 0 {
@@ -250,6 +256,43 @@ func (rs *resolver) requestLands(name string, rel facts.Relation, from facts.Fac
 	for _, ref := range refs {
 		if routes[[3]string{ref.Repo, rel.Target, ref.File}] {
 			return true
+		}
+	}
+	for _, ref := range refs {
+		if rs.handlerIsMember(name, rel.Target, ref) {
+			return true
+		}
+	}
+	return false
+}
+
+// handlerIsMember reports whether the server route a request matched is served by
+// a member of the component. A router file often registers routes whose handlers
+// live elsewhere, and a component drawn around the handlers' file owns those
+// routes as much as one drawn around the router.
+func (rs *resolver) handlerIsMember(name, route string, ref facts.RouteRef) bool {
+	if rs.store == nil {
+		return false
+	}
+	if rs.memberSymbols == nil {
+		rs.memberSymbols = map[string]map[[2]string]bool{}
+	}
+	symbols, indexed := rs.memberSymbols[name]
+	if !indexed {
+		symbols = map[[2]string]bool{}
+		for _, m := range rs.memberFacts[name] {
+			symbols[[2]string{m.Repo, m.Name}] = true
+		}
+		rs.memberSymbols[name] = symbols
+	}
+	for _, f := range rs.store.ByName(route) {
+		if f.Kind != facts.KindRoute || f.Repo != ref.Repo || f.File != ref.File {
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelHandledBy && symbols[[2]string{ref.Repo, r.Target}] {
+				return true
+			}
 		}
 	}
 	return false

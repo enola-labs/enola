@@ -99,3 +99,51 @@ func TestExplain_ForbidCallsDoesNotReadRequests(t *testing.T) {
 		t.Fatalf("breaches = %+v, want none over calls", got)
 	}
 }
+
+// handlerUnion is an API whose router file registers every route, with the admin
+// handler in its own file, and an iOS client calling the admin route.
+func handlerUnion(handler string) *facts.Store {
+	admin := facts.Fact{Kind: facts.KindRoute, Name: "/api/v1/admin/orders", File: "api/internal/httpapi/router.go", Repo: "api", RepoPrefixed: true,
+		Props:     map[string]any{"method": "GET"},
+		Relations: []facts.Relation{{Kind: facts.RelHandledBy, Target: handler}}}
+	store := facts.NewStore()
+	store.Add(
+		admin,
+		facts.Fact{Kind: facts.KindSymbol, Name: "example.com/api/internal/httpapi.adminOrders", File: "api/internal/httpapi/admin.go", Repo: "api", RepoPrefixed: true,
+			Props: map[string]any{"symbol_kind": "function"}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "example.com/api/internal/httpapi.listOrders", File: "api/internal/httpapi/router.go", Repo: "api", RepoPrefixed: true,
+			Props: map[string]any{"symbol_kind": "function"}},
+		clientCall("ios", "api/v1/admin/orders", "ios/App/Admin.swift", admin),
+		facts.Fact{Kind: facts.KindService, Name: "api", Repo: "api", Props: map[string]any{"synthetic": "crossrepo"}},
+		facts.Fact{Kind: facts.KindService, Name: "ios", Repo: "ios", Props: map[string]any{"synthetic": "crossrepo"},
+			Relations: []facts.Relation{{Kind: facts.RelDependsOn, Target: "api"}}},
+		serviceComponentIntent("ios-app", "ios", ""),
+		serviceComponentIntent("admin-api", "api", "internal/httpapi/admin.go"),
+		ruleIntent("ios-no-admin", "ios-app", "admin-api", "requests", "the admin API is for the back office"),
+	)
+	return store
+}
+
+// A component drawn around the handlers' file owns the routes they serve, wherever
+// the router registers them.
+func TestExplain_RequestsLandOnTheComponentOwningTheRoutesHandler(t *testing.T) {
+	insights, err := New().Explain(context.Background(), handlerUnion("example.com/api/internal/httpapi.adminOrders"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withTitlePrefix(insights, "Constraint ios-no-admin violated"); len(got) != 1 {
+		t.Fatalf("breaches = %+v, want the iOS call to the route adminOrders serves", insights)
+	}
+}
+
+// A route registered beside the component, served by a handler outside it, stays
+// outside it.
+func TestExplain_RequestsMissAComponentThatServesNoneOfTheRoute(t *testing.T) {
+	insights, err := New().Explain(context.Background(), handlerUnion("example.com/api/internal/httpapi.listOrders"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withTitlePrefix(insights, "Constraint ios-no-admin violated"); len(got) != 0 {
+		t.Fatalf("breaches = %+v, want none: router.go's own handler is not in admin.go", got)
+	}
+}
