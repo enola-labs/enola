@@ -125,12 +125,18 @@ or local, `self.x` and a call with a return annotation, a receiver is typed when
 - a module-level name assigned once from a constructor or with an annotation
   (`registry = Repo()`), called in its own module, imported by name or reached through
   its module (`base.registry.get_one()`). A name the module binds anywhere else (in a
-  block, a loop, a tuple, an import, a def, or a function's `global` write) has no type,
-  and neither has one a parameter or local hides;
+  block, a loop, a tuple, an import, a def, or a function's `global` write) keeps only
+  an annotated type, and one a parameter or local hides has none;
 - an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with
   `h: Holder`), by what the class declares it holds there, up to three attributes deep.
   An attribute assigned two types has none, and one read through the class itself
-  (`Holder.client`) is not followed.
+  (`Holder.client`) is not followed;
+- a construction (`Repo().get_one()`, `models.Repo().run()`). A capitalized function is
+  typed by its return annotation, never by its name, and a builtin by nothing.
+
+A function without a return annotation whose every `return` constructs the same class
+(`return AllRepositories(session)`) returns that class, so a call on its result binds too.
+A generator, a bare `return`, or two classes give it no type.
 
 ### Constructed classes
 

@@ -43,6 +43,9 @@ const pyCallMark = "()"
 type pyReturn struct {
 	typ string
 	dir string
+	// constructed says typ is the capitalized name every return statement of an
+	// unannotated function calls, which is its type only if it names a class.
+	constructed bool
 }
 
 // isCallMarked reports whether a call target goes through a call's result, or
@@ -60,6 +63,14 @@ func collectReturnTypes(root *sitter.Node, src []byte, module, dir string, impor
 	for name, ann := range collectFuncReturnAnnotations(root, src) {
 		if t := resolveTypeNamePy(ann, module, importMap); t != "" {
 			out[module+"."+name] = pyReturn{typ: t, dir: dir}
+		}
+	}
+	for name, ctor := range collectConstructorReturns(root, src) {
+		if _, ok := out[module+"."+name]; ok {
+			continue
+		}
+		if t := resolveTypeNamePy(ctor, module, importMap); t != "" {
+			out[module+"."+name] = pyReturn{typ: t, dir: dir, constructed: true}
 		}
 	}
 	for i := uint(0); i < root.NamedChildCount(); i++ {
@@ -119,17 +130,24 @@ func (r *returnResolver) symbol(name, importerDir string) string {
 }
 
 // returnOf is the declared type of what the named function or method returns, as
-// a symbol, or "".
+// a symbol, or "". A class called returns an instance of itself.
 func (r *returnResolver) returnOf(fn, importerDir string) string {
 	sym := r.symbol(fn, importerDir)
 	if sym == "" {
 		return ""
 	}
+	if r.classes[sym] {
+		return sym
+	}
 	ret, ok := r.returns[sym]
 	if !ok {
 		return ""
 	}
-	return r.symbol(ret.typ, ret.dir)
+	typ := r.symbol(ret.typ, ret.dir)
+	if ret.constructed && !r.classes[typ] {
+		return "" // a capitalized function, not a class
+	}
+	return typ
 }
 
 // attrOf is the declared type of the named attribute, as a symbol, or "": an

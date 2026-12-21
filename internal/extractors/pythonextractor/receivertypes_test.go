@@ -273,3 +273,75 @@ def through_class():
 		}
 	}
 }
+
+// A method called on a construction binds to the class constructed; a
+// capitalized function is typed by its return annotation, never by its name.
+func TestCallOnConstruction(t *testing.T) {
+	ff := extractReceiverFixture(t, `from app.base import Repo, MakeRepo, MakeTyped, MakeAny, get_repos
+from app import base
+
+
+def ctor_chain():
+    return Repo().get_one()
+
+
+def module_ctor_chain():
+    return base.Repo().get_one()
+
+
+class Local:
+    def run(self):
+        return 1
+
+
+def local_ctor_chain():
+    return Local().run()
+
+
+def factory_function():
+    return MakeRepo().get_one()
+
+
+def mixed_factory():
+    return MakeAny(True).get_one()
+
+
+def unannotated_factory_chain(s):
+    repos = get_repos(s)
+    return repos.repo.get_one()
+
+
+def typed_factory():
+    return MakeTyped().fetch()
+
+
+def shadowed(Repo):
+    return Repo().get_one()
+
+
+def builtin():
+    return Exception().with_traceback(None)
+`)
+	for name, want := range map[string]string{
+		"use.ctor_chain":        "app/base.Repo.get_one",
+		"use.module_ctor_chain": "app/base.Repo.get_one",
+		"use.local_ctor_chain":  "app/use.Local.run",
+		"use.typed_factory":     "app/base.Client.fetch",
+		// A capitalized function by what it returns, not its name.
+		"use.factory_function": "app/base.Repo.get_one",
+		// An unannotated factory whose every return constructs one class.
+		"use.unannotated_factory_chain": "app/base.Repo.get_one",
+	} {
+		if f := pySym(t, ff, name); !pyCallsTo(f, want) {
+			t.Errorf("%s must call %s; calls: %v", name, want, pyCallTargets(f))
+		}
+	}
+	if f := pySym(t, ff, "use.factory_function"); pyCallsTo(f, "MakeRepo.get_one") {
+		t.Errorf("a capitalized function is not a class; calls: %v", pyCallTargets(f))
+	}
+	for _, name := range []string{"use.mixed_factory", "use.shadowed", "use.builtin"} {
+		if f := pySym(t, ff, name); pyCallsAny(f, ".get_one") || pyCallsAny(f, ".with_traceback") {
+			t.Errorf("%s must bind nothing; calls: %v", name, pyCallTargets(f))
+		}
+	}
+}

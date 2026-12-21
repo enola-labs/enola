@@ -12,6 +12,7 @@ import (
 //	def b():        return base.registry.get_one()     # through the module
 //	def c(h: Holder): return h.client.fetch()          # an attribute of a typed value
 //	def d(h: Holder): return h.repo.get_one()          # a property of one
+//	def e():        return Repo().get_one()            # a construction
 //
 // The types are declared, but in files this walk does not see: Holder's
 // attributes are in its class, a global's type in its module. As for a call's
@@ -20,6 +21,8 @@ import (
 // with pyAttrMark: `app.base.Holder.client` + pyAttrMark + `.fetch` is the
 // method fetch of whatever type Holder declares its client to be, and
 // `app.base.registry` + pyAttrMark the type the module declares registry to be.
+// A construction is a call (pyCallMark) of the class, whose result is an instance
+// of it; a capitalized function is typed by its return annotation, not its name.
 // A step whose type nothing declares drops the edge, which is what the walk
 // recorded before.
 
@@ -45,6 +48,9 @@ func (w *pyWalker) chainType(n *sitter.Node, depth int) string {
 	case "identifier":
 		return w.moduleGlobalPath(pyText(n, w.src))
 	case "call":
+		if t := w.constructionType(n); t != "" {
+			return t
+		}
 		return w.callResultType(n)
 	case "attribute":
 		if depth >= pyMaxAttrSteps {
@@ -103,6 +109,41 @@ func (w *pyWalker) moduleGlobalPath(name string) string {
 		return ""
 	}
 	return w.module + "." + name + pyAttrMark
+}
+
+// constructionType is the marked path of a construction used as a receiver,
+// `Repo()` or `models.Repo()`: the capitalized name called, as an import or a
+// definition of this module binds it. Whether it is a class is known once every
+// file is read.
+func (w *pyWalker) constructionType(call *sitter.Node) string {
+	fn := call.ChildByFieldName("function")
+	if fn == nil {
+		return ""
+	}
+	switch kindOf(fn) {
+	case "identifier":
+		name := pyText(fn, w.src)
+		if !pyCapitalized(name) || pyBuiltins[name] || w.localBound[name] {
+			return ""
+		}
+		target, ok := w.imported(name)
+		if !ok && w.idx != nil && w.idx.moduleDefs[w.module][name] {
+			target = w.module + "." + name
+		}
+		if target == "" {
+			return ""
+		}
+		return target + pyCallMark
+	case "attribute":
+		obj, attr := fn.ChildByFieldName("object"), fn.ChildByFieldName("attribute")
+		if obj == nil || attr == nil || kindOf(obj) != "identifier" || !pyCapitalized(pyText(attr, w.src)) {
+			return ""
+		}
+		if name := pyText(obj, w.src); !w.localBound[name] && w.boundModuleName(name) {
+			return w.importMap[name] + "." + pyText(attr, w.src) + pyCallMark
+		}
+	}
+	return ""
 }
 
 // pyGlobalRebinds returns the module-level names bound other than by a
@@ -214,4 +255,85 @@ func pyGlobalNames(n *sitter.Node, src []byte, out map[string]bool) {
 	for i := uint(0); i < n.NamedChildCount(); i++ {
 		pyGlobalNames(n.NamedChild(i), src, out)
 	}
+}
+
+// collectConstructorReturns maps the unannotated top-level functions of a file
+// whose every return statement returns a construction of one capitalized name,
+// `return AllRepositories(session)`, to that name as written. A factory is how a
+// module hands out its service, and the name is its type once it is known to be a
+// class (returnResolver.returnOf). A generator, a bare return, or a name the
+// function binds itself returns no such type.
+func collectConstructorReturns(root *sitter.Node, src []byte) map[string]string {
+	out := make(map[string]string)
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		def := pyDefinition(root.NamedChild(i))
+		if def == nil || kindOf(def) != "function_definition" || def.ChildByFieldName("return_type") != nil {
+			continue
+		}
+		body := def.ChildByFieldName("body")
+		if body == nil {
+			continue
+		}
+		var ctor string
+		ok, returns := true, 0
+		var walk func(n *sitter.Node)
+		walk = func(n *sitter.Node) {
+			if n == nil || !ok {
+				return
+			}
+			switch kindOf(n) {
+			case "function_definition", "class_definition", "lambda":
+				return
+			case "yield":
+				ok = false
+				return
+			case "return_statement":
+				returns++
+				name := pyConstructionName(n.NamedChild(0), src)
+				if name == "" || (ctor != "" && name != ctor) {
+					ok = false
+					return
+				}
+				ctor = name
+			}
+			for j := uint(0); j < n.NamedChildCount(); j++ {
+				walk(n.NamedChild(j))
+			}
+		}
+		walk(body)
+		if !ok || returns == 0 || ctor == "" {
+			continue
+		}
+		bound := collectLocalBoundNames(def.ChildByFieldName("parameters"), body, src)
+		if bound[firstSeg(ctor)] {
+			continue
+		}
+		out[pyFuncName(def, src)] = ctor
+	}
+	return out
+}
+
+// pyConstructionName returns the name a construction calls, `Repo` in
+// `Repo(…)` and `models.Repo` in `models.Repo(…)`, or "" for any other value.
+func pyConstructionName(n *sitter.Node, src []byte) string {
+	n = pyUnwrapValue(n)
+	if n == nil || kindOf(n) != "call" {
+		return ""
+	}
+	fn := n.ChildByFieldName("function")
+	if fn == nil {
+		return ""
+	}
+	switch kindOf(fn) {
+	case "identifier":
+		if name := pyText(fn, src); pyCapitalized(name) && !pyBuiltins[name] {
+			return name
+		}
+	case "attribute":
+		obj, attr := fn.ChildByFieldName("object"), fn.ChildByFieldName("attribute")
+		if obj != nil && attr != nil && kindOf(obj) == "identifier" && pyCapitalized(pyText(attr, src)) {
+			return pyText(fn, src)
+		}
+	}
+	return ""
 }
