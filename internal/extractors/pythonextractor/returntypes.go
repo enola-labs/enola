@@ -367,12 +367,16 @@ func (w *pyWalker) valueType(n *sitter.Node) string {
 
 // inferLocalTypes adds to localTypes the locals bound to a value whose type is
 // declared, the targets of `with … as` (see enteredType), and the variables of
-// loops over a declared list (see elemTypes). A name bound more than once keeps a type only when every binding
+// loops and comprehensions over a declared list or a literal of instances (see
+// elemTypes). A name bound more than once keeps a type only when every binding
 // gives the same one, and a name that already has a type keeps it.
-func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
+func (w *pyWalker) inferLocalTypes(paramsNode, body *sitter.Node) {
 	inferred := make(map[string]string)
 	unknown := make(map[string]bool)
-	elems := w.elemTypes(params, body)
+	elems := w.elemTypes(paramsNode, body)
+	params := make(map[string]bool)
+	pyParamBoundNames(paramsNode, w.src, params)
+	var comps [][2]*sitter.Node // comprehension variables and what they iterate
 	bindType := func(target *sitter.Node, typ string) {
 		if target == nil {
 			return
@@ -426,12 +430,46 @@ func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
 					}
 				}
 			}
+		case "for_in_clause":
+			// A comprehension's variable, as a loop's (decided after the walk).
+			if left := n.ChildByFieldName("left"); left != nil && kindOf(left) == "identifier" {
+				comps = append(comps, [2]*sitter.Node{left, n.ChildByFieldName("right")})
+			}
 		}
 		for i := uint(0); i < n.NamedChildCount(); i++ {
 			walk(n.NamedChild(i))
 		}
 	}
 	walk(body)
+	// A comprehension's variable is the comprehension's own, and calls on it are
+	// read under its name like any local's. So it is typed only when no statement
+	// of the function binds the name (a loop variable keeps its own type), it is
+	// not a parameter's, and every comprehension that binds it gives it the same
+	// type.
+	compTypes := make(map[string]string)
+	compUnknown := make(map[string]bool)
+	var compNodes []*sitter.Node
+	for _, c := range comps {
+		name := pyText(c[0], w.src)
+		typ := w.iterElemType(c[1], elems)
+		if prev, seen := compTypes[name]; typ == "" || params[name] || (seen && prev != typ) {
+			compUnknown[name] = true
+			continue
+		}
+		if _, seen := compTypes[name]; !seen {
+			compNodes = append(compNodes, c[0])
+		}
+		compTypes[name] = typ
+	}
+	for _, left := range compNodes {
+		name := pyText(left, w.src)
+		if _, bound := inferred[name]; bound || unknown[name] {
+			continue
+		}
+		if !compUnknown[name] {
+			bindType(left, compTypes[name])
+		}
+	}
 	for name, typ := range inferred {
 		if unknown[name] {
 			continue

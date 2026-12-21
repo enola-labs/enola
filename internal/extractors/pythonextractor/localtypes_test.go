@@ -191,6 +191,72 @@ async def with_async():
 async def with_async_sync_only():
     async with Client() as c:
         return c.fetch()
+
+
+def loop_list():
+    for r in [Repo(), Repo()]:
+        r.get_one()
+
+
+def loop_tuple():
+    for r in (Repo(), Repo(1)):
+        r.get_one()
+
+
+def loop_local():
+    rs = [Repo(), Repo()]
+    for r in rs:
+        r.get_one()
+
+
+def comp_literal():
+    return [r.get_one() for r in {Repo(), Repo()}]
+
+
+def comp_local():
+    rs = (Repo(), Repo())
+    return [r.get_one() for r in rs]
+
+
+def loop_mixed():
+    for r in [Repo(), Client()]:
+        r.get_one()
+
+
+def loop_mutated(extra):
+    rs = [Repo()]
+    rs.append(extra)
+    for r in rs:
+        r.get_one()
+
+
+def loop_beside_untyped_comp(items: list[Repo], others):
+    names = {r.name for r in others}
+    for r in items:
+        r.get_one()
+    return names
+
+
+def comp_declared(items: list[Repo]):
+    return [r.get_one() for r in items]
+
+
+def comp_disagree(items: list[Repo], others):
+    a = [r.get_one() for r in items]
+    b = [r.get_one() for r in others]
+    return a, b
+
+
+def loop_beside_typed_comp(items: list[Repo], clients: list[Client]):
+    names = [r.fetch() for r in clients]
+    for r in items:
+        r.get_one()
+    return names
+
+
+def comp_param(r):
+    xs = [r for r in [Repo()]]
+    return r.get_one()
 `
 
 func extractLocalTypes(t *testing.T) func(string) []string {
@@ -262,6 +328,31 @@ func TestWithTargetIsWhatEnterReturns(t *testing.T) {
 	} {
 		if got := calls(name); localCalls(got, never) {
 			t.Errorf("%s: the target has no known type and must not call %s; calls %v", name, never, got)
+		}
+	}
+}
+
+// A loop or comprehension over a literal of instances of one class, or over a
+// local bound once to one, yields that class.
+func TestLoopOverLiteralOfInstances(t *testing.T) {
+	calls := extractLocalTypes(t)
+	// A comprehension variable with no type says nothing of a like-named loop
+	// variable over a declared list.
+	for _, name := range []string{"loop_list", "loop_tuple", "loop_local", "comp_literal", "comp_local", "loop_beside_untyped_comp", "loop_beside_typed_comp"} {
+		if got := calls(name); !localCalls(got, "app/base.Repo.get_one") {
+			t.Errorf("%s: want a call to Repo.get_one; calls %v", name, got)
+		}
+	}
+	// Mixed elements, a literal something else is added to, and a parameter that
+	// shares a comprehension variable's name: no type.
+	if got := calls("comp_declared"); !localCalls(got, "app/base.Repo.get_one") {
+		t.Errorf("comp_declared: want a call to Repo.get_one; calls %v", got)
+	}
+	// The same comprehension variable over a declared list and over an untyped
+	// iterable is not typed by either.
+	for _, name := range []string{"loop_mixed", "loop_mutated", "comp_param", "comp_disagree"} {
+		if got := calls(name); localCalls(got, "app/base.Repo.get_one") {
+			t.Errorf("%s: must not call Repo.get_one; calls %v", name, got)
 		}
 	}
 }

@@ -118,6 +118,8 @@ func (w *pyWalker) elemTypes(params, body *sitter.Node) map[string]string {
 		}
 	}
 	var assigns [][2]*sitter.Node
+	// A literal's element type holds only while nothing else goes into it.
+	mutated := make(map[string]bool)
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {
 		if n == nil {
@@ -136,6 +138,18 @@ func (w *pyWalker) elemTypes(params, body *sitter.Node) map[string]string {
 				}
 			} else if left != nil {
 				pyBindTargets(left, w.src, unknown)
+				if kindOf(left) == "subscript" {
+					if obj := left.ChildByFieldName("value"); obj != nil && kindOf(obj) == "identifier" {
+						mutated[pyText(obj, w.src)] = true
+					}
+				}
+			}
+		case "call":
+			if fn := n.ChildByFieldName("function"); fn != nil && kindOf(fn) == "attribute" {
+				obj, attr := fn.ChildByFieldName("object"), fn.ChildByFieldName("attribute")
+				if obj != nil && attr != nil && kindOf(obj) == "identifier" && pyListMutators[pyText(attr, w.src)] {
+					mutated[pyText(obj, w.src)] = true
+				}
 			}
 		case "augmented_assignment", "for_statement":
 			if left := n.ChildByFieldName("left"); left != nil {
@@ -154,7 +168,12 @@ func (w *pyWalker) elemTypes(params, body *sitter.Node) map[string]string {
 	// A value that copies or filters another name yields that name's elements, so
 	// the declared names are read first and the copies after them.
 	for _, a := range assigns {
-		note(pyText(a[0], w.src), w.elemOfValue(a[1], got, unknown))
+		name := pyText(a[0], w.src)
+		if v := pyUnwrapValue(a[1]); v != nil && pyLiteralKinds[kindOf(v)] && mutated[name] {
+			unknown[name] = true
+			continue
+		}
+		note(name, w.elemOfValue(a[1], got, unknown))
 	}
 	for name := range unknown {
 		delete(got, name)
@@ -181,6 +200,8 @@ func (w *pyWalker) elemOfValue(v *sitter.Node, elems map[string]string, unknown 
 		return elems[name]
 	}
 	switch kindOf(v) {
+	case "list", "tuple", "set", "expression_list":
+		return w.literalElemType(v)
 	case "list_comprehension", "set_comprehension", "generator_expression":
 		body := v.ChildByFieldName("body")
 		var clause *sitter.Node
@@ -220,21 +241,63 @@ func (w *pyWalker) elemOfValue(v *sitter.Node, elems map[string]string, unknown 
 }
 
 // forTargetType is the type a for loop gives its variable: the element type of
-// what it iterates, a plain name over a declared list or a copy of one
-// (`sorted(items)`).
+// what it iterates (see iterElemType).
 func (w *pyWalker) forTargetType(n *sitter.Node, elems map[string]string) string {
-	right := n.ChildByFieldName("right")
+	return w.iterElemType(n.ChildByFieldName("right"), elems)
+}
+
+// iterElemType is the type of what iterating right yields: a plain name over a
+// declared list or a copy of one (`sorted(items)`), or a literal of instances.
+func (w *pyWalker) iterElemType(right *sitter.Node, elems map[string]string) string {
 	if right == nil {
 		return ""
 	}
-	if kindOf(right) == "identifier" {
+	switch kindOf(right) {
+	case "identifier":
 		return elems[pyText(right, w.src)]
-	}
-	if kindOf(right) == "call" {
+	case "call":
 		return w.elemOfValue(right, elems, nil)
+	case "list", "tuple", "set", "expression_list", "parenthesized_expression":
+		return w.literalElemType(right)
 	}
 	return ""
 }
+
+// pyLiteralKinds are the literals whose elements a loop over them yields.
+var pyLiteralKinds = map[string]bool{"list": true, "tuple": true, "set": true, "expression_list": true}
+
+// literalElemType is the class every element of a list, tuple or set literal is
+// constructed as: `[Repo(), Repo(x)]` yields Repos. A literal with any other
+// element, or none, has no element type.
+//
+//	for r in [Primary(), Replica()]:    # mixed: no type
+//	    r.ping()
+func (w *pyWalker) literalElemType(v *sitter.Node) string {
+	v = pyUnwrapValue(v)
+	if v == nil || !pyLiteralKinds[kindOf(v)] || v.NamedChildCount() == 0 {
+		return ""
+	}
+	typ := ""
+	for i := uint(0); i < v.NamedChildCount(); i++ {
+		e := pyUnwrapValue(v.NamedChild(i))
+		if e == nil || kindOf(e) != "call" {
+			return ""
+		}
+		fn := e.ChildByFieldName("function")
+		if fn == nil || kindOf(fn) != "identifier" {
+			return ""
+		}
+		t := w.constructedClass(e)
+		if t == "" || (typ != "" && t != typ) {
+			return ""
+		}
+		typ = t
+	}
+	return typ
+}
+
+// pyListMutators are the methods that put an element into a list or set in place.
+var pyListMutators = map[string]bool{"append": true, "extend": true, "insert": true, "add": true, "update": true}
 
 // collectTypeAliases maps each module-level `Alias = Class` to the class's name as
 // written: an alias the module binds once, to a capitalized name or dotted name, and

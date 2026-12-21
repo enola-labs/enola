@@ -126,7 +126,10 @@ and returning `self` or `cls(...)`, returns the class it is called on:
 `repo = Repo.from_session(s)` is a `Repo` even when a base class declares `from_session`.
 The target of `with X() as x` is what `X.__enter__` returns (`__aenter__` for `async with`),
 by its annotation or because it returns `self`; when `X` declares neither, `x` has no type.
-A name bound to different types has none.
+A loop or comprehension variable takes the element type of a declared list, and of a list,
+tuple or set literal whose elements are all constructed as one class
+(`for r in [Repo(), Repo()]`), directly or through a local assigned once from such a literal
+and never added to. A name bound to different types has none.
 
 ### Constructed classes
 
