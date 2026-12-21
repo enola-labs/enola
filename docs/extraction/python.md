@@ -149,6 +149,20 @@ A function without a return annotation whose every `return` constructs the same 
 (`return AllRepositories(session)`) returns that class, so a call on its result binds too.
 A generator, a bare `return`, or two classes give it no type.
 
+### What a local holds
+
+A call on a local binds to a method of the local's type, which comes from its annotation,
+a constructor (`r = Repo()`), or the return annotation of the function or method it was
+assigned from. A method annotated `-> Self` (`typing` or `typing_extensions`), or unannotated
+and returning `self` or `cls(...)`, returns the class it is called on:
+`repo = Repo.from_session(s)` is a `Repo` even when a base class declares `from_session`.
+The target of `with X() as x` is what `X.__enter__` returns (`__aenter__` for `async with`),
+by its annotation or because it returns `self`; when `X` declares neither, `x` has no type.
+A loop or comprehension variable takes the element type of a declared list, and of a list,
+tuple or set literal whose elements are all constructed as one class
+(`for r in [Repo(), Repo()]`), directly or through a local assigned once from such a literal
+and never added to. A name bound to different types has none.
+
 ### Constructed classes
 
 `Cart()`, `raise CartError()` and a class passed as a value (`map(Cart, xs)`) are
