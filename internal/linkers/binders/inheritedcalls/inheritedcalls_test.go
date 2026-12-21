@@ -3,6 +3,7 @@ package inheritedcalls
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -224,5 +225,89 @@ func TestBind_ACallThroughASubclassInALoopIsRenamed(t *testing.T) {
 	}
 	if got := one(s, "app.native").PropStrings("calls_in_loop"); !reflect.DeepEqual(got, []string{"lib.Base.run"}) {
 		t.Errorf("C++ calls_in_loop = %v, want the declaration", got)
+	}
+}
+
+func impl(t string) facts.Relation { return facts.Relation{Kind: facts.RelImplements, Target: t} }
+
+// declared is a type whose bases are written in this order; its relations are
+// sorted, as in a store.
+func declared(name string, bases ...string) facts.Fact {
+	rels := make([]facts.Relation, 0, len(bases))
+	for _, b := range slices.Sorted(slices.Values(bases)) {
+		rels = append(rels, impl(b))
+	}
+	f := symbol(name, facts.SymbolClass, rels...)
+	f.Props[facts.PropBaseOrder] = bases
+	return f
+}
+
+func superCaller(name string, members ...string) facts.Fact {
+	f := symbol(name, facts.SymbolMethod)
+	f.Props[facts.PropSuperCalls] = members
+	return f
+}
+
+// A super() call reaches the first type after the method's own, in C3 order, that
+// declares the member: a grandparent through a base that does not, and in a
+// hierarchy where C3 and a breadth-first walk disagree, the one C3 names. A base
+// outside the repository ends the search, except object and the typing bases; a
+// member no base declares adds nothing, and the working prop is gone afterwards.
+func TestBind_SuperCallsFollowTheMRO(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		symbol("a.Base", facts.SymbolClass),
+		symbol("a.Base.save", facts.SymbolMethod),
+		symbol("a.Mid", facts.SymbolClass, impl("a.Base")),
+		symbol("a.Mid.other", facts.SymbolMethod),
+		symbol("a.Repo", facts.SymbolClass, impl("a.Mid")),
+		superCaller("a.Repo.save", "save", "missing"),
+
+		// D2(B, C), B(Y): C3 is D2, B, Y, C; breadth first would reach C first.
+		symbol("a.Y", facts.SymbolClass),
+		symbol("a.Y.m", facts.SymbolMethod),
+		symbol("a.B", facts.SymbolClass, impl("a.Y")),
+		symbol("a.C", facts.SymbolClass),
+		symbol("a.C.m", facts.SymbolMethod),
+		declared("a.D", "a.C", "a.B"),
+		superCaller("a.D.m", "m"),
+		// The same bases the other way round: C first.
+		declared("a.D2", "a.B", "a.C"),
+		superCaller("a.D2.m", "m"),
+
+		// An outside base first may declare it: no edge. object is not such a base.
+		declared("a.E", "z.Mixin", "a.Base"),
+		superCaller("a.E.save", "save"),
+		symbol("a.Plain", facts.SymbolClass, impl("object")),
+		declared("a.F", "a.Plain", "a.Base"),
+		superCaller("a.F.save", "save", "__init__"),
+		// A bare spelling the extractor left unresolved is outside the repository,
+		// even with a namesake here (a.Model): no guess, so no edge.
+		symbol("a.Model", facts.SymbolClass),
+		symbol("a.Model.save", facts.SymbolMethod),
+		declared("a.G", "a.Mid", "Model"),
+		superCaller("a.G.other", "save"),
+		declared("a.H", "Model", "a.Mid"),
+		superCaller("a.H.other", "save"),
+	)
+	if err := New().Bind(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]string{
+		"a.Repo.save": {"a.Base.save"},
+		"a.D.m":       {"a.C.m"},
+		"a.D2.m":      {"a.Y.m"},
+		"a.E.save":    nil,
+		"a.G.other":   {"a.Base.save"},
+		"a.H.other":   nil,
+		"a.F.save":    {"a.Base.save"},
+	} {
+		f := one(s, name)
+		if got := targets(f); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s calls %v, want %v", name, got, want)
+		}
+		if _, ok := f.Prop(facts.PropSuperCalls); ok {
+			t.Errorf("%s keeps %s", name, facts.PropSuperCalls)
+		}
 	}
 }

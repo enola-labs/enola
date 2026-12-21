@@ -1841,6 +1841,9 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	if abstract {
 		props["abstract"] = true
 	}
+	if len(bases) > 1 {
+		props[facts.PropBaseOrder] = slices.Clone(bases)
+	}
 	if enum {
 		props["enum"] = true
 	}
@@ -3108,6 +3111,11 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 			}
 			return
 		}
+		if w.superReceiver(objNode) {
+			// The next class in the MRO declares it, often in another file: the
+			// inherited-calls binder walks the bases (facts.PropSuperCalls).
+			owner.AddPropStrings(facts.PropSuperCalls, attr)
+		}
 		// Resolve the receiver to a qualified type via localTypes or importMap, or,
 		// for `self.x`, by what the class declares it holds there.
 		if classes := w.registryReceiver(objNode); classes != nil {
@@ -3150,6 +3158,32 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		w.recordCallMetrics(target)
 		w.emitImplementorCalls(w.currentOwnerIdx(), attr, qualType)
 	}
+}
+
+// superReceiver says whether obj is `super()` in a method, or `super(Cls, self)`
+// naming the method's own class: the receiver of a call to the next class in the MRO.
+// In the class body, or a nested def that binds self anew, it is not.
+func (w *pyWalker) superReceiver(obj *sitter.Node) bool {
+	if kindOf(obj) != "call" || len(w.typeStack) == 0 || w.selfRebound > 0 || w.inClassBody() {
+		return false
+	}
+	fn, args := obj.ChildByFieldName("function"), obj.ChildByFieldName("arguments")
+	if fn == nil || args == nil || kindOf(fn) != "identifier" || pyText(fn, w.src) != "super" ||
+		w.localBound["super"] {
+		return false
+	}
+	switch n := args.NamedChildCount(); n {
+	case 0:
+		return true
+	case 2:
+		cls, inst := args.NamedChild(0), args.NamedChild(1)
+		if kindOf(cls) != "identifier" || kindOf(inst) != "identifier" {
+			return false
+		}
+		self := pyText(inst, w.src)
+		return pyText(cls, w.src) == w.typeStack[len(w.typeStack)-1] && (self == "self" || self == "cls")
+	}
+	return false
 }
 
 // pyConstructedMark separates, in a target not yet resolved, the class a capitalized
