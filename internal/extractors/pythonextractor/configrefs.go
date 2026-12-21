@@ -212,8 +212,9 @@ const (
 )
 
 // workflowStepRecord describes how one step resolved. candidates are every
-// contract in this snapshot declaring the step's name, sorted; unresolved means
-// none here, which cannot tell a misspelling from a contract in another repository.
+// contract in the workflow's own repository declaring the step's name, sorted;
+// unresolved means none there, which cannot tell a misspelling from a contract in
+// another repository.
 func workflowStepRecord(step workflowStep, file string, candidates []string) map[string]any {
 	resolution := workflowStepUnresolved
 	switch {
