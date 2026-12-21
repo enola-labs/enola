@@ -45,9 +45,11 @@ type pyReturn struct {
 	dir string
 }
 
-// isCallMarked reports whether a call target goes through a call's result.
+// isCallMarked reports whether a call target goes through a call's result, or
+// through an attribute whose declared type is read once every file is merged
+// (see receivertypes.go).
 func isCallMarked(target string) bool {
-	return strings.Contains(target, pyCallMark+".")
+	return strings.Contains(target, pyCallMark+".") || strings.Contains(target, pyAttrMark+".")
 }
 
 // collectReturnTypes maps the top-level functions of a module and the methods of
@@ -77,13 +79,27 @@ func collectReturnTypes(root *sitter.Node, src []byte, module, dir string, impor
 	return out
 }
 
-// returnResolver answers marked targets against the merged return types.
+// returnResolver answers marked targets against the merged return types, and
+// the declared types of class attributes and module globals.
 type returnResolver struct {
 	returns   map[string]pyReturn
 	symbols   map[string]bool
+	classes   map[string]bool
 	fileIdx   suffixIndex
 	topPkgs   map[string]bool
 	reexports reexportIndex
+	// fields maps a class symbol to its attributes' declared types
+	// (facts.PropFieldTypes), resolved from the class's file.
+	fields map[string]pyFields
+	// globals is pySymbolIndex.globals.
+	globals map[string]string
+}
+
+// pyFields is what a class declares its attributes hold, and the directory of its
+// file.
+type pyFields struct {
+	types map[string]string
+	dir   string
 }
 
 // symbol resolves a name written from a file in importerDir to a symbol of the
@@ -116,28 +132,81 @@ func (r *returnResolver) returnOf(fn, importerDir string) string {
 	return r.symbol(ret.typ, ret.dir)
 }
 
+// attrOf is the declared type of the named attribute, as a symbol, or "": an
+// attribute of a class (`pkg.mod.Cls.attr`), by what the class declares it holds,
+// or a global of a module (`pkg.mod.name`, `pkg/mod.name`), by what the module
+// declares.
+func (r *returnResolver) attrOf(path, importerDir string) string {
+	dot := strings.LastIndexByte(path, '.')
+	if dot <= 0 {
+		return ""
+	}
+	holder, attr := path[:dot], path[dot+1:]
+	if cls := r.symbol(holder, importerDir); cls != "" {
+		if !r.classes[cls] {
+			return ""
+		}
+		f, ok := r.fields[cls]
+		if !ok || f.types[attr] == "" {
+			return ""
+		}
+		return r.symbol(f.types[attr], f.dir)
+	}
+	if len(r.globals) == 0 {
+		return ""
+	}
+	if !isDottedCallTarget(holder) {
+		// A global of the caller's own module.
+		if typ, ok := r.globals[path]; ok {
+			return r.symbol(typ, fileDir(holder))
+		}
+		return ""
+	}
+	typed := methodOfGlobal(path+".x", r.globals, r.fileIdx, r.topPkgs, importerDir, r.reexports)
+	if typed == "" {
+		return ""
+	}
+	return r.symbol(typed[:len(typed)-len(".x")], importerDir)
+}
+
 // resolve rewrites a marked target to the method of the type the chain ends in,
-// returning that type and the method, or ok=false.
+// returning that type and the method, or ok=false. Each step is a call
+// (pyCallMark), typed by what it returns, or an attribute (pyAttrMark), typed by
+// what is declared to be held there.
 func (r *returnResolver) resolve(target, importerDir string) (typ, method string, ok bool) {
 	if r == nil {
 		return "", "", false
 	}
-	parts := strings.Split(target, pyCallMark+".")
-	last := parts[len(parts)-1]
-	if last == "" || strings.Contains(last, pyCallMark) {
-		return "", "", false
-	}
-	typ = r.returnOf(parts[0], importerDir)
-	for _, step := range parts[1 : len(parts)-1] {
+	rest := target
+	for {
+		ci := strings.Index(rest, pyCallMark+".")
+		ai := strings.Index(rest, pyAttrMark+".")
+		if ci < 0 && ai < 0 {
+			break
+		}
+		attr := ci < 0 || (ai >= 0 && ai < ci)
+		i, mark := ci, pyCallMark
+		if attr {
+			i, mark = ai, pyAttrMark
+		}
+		name := rest[:i]
+		if typ != "" {
+			name = typ + "." + name
+		}
+		if attr {
+			typ = r.attrOf(name, importerDir)
+		} else {
+			typ = r.returnOf(name, importerDir)
+		}
 		if typ == "" {
 			return "", "", false
 		}
-		typ = r.returnOf(typ+"."+step, importerDir)
+		rest = rest[i+len(mark)+1:]
 	}
-	if typ == "" {
+	if typ == "" || rest == "" || strings.Contains(rest, pyCallMark) || strings.Contains(rest, pyAttrMark) {
 		return "", "", false
 	}
-	return typ, last, true
+	return typ, rest, true
 }
 
 // resolveMarkedRelations replaces the marked call targets of a fact by the

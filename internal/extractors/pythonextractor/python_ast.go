@@ -3125,6 +3125,9 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 			qualType = w.callResultType(objNode)
 		}
 		if qualType == "" {
+			qualType = w.receiverChainType(objNode)
+		}
+		if qualType == "" {
 			if name := selfAttrName(objNode, w.src); name != "" && w.enclosingType() != "" {
 				// An attribute a base class may type, in another file: the
 				// inherited-calls binder reads it there (facts.PropMemberCalls).

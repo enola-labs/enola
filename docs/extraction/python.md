@@ -117,6 +117,21 @@ DagRunState`, `range(MAX_RETRIES)`), an inner loop reached through the outer ele
 500)`, a three-argument `range`, a `while` that fetches a page and drains it). The rules
 are in [the index](README.md#loops-what-counts-as-nesting).
 
+### Receivers
+
+A method call binds through the declared type of its receiver. Besides a typed parameter
+or local, `self.x` and a call with a return annotation, a receiver is typed when it is:
+
+- a module-level name assigned once from a constructor or with an annotation
+  (`registry = Repo()`), called in its own module, imported by name or reached through
+  its module (`base.registry.get_one()`). A name the module binds anywhere else (in a
+  block, a loop, a tuple, an import, a def, or a function's `global` write) has no type,
+  and neither has one a parameter or local hides;
+- an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with
+  `h: Holder`), by what the class declares it holds there, up to three attributes deep.
+  An attribute assigned two types has none, and one read through the class itself
+  (`Holder.client`) is not followed.
+
 ### Constructed classes
 
 `Cart()`, `raise CartError()` and a class passed as a value (`map(Cart, xs)`) are
