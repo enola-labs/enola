@@ -54,6 +54,7 @@ Most kinds are **measured** from source. `intent` is **declared**: it is what yo
 | `publishes` | code emits, sends or enqueues an in-process event or job queue (never coupling) |
 | `subscribes` | code handles an in-process event or job queue (never coupling) |
 | `exercises` | a test file requests, visits or sends a route or GraphQL operation (added after linking; never coupling) |
+| `requests` | in a multi-repo graph, a client call site requests the server route of another repository it was matched to (added after linking; never coupling, and not followed by traversal or impact) |
 | `has_method` | a type owns a method (added when the graph is built) |
 
 ### An example

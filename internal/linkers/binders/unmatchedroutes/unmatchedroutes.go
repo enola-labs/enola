@@ -108,6 +108,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			f.DelProp(PropUnreachedByClients)
 			f.DelProp(PropUnjudgedByClients)
 			f.DelProp(facts.PropMatchedRoutes)
+			setRequests(f, nil)
 			return
 		}
 		// A client-role route is a call site, never a served endpoint: it carries the
@@ -126,12 +127,14 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			// The positive verdict, and the half a consumer walks: which server
 			// routes this call reaches. Cleared when the call no longer resolves,
 			// for the same idempotency across appends as the markers.
-			if matches := clientMatches[httpsignal.ClientCallKey(*f)]; len(matches) > 0 {
+			matches := clientMatches[httpsignal.ClientCallKey(*f)]
+			if len(matches) > 0 {
 				f.SetProp(facts.PropMatchedRoutes, matchedRoutesProp(matches))
 				linkedClient++
 			} else {
 				f.DelProp(facts.PropMatchedRoutes)
 			}
+			setRequests(f, matches)
 			if reason, ok := clientKeys[httpsignal.ClientCallKey(*f)]; ok {
 				f.SetProp(PropUnmatchedByServer, true)
 				f.SetProp(PropUnmatchedReason, reason)
@@ -258,6 +261,46 @@ func setTraffic(f *facts.Fact, t httpsignal.ClientTraffic) {
 	if t.Caller != "" {
 		f.SetProp(facts.PropClientTriggerFrom, t.Caller)
 	}
+}
+
+// setRequests replaces a client route's requests relations with one per server route
+// of another repository it matched, the same matches matched_routes lists. Several
+// verbs at one path in one file are one fact, so they are one relation. A match in
+// the call's own repository writes none: the relation records a reach across
+// repositories, which a rule about one service calling another reads.
+//
+// The relation names the server route by name, which the call site often shares, so
+// the writer resolves its target_id from the matched_routes entry it was made from
+// and never by name. Both verified and probable matches write it, as both draw the
+// service edge; the entry keeps the confidence.
+func setRequests(f *facts.Fact, matches []httpsignal.RouteMatch) {
+	has := false
+	for _, r := range f.Relations {
+		if r.Kind == facts.RelRequests {
+			has = true
+			break
+		}
+	}
+	var targets []facts.Relation
+	seen := map[[3]string]bool{}
+	for _, m := range matches {
+		key := [3]string{m.Repo, m.Name, m.File}
+		if m.Repo == f.Repo || seen[key] {
+			continue
+		}
+		seen[key] = true
+		targets = append(targets, facts.Relation{Kind: facts.RelRequests, Target: m.Name})
+	}
+	if !has && len(targets) == 0 {
+		return
+	}
+	kept := f.Relations[:0:0]
+	for _, r := range f.Relations {
+		if r.Kind != facts.RelRequests {
+			kept = append(kept, r)
+		}
+	}
+	f.Relations = append(kept, targets...)
 }
 
 func matchedRoutesProp(matches []httpsignal.RouteMatch) []any {

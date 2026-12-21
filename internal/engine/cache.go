@@ -4889,7 +4889,9 @@ import (
 // interface it creates. Swift: endpoint switches written on one line are read, endpoint
 // properties are paired per declaring type, and the protocol's default prefix applies
 // without an iOS marker on disk.
-const cacheVersion = "v958"
+// v959: cross-repo: a client route the HTTP linker matched to another repository's
+// server route carries a requests relation to it, its target_id that route's id.
+const cacheVersion = "v959"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -591,9 +591,13 @@ mandatory `because:` — the rationale every resulting finding surfaces,
 so a violation always says why the rule exists, not only that it was
 broken. The edge forms (`forbid`, `allow`, `protect`) also need a
 `via:` from the closed edge vocabulary: `calls`, `depends_on`,
-`implements`, `imports`. `implements` walks inheritance and mixin
+`implements`, `imports`, `requests`. `implements` walks inheritance and mixin
 inclusion — the include/extend/prepend edges the Ruby extractor
 emits — so who-may-include rules need no form of their own.
+`requests` joins a client call site to the server route another
+repository serves (see [Cross-repo rules](#cross-repo-rules)); a rule
+walks it only where it names it, so `private`, `independent` and a
+`forbid_reach` without a `via` do not, and `forbid_reach` refuses it.
 
 `imports` covers the module edges enola infers as well as the ones it reads.
 Where a language has no import statement (Ruby, PHP), the module-edges binder
@@ -1353,9 +1357,14 @@ asserted.
 ## Cross-repo rules
 
 With service-scoped components the rule forms reach across
-repositories — the edges are the ones the cross-repo linker measures
-(service-to-service and finer), so "the frontend must not touch
-billing's internal surface" is one forbid:
+repositories. The cross-repo linker measures two edges between them:
+`depends_on` from one service node to another, and `requests` from
+each client call site to the server route of another repository it
+matched. Any other edge kind (`calls`, `imports`) crosses repositories
+only where an extractor resolved it into the other repository's
+code, as a shared library's calls are, so "the frontend must not touch
+billing's internal surface" is one forbid where the frontend calls
+billing's code directly:
 
 ```yaml
 components:
@@ -1371,6 +1380,40 @@ rules:
     via: calls
     because: "internal surfaces are not a contract"
 ```
+
+A client that only talks HTTP to the other repository makes no `calls`
+edge into it, and a rule over `calls` reports nothing there. To keep
+one client off part of another service's API, forbid the `requests`
+edge into a component holding those routes:
+
+```yaml
+components:
+  - name: ios-app
+    service: ios
+  - name: admin-api
+    service: api
+    match: ["internal/httpapi/admin.go"]
+rules:
+  - id: admin-is-web-only
+    forbid: ios-app
+    to: admin-api
+    via: requests
+    because: "the admin endpoints are for the web back office"
+```
+
+The component holds the server routes declared in that file, and the
+routes whose handler is declared there, wherever a router registers
+them. A breach
+names the client call site and the server route it requests
+(`api/v1/admin/orders -> /api/v1/admin/orders via requests`), and
+the web client's call to the same route is no breach. A call site
+often has the same name as the server route, and as other clients'
+call sites, so a `requests` edge lands only on the route the linker
+matched, by its repository and file, never by name alone. The linker
+writes the edge for every match it makes, `verified` or `probable`
+(a path parameter, or a choice between routes), as it does for the
+service edge; the call's `matched_routes` keeps which. A call
+its own repository serves gets no `requests` edge.
 
 The counterparty rule intentcheck's seams follow applies here too: a
 component naming a service absent from the snapshot is **unasked** —

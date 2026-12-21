@@ -380,7 +380,7 @@ func allowedComponentKinds() string {
 // include/extend/prepend edges the Ruby extractor emits as dependency
 // carriers), which is what makes concern rules — who may include what, and
 // what a concern may reach — compose from the existing edge forms.
-var AllowedRuleVias = viaSet(AllRuleVias)
+var AllowedRuleVias = viaSet(append(append([]string{}, AllRuleVias...), NamedRuleVias...))
 
 func viaSet(vias []string) map[string]bool {
 	out := make(map[string]bool, len(vias))
@@ -391,7 +391,7 @@ func viaSet(vias []string) map[string]bool {
 }
 
 func allowedRuleVias() string {
-	return strings.Join(AllRuleVias, ", ")
+	return strings.Join(append(append([]string{}, AllRuleVias...), NamedRuleVias...), ", ")
 }
 
 // AllowedRuleModes is the closed enforcement-mode vocabulary. Ratchet (the
@@ -729,6 +729,12 @@ func ruleFormProblems(loc string, r ConstraintRule, names map[string]bool, noun 
 	// optional — but a declared one must still come from the vocabulary.
 	if r.ForbidReach != "" && r.Via != "" && !AllowedRuleVias[r.Via] {
 		problems = append(problems, fmt.Sprintf("%s (%s): via %q is not a rule edge kind (allowed: %s)", loc, r.ID, r.Via, allowedRuleVias()))
+	}
+	// A requests edge ends on a server route, which requests nothing, so a walk
+	// over it is one hop: forbid states that, and resolves the hop by the route
+	// the linker matched rather than by a name other clients' routes share.
+	if r.ForbidReach != "" && r.Via == "requests" {
+		problems = append(problems, fmt.Sprintf("%s (%s): via requests is one hop between repositories, so forbid_reach adds nothing to it; declare it as forbid", loc, r.ID))
 	}
 	if !edgeForm && r.ForbidReach == "" && r.RequireEdge == "" && r.Protocol == "" && len(r.WhenEdgeTo) == 0 && r.Via != "" {
 		problems = append(problems, fmt.Sprintf("%s (%s): via belongs to the edge forms (forbid, forbid_reach, allow, require_edge, protocol) and to require's when_edge_to antecedent, not this one", loc, r.ID))
