@@ -4,12 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/enola-labs/enola/internal/diff"
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/intent"
 	"github.com/enola-labs/enola/pkg/bootstrap"
 )
 
@@ -116,6 +121,140 @@ func membershipComparability(dir string, repoPaths []string) diff.Comparability 
 		cur = append(cur, label(p))
 	}
 	return diff.CompareMembership(base, cur)
+}
+
+// restoreFreshSnapshot loads the graph's on-disk snapshot in place of the one the
+// caller was about to generate, and returns when it was written. Unless a generate
+// would arrive at that snapshot it says why not, and the caller generates as before:
+//
+//   - It is current, as snapshotIsCurrent has it for a pin.
+//   - Its repository is clean, at the commit the snapshot recorded, and was clean when
+//     the snapshot was taken. The hashes cover the files the walk indexes, and a
+//     generate reads more than those: a test file the ignore list keeps out of the
+//     index is still read for what it references, and no hash says it changed. With
+//     nothing modified or untracked on either side, every file git tracks is the
+//     commit's, which is the rule shouldAutoPin already skips a pin on. The commit
+//     matters besides: what is graded against the snapshot asks git which files
+//     changed between the two sides' commits.
+//   - It was taken at this path. A checkout that was moved, or is reached by another
+//     spelling of its path, still holds the snapshot of where it was, and a generate
+//     records where it is: the verdict names the repository by that.
+//   - It was not written before the baseline it is about to be compared with
+//     (baselineAt, empty when there is none), a pair the diff declines as inverted
+//     and a snapshot taken for the run never forms.
+//   - The declaration it compiled is the one the repository declares now. A generate
+//     reads that from the working tree whether or not git tracks it.
+//
+// The declaration is compared with what the restore loaded, so a snapshot refused for
+// it stays loaded until the caller's generate replaces it.
+//
+// A directory git does not hold, a config that walks what git ignores or runs
+// providers, and a cluster are generated as before: nothing here vouches for all they
+// read.
+func restoreFreshSnapshot(eng *bootstrap.Engine, repoPaths []string, baselineAt string) (string, string) {
+	if len(repoPaths) != 1 {
+		return "", "a cluster is snapshotted for each run"
+	}
+	cfg := eng.Config()
+	if !cfg.GitignoreEnabled() || len(cfg.Providers) > 0 {
+		return "", "this config reads what neither a hash nor a commit vouches for"
+	}
+	repoPath := repoPaths[0]
+	name := filepath.Base(repoPath)
+	if _, stale := snapshotIsCurrent(eng, repoPaths); stale != "" {
+		return "", stale
+	}
+	meta, err := readSnapshotMeta(eng.GraphDir(repoPaths))
+	if err != nil {
+		return "", name + " holds no snapshot"
+	}
+	now := engine.GitState(repoPath, cfg.Output.Dir)
+	if meta.Git == nil || now == nil {
+		return "", name + " is not in git, which is what vouches for the files no hash covers"
+	}
+	if *meta.Git != *now {
+		return "", name + " is in another git state than its snapshot recorded"
+	}
+	if now.Dirty {
+		return "", name + " has uncommitted changes, and no hash covers every file a generate reads"
+	}
+	if abs, err := filepath.Abs(repoPath); err != nil || meta.RepoPath != abs {
+		return "", name + "'s snapshot was taken at another path"
+	}
+	if writtenBefore(meta.GeneratedAt, baselineAt) {
+		return "", name + "'s snapshot was written before the baseline"
+	}
+	if err := bootstrap.RestoreSnapshot(eng, repoPaths); err != nil {
+		return "", "the snapshot on disk could not be read: " + err.Error()
+	}
+	if moved := declarationMoved(eng, repoPath, meta.RepoLabel); moved != "" {
+		return "", name + " " + moved
+	}
+	return meta.GeneratedAt, ""
+}
+
+// writtenBefore reports whether the snapshot written at snapshotAt predates the
+// baseline written at baselineAt. Like the diff's own inverted-pair arm, it answers no
+// when either time is missing or unparseable, and for the same second.
+func writtenBefore(snapshotAt, baselineAt string) bool {
+	snapshot, err := time.Parse(time.RFC3339, snapshotAt)
+	if err != nil {
+		return false
+	}
+	baseline, err := time.Parse(time.RFC3339, baselineAt)
+	if err != nil {
+		return false
+	}
+	return snapshot.Before(baseline)
+}
+
+// declarationMoved says how the declaration the restored graph compiled differs from
+// the one repoPath declares now, or "" when it does not. Both are compared as the
+// intent facts a declaration compiles to, which is all the explainers read of one,
+// so a comment or a reordered key is no difference and a rule that moved is.
+func declarationMoved(eng *bootstrap.Engine, repoPath, label string) string {
+	if label == "" {
+		label = filepath.Base(repoPath)
+	}
+	fromFile, err := intent.LoadRepoFile(repoPath)
+	if err != nil {
+		return "declares something this build cannot read: " + err.Error()
+	}
+	declared, err := factPrints(intent.CompileFacts(intent.Resolve(fromFile, eng.Config().Intent[label])))
+	if err != nil {
+		return "declares something that cannot be compared: " + err.Error()
+	}
+	var held []facts.Fact
+	for f := range eng.Store().OfKind(facts.KindIntent) {
+		// A page's intent facts are extracted from a walked file, which the hashes
+		// already cover. A declaration's cite the file that declared them.
+		if file := f.IdentityFile(); file == intent.RepoFileName || path.Dir(file) == intent.ConstraintsDirName {
+			held = append(held, f)
+		}
+	}
+	compiled, err := factPrints(held)
+	if err != nil {
+		return "holds a declaration that cannot be compared: " + err.Error()
+	}
+	if !slices.Equal(declared, compiled) {
+		return "declares something else than its snapshot compiled"
+	}
+	return ""
+}
+
+// factPrints is each fact as one comparable string, sorted. Props go through JSON,
+// so a fact read back from facts.jsonl prints as the fact it was compiled from.
+func factPrints(ff []facts.Fact) ([]string, error) {
+	out := make([]string, 0, len(ff))
+	for _, f := range ff {
+		props, err := json.Marshal(f.Props)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f.Name+"\x00"+f.IdentityFile()+"\x00"+string(props))
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func readSnapshotMeta(dir string) (*facts.SnapshotMeta, error) {
