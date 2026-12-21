@@ -306,6 +306,13 @@ const PropInheritedCalls = "inherited_calls"
 // module edge rolled up from it points against the import that exists.
 const PropStoredCalls = "stored_calls"
 
+// PropDispatchSites is the prop on a Python caller recording each call it makes
+// through a dict of functions picked from by key (`HANDLERS.get(kind)(...)`): the
+// key, every key-to-function pair of the dict, whether a test of the picked value
+// guards the call, and whether the call was bound to every function (`resolved`) or
+// to none (`unresolved`).
+const PropDispatchSites = "dispatch_sites"
+
 // PropImportsComplete marks a module fact whose language requires an import to use
 // another module and whose extractor read every import it makes: a Swift package or
 // Xcode target is a compilation unit, and a use of another one compiles only through

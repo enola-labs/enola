@@ -145,6 +145,47 @@ constant, library class or `**spread` among them binds nothing), a `.get` defaul
 or a class, and every local in the chain is assigned once. A dict imported from another
 module is not followed.
 
+A function picked at runtime from a dict of functions is every function the dict holds:
+
+```python
+HANDLERS = {"sample": _sample, "batch": jobs.run_batch}   # in the function, or at module level
+handler = HANDLERS.get(kind)                              # or HANDLERS[kind]
+if handler is not None:
+    return handler(payload)                               # or HANDLERS[kind](...), HANDLERS.get(kind)(...)
+```
+
+The call `calls` `_sample` and `jobs.run_batch`, plain edges like the class registry's. The
+rule is the class registry's, except that one value is enough: the dict is a literal assigned
+once, every value names a function or method of the repository (a module function, an
+imported one, `mod.f` through an imported module, or `self.m` for a method of the enclosing
+class), a `.get` default is `None` or one more such function, and the local the pick is held
+in is assigned once. One value that is not (a class, a library function, a lambda) or a
+`**spread` binds nothing. A dict whose values are all classes is the class registry's and
+is not read as one of functions.
+
+Every such call site is recorded on the calling function in `dispatch_sites`, sorted by
+line, bound or not, so a reviewer can follow each target from the key that selects it:
+
+- `line`: the line of the call.
+- `registry`: the dict's name as written.
+- `key`: the key expression at the call site, as written (`kind`).
+- `targets`: one entry per value, ordered by key: `key` as written in the literal
+  (`"sample"`), `value` as written (`_sample`), and `target`, the symbol it resolves to,
+  present only when the value is a function of the repository. A `.get` default comes
+  after the pairs with `default: true` and no `key`; a `**spread` comes last with
+  `spread: true` and no `key` or `target`.
+- `guarded`: whether a test of the picked local, or, for a pick called in place, of the
+  dict (`if kind in HANDLERS:`), stands before the call: the call sits in a branch of an
+  `if` (or a conditional expression, or right of an `and`) whose test names it, or after
+  an `if` of the same or an enclosing block that names it and leaves
+  (`if handler is None: raise ...`). What the test checks is not read.
+- `resolution`: `resolved` when the call is bound to every target, `unresolved` when the
+  rule binds nothing (a value that is no function of the repository, or a spread).
+
+A dict none of whose values is a function of the repository is no dispatch table and has
+no record. A call in module-level code, outside any function, is neither bound nor
+recorded.
+
 ### Module-level code is not lost
 
 Python does real work at import time, and those calls belong to no function. They are
@@ -203,17 +244,21 @@ read and a step naming it stays unresolved.
 A YAML node contract (top-level `name` and `node_type`) whose
 `workflow_coordination.workflow_definition.execution_graph.nodes` steps name
 other contracts by `step_config.node` `depends_on` each contract it runs. A step
-links only when exactly one other contract in the snapshot declares that name.
-Every step, linked or not, is recorded in the workflow's `workflow_steps` prop:
-`index` (position in `nodes`), `line`, `step_id` (the `node_id`, when given),
+links only when exactly one other contract in the workflow's own repository declares
+that name. Every step, linked or not, is recorded in the workflow's `workflow_steps`
+prop: `index` (position in `nodes`), `line`, `step_id` (the `node_id`, when given),
 `target` as written, `resolution` and the sorted `candidates` declaring the name.
-`resolution` is `resolved`, `ambiguous` (several contracts declare the name, all
-listed), `self` (the workflow runs itself) or `unresolved` (no contract in this
-snapshot declares it: a misspelling and a contract in another repository look
+The candidates are the contracts of the workflow's own repository only, also in a
+multi-repo snapshot. `resolution` is `resolved`, `ambiguous` (several contracts in
+the repository declare the name, all listed, even when no other repository declares
+it), `self` (the workflow runs itself) or `unresolved` (no contract in the
+repository declares it: a misspelling and a contract in another repository look
 the same here). A workflow none of whose steps resolves still has a `file_ref`.
-In a multi-repo snapshot each unresolved step is looked up among the contracts the
-other repositories declare and recorded in `cross_repo_steps`, which tells the two
-apart ([facts schema](../schema/facts.md#test_ref--file_ref)).
+In a multi-repo snapshot each `unresolved` step, and only those, is looked up among
+the contracts the other repositories declare and recorded in `cross_repo_steps`,
+which tells the two apart. A step its own repository resolved, or found ambiguous,
+is final: what other repositories declare does not change it, and it has no
+`cross_repo_steps` entry ([facts schema](../schema/facts.md#test_ref--file_ref)).
 A step's record also lists, in `directory_hints`, each node contract in a directory
 named exactly what the step runs that declares another name (`path`, `declares`):
 the trace a rename leaves when the directory keeps the old name. A hint is for a

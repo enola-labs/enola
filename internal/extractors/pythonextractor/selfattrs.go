@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"maps"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -27,12 +28,18 @@ import (
 //
 // Only statements are read, never values: an attribute's type is the annotation
 // on it, the constructor it is assigned from, the annotation of the parameter it
-// is assigned from, or the return annotation of the property of that name. An
+// is assigned from, or the return annotation of the property of that name. A
+// fallback, `p or Ctor()` or `p if p is not None else Ctor()`, gives the type of
+// whichever operand declares one: the parameter's annotation or the constructor;
+// `None` and an unannotated parameter give nothing, and the condition of the
+// conditional form is not read. An
 // attribute assigned anything else has no declared type and is not resolved, and
 // one assigned two different types keeps neither.
 
 // collectSelfAttrTypes maps the attributes of a class to their declared types.
-func collectSelfAttrTypes(body *sitter.Node, src []byte, importMap map[string]string, module string) map[string]string {
+// methodImports gives the names a method's own imports bind, which the method's
+// assignments resolve through before the file's.
+func collectSelfAttrTypes(body *sitter.Node, src []byte, importMap map[string]string, module string, methodImports func(*sitter.Node) map[string]string) map[string]string {
 	out := make(map[string]string)
 	if body == nil {
 		return out
@@ -85,10 +92,112 @@ func collectSelfAttrTypes(body *sitter.Node, src []byte, importMap map[string]st
 				set(name, resolve(member.ChildByFieldName("return_type")))
 				continue
 			}
-			params := collectParamTypes(member.ChildByFieldName("parameters"), src, importMap, module)
-			collectSelfAssignments(member.ChildByFieldName("body"), src, importMap, module, params, set)
+			names := importMap
+			if methodImports != nil {
+				if local := methodImports(member.ChildByFieldName("body")); len(local) > 0 {
+					names = maps.Clone(importMap)
+					if names == nil {
+						names = make(map[string]string, len(local))
+					}
+					maps.Copy(names, local)
+				}
+			}
+			params := collectParamTypes(member.ChildByFieldName("parameters"), src, names, module)
+			collectSelfAssignments(member.ChildByFieldName("body"), src, names, module, params, set)
 		}
 	}
+	return out
+}
+
+// bodyImportNames is what the imports written in a function body bind, read
+// without registering them: `from io import StringIO` in `__init__` makes
+// `StringIO()` the standard library's class, not one of the file's. The body is
+// walked later and registers them for its own calls; reading them here first
+// must leave the walker as it was (no facts, no recorded body imports). Nested
+// functions and classes are other scopes. An import in an except arm is the
+// fallback of a dual import and does not replace the binding of the try arm.
+func (w *pyWalker) bodyImportNames(body *sitter.Node) map[string]string {
+	var out map[string]string
+	bind := func(local, target string, fallback bool) {
+		if local == "" || local == "*" {
+			return
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		if _, ok := out[local]; ok && fallback {
+			return
+		}
+		out[local] = target
+	}
+	var walk func(n *sitter.Node, fallback bool)
+	walk = func(n *sitter.Node, fallback bool) {
+		if n == nil {
+			return
+		}
+		switch kindOf(n) {
+		case "function_definition", "class_definition", "decorated_definition", "lambda":
+			return
+		case "except_clause":
+			fallback = true
+		case "import_statement":
+			// `import a as b` binds b to a, and `import a` binds a. A dotted
+			// `import a.b` names no constructor a call can be read through here.
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				c := n.NamedChild(i)
+				switch kindOf(c) {
+				case "aliased_import":
+					if name, alias := c.ChildByFieldName("name"), c.ChildByFieldName("alias"); name != nil && alias != nil {
+						bind(pyText(alias, w.src), pyText(name, w.src), fallback)
+					}
+				case "dotted_name":
+					if name := pyText(c, w.src); !strings.Contains(name, ".") {
+						bind(name, name, fallback)
+					}
+				}
+			}
+			return
+		case "import_from_statement":
+			moduleNode := n.ChildByFieldName("module_name")
+			if moduleNode == nil {
+				return
+			}
+			moduleName := pyText(moduleNode, w.src)
+			relative := strings.HasPrefix(moduleName, ".")
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				c := n.NamedChild(i)
+				if c.StartByte() == moduleNode.StartByte() {
+					continue
+				}
+				var local, imported string
+				switch kindOf(c) {
+				case "aliased_import":
+					name := c.ChildByFieldName("name")
+					if name == nil {
+						continue
+					}
+					imported, local = pyText(name, w.src), pyText(name, w.src)
+					if alias := c.ChildByFieldName("alias"); alias != nil {
+						local = pyText(alias, w.src)
+					}
+				case "dotted_name", "identifier":
+					imported, local = pyText(c, w.src), pyText(c, w.src)
+				default:
+					continue
+				}
+				if relative {
+					bind(local, w.relativeImportTarget(moduleName, imported), fallback)
+				} else {
+					bind(local, moduleName+"."+imported, fallback)
+				}
+			}
+			return
+		}
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			walk(n.NamedChild(i), fallback)
+		}
+	}
+	walk(body, false)
 	return out
 }
 
@@ -144,12 +253,65 @@ func collectSelfAssignments(node *sitter.Node, src []byte, importMap map[string]
 			set(name, params[pyText(right, src)])
 		case "call":
 			set(name, pyConstructedType(right, src, importMap, module))
+		case "conditional_expression":
+			// `self.c = c if c is not None else Default()`: the same fallback
+			// as `or`, which keeps a falsy injected object. Each branch is read
+			// as a whole right-hand side; two different types keep neither.
+			if types, ok := pyConditionalBranchTypes(right, src, importMap, module, params); ok {
+				for _, t := range types {
+					set(name, t)
+				}
+			}
 		}
 		return
 	}
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		collectSelfAssignments(node.NamedChild(i), src, importMap, module, params, set)
 	}
+}
+
+// pyConditionalBranchTypes reads the two branches of `a if cond else b`, never
+// the condition. A branch that is a parameter gives its annotation, a constructor
+// call the type it builds, and `None`, an unannotated name or another call give
+// nothing. Any other branch, an attribute or a subscript, could hold anything,
+// so the expression gives no type at all (ok false).
+func pyConditionalBranchTypes(cond *sitter.Node, src []byte, importMap map[string]string, module string, params map[string]string) ([]string, bool) {
+	// The grammar names no fields: the branches are the expressions before
+	// `if` and after `else`, read by those keywords so a comment cannot shift them.
+	var branches []*sitter.Node
+	seen := ""
+	for i := uint(0); i < cond.ChildCount(); i++ {
+		c := cond.Child(i)
+		if c == nil {
+			continue
+		}
+		if !c.IsNamed() {
+			seen = kindOf(c)
+			continue
+		}
+		if kindOf(c) == "comment" {
+			continue
+		}
+		if seen == "" || seen == "else" {
+			branches = append(branches, c)
+		}
+	}
+	if len(branches) != 2 {
+		return nil, false
+	}
+	var types []string
+	for _, b := range branches {
+		switch kindOf(b) {
+		case "none":
+		case "identifier":
+			types = append(types, params[pyText(b, src)])
+		case "call":
+			types = append(types, pyConstructedType(b, src, importMap, module))
+		default:
+			return nil, false
+		}
+	}
+	return types, true
 }
 
 // pyConstructedType is the type a constructor call builds, `Store()` or

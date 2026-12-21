@@ -35,6 +35,10 @@ type pyRegistryLocals struct {
 	dicts map[string][]pyRegClass
 	ctors map[string][]pyRegClass
 	insts map[string][]pyRegClass
+	// fdicts are the body's dict locals that may be dispatch tables of functions,
+	// and fpicks the locals holding a function picked from one (dispatchtable.go).
+	fdicts map[string]*pyDispatchDict
+	fpicks map[string]pyDispatchPick
 }
 
 // collectModuleRegistries records the module-level `NAME = {...}` dict literals of a
@@ -105,11 +109,23 @@ func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 		if kindOf(right) == "dictionary" {
 			if classes := w.registryClasses(right); classes != nil {
 				r.dicts = pyRegPut(r.dicts, name, classes)
+			} else if d := w.dispatchDict(name, right, false); d != nil {
+				if r.fdicts == nil {
+					r.fdicts = map[string]*pyDispatchDict{}
+				}
+				r.fdicts[name] = d
 			}
 			return
 		}
 		if classes := w.registryPick(right, r.dicts); classes != nil {
 			r.ctors = pyRegPut(r.ctors, name, classes)
+			return
+		}
+		if p, ok := w.dispatchPick(right, r.fdicts); ok {
+			if r.fpicks == nil {
+				r.fpicks = map[string]pyDispatchPick{}
+			}
+			r.fpicks[name] = p
 			return
 		}
 		if classes := w.registryConstruct(right, r.dicts, r.ctors); classes != nil {

@@ -4891,7 +4891,11 @@ import (
 // without an iOS marker on disk.
 // v959: cross-repo: a client route the HTTP linker matched to another repository's
 // server route carries a requests relation to it, its target_id that route's id.
-const cacheVersion = "v959"
+// v960: Python: a self attribute assigned from a conditional fallback is typed like
+// the `or` form, a constructor imported inside the method resolves through that
+// import, and a call through a dict literal of functions calls each function, recorded
+// in dispatch_sites.
+const cacheVersion = "v960"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

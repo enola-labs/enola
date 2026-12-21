@@ -414,9 +414,13 @@ and a workflow contract's records how each step resolved in `workflow_steps`
 ([Python extraction](../extraction/python.md)). In a multi-repo snapshot the
 pre-link workflow-steps binder looks up every step its own repository left
 `unresolved` among the contracts the other repositories declare, and records it in
-`cross_repo_steps`: `index`, `line`, `step_id`, `target`, `resolution` (`resolved`
-when exactly one other repository declares the name, `ambiguous` when several do,
-`unresolved` when none does) and `candidates`, each a `{repo, path}`. A resolved
+`cross_repo_steps`. A step its own repository resolved, or found `ambiguous` because
+several of its own contracts declare the name, is not looked up and has no entry, so
+`ambiguous` in `workflow_steps` is about one repository and `ambiguous` in
+`cross_repo_steps` about several. Each entry has `index`, `line`, `step_id`,
+`target`, `resolution` (`resolved` when exactly one other repository declares the
+name, `ambiguous` when several do, `unresolved` when none does) and `candidates`,
+each a `{repo, path}`. A resolved
 step adds a `depends_on` to that contract's `file_ref` and a cross-repo dependency
 `via` `workflow`, sampled in `workflow_step_samples`. The `depends_on` names the
 contract's path; `target_repos`, a list of `{kind, target, repo}` on the workflow,
@@ -542,7 +546,7 @@ One descriptive prop is prose rather than a measurement:
   has no comment, and on languages whose extractor does not read one.
   `diff_snapshot` and `enola check` do not report a change to it.
 
-One descriptive prop records how a call was resolved:
+Two descriptive props record how a call was resolved:
 
 - `inherited_calls` (symbols): the calls this symbol made through a subtype to a
   member the subtype inherits, spelled through the subtype (`app.Concrete.run`),
@@ -552,6 +556,13 @@ One descriptive prop records how a call was resolved:
   spelled through the subtype, whose base it reads from the subtype's `implements`
   relations or `superclass` prop within the same repository. Absent when there
   are none.
+- `dispatch_sites` (Python functions and methods): each call the symbol makes through a
+  dict of functions picked from by key (`HANDLERS.get(kind)(payload)`), sorted by line:
+  `line`, `registry`, `key` as written at the call, `targets` (each pair's `key`, `value`
+  and, when the value is a function of the repository, `target`), `guarded` (a test of
+  the picked value stands before the call) and `resolution` (`resolved` when the call
+  has a `calls` edge to every target, `unresolved` when it has none). See [Python extraction](../extraction/python.md).
+  Absent when there are none.
 
 Edges between languages a binder resolved, and the props it resolves them from:
 
