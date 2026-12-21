@@ -145,6 +145,47 @@ constant, library class or `**spread` among them binds nothing), a `.get` defaul
 or a class, and every local in the chain is assigned once. A dict imported from another
 module is not followed.
 
+A function picked at runtime from a dict of functions is every function the dict holds:
+
+```python
+HANDLERS = {"sample": _sample, "batch": jobs.run_batch}   # in the function, or at module level
+handler = HANDLERS.get(kind)                              # or HANDLERS[kind]
+if handler is not None:
+    return handler(payload)                               # or HANDLERS[kind](...), HANDLERS.get(kind)(...)
+```
+
+The call `calls` `_sample` and `jobs.run_batch`, plain edges like the class registry's. The
+rule is the class registry's, except that one value is enough: the dict is a literal assigned
+once, every value names a function or method of the repository (a module function, an
+imported one, `mod.f` through an imported module, or `self.m` for a method of the enclosing
+class), a `.get` default is `None` or one more such function, and the local the pick is held
+in is assigned once. One value that is not (a class, a library function, a lambda) or a
+`**spread` binds nothing. A dict whose values are all classes is the class registry's and
+is not read as one of functions.
+
+Every such call site is recorded on the calling function in `dispatch_sites`, sorted by
+line, bound or not, so a reviewer can follow each target from the key that selects it:
+
+- `line`: the line of the call.
+- `registry`: the dict's name as written.
+- `key`: the key expression at the call site, as written (`kind`).
+- `targets`: one entry per value, ordered by key: `key` as written in the literal
+  (`"sample"`), `value` as written (`_sample`), and `target`, the symbol it resolves to,
+  present only when the value is a function of the repository. A `.get` default comes
+  after the pairs with `default: true` and no `key`; a `**spread` comes last with
+  `spread: true` and no `key` or `target`.
+- `guarded`: whether a test of the picked local, or, for a pick called in place, of the
+  dict (`if kind in HANDLERS:`), stands before the call: the call sits in a branch of an
+  `if` (or a conditional expression, or right of an `and`) whose test names it, or after
+  an `if` of the same or an enclosing block that names it and leaves
+  (`if handler is None: raise ...`). What the test checks is not read.
+- `resolution`: `resolved` when the call is bound to every target, `unresolved` when the
+  rule binds nothing (a value that is no function of the repository, or a spread).
+
+A dict none of whose values is a function of the repository is no dispatch table and has
+no record. A call in module-level code, outside any function, is neither bound nor
+recorded.
+
 ### Module-level code is not lost
 
 Python does real work at import time, and those calls belong to no function. They are

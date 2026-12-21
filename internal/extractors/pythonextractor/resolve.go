@@ -98,6 +98,7 @@ type pyKnown struct {
 	symbols   map[string]bool
 	attrOwner map[string]string
 	classes   map[string]bool
+	functions map[string]bool
 }
 
 // resolveCallTargetsWith resolves call targets as above. idx, when not nil, is the
@@ -130,11 +131,20 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 	if prior != nil {
 		maps.Copy(classes, prior.classes)
 	}
+	// The repository's functions and methods, which a dispatch table's values must
+	// all be (see resolveDispatchSites).
+	functions := make(map[string]bool)
+	if prior != nil {
+		maps.Copy(functions, prior.functions)
+	}
 	for i := range allFacts {
 		if allFacts[i].Kind == facts.KindSymbol {
 			symbols[allFacts[i].Name] = true
-			if allFacts[i].PropString("symbol_kind") == facts.SymbolClass {
+			switch allFacts[i].PropString("symbol_kind") {
+			case facts.SymbolClass:
 				classes[allFacts[i].Name] = true
+			case facts.SymbolFunc, facts.SymbolMethod:
+				functions[allFacts[i].Name] = true
 			}
 		}
 	}
@@ -280,6 +290,16 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			out = append(out, rel)
 		}
 		f.Relations = out
+		resolveDispatchSites(f, func(target string) string {
+			if isDottedCallTarget(target) {
+				resolved, keep := resolve(target)
+				if !keep {
+					return ""
+				}
+				target = resolved
+			}
+			return reexports.follow(target, symbols)
+		}, functions)
 
 		// The in-loop lists repeat the call targets, and have to be resolved with
 		// them. They were left in dotted form, so the performance analyzer, which
@@ -324,7 +344,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			lib.mark(f)
 		}
 	}
-	return &pyKnown{symbols: symbols, attrOwner: attrOwner, classes: classes}
+	return &pyKnown{symbols: symbols, attrOwner: attrOwner, classes: classes, functions: functions}
 }
 
 // classAttrIndex reads the attributes classes assign in their bodies (propClassAttrs,

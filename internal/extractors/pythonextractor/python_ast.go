@@ -359,6 +359,8 @@ type pyBodyMetrics struct {
 	// nothing types their receiver. See recordWrittenIOCall.
 	written  map[string]bool
 	ioDirect bool // body directly invokes a network/file/DB I/O primitive
+	// dispatchSites are the calls through a dict of functions (dispatchtable.go).
+	dispatchSites []pyDispatchSite
 }
 
 // recordCallMetrics notes a resolved call target against the current function's
@@ -2114,6 +2116,9 @@ func (w *pyWalker) walkOwnedBody(params, body *sitter.Node, qualName string, pro
 	if len(w.metrics.written) > 0 {
 		props[propCallsAsWritten] = sortedKeys(w.metrics.written)
 	}
+	if len(w.metrics.dispatchSites) > 0 {
+		props[propDispatchPending] = w.metrics.dispatchSites
+	}
 	if w.metrics.recursive {
 		props["recursive_self"] = true
 	}
@@ -3038,6 +3043,8 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 	case "subscript", "call":
 		if classes := w.registryCallee(fn); classes != nil {
 			w.emitRegistryCall(classes, "")
+		} else if p, ok := w.dispatchPick(fn, w.regLocals.fdicts); ok {
+			w.recordDispatch(fn, p, "")
 		}
 
 	case "identifier":
@@ -3047,6 +3054,10 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		}
 		if classes := w.regLocals.ctors[name]; classes != nil {
 			w.emitRegistryCall(classes, "")
+			return
+		}
+		if p, ok := w.regLocals.fpicks[name]; ok {
+			w.recordDispatch(fn, p, name)
 			return
 		}
 		if w.localBound[name] {
