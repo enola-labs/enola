@@ -1895,7 +1895,7 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	bodyNode := node.ChildByFieldName("body")
 	w.pushType(name, collectPyMethodNames(bodyNode, w.src))
 	w.fabBases = append(w.fabBases, fabRouteBase(bodyNode, w.src))
-	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module)
+	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module, w.bodyImportNames)
 	w.attrTypes = append(w.attrTypes, attrTypes)
 	w.clientAttrs = append(w.clientAttrs, collectSelfClientAttrs(bodyNode, w.src))
 	if len(attrTypes) > 0 {

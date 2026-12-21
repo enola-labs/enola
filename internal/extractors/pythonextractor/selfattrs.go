@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"maps"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -36,7 +37,9 @@ import (
 // one assigned two different types keeps neither.
 
 // collectSelfAttrTypes maps the attributes of a class to their declared types.
-func collectSelfAttrTypes(body *sitter.Node, src []byte, importMap map[string]string, module string) map[string]string {
+// methodImports gives the names a method's own imports bind, which the method's
+// assignments resolve through before the file's.
+func collectSelfAttrTypes(body *sitter.Node, src []byte, importMap map[string]string, module string, methodImports func(*sitter.Node) map[string]string) map[string]string {
 	out := make(map[string]string)
 	if body == nil {
 		return out
@@ -89,10 +92,112 @@ func collectSelfAttrTypes(body *sitter.Node, src []byte, importMap map[string]st
 				set(name, resolve(member.ChildByFieldName("return_type")))
 				continue
 			}
-			params := collectParamTypes(member.ChildByFieldName("parameters"), src, importMap, module)
-			collectSelfAssignments(member.ChildByFieldName("body"), src, importMap, module, params, set)
+			names := importMap
+			if methodImports != nil {
+				if local := methodImports(member.ChildByFieldName("body")); len(local) > 0 {
+					names = maps.Clone(importMap)
+					if names == nil {
+						names = make(map[string]string, len(local))
+					}
+					maps.Copy(names, local)
+				}
+			}
+			params := collectParamTypes(member.ChildByFieldName("parameters"), src, names, module)
+			collectSelfAssignments(member.ChildByFieldName("body"), src, names, module, params, set)
 		}
 	}
+	return out
+}
+
+// bodyImportNames is what the imports written in a function body bind, read
+// without registering them: `from io import StringIO` in `__init__` makes
+// `StringIO()` the standard library's class, not one of the file's. The body is
+// walked later and registers them for its own calls; reading them here first
+// must leave the walker as it was (no facts, no recorded body imports). Nested
+// functions and classes are other scopes. An import in an except arm is the
+// fallback of a dual import and does not replace the binding of the try arm.
+func (w *pyWalker) bodyImportNames(body *sitter.Node) map[string]string {
+	var out map[string]string
+	bind := func(local, target string, fallback bool) {
+		if local == "" || local == "*" {
+			return
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		if _, ok := out[local]; ok && fallback {
+			return
+		}
+		out[local] = target
+	}
+	var walk func(n *sitter.Node, fallback bool)
+	walk = func(n *sitter.Node, fallback bool) {
+		if n == nil {
+			return
+		}
+		switch kindOf(n) {
+		case "function_definition", "class_definition", "decorated_definition", "lambda":
+			return
+		case "except_clause":
+			fallback = true
+		case "import_statement":
+			// `import a as b` binds b to a, and `import a` binds a. A dotted
+			// `import a.b` names no constructor a call can be read through here.
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				c := n.NamedChild(i)
+				switch kindOf(c) {
+				case "aliased_import":
+					if name, alias := c.ChildByFieldName("name"), c.ChildByFieldName("alias"); name != nil && alias != nil {
+						bind(pyText(alias, w.src), pyText(name, w.src), fallback)
+					}
+				case "dotted_name":
+					if name := pyText(c, w.src); !strings.Contains(name, ".") {
+						bind(name, name, fallback)
+					}
+				}
+			}
+			return
+		case "import_from_statement":
+			moduleNode := n.ChildByFieldName("module_name")
+			if moduleNode == nil {
+				return
+			}
+			moduleName := pyText(moduleNode, w.src)
+			relative := strings.HasPrefix(moduleName, ".")
+			for i := uint(0); i < n.NamedChildCount(); i++ {
+				c := n.NamedChild(i)
+				if c.StartByte() == moduleNode.StartByte() {
+					continue
+				}
+				var local, imported string
+				switch kindOf(c) {
+				case "aliased_import":
+					name := c.ChildByFieldName("name")
+					if name == nil {
+						continue
+					}
+					imported, local = pyText(name, w.src), pyText(name, w.src)
+					if alias := c.ChildByFieldName("alias"); alias != nil {
+						local = pyText(alias, w.src)
+					}
+				case "dotted_name", "identifier":
+					imported, local = pyText(c, w.src), pyText(c, w.src)
+				default:
+					continue
+				}
+				if relative {
+					bind(local, w.relativeImportTarget(moduleName, imported), fallback)
+				} else {
+					bind(local, moduleName+"."+imported, fallback)
+				}
+			}
+			return
+		}
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			walk(n.NamedChild(i), fallback)
+		}
+	}
+	walk(body, false)
 	return out
 }
 

@@ -281,3 +281,68 @@ class OrAnnotated:
 		}
 	}
 }
+
+// A constructor imported inside the method is resolved through that import, not
+// read as a class of the file: the standard library's StringIO names nothing in
+// the repository, and a repository class imported there types the attribute.
+func TestPySelfAttributeConstructorImportedInsideTheMethod(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"pkg/__init__.py":       "",
+		"pkg/hooks/__init__.py": "",
+		"pkg/hooks/s3.py":       pyHookFixture,
+		"pkg/ops/__init__.py":   "",
+		"pkg/ops/capture.py": `class Local:
+    def getvalue(self):
+        return ""
+
+
+class Capture:
+    def __init__(self, enabled=True):
+        from io import StringIO
+        self.buf = StringIO() if enabled else None
+
+    def text(self):
+        return self.buf.getvalue()
+
+
+class Absolute:
+    def __init__(self):
+        from pkg.hooks.s3 import S3Hook
+        self.hook = S3Hook()
+
+    def run(self, p):
+        self.hook.load_file(p, p)
+
+
+class Relative:
+    def __init__(self):
+        from ..hooks.s3 import S3Hook as Hook
+        self.hook = Hook()
+
+    def run(self, p):
+        self.hook.load_file(p, p)
+
+
+class OwnClass:
+    def __init__(self):
+        from io import StringIO
+        self.out = StringIO()
+        self.buf = Local()
+
+    def text(self):
+        return self.buf.getvalue()
+`,
+	})
+	capture := pySym(t, ff, "capture.Capture.text")
+	if slices.ContainsFunc(capture.Relations, func(r facts.Relation) bool { return r.Kind == facts.RelCalls }) {
+		t.Errorf("Capture.text calls %v; StringIO is the standard library's", capture.Relations)
+	}
+	for _, class := range []string{"Absolute", "Relative"} {
+		if f := pySym(t, ff, "capture."+class+".run"); !pyCallsTo(f, "hooks/s3.S3Hook.load_file") {
+			t.Errorf("%s.run relations = %v, want a call to S3Hook.load_file", class, f.Relations)
+		}
+	}
+	if f := pySym(t, ff, "capture.OwnClass.text"); !pyCallsTo(f, "ops/capture.Local.getvalue") {
+		t.Errorf("OwnClass.text relations = %v, want a call to the file's own Local.getvalue", f.Relations)
+	}
+}
