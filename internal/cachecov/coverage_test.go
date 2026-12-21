@@ -44,6 +44,7 @@ var versionCoverage = map[int][]string{
 	959: {"TestRequestsJoinsEachClientCallToTheMatchedServerRoute", "TestRequestsFollowTheLinkerAcrossRebinds", "TestGolden"},
 	960: {"TestPySelfAttributeFromConditionalFallback", "TestPySelfAttributeConstructorImportedInsideTheMethod", "TestDispatchTableCalls", "TestDispatchTableGuard"},
 	961: {"TestPyBareCallInSameNamedMethod", "TestPySuperCallsListed", "TestBind_SuperCallsFollowTheMRO", "TestCallOnModuleGlobalInstance", "TestCallThroughAttributeChain", "TestCallOnConstruction", "TestLocalFromSelfReturningClassmethodIsTheCalledClass", "TestWithTargetIsWhatEnterReturns", "TestLoopOverLiteralOfInstances"},
+	962: {"TestMainGuardOnLibraryTypedGlobalHasNoSymbol"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},

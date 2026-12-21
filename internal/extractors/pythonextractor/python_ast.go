@@ -992,6 +992,7 @@ func (w *pyWalker) walkMainBody(span, body *sitter.Node) {
 		"symbol_kind": facts.SymbolFunc,
 		"language":    "python",
 		"exported":    false,
+		mainGuardProp: true,
 	}
 	w.out = append(w.out, facts.Fact{
 		Kind:      facts.KindSymbol,
@@ -1015,6 +1016,27 @@ func (w *pyWalker) walkMainBody(span, body *sitter.Node) {
 
 // mainGuardName is the function a main guard's body is (walkMainGuard).
 const mainGuardName = "__main__"
+
+// mainGuardProp marks the fact walkMainBody made until dropCalllessMainGuards has
+// seen it: a call on a typed receiver keeps the body at walk time and can still
+// resolve to nothing.
+const mainGuardProp = "main_guard_pending"
+
+// dropCalllessMainGuards removes the main-guard functions that resolution left
+// without a call, and the working prop from the others.
+func dropCalllessMainGuards(allFacts []facts.Fact) []facts.Fact {
+	out := allFacts[:0]
+	for _, f := range allFacts {
+		if f.Kind == facts.KindSymbol && f.Props[mainGuardProp] == true {
+			delete(f.Props, mainGuardProp)
+			if len(f.Relations) == 1 && f.Relations[0].Kind == facts.RelDeclares {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
 
 // isMainGuard reports whether an if_statement is the `if __name__ == "__main__":`
 // block of a script.

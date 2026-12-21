@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -343,5 +344,48 @@ def builtin():
 		if f := pySym(t, ff, name); pyCallsAny(f, ".get_one") || pyCallsAny(f, ".with_traceback") {
 			t.Errorf("%s must bind nothing; calls: %v", name, pyCallTargets(f))
 		}
+	}
+}
+
+// A main guard whose only call is on a module global of a library's type calls
+// nothing in the repository once resolved, so it gets no symbol, as a guard that
+// calls nothing does. One whose global is of a type the repository declares keeps
+// the call, and no fact keeps the working prop.
+func TestMainGuardOnLibraryTypedGlobalHasNoSymbol(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py": "",
+		"app/base.py":     receiverBase,
+		"app/lib.py": `import logging
+
+logger = logging.getLogger(__name__)
+
+if __name__ == "__main__":
+    logger.info("starting")
+`,
+		"app/own.py": `from app.base import Repo
+
+repo = Repo()
+
+if __name__ == "__main__":
+    repo.get_one()
+`,
+	})
+	var own *facts.Fact
+	for i := range ff {
+		if _, ok := ff[i].Props[mainGuardProp]; ok {
+			t.Errorf("%s keeps %s", ff[i].Name, mainGuardProp)
+		}
+		switch ff[i].Name {
+		case "app/lib.__main__":
+			t.Errorf("app/lib.__main__ exists with relations %v", ff[i].Relations)
+		case "app/own.__main__":
+			own = &ff[i]
+		}
+	}
+	if own == nil {
+		t.Fatal("no app/own.__main__")
+	}
+	if !slices.Contains(pyCallTargets(*own), "app/base.Repo.get_one") {
+		t.Errorf("app/own.__main__ calls %v, want app/base.Repo.get_one", pyCallTargets(*own))
 	}
 }

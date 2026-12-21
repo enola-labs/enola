@@ -4899,7 +4899,9 @@ import (
 // through the MRO, and a receiver is typed when it is a module-level instance, an attribute or
 // property chain, a construction, a classmethod returning Self, a with-as target or a loop over
 // a literal of instances.
-const cacheVersion = "v961"
+// v962: Python: a main guard whose calls all resolve to nothing in the repository gets no
+// symbol, as one that calls nothing does.
+const cacheVersion = "v962"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
