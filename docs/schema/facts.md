@@ -414,9 +414,13 @@ and a workflow contract's records how each step resolved in `workflow_steps`
 ([Python extraction](../extraction/python.md)). In a multi-repo snapshot the
 pre-link workflow-steps binder looks up every step its own repository left
 `unresolved` among the contracts the other repositories declare, and records it in
-`cross_repo_steps`: `index`, `line`, `step_id`, `target`, `resolution` (`resolved`
-when exactly one other repository declares the name, `ambiguous` when several do,
-`unresolved` when none does) and `candidates`, each a `{repo, path}`. A resolved
+`cross_repo_steps`. A step its own repository resolved, or found `ambiguous` because
+several of its own contracts declare the name, is not looked up and has no entry, so
+`ambiguous` in `workflow_steps` is about one repository and `ambiguous` in
+`cross_repo_steps` about several. Each entry has `index`, `line`, `step_id`,
+`target`, `resolution` (`resolved` when exactly one other repository declares the
+name, `ambiguous` when several do, `unresolved` when none does) and `candidates`,
+each a `{repo, path}`. A resolved
 step adds a `depends_on` to that contract's `file_ref` and a cross-repo dependency
 `via` `workflow`, sampled in `workflow_step_samples`. The `depends_on` names the
 contract's path; `target_repos`, a list of `{kind, target, repo}` on the workflow,

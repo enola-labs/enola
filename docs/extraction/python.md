@@ -203,17 +203,21 @@ read and a step naming it stays unresolved.
 A YAML node contract (top-level `name` and `node_type`) whose
 `workflow_coordination.workflow_definition.execution_graph.nodes` steps name
 other contracts by `step_config.node` `depends_on` each contract it runs. A step
-links only when exactly one other contract in the snapshot declares that name.
-Every step, linked or not, is recorded in the workflow's `workflow_steps` prop:
-`index` (position in `nodes`), `line`, `step_id` (the `node_id`, when given),
+links only when exactly one other contract in the workflow's own repository declares
+that name. Every step, linked or not, is recorded in the workflow's `workflow_steps`
+prop: `index` (position in `nodes`), `line`, `step_id` (the `node_id`, when given),
 `target` as written, `resolution` and the sorted `candidates` declaring the name.
-`resolution` is `resolved`, `ambiguous` (several contracts declare the name, all
-listed), `self` (the workflow runs itself) or `unresolved` (no contract in this
-snapshot declares it: a misspelling and a contract in another repository look
+The candidates are the contracts of the workflow's own repository only, also in a
+multi-repo snapshot. `resolution` is `resolved`, `ambiguous` (several contracts in
+the repository declare the name, all listed, even when no other repository declares
+it), `self` (the workflow runs itself) or `unresolved` (no contract in the
+repository declares it: a misspelling and a contract in another repository look
 the same here). A workflow none of whose steps resolves still has a `file_ref`.
-In a multi-repo snapshot each unresolved step is looked up among the contracts the
-other repositories declare and recorded in `cross_repo_steps`, which tells the two
-apart ([facts schema](../schema/facts.md#test_ref--file_ref)).
+In a multi-repo snapshot each `unresolved` step, and only those, is looked up among
+the contracts the other repositories declare and recorded in `cross_repo_steps`,
+which tells the two apart. A step its own repository resolved, or found ambiguous,
+is final: what other repositories declare does not change it, and it has no
+`cross_repo_steps` entry ([facts schema](../schema/facts.md#test_ref--file_ref)).
 A step's record also lists, in `directory_hints`, each node contract in a directory
 named exactly what the step runs that declares another name (`path`, `declares`):
 the trace a rename leaves when the directory keeps the old name. A hint is for a
