@@ -88,6 +88,17 @@ Any other capitalized name reads as a class: a star import or a module
 `__getattr__` can supply one the module's own definitions do not list, so a
 capitalized module instance (`settings.Session.remove()`) is still recorded as a
 member of a class by that name.
+A bare call inside a method is bound as Python looks the name up: a local, an import, a
+module-level definition. A method body does not see its class's scope, so `refresh(token)`
+inside `TokenView.refresh` is the imported or module `refresh`, never the method itself;
+the method is reached as `self.refresh()` or `cls.refresh()`. In the class body, outside
+any method, a bare name is the class's own member.
+`super().save()` in a method, or `super(Cls, self).save()` naming the method's own class,
+calls the first class after it in its method resolution order (C3, as Python orders
+bases, in the order the class statement writes them) that declares `save`, found by the
+inherited-calls binder across files. A base outside the repository, or one whose import
+could not be resolved, ends the search with no edge, since it may declare the method
+itself; `object`, `Generic`, `Protocol` and `ABC` do not.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.

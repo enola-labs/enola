@@ -501,6 +501,15 @@ func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
+		// The declared base order is spelled as the relations are, so it is
+		// rewritten alongside them.
+		var written []string
+		if _, ok := f.Prop(facts.PropBaseOrder); ok {
+			written = make([]string, len(f.Relations))
+			for j, r := range f.Relations {
+				written[j] = r.Target
+			}
+		}
 		for j := range f.Relations {
 			rel := &f.Relations[j]
 			if rel.Kind != facts.RelImplements {
@@ -534,6 +543,15 @@ func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool
 			if len(candidates) == 1 {
 				rel.Target = candidates[0]
 			}
+		}
+		if written != nil {
+			order := f.PropStrings(facts.PropBaseOrder)
+			for j, r := range f.Relations {
+				if k := slices.Index(order, written[j]); k >= 0 && r.Kind == facts.RelImplements {
+					order[k] = r.Target
+				}
+			}
+			f.SetProp(facts.PropBaseOrder, order)
 		}
 	}
 }

@@ -409,6 +409,19 @@ const (
 // symbol. Nothing is guessed: an entry that resolves nowhere adds nothing.
 const PropMemberCalls = "member_calls"
 
+// PropSuperCalls is the prop on a method listing the members it calls through
+// `super()`: `save` for super().save(). The inherited-calls binder resolves each to
+// the first type after the method's own, in its method resolution order, that
+// declares it, and writes a calls relation. A base outside the repository ends the
+// search: it may declare the member itself.
+const PropSuperCalls = "super_calls"
+
+// PropBaseOrder is the prop on a type with more than one base listing them in the
+// order its declaration writes them, spelled as its implements relations are, for a
+// reader that needs that order (relations are kept sorted). Working data: the
+// inherited-calls binder reads it for PropSuperCalls and removes it.
+const PropBaseOrder = "base_order"
+
 // PropMemberNames is PropMemberCalls for a member read without a call: `handler`
 // for `return self.handler`. The inherited-calls binder resolves each the same way
 // and writes a names relation when it lands on a method.
