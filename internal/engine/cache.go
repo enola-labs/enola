@@ -4895,7 +4895,11 @@ import (
 // the `or` form, a constructor imported inside the method resolves through that
 // import, and a call through a dict literal of functions calls each function, recorded
 // in dispatch_sites.
-const cacheVersion = "v960"
+// v961: Python: a bare call in a method never binds to the class's own member, super().m() binds
+// through the MRO, and a receiver is typed when it is a module-level instance, an attribute or
+// property chain, a construction, a classmethod returning Self, a with-as target or a loop over
+// a literal of instances.
+const cacheVersion = "v961"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
