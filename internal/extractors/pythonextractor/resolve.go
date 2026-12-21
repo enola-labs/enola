@@ -163,8 +163,8 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		return target
 	}
 	var returns *returnResolver
-	if idx != nil && len(idx.returns) > 0 {
-		returns = &returnResolver{returns: idx.returns, symbols: symbols, fileIdx: fileIdx, topPkgs: topPkgs, reexports: reexports}
+	if idx != nil {
+		returns = &returnResolver{returns: idx.returns, symbols: symbols, classes: classes, fileIdx: fileIdx, topPkgs: topPkgs, reexports: reexports, globals: globals, fields: classFields(allFacts)}
 	}
 
 	for i := range allFacts {
@@ -195,6 +195,12 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			typed := methodOfGlobal(target, globals, fileIdx, topPkgs, importerDir, reexports)
 			if typed == "" {
 				return resolved, keep
+			}
+			if symbols[typed] {
+				// A type of the global's own module, already a symbol path. Anything
+				// else, such as a value read through the global (`settings.DEBUG` as
+				// an argument), goes on as before.
+				return typed, true
 			}
 			r, k := resolveDottedTarget(typed, fileIdx, topPkgs, importerDir, reexports, symbols)
 			switch {
@@ -375,6 +381,22 @@ func classAttrIndex(allFacts []facts.Fact, symbols map[string]bool, prior *pyKno
 		members[name] = true
 	}
 	return attrOwner, members
+}
+
+// classFields maps each class symbol to what it declares its attributes hold
+// (facts.PropFieldTypes), for the attribute steps of a marked receiver.
+func classFields(allFacts []facts.Fact) map[string]pyFields {
+	out := make(map[string]pyFields)
+	for i := range allFacts {
+		f := &allFacts[i]
+		if f.Kind != facts.KindSymbol {
+			continue
+		}
+		if types := stringMapProp(f.Props, facts.PropFieldTypes); len(types) > 0 {
+			out[f.Name] = pyFields{types: types, dir: fileDir(f.File)}
+		}
+	}
+	return out
 }
 
 // methodOfGlobal reads a dotted target as a method call on a module-level name

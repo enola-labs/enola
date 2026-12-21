@@ -415,6 +415,11 @@ func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
 func collectGlobalTypes(root *sitter.Node, src []byte, module string, importMap map[string]string) map[string]string {
 	types := make(map[string]string)
 	conflict := make(map[string]bool)
+	// A name bound anywhere else in the module (in a block, by a loop, an import,
+	// a def, or a function's `global` write) may hold something else as well,
+	// unless an annotation declares what it holds.
+	rebound := pyGlobalRebinds(root, src)
+	annotated := make(map[string]bool)
 	for i := uint(0); i < root.NamedChildCount(); i++ {
 		st := root.NamedChild(i)
 		if kindOf(st) != "expression_statement" {
@@ -430,6 +435,7 @@ func collectGlobalTypes(root *sitter.Node, src []byte, module string, importMap 
 		}
 		name, typ := pyText(left, src), ""
 		if ann := st.ChildByFieldName("type"); ann != nil {
+			annotated[name] = true
 			if t := pyValueType(pyText(ann, src)); t != "" {
 				typ = resolveTypeNamePy(t, module, importMap)
 			}
@@ -448,7 +454,7 @@ func collectGlobalTypes(root *sitter.Node, src []byte, module string, importMap 
 	}
 	out := make(map[string]string, len(types))
 	for name, typ := range types {
-		if conflict[name] {
+		if conflict[name] || rebound[name] && !annotated[name] {
 			continue
 		}
 		out[module+"."+name] = typ
