@@ -164,7 +164,8 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 	}
 	var returns *returnResolver
 	if idx != nil && len(idx.returns) > 0 {
-		returns = &returnResolver{returns: idx.returns, symbols: symbols, fileIdx: fileIdx, topPkgs: topPkgs, reexports: reexports}
+		returns = &returnResolver{returns: idx.returns, symbols: symbols, fileIdx: fileIdx, topPkgs: topPkgs, reexports: reexports,
+			bases: pyClassBases(allFacts, symbols, fileIdx, topPkgs, reexports)}
 	}
 
 	for i := range allFacts {

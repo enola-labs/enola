@@ -117,6 +117,17 @@ DagRunState`, `range(MAX_RETRIES)`), an inner loop reached through the outer ele
 500)`, a three-argument `range`, a `while` that fetches a page and drains it). The rules
 are in [the index](README.md#loops-what-counts-as-nesting).
 
+### What a local holds
+
+A call on a local binds to a method of the local's type, which comes from its annotation,
+a constructor (`r = Repo()`), or the return annotation of the function or method it was
+assigned from. A method annotated `-> Self` (`typing` or `typing_extensions`), or unannotated
+and returning `self` or `cls(...)`, returns the class it is called on:
+`repo = Repo.from_session(s)` is a `Repo` even when a base class declares `from_session`.
+The target of `with X() as x` is what `X.__enter__` returns (`__aenter__` for `async with`),
+by its annotation or because it returns `self`; when `X` declares neither, `x` has no type.
+A name bound to different types has none.
+
 ### Constructed classes
 
 `Cart()`, `raise CartError()` and a class passed as a value (`map(Cart, xs)`) are

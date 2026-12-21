@@ -87,12 +87,31 @@ func pyDefinition(n *sitter.Node) *sitter.Node {
 }
 
 // collectMethodReturnTypes maps the methods a class body defines to the types
-// their return annotations name. An unannotated method that returns an instance
-// of the class itself (see selfReturning) maps to self, the class's name.
+// their return annotations name. A method that returns an instance of the class
+// it is called on (see collectMethodReturns) maps to self, the class's name.
 func collectMethodReturnTypes(body *sitter.Node, src []byte, importMap map[string]string, module, self string) map[string]string {
+	out, _ := collectMethodReturns(body, src, importMap, module, self)
+	return out
+}
+
+// collectMethodReturns is collectMethodReturnTypes, and also the set of methods
+// that return an instance of the class they are called on rather than of the
+// class that declares them: annotated `-> Self`, or unannotated and returning
+// `self`, `cls(…)` or the like (see selfReturning).
+//
+//	class RepositoryBase:
+//	    @classmethod
+//	    def from_session(cls, session) -> Self: ...
+//
+//	repo = AccountRepository.from_session(session)   # an AccountRepository
+//
+// Within the class body they map to self; a caller of the method through a
+// subclass reads the subclass (returnResolver.returnOf).
+func collectMethodReturns(body *sitter.Node, src []byte, importMap map[string]string, module, self string) (map[string]string, map[string]bool) {
 	out := make(map[string]string)
+	receiver := make(map[string]bool)
 	if body == nil {
-		return out
+		return out, receiver
 	}
 	unannotated := make(map[string]*sitter.Node)
 	for i := uint(0); i < body.NamedChildCount(); i++ {
@@ -102,6 +121,13 @@ func collectMethodReturnTypes(body *sitter.Node, src []byte, importMap map[strin
 		}
 		ann := pyReturnAnnotation(member, src)
 		if t := pyValueType(ann); t != "" {
+			if pySelfType(t) {
+				if self != "" {
+					out[pyFuncName(member, src)] = self
+					receiver[pyFuncName(member, src)] = true
+				}
+				continue
+			}
 			if resolved := resolveTypeNamePy(t, module, importMap); resolved != "" {
 				out[pyFuncName(member, src)] = resolved
 			}
@@ -114,15 +140,26 @@ func collectMethodReturnTypes(body *sitter.Node, src []byte, importMap map[strin
 	if self != "" {
 		for name := range selfReturning(unannotated, out, self, src) {
 			out[name] = self
+			receiver[name] = true
 		}
 	}
-	return out
+	return out, receiver
+}
+
+// pySelfType reports whether a return type, as pyValueType reduced it, is
+// typing's Self: `Self`, `typing.Self` or `typing_extensions.Self`.
+func pySelfType(t string) bool {
+	switch t {
+	case "Self", "typing.Self", "typing_extensions.Self":
+		return true
+	}
+	return false
 }
 
 // selfReturning finds the unannotated methods that return an instance of their
 // own class: every return statement returns a value, and each is `self`,
-// `self.__class__(…)`, `type(self)(…)`, a call of a method of the class that
-// returns one, or a local every assignment of which binds one of those.
+// `self.__class__(…)`, `type(self)(…)`, `cls(…)`, a call of a method of the
+// class that returns one, or a local every assignment of which binds one of those.
 //
 //	def _copy(self):
 //	    c = self.__class__(model=self.model)
@@ -149,6 +186,8 @@ func selfReturning(methods map[string]*sitter.Node, declared map[string]string, 
 		case kindOf(fn) == "attribute" && pyText(fn, src) == "self.__class__":
 			return true
 		case kindOf(fn) == "call" && pyText(fn, src) == "type(self)":
+			return true
+		case kindOf(fn) == "identifier" && pyText(fn, src) == "cls":
 			return true
 		}
 		if name := selfAttrName(fn, src); name != "" {
@@ -327,7 +366,8 @@ func (w *pyWalker) valueType(n *sitter.Node) string {
 }
 
 // inferLocalTypes adds to localTypes the locals bound to a value whose type is
-// declared, and the variables of loops over a declared list (see elemTypes). A name bound more than once keeps a type only when every binding
+// declared, the targets of `with … as` (see enteredType), and the variables of
+// loops over a declared list (see elemTypes). A name bound more than once keeps a type only when every binding
 // gives the same one, and a name that already has a type keeps it.
 func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
 	inferred := make(map[string]string)
@@ -379,7 +419,11 @@ func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
 		case "with_item":
 			if v := n.ChildByFieldName("value"); v != nil && kindOf(v) == "as_pattern" {
 				if alias := v.ChildByFieldName("alias"); alias != nil {
-					bind(alias.NamedChild(0), v.NamedChild(0))
+					if typ := w.enteredType(n, v.NamedChild(0)); typ != "" {
+						bindType(alias.NamedChild(0), typ)
+					} else {
+						bind(alias.NamedChild(0), v.NamedChild(0))
+					}
 				}
 			}
 		}
@@ -396,6 +440,71 @@ func (w *pyWalker) inferLocalTypes(params, body *sitter.Node) {
 			w.localTypes[name] = typ
 		}
 	}
+}
+
+// What `with` binds.
+//
+//	with Client() as c:          # what Client.__enter__ returns
+//	    c.fetch()
+//	async with Pool() as p:      # what Pool.__aenter__ returns
+//
+// The target of a `with` is what the manager's __enter__ returns, not the manager,
+// and only the declaration says what that is: an annotation (`-> Self`, `->
+// "Client"`), or an unannotated method that returns self. The target of a
+// constructed manager is typed by that method, through the same mark a call's
+// result is (factoryreturns.go), and has no type when the class declares none.
+// Any other manager keeps the type of its own value.
+
+// enteredType is the type of the target of a with item whose manager value is a
+// constructed class, written as a call of the class's __enter__ (__aenter__ in an
+// `async with`), or "".
+func (w *pyWalker) enteredType(item, value *sitter.Node) string {
+	cls := w.constructedClass(value)
+	if cls == "" {
+		return ""
+	}
+	method := "__enter__"
+	for p := item.Parent(); p != nil; p = p.Parent() {
+		if kindOf(p) != "with_statement" {
+			continue
+		}
+		if first := p.Child(0); first != nil && kindOf(first) == "async" {
+			method = "__aenter__"
+		}
+		break
+	}
+	return cls + "." + method + pyCallMark
+}
+
+// constructedClass is the class a call constructs, `Client(…)` or
+// `mod.Client(…)`, resolved as an annotation naming it would be, or "": a name that
+// is not capitalized, a builtin, or a local is not read as a class.
+func (w *pyWalker) constructedClass(v *sitter.Node) string {
+	v = pyUnwrapValue(v)
+	if v == nil || kindOf(v) != "call" {
+		return ""
+	}
+	fn := v.ChildByFieldName("function")
+	if fn == nil {
+		return ""
+	}
+	name := pyText(fn, w.src)
+	switch kindOf(fn) {
+	case "identifier":
+		if pyBuiltins[name] {
+			return ""
+		}
+	case "attribute":
+		if !isPyDottedName(name) {
+			return ""
+		}
+	default:
+		return ""
+	}
+	if !pyCapitalized(lastComponent(name)) || w.localBound[firstSeg(name)] {
+		return ""
+	}
+	return resolveTypeNamePy(name, w.module, w.typeNames())
 }
 
 // What a module-level name holds, where the source says so.
