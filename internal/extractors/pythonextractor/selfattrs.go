@@ -27,7 +27,11 @@ import (
 //
 // Only statements are read, never values: an attribute's type is the annotation
 // on it, the constructor it is assigned from, the annotation of the parameter it
-// is assigned from, or the return annotation of the property of that name. An
+// is assigned from, or the return annotation of the property of that name. A
+// fallback, `p or Ctor()` or `p if p is not None else Ctor()`, gives the type of
+// whichever operand declares one: the parameter's annotation or the constructor;
+// `None` and an unannotated parameter give nothing, and the condition of the
+// conditional form is not read. An
 // attribute assigned anything else has no declared type and is not resolved, and
 // one assigned two different types keeps neither.
 
@@ -144,12 +148,65 @@ func collectSelfAssignments(node *sitter.Node, src []byte, importMap map[string]
 			set(name, params[pyText(right, src)])
 		case "call":
 			set(name, pyConstructedType(right, src, importMap, module))
+		case "conditional_expression":
+			// `self.c = c if c is not None else Default()`: the same fallback
+			// as `or`, which keeps a falsy injected object. Each branch is read
+			// as a whole right-hand side; two different types keep neither.
+			if types, ok := pyConditionalBranchTypes(right, src, importMap, module, params); ok {
+				for _, t := range types {
+					set(name, t)
+				}
+			}
 		}
 		return
 	}
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		collectSelfAssignments(node.NamedChild(i), src, importMap, module, params, set)
 	}
+}
+
+// pyConditionalBranchTypes reads the two branches of `a if cond else b`, never
+// the condition. A branch that is a parameter gives its annotation, a constructor
+// call the type it builds, and `None`, an unannotated name or another call give
+// nothing. Any other branch, an attribute or a subscript, could hold anything,
+// so the expression gives no type at all (ok false).
+func pyConditionalBranchTypes(cond *sitter.Node, src []byte, importMap map[string]string, module string, params map[string]string) ([]string, bool) {
+	// The grammar names no fields: the branches are the expressions before
+	// `if` and after `else`, read by those keywords so a comment cannot shift them.
+	var branches []*sitter.Node
+	seen := ""
+	for i := uint(0); i < cond.ChildCount(); i++ {
+		c := cond.Child(i)
+		if c == nil {
+			continue
+		}
+		if !c.IsNamed() {
+			seen = kindOf(c)
+			continue
+		}
+		if kindOf(c) == "comment" {
+			continue
+		}
+		if seen == "" || seen == "else" {
+			branches = append(branches, c)
+		}
+	}
+	if len(branches) != 2 {
+		return nil, false
+	}
+	var types []string
+	for _, b := range branches {
+		switch kindOf(b) {
+		case "none":
+		case "identifier":
+			types = append(types, params[pyText(b, src)])
+		case "call":
+			types = append(types, pyConstructedType(b, src, importMap, module))
+		default:
+			return nil, false
+		}
+	}
+	return types, true
 }
 
 // pyConstructedType is the type a constructor call builds, `Store()` or
