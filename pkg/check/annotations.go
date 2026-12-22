@@ -146,11 +146,11 @@ func (v Verdict) scoped(repo string) annotations {
 func (a annotations) closing() []string {
 	var out []string
 	if a.unplaced > 0 {
-		out = append(out, fmt.Sprintf("%s without a position stay in the summary.", plural(a.unplaced, "finding", "findings")))
+		out = append(out, fmt.Sprintf("%s without a position %s in the summary.", plural(a.unplaced, "finding", "findings"), plural1(a.unplaced, "stays", "stay")))
 	}
 	if len(a.elsewhere) > 0 {
-		out = append(out, fmt.Sprintf("%s in other repositories stay in the summary: %s.",
-			plural(len(a.elsewhere), "finding", "findings"), strings.Join(a.elsewhere, "; ")))
+		out = append(out, fmt.Sprintf("%s in other repositories %s in the summary: %s.",
+			plural(len(a.elsewhere), "finding", "findings"), plural1(len(a.elsewhere), "stays", "stay"), strings.Join(a.elsewhere, "; ")))
 	}
 	return out
 }
@@ -244,4 +244,12 @@ func (v Verdict) githubAnnotations(repo string) string {
 		fmt.Fprintf(&sb, "::notice ::%s\n", commandData.Replace(line))
 	}
 	return sb.String()
+}
+
+// plural1 picks the verb that agrees with a count: one finding stays, two stay.
+func plural1(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

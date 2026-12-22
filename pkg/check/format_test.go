@@ -224,8 +224,8 @@ func TestAnnotations_RepoKeepsOneClusterMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "::error file=src/catalog.ts,line=9,title=unused-routes::[failure] unused-routes: Endpoint lost its last caller: GET /promotions in api\n" +
-		"::notice ::1 finding without a position stay in the summary.\n" +
-		"::notice ::1 finding in other repositories stay in the summary: ios: App/Admin.swift:3 (no-admin).\n"
+		"::notice ::1 finding without a position stays in the summary.\n" +
+		"::notice ::1 finding in other repositories stays in the summary: ios: App/Admin.swift:3 (no-admin).\n"
 	if string(gh) != want {
 		t.Fatalf("github annotations for web =\n%s\nwant\n%s", gh, want)
 	}
@@ -235,8 +235,8 @@ func TestAnnotations_RepoKeepsOneClusterMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = "### App/Admin.swift\n\n- App/Admin.swift:3 [failure] no-admin: Constraint no-admin violated: admin/orders -> /admin/orders via requests\n\n" +
-		"1 finding without a position stay in the summary.\n" +
-		"1 finding in other repositories stay in the summary: api: internal/router.go:13 (unused-routes).\n"
+		"1 finding without a position stays in the summary.\n" +
+		"1 finding in other repositories stays in the summary: api: internal/router.go:13 (unused-routes).\n"
 	if string(bk) != want {
 		t.Fatalf("buildkite annotations for ios =\n%s\nwant\n%s", bk, want)
 	}
