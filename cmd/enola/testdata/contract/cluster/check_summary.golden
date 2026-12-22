@@ -1,0 +1,35 @@
+$ enola check --summary cluster.yaml
+exit: 0
+--- stdout
+════════════════════════════════════════════════════════════
+ Change summary: a cluster of 2 repositories (api, consumer)
+════════════════════════════════════════════════════════════
+
+Result: passes
+  Passes. The change did not alter the structure of the code.
+
+What you changed
+  Nothing in the structure of the code changed.
+
+Got worse
+  Nothing.
+
+Got better
+  Nothing.
+
+Neither better nor worse
+  Nothing: everything that appeared or went away is counted above.
+
+Could not see
+  1 folder left out by your ignore settings, so a change there is not seen.
+  enola compares the structure of the code. It does not run it or its tests.
+
+Next
+  enola check
+    The full verdict, with every finding and every change.
+--- stderr
+enola: using config <TMP>/services/cluster.yaml
+enola check: config <TMP>/services/cluster.yaml
+Checking a cluster of 2 repositories …
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

@@ -1072,7 +1072,7 @@ func (e *Explainer) verdictForbid(r rule, resolve *resolver, ground *grounding) 
 					Detail: "forbidden " + r.via + " edge" + conditionDetail(f, rel),
 				}},
 				Actions: []string{
-					cutForEdge(resolve, r.to, f, rel.Target),
+					cutForEdge(resolve, r.to, f, rel),
 					"Remove or reroute the edge if the rule stands",
 					"Amend the rule on its declaring page if the decision behind it changed",
 				},
@@ -1471,7 +1471,7 @@ func (e *Explainer) verdictProtect(r rule, graphWalk []facts.Fact, resolve *reso
 					Detail: "unowned " + r.via + " edge" + conditionDetail(f, rel),
 				}},
 				Actions: []string{
-					cutForEdge(resolve, r.protect, f, rel.Target),
+					cutForEdge(resolve, r.protect, f, rel),
 					"Route the access through an owning component if the rule stands",
 					"Add the source's component to owners: on the declaring page if the decision behind it changed",
 				},
@@ -1573,7 +1573,7 @@ func (e *Explainer) verdictPrivate(r rule, graphWalk []facts.Fact, resolve *reso
 					Detail: "reach into a non-exported member via " + rel.Kind,
 				}},
 				Actions: []string{
-					cutForEdge(resolve, r.private, f, rel.Target),
+					cutForEdge(resolve, r.private, f, rel),
 					"Route the access through the component's exported surface if the rule stands",
 					"Add the source's component to except: on the declaring page if the decision behind it changed",
 				},

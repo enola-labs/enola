@@ -3,7 +3,9 @@ exit: 0
 --- stdout
 Baseline pinned for the cluster of 2 repositories in <TMP>/.enola/graphs/services-cluster-<KEY>
   Generated: <TIME>
-  Repo:      <TMP>/services/api
+  Repos:     a cluster of 2 repositories
+             api       <TMP>/services/api
+             consumer  <TMP>/services/consumer
   Facts:     24 · Insights: 6
   Snapshot:  sha256:<HASH>
 

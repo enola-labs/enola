@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -159,6 +160,7 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 		summary       = fs.Bool("summary", false, "print a short plain-language summary instead (an alias of -format summary; with --json, -format summary-json)")
 		host          = fs.String("host", "", "with -format annotations, the CI that shows them: buildkite or github")
 		link          = fs.String("link", "", "with -host buildkite, the pull request's files view to link each line into")
+		repo          = fs.String("repo", "", "with -format annotations, annotate only the files of this repository (a cluster member's folder name), with paths relative to its root")
 		focus         = fs.String("focus", "", "narrow the delta to entries referencing this module/file/symbol")
 		detail        = fs.Bool("detail", false, "print the full delta (changed edges and facts) under the verdict")
 		write         = fs.Bool("write", false, "persist snapshot artifacts to .enola/ (default: read-only, nothing is written)")
@@ -216,6 +218,9 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 	}
 	if outFormat == check.FormatAnnotations && outHost == check.HostNone {
 		r.checkFatal("-format annotations needs -host buildkite or -host github: the host is named, never detected")
+	}
+	if *repo != "" && outFormat != check.FormatAnnotations {
+		r.checkFatal("--repo picks the repository -format annotations are written for; it does nothing for -format %s", outFormat)
 	}
 
 	if *baseRef != "" {
@@ -415,6 +420,11 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 	verdict = check.AttachCensus(verdict, current.Meta, policy, current.Insights)
 	verdict = check.AttachLedger(verdict, eng.Store(), policy, current.Insights, time.Now())
 	verdict = check.AttachSources(verdict, repoPaths, eng.MetaFor)
+	// Checked once the repositories carry the labels their files are recorded
+	// under, which is what --repo is matched against.
+	if *repo != "" && !slices.Contains(verdict.Repositories(), *repo) {
+		r.checkFatal("no repository %q in this check; members: %s", *repo, strings.Join(verdict.Repositories(), ", "))
+	}
 
 	switch outFormat {
 	case check.FormatText:
@@ -430,6 +440,7 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 			Format: outFormat,
 			Host:   outHost,
 			Link:   *link,
+			Repo:   *repo,
 			// A SARIF document is uploaded and attributed, so it names the
 			// binary that actually graded the change. See check.Tool.
 			Tool: check.Tool{Name: r.name(), Version: r.buildVersion()},
@@ -601,7 +612,7 @@ func (r *Runner) Baseline(args []string) {
 				"that session's diffs and its end-of-session grade now compare against this one\n", replaced.At)
 		}
 		if snap, err := bootstrap.LoadSnapshotDir(baseDir); err == nil {
-			describeBaseline(snap)
+			describeBaseline(os.Stdout, snap, baseDir)
 		}
 		checkArg := anchor
 		if len(tgt.repoPaths) > 1 && arg != "" {
@@ -633,7 +644,7 @@ func (r *Runner) baselineShow(arg string) int {
 		return check.StatusUsageError.ExitCode()
 	}
 	fmt.Printf("Baseline at %s\n", baseDir)
-	describeBaseline(snap)
+	describeBaseline(os.Stdout, snap, baseDir)
 	j := judgeBaseline(tgt.engine, baseDir, tgt.repoPaths)
 	switch j.State {
 	case baselineNotComparable:
@@ -654,25 +665,69 @@ func (r *Runner) baselineShow(arg string) int {
 
 // describeBaseline prints what a pinned baseline actually describes, so `show` answers
 // "is this still the right thing to compare against?" rather than only "it exists".
-func describeBaseline(snap *facts.Snapshot) {
+// dir is the directory the baseline was read from.
+func describeBaseline(w io.Writer, snap *facts.Snapshot, dir string) {
 	m := snap.Meta
-	fmt.Printf("  Generated: %s\n", orUnknown(m.GeneratedAt))
-	fmt.Printf("  Repo:      %s\n", orUnknown(m.RepoPath))
-	if r := m.Receipt(); r.Git != nil {
-		state := "clean"
-		if r.Git.Dirty {
-			state = "dirty (uncommitted changes)"
-		}
-		fmt.Printf("  Git:       %s @ %s — %s\n", orUnknown(r.Git.Ref), shortCommit(r.Git.Commit), state)
-		// The repository identity a restored baseline is matched on. Shown because
-		// "which repo does this baseline describe?" is the question `show` exists to
-		// answer, and after an import the answer is no longer obvious from the path.
-		if r.Git.Remote != "" {
-			fmt.Printf("  Remote:    %s\n", r.Git.Remote)
+	_, _ = fmt.Fprintf(w, "  Generated: %s\n", orUnknown(m.GeneratedAt))
+	// A cluster's meta carries one member's provenance, its anchor's, so that a
+	// refresh and a full generate read as one repository. Printed as the
+	// baseline's repository, it named one member and that member's commit as if
+	// they were the whole baseline's; every member's own is in members.json.
+	if members, err := engine.ReadMembersMeta(dir); err == nil && len(members) > 1 {
+		describeClusterMembers(w, members)
+	} else {
+		_, _ = fmt.Fprintf(w, "  Repo:      %s\n", orUnknown(m.RepoPath))
+		if r := m.Receipt(); r.Git != nil {
+			_, _ = fmt.Fprintf(w, "  Git:       %s\n", gitState(r.Git))
+			// The repository identity a restored baseline is matched on. Shown because
+			// "which repo does this baseline describe?" is the question `show` exists to
+			// answer, and after an import the answer is no longer obvious from the path.
+			if r.Git.Remote != "" {
+				_, _ = fmt.Fprintf(w, "  Remote:    %s\n", r.Git.Remote)
+			}
 		}
 	}
-	fmt.Printf("  Facts:     %d · Insights: %d\n", len(snap.Facts), len(snap.Insights))
-	fmt.Printf("  Snapshot:  %s\n", orUnknown(m.Receipt().SnapshotID))
+	_, _ = fmt.Fprintf(w, "  Facts:     %d · Insights: %d\n", len(snap.Facts), len(snap.Insights))
+	_, _ = fmt.Fprintf(w, "  Snapshot:  %s\n", orUnknown(m.Receipt().SnapshotID))
+}
+
+// describeClusterMembers prints a cluster baseline's members, each with its own
+// path, Git state and remote, in the order of their paths.
+func describeClusterMembers(w io.Writer, members map[string]facts.SnapshotMeta) {
+	paths := make([]string, 0, len(members))
+	width := 0
+	for p, m := range members {
+		paths = append(paths, p)
+		width = max(width, len(m.Label()))
+	}
+	sort.Strings(paths)
+	_, _ = fmt.Fprintf(w, "  Repos:     a cluster of %d repositories\n", len(paths))
+	for _, p := range paths {
+		_, _ = fmt.Fprintf(w, "             %-*s  %s\n", width, members[p].Label(), p)
+	}
+	field := "Git:"
+	for _, p := range paths {
+		if g := members[p].Git; g != nil {
+			_, _ = fmt.Fprintf(w, "  %-10s %-*s  %s\n", field, width, members[p].Label(), gitState(g))
+			field = ""
+		}
+	}
+	field = "Remote:"
+	for _, p := range paths {
+		if g := members[p].Git; g != nil && g.Remote != "" {
+			_, _ = fmt.Fprintf(w, "  %-10s %-*s  %s\n", field, width, members[p].Label(), g.Remote)
+			field = ""
+		}
+	}
+}
+
+// gitState is one repository's ref, commit and whether its tree was clean.
+func gitState(g *facts.GitInfo) string {
+	state := "clean"
+	if g.Dirty {
+		state = "dirty (uncommitted changes)"
+	}
+	return fmt.Sprintf("%s @ %s — %s", orUnknown(g.Ref), shortCommit(g.Commit), state)
 }
 
 func orUnknown(s string) string {

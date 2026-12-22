@@ -1,0 +1,7 @@
+$ enola check --repo consumer cluster.yaml
+exit: 2
+--- stdout
+--- stderr
+enola check: --repo picks the repository -format annotations are written for; it does nothing for -format text
+
+This enola is a local build (version dev), not a release, so it may not match the published enola. `enola upgrade` installs the latest release.

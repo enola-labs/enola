@@ -15,6 +15,10 @@
       {
         "fact": "sdk/src/connectors",
         "detail": "1 unresolved outbound call site(s) from here"
+      },
+      {
+        "file": "sdk/src/connectors/resource-connector.ts",
+        "detail": "GET /v1/resources/catalog/items (path_unknown)"
       }
     ]
   },

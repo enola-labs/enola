@@ -108,6 +108,24 @@ export async function loadOrders() {
 		t.Fatalf("no %q failure\n%s", lostCallerTitle, enforced.Render())
 	}
 
+	// The pull request that removed the call is in web, so annotations for web
+	// put the finding on the client's own file, relative to web's root, and do
+	// not name the server's file, which web's checkout does not have.
+	enforced = check.AttachSources(enforced, members, eng.MetaFor)
+	out, err := enforced.Annotations(check.HostGitHub, "", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "::error file=src/api.ts,line=4,title=unused-routes::") || strings.Contains(string(out), "main.go") {
+		t.Errorf("annotations for web do not place the lost caller on web's call site:\n%s", out)
+	}
+	if _, err := enforced.Annotations(check.HostGitHub, "", "nope"); err == nil {
+		t.Error("annotations for a repository the check did not grade must refuse")
+	}
+	if out := enforced.Summarize().Render(); !strings.Contains(out, "Change summary: a cluster of 2 repositories (api, web)") {
+		t.Errorf("the summary does not name the cluster:\n%s", out)
+	}
+
 	reported := check.Evaluate(d, check.Policy{})
 	if reported.ExitCode() != 0 {
 		t.Errorf("exit = %d, want 0 with no policy\n%s", reported.ExitCode(), reported.Render())

@@ -44,6 +44,8 @@ Flags:
     	fail when more than N packages are reached outside the declared scope (default: report only, never fail) (default -1)
   -min-confidence float
     	confidence floor within --fail-on explainers (default: 1.00)
+  -repo string
+    	with -format annotations, annotate only the files of this repository (a cluster member's folder name), with paths relative to its root
   -reviewer-window int
     	with --reviewers, how many recent commits authorship is measured over (default 500)
   -reviewers

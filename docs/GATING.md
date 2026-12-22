@@ -142,6 +142,8 @@ It runs in three places, each usable on its own:
 | **In your shell** | `enola check` - reports the delta, and exits `1` on whatever `--fail-on` names |
 | **In CI** | the same command, same exit code, on every pull request - or [`enola-action`](https://github.com/enola-labs/enola-action), which wires it to the pull-request base for you |
 
+In CI, `--format=annotations --host=github` (or `--host=buildkite`) places each finding on its file and line in the pull request. For a [cluster](CLUSTERS.md#4-grade-a-change-across-the-seam), add `--repo=<member>` for the repository the pipeline runs in: its own evidence rows are annotated, with paths relative to its root, and findings in other members are named in a closing note instead of pointing at files the checkout does not have.
+
 Add the CI gate from **[Enola Architecture Check on the GitHub Actions Marketplace](https://github.com/marketplace/actions/enola-architecture-check)**,
 or start from the [complete workflow example](../examples/ci/architecture-gate.yml).
 
@@ -166,7 +168,7 @@ Two separate things decide that, and confusing them is the fastest way to be sur
 - a function far more complicated than the rest of your code (`complexity-outliers`)
 - a package that exports almost everything it contains, instead of a small surface (`exported-surface`)
 - API routes that nothing in the code you loaded ever calls (`unused-routes`), including, in a multi-repo snapshot, a route a client called in the baseline that no client calls now
-- outbound calls enola could not match to any route it loaded (`coverage`)
+- outbound calls enola could not match to any route it loaded (`coverage`), each named in the finding's evidence by method, path, reason, file and line (the first eight; `enola coverage --unresolved` lists them all)
 - messaging call sites without an AsyncAPI contract, and contract operations without detected code (`messaging-coverage`)
 - which repositories in a cluster ended up depending on which (`crossrepo`)
 - directories that look like vendored third-party code, reported so you can decide whether to ignore them (`vendored-candidates` — informational, so it can never fail a build)

@@ -3,6 +3,7 @@ package check
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -141,7 +142,7 @@ func TestSARIF_ShapeAndContents(t *testing.T) {
 }
 
 func TestAnnotations_BuildkiteGroupsByFileAndCountsTheRest(t *testing.T) {
-	out, err := formatVerdict().Annotations(HostBuildkite, "https://github.com/acme/shop/pull/7/files")
+	out, err := formatVerdict().Annotations(HostBuildkite, "https://github.com/acme/shop/pull/7/files", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestAnnotations_BuildkiteGroupsByFileAndCountsTheRest(t *testing.T) {
 func TestAnnotations_GitHubWorkflowCommandsAndEscaping(t *testing.T) {
 	v := formatVerdict()
 	v.Failures[0].Title = "Constraint models-never-render violated: User#render -> render, 100% of the time\nreally"
-	out, err := v.Annotations(HostGitHub, "")
+	out, err := v.Annotations(HostGitHub, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +190,86 @@ func TestAnnotations_GitHubWorkflowCommandsAndEscaping(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, "::notice ::2 findings without a position stay in the summary.\n") {
 		t.Fatalf("unplaced count missing:\n%s", got)
+	}
+}
+
+// clusterVerdict is a check over three repositories: a route that lost its
+// last caller, cited at the server in api and at the removed call in web, a
+// constraint broken in ios, and a finding with no position.
+func clusterVerdict() Verdict {
+	lost := insight("unused-routes", "Endpoint lost its last caller: GET /promotions in api", 1.0)
+	lost.Evidence = []facts.Evidence{
+		{File: "api/internal/router.go", Line: 13, Detail: "server route no loaded client calls now"},
+		{File: "web/src/catalog.ts", Line: 9, Detail: "client call site that matched it in the baseline"},
+	}
+	broken := insight("constraints", "Constraint no-admin violated: admin/orders -> /admin/orders via requests", 1.0)
+	broken.Evidence = []facts.Evidence{{File: "ios/App/Admin.swift", Line: 3, Detail: "forbidden requests edge"}}
+	unplaced := insight("cycles", "Dependency cycle: 3 modules", 1.0)
+	v := Verdict{
+		Status:     StatusRegression,
+		Policy:     Policy{FailExplainers: []string{"unused-routes", "constraints"}},
+		Failures:   []facts.Insight{lost, broken},
+		Advisories: []facts.Insight{unplaced},
+	}
+	for _, label := range []string{"api", "web", "ios"} {
+		v.sources.members = append(v.sources.members, sourceMember{label: label, dir: filepath.Join("/nonexistent", label)})
+	}
+	return v
+}
+
+func TestAnnotations_RepoKeepsOneClusterMember(t *testing.T) {
+	v := clusterVerdict()
+	gh, err := v.Annotations(HostGitHub, "", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "::error file=src/catalog.ts,line=9,title=unused-routes::[failure] unused-routes: Endpoint lost its last caller: GET /promotions in api\n" +
+		"::notice ::1 finding without a position stays in the summary.\n" +
+		"::notice ::1 finding in other repositories stays in the summary: ios: App/Admin.swift:3 (no-admin).\n"
+	if string(gh) != want {
+		t.Fatalf("github annotations for web =\n%s\nwant\n%s", gh, want)
+	}
+
+	bk, err := v.Annotations(HostBuildkite, "", "ios")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = "### App/Admin.swift\n\n- App/Admin.swift:3 [failure] no-admin: Constraint no-admin violated: admin/orders -> /admin/orders via requests\n\n" +
+		"1 finding without a position stays in the summary.\n" +
+		"1 finding in other repositories stays in the summary: api: internal/router.go:13 (unused-routes).\n"
+	if string(bk) != want {
+		t.Fatalf("buildkite annotations for ios =\n%s\nwant\n%s", bk, want)
+	}
+
+	// Without a repository every finding keeps its one placement, as before.
+	all, err := v.Annotations(HostGitHub, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(all), "::error ") != 2 || strings.Contains(string(all), "catalog.ts") {
+		t.Fatalf("unscoped annotations changed:\n%s", all)
+	}
+
+	if _, err := v.Annotations(HostGitHub, "", "android"); err == nil || !strings.Contains(err.Error(), "api, web, ios") {
+		t.Fatalf("an unknown repository must refuse and name the ones graded, got %v", err)
+	}
+}
+
+// A finding cited twice in one repository is annotated on each row, once per
+// line, in file order.
+func TestAnnotations_RepoAnnotatesEveryRowInTheMember(t *testing.T) {
+	v := clusterVerdict()
+	v.Failures[1].Evidence = append(v.Failures[1].Evidence,
+		facts.Evidence{File: "ios/App/Endpoints.swift", Line: 7},
+		facts.Evidence{File: "ios/App/Admin.swift", Line: 3})
+	out, err := v.Annotations(HostGitHub, "", "ios")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	a, b := strings.Index(got, "file=App/Admin.swift,line=3,"), strings.Index(got, "file=App/Endpoints.swift,line=7,")
+	if a < 0 || b < a || strings.Count(got, "file=App/Admin.swift") != 1 {
+		t.Fatalf("rows in ios not each annotated once, in order:\n%s", got)
 	}
 }
 
@@ -264,7 +345,7 @@ func TestBaselineBuckets_CarryNoRegionOrAnnotation(t *testing.T) {
 		}
 	}
 	for _, host := range []Host{HostBuildkite, HostGitHub} {
-		ann, err := v.Annotations(host, "")
+		ann, err := v.Annotations(host, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
