@@ -4905,7 +4905,9 @@ import (
 // `self.x = (p or Ctor())` and `TABLE = ({...})` type the name and bind its calls.
 // v964: Python: a dict of functions `__init__` assigns once to `self.X`, which nothing in the
 // class changes, is a dispatch table in the class's methods (registry `self.X`).
-const cacheVersion = "v964"
+// v965: Python: a call through a class the module itself declares (`K.make()`) binds as it does
+// from a module that imports K, and types the local it is assigned to.
+const cacheVersion = "v965"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

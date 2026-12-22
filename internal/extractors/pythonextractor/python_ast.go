@@ -3239,7 +3239,8 @@ func (w *pyWalker) constructedTarget(name string) string {
 }
 
 // resolveVarType returns the canonical qualified type for a local variable name,
-// checking localTypes first then importMap (for class-level references).
+// checking localTypes first, then importMap and the module's own classes (for
+// class-level references).
 // Returns "" when the type cannot be statically determined.
 func (w *pyWalker) resolveVarType(obj string) string {
 	if w.localTypes != nil {
@@ -3250,8 +3251,23 @@ func (w *pyWalker) resolveVarType(obj string) string {
 	if strings.IndexByte(obj, '.') >= 0 {
 		return w.importedModulePath(obj)
 	}
-	t, _ := w.imported(obj)
-	return t
+	if t, _ := w.imported(obj); t != "" {
+		return t
+	}
+	return w.moduleClass(obj)
+}
+
+// moduleClass is the class this module declares under name, as a receiver:
+// `K.make()` in the module that declares K is the call an importer of K makes. A
+// local of the body hides it.
+func (w *pyWalker) moduleClass(name string) string {
+	if w.idx == nil || w.localBound[name] {
+		return ""
+	}
+	if _, ok := w.idx.classes[w.module+"."+name]; ok {
+		return w.module + "." + name
+	}
+	return ""
 }
 
 // importedModulePath resolves a dotted receiver that starts with an imported
