@@ -17,10 +17,11 @@ import (
 //
 // A step resolves inside its own repository first, at extraction, and that record
 // (workflow_steps) is never rewritten: a contract the repository declares itself
-// wins, so only an unresolved step is looked up elsewhere. One other repository's
-// declaration resolves it; several are ambiguous and link nowhere, every one listed
-// with its repository; none leaves it unresolved, which in a multi-repo snapshot
-// says no loaded repository declares the name.
+// wins, so only an unresolved step is looked up elsewhere. One declaration in the
+// other repositories resolves it; several, in one repository or across several, are
+// ambiguous and link nowhere, every one listed with its repository; none leaves it
+// unresolved, which in a multi-repo snapshot says no loaded repository declares the
+// name.
 type Binder struct{}
 
 // New returns the binder.

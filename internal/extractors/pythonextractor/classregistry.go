@@ -59,11 +59,11 @@ func collectModuleRegistries(root *sitter.Node, src []byte) map[string]*sitter.N
 				continue
 			}
 			if pass == 0 {
-				if kindOf(asg.ChildByFieldName("right")) == "dictionary" {
+				if right := pyUnparen(asg.ChildByFieldName("right")); kindOf(right) == "dictionary" {
 					if out == nil {
 						out = map[string]*sitter.Node{}
 					}
-					out[pyText(left, src)] = asg.ChildByFieldName("right")
+					out[pyText(left, src)] = right
 				}
 				continue
 			}
@@ -88,7 +88,7 @@ func collectModuleRegistries(root *sitter.Node, src []byte) map[string]*sitter.N
 // crossing into nested scopes, for the locals a class registry flows through.
 func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 	var r pyRegistryLocals
-	if body == nil || !pyHasDictAssignment(body) && !w.mentionsModuleRegistry(body) {
+	if body == nil || !pyHasDictAssignment(body) && !w.mentionsModuleRegistry(body) && !w.mentionsInstanceTable(body) {
 		return r
 	}
 	assigned := map[string]int{}
@@ -98,7 +98,7 @@ func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 		}
 	})
 	pyEachScopeAssignment(body, func(n *sitter.Node) {
-		left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
+		left, right := n.ChildByFieldName("left"), pyUnparen(n.ChildByFieldName("right"))
 		if kindOf(n) != "assignment" || kindOf(left) != "identifier" || right == nil {
 			return
 		}
@@ -109,7 +109,7 @@ func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 		if kindOf(right) == "dictionary" {
 			if classes := w.registryClasses(right); classes != nil {
 				r.dicts = pyRegPut(r.dicts, name, classes)
-			} else if d := w.dispatchDict(name, right, false); d != nil {
+			} else if d := w.dispatchDict(name, right, pyDispatchScope{}); d != nil {
 				if r.fdicts == nil {
 					r.fdicts = map[string]*pyDispatchDict{}
 				}
@@ -182,7 +182,7 @@ func pyHasDictAssignment(n *sitter.Node) bool {
 	case "function_definition", "class_definition", "decorated_definition", "lambda":
 		return false
 	case "assignment":
-		if kindOf(n.ChildByFieldName("right")) == "dictionary" {
+		if kindOf(pyUnparen(n.ChildByFieldName("right"))) == "dictionary" {
 			return true
 		}
 	}

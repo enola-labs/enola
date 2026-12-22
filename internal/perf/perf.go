@@ -2507,6 +2507,12 @@ func analyze(funcs []funcInfo, routeHandlers, assoc map[string]bool) []Finding {
 			if basis == basisIOReceiver && dartReceiverEvidence == "" && tokenNotOwnPath[langFamily(f.File)] && tokenIsOwnPath(callee, byName, ioByName, jvm) {
 				continue
 			}
+			// A function that calls itself is its own call target, so a receiver
+			// token read off that target came from its own path in every language.
+			// The body reaching I/O is a fact and still reports it.
+			if basis == basisIOReceiver && callee == f.Name {
+				continue
+			}
 			if basisIsFact(basis) {
 				confirmedIO = true
 			}

@@ -246,6 +246,9 @@ type pyWalker struct {
 	// clientAttrs are, per enclosing class (innermost last), the attributes that
 	// hold a service client (see collectSelfClientAttrs).
 	clientAttrs []map[string]bool
+	// instanceTables are, per enclosing class (innermost last), the attributes that
+	// hold a dispatch table (see instancetable.go).
+	instanceTables []map[string]*pyInstanceTable
 
 	// returnTypes maps, per enclosing class (innermost last), a method to the
 	// type its return annotation names, and funcReturns a top-level function of
@@ -627,6 +630,9 @@ func (w *pyWalker) popType() {
 	}
 	if len(w.clientAttrs) > len(w.typeStack) {
 		w.clientAttrs = w.clientAttrs[:len(w.clientAttrs)-1]
+	}
+	if len(w.instanceTables) > len(w.typeStack) {
+		w.instanceTables = w.instanceTables[:len(w.instanceTables)-1]
 	}
 	if len(w.returnTypes) > len(w.typeStack) {
 		w.returnTypes = w.returnTypes[:len(w.returnTypes)-1]
@@ -1932,6 +1938,7 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module, w.bodyImportNames)
 	w.attrTypes = append(w.attrTypes, attrTypes)
 	w.clientAttrs = append(w.clientAttrs, collectSelfClientAttrs(bodyNode, w.src))
+	w.instanceTables = append(w.instanceTables, collectInstanceTables(bodyNode, w.src))
 	if len(attrTypes) > 0 {
 		// For subclasses in other files, which call through these attributes
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
@@ -3055,6 +3062,15 @@ func pyIsIODirectCall(fn *sitter.Node, src []byte) bool {
 		if obj == nil {
 			return false
 		}
+		// A member named with a capital is a class (`requests.Response`,
+		// `httpx.Timeout`): calling it builds an object and does no I/O. A client
+		// (`requests.Session`, `aiohttp.ClientSession`, `httpx.AsyncClient`) is
+		// still read as I/O: a body opens one to make requests through it, on a
+		// name (`with ... as session`) whose calls nothing types.
+		if attr := pyText(fn.ChildByFieldName("attribute"), src); attr != "" && unicode.IsUpper(rune(attr[0])) &&
+			!strings.Contains(attr, "Session") && !strings.Contains(attr, "Client") {
+			return false
+		}
 		root := pyText(obj, src)
 		if i := strings.IndexByte(root, '.'); i >= 0 {
 			root = root[:i]
@@ -3232,7 +3248,8 @@ func (w *pyWalker) constructedTarget(name string) string {
 }
 
 // resolveVarType returns the canonical qualified type for a local variable name,
-// checking localTypes first then importMap (for class-level references).
+// checking localTypes first, then importMap and the module's own classes (for
+// class-level references).
 // Returns "" when the type cannot be statically determined.
 func (w *pyWalker) resolveVarType(obj string) string {
 	if w.localTypes != nil {
@@ -3243,8 +3260,23 @@ func (w *pyWalker) resolveVarType(obj string) string {
 	if strings.IndexByte(obj, '.') >= 0 {
 		return w.importedModulePath(obj)
 	}
-	t, _ := w.imported(obj)
-	return t
+	if t, _ := w.imported(obj); t != "" {
+		return t
+	}
+	return w.moduleClass(obj)
+}
+
+// moduleClass is the class this module declares under name, as a receiver:
+// `K.make()` in the module that declares K is the call an importer of K makes. A
+// local of the body hides it.
+func (w *pyWalker) moduleClass(name string) string {
+	if w.idx == nil || w.localBound[name] {
+		return ""
+	}
+	if _, ok := w.idx.classes[w.module+"."+name]; ok {
+		return w.module + "." + name
+	}
+	return ""
 }
 
 // importedModulePath resolves a dotted receiver that starts with an imported
@@ -3943,7 +3975,7 @@ func collectLocalTypesNode(node *sitter.Node, src []byte, importMap map[string]s
 	case "assignment":
 		// x = MyClass()
 		leftNode := node.ChildByFieldName("left")
-		rightNode := node.ChildByFieldName("right")
+		rightNode := pyUnparen(node.ChildByFieldName("right"))
 		if leftNode != nil && kindOf(leftNode) == "identifier" && rightNode != nil {
 			if kindOf(rightNode) == "call" {
 				if fnNode := rightNode.ChildByFieldName("function"); fnNode != nil && kindOf(fnNode) == "identifier" {

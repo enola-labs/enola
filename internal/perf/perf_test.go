@@ -2596,6 +2596,27 @@ func TestAnalyze_ReceiverTokenInAResolvedCalleesOwnPath(t *testing.T) {
 	}
 }
 
+// A recursive call per element names the function itself, and a receiver token in
+// its own path (`hooks/http.py`) says nothing about what it is called on.
+func TestAnalyze_SelfCallIsNotReadByItsOwnPath(t *testing.T) {
+	fn := funcInfo{Name: "providers/http/triggers/http.Serializer.deserialize", File: "providers/http/triggers/http.py",
+		Exported: true, Recursive: true, LoopDepth: 1, LoopCount: 1,
+		CallsInLoop: []string{"providers/http/triggers/http.Serializer.deserialize"}}
+	if _, ok := findFinding(analyze([]funcInfo{fn}, nil, nil), fn.Name, "call-in-loop"); ok {
+		t.Error("a self-call must not be read as I/O by a token in the function's own path")
+	}
+	fn.PerformsIO = true
+	if _, ok := findFinding(analyze([]funcInfo{fn}, nil, nil), fn.Name, "call-in-loop"); !ok {
+		t.Error("a self-call whose body reaches I/O is still reported")
+	}
+	other := funcInfo{Name: "providers/http/hooks/http.Hook.run", File: "providers/http/hooks/http.py"}
+	caller := funcInfo{Name: "providers/http/ops/run.loop", File: "providers/http/ops/run.py", Exported: true,
+		LoopDepth: 1, LoopCount: 1, CallsInLoop: []string{other.Name}}
+	if _, ok := findFinding(analyze([]funcInfo{caller, other}, nil, nil), caller.Name, "call-in-loop"); !ok {
+		t.Error("in Python a token in another function's path still reports it")
+	}
+}
+
 // A Java accessor on a receiver nothing types is not read through the short-name
 // index, whatever client class happens to bear the same name.
 func TestAnalyze_JavaAccessorIsNotReadByTheIndex(t *testing.T) {

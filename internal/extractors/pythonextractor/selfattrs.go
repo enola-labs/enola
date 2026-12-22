@@ -233,19 +233,20 @@ func collectSelfAssignments(node *sitter.Node, src []byte, importMap map[string]
 			set(name, resolveTypeNamePy(pyText(typ, src), module, importMap))
 			return
 		}
-		right := node.ChildByFieldName("right")
+		// Black wraps a long value in parentheses; they change nothing.
+		right := pyUnparen(node.ChildByFieldName("right"))
 		if right == nil {
 			return
 		}
 		// `self.query = query or sql.Query(model)`: a fallback to a constructor
 		// when the parameter is not passed.
 		if kindOf(right) == "boolean_operator" && pyText(right.ChildByFieldName("operator"), src) == "or" {
-			if l := right.ChildByFieldName("left"); l != nil && kindOf(l) == "identifier" {
+			if l := pyUnparen(right.ChildByFieldName("left")); l != nil && kindOf(l) == "identifier" {
 				if t := params[pyText(l, src)]; t != "" {
 					set(name, t)
 					return
 				}
-				right = right.ChildByFieldName("right")
+				right = pyUnparen(right.ChildByFieldName("right"))
 			}
 		}
 		switch kindOf(right) {
@@ -301,6 +302,7 @@ func pyConditionalBranchTypes(cond *sitter.Node, src []byte, importMap map[strin
 	}
 	var types []string
 	for _, b := range branches {
+		b = pyUnparen(b)
 		switch kindOf(b) {
 		case "none":
 		case "identifier":
@@ -333,6 +335,22 @@ func pyConstructedType(call *sitter.Node, src []byte, importMap map[string]strin
 		}
 	}
 	return ""
+}
+
+// pyUnparen strips the parentheses around an expression: `(c or Ctor())` is read as
+// `c or Ctor()`. Only parentheses: `await Ctor()` is not a constructed instance.
+func pyUnparen(n *sitter.Node) *sitter.Node {
+	for n != nil && kindOf(n) == "parenthesized_expression" {
+		var inner *sitter.Node
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			if c := n.NamedChild(i); kindOf(c) != "comment" {
+				inner = c
+				break
+			}
+		}
+		n = inner
+	}
+	return n
 }
 
 // selfAttrName returns x for the expression `self.x`, and "" for anything else.

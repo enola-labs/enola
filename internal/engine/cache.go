@@ -4901,7 +4901,16 @@ import (
 // a literal of instances.
 // v962: Python: a main guard whose calls all resolve to nothing in the repository gets no
 // symbol, as one that calls nothing does.
-const cacheVersion = "v962"
+// v963: Python: a value in parentheses is read as the bare value, so `x = (Ctor())`,
+// `self.x = (p or Ctor())` and `TABLE = ({...})` type the name and bind its calls.
+// v964: Python: a dict of functions `__init__` assigns once to `self.X`, which nothing in the
+// class changes, is a dispatch table in the class's methods (registry `self.X`).
+// v965: Python: a call through a class the module itself declares (`K.make()`) binds as it does
+// from a module that imports K, and types the local it is assigned to.
+// v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
+// `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
+// client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
+const cacheVersion = "v966"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
