@@ -3062,6 +3062,15 @@ func pyIsIODirectCall(fn *sitter.Node, src []byte) bool {
 		if obj == nil {
 			return false
 		}
+		// A member named with a capital is a class (`requests.Response`,
+		// `httpx.Timeout`): calling it builds an object and does no I/O. A client
+		// (`requests.Session`, `aiohttp.ClientSession`, `httpx.AsyncClient`) is
+		// still read as I/O: a body opens one to make requests through it, on a
+		// name (`with ... as session`) whose calls nothing types.
+		if attr := pyText(fn.ChildByFieldName("attribute"), src); attr != "" && unicode.IsUpper(rune(attr[0])) &&
+			!strings.Contains(attr, "Session") && !strings.Contains(attr, "Client") {
+			return false
+		}
 		root := pyText(obj, src)
 		if i := strings.IndexByte(root, '.'); i >= 0 {
 			root = root[:i]

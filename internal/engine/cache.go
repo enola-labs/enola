@@ -4907,7 +4907,10 @@ import (
 // class changes, is a dispatch table in the class's methods (registry `self.X`).
 // v965: Python: a call through a class the module itself declares (`K.make()`) binds as it does
 // from a module that imports K, and types the local it is assigned to.
-const cacheVersion = "v965"
+// v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
+// `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
+// client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
+const cacheVersion = "v966"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
