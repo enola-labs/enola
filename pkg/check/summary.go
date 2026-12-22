@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +22,11 @@ import (
 // with a sentence saying so when it has nothing, so a reader cannot mistake a
 // section enola had nothing for with one it never looked at.
 type Summary struct {
+	// Repo is the repository a single-repository check graded. A cluster's
+	// check names its members in Repos instead: the diff's repository is one
+	// member, the anchor, and the change is rarely only in it.
 	Repo    string       `json:"repo,omitempty"`
+	Repos   []string     `json:"repos,omitempty"`
 	Result  Result       `json:"result"`
 	Changed []plain.Item `json:"changed"`
 	// Worse is what the change introduced, what fails the build first, at most
@@ -54,7 +59,9 @@ const (
 // Summarize derives the summary of a verdict.
 func (v Verdict) Summarize() *Summary {
 	s := &Summary{}
-	if v.Diff != nil {
+	if repos := v.Repositories(); len(repos) > 1 {
+		s.Repos = slices.Sorted(slices.Values(repos))
+	} else if v.Diff != nil {
 		s.Repo = v.Diff.CurrentRepo
 	}
 	s.Result = v.result()

@@ -122,6 +122,9 @@ export async function loadOrders() {
 	if _, err := enforced.Annotations(check.HostGitHub, "", "nope"); err == nil {
 		t.Error("annotations for a repository the check did not grade must refuse")
 	}
+	if out := enforced.Summarize().Render(); !strings.Contains(out, "Change summary: a cluster of 2 repositories (api, web)") {
+		t.Errorf("the summary does not name the cluster:\n%s", out)
+	}
 
 	reported := check.Evaluate(d, check.Policy{})
 	if reported.ExitCode() != 0 {

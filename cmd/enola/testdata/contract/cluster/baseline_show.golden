@@ -1,0 +1,13 @@
+$ enola baseline show cluster.yaml
+exit: 0
+--- stdout
+Baseline at <TMP>/.enola/graphs/services-cluster-<KEY>/baseline
+  Generated: <TIME>
+  Repos:     a cluster of 2 repositories
+             api       <TMP>/services/api
+             consumer  <TMP>/services/consumer
+  Facts:     24 · Insights: 6
+  Snapshot:  sha256:<HASH>
+  Verdict:   comparable — check can grade against it
+--- stderr
+enola: using config <TMP>/services/cluster.yaml
