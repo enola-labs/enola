@@ -311,3 +311,56 @@ func TestBind_SuperCallsFollowTheMRO(t *testing.T) {
 		}
 	}
 }
+
+// Where no order can be had, a super() call binds nothing: a hierarchy C3 cannot
+// order, a cycle of bases, a type whose base is one of those, and a super() call
+// outside a class. A type listed as its own base is read without it, and a type
+// declared twice keeps the bases of its first declaration.
+func TestBind_SuperCallsWithoutAnOrderBindNothing(t *testing.T) {
+	dup := declared("a.Twice", "a.Other")
+	dup.File = "g.py"
+	s := facts.NewStore()
+	s.Add(
+		symbol("a.Base", facts.SymbolClass),
+		symbol("a.Base.save", facts.SymbolMethod),
+		symbol("a.Other", facts.SymbolClass),
+		symbol("a.Other.save", facts.SymbolMethod),
+
+		// X(A, B) and Y(B, A) leave Z(X, Y) no consistent order.
+		symbol("a.A", facts.SymbolClass, impl("a.Base")),
+		symbol("a.B", facts.SymbolClass, impl("a.Base")),
+		declared("a.X", "a.A", "a.B"),
+		declared("a.Y", "a.B", "a.A"),
+		declared("a.Z", "a.X", "a.Y"),
+		superCaller("a.Z.save", "save"),
+		// A cycle, and a type above it.
+		symbol("a.C1", facts.SymbolClass, impl("a.C2")),
+		symbol("a.C2", facts.SymbolClass, impl("a.C1")),
+		superCaller("a.C1.save", "save"),
+		declared("a.Above", "a.C1", "a.Base"),
+		superCaller("a.Above.save", "save"),
+		// Not in a class.
+		superCaller("a.free", "save"),
+
+		declared("a.Self", "a.Self", "a.Base"),
+		superCaller("a.Self.save", "save"),
+		declared("a.Twice", "a.Base"),
+		dup,
+		superCaller("a.Twice.save", "save"),
+	)
+	if err := New().Bind(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]string{
+		"a.Z.save":     nil,
+		"a.C1.save":    nil,
+		"a.Above.save": nil,
+		"a.free":       nil,
+		"a.Self.save":  {"a.Base.save"},
+		"a.Twice.save": {"a.Base.save"},
+	} {
+		if got := targets(one(s, name)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s calls %v, want %v", name, got, want)
+		}
+	}
+}
