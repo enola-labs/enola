@@ -346,3 +346,140 @@ def local_table(kind, p):
 		}
 	}
 }
+
+// A dict of functions `__init__` assigns once to an attribute of self is a dispatch
+// table in every method of the class, unless something in the class binds or
+// changes it again.
+func TestDispatchTableOnInstance(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py": "",
+		"app/h.py": `def on_mod(x):
+    return x
+`,
+		"app/p.py": `from app.h import on_mod
+
+
+def helper(x):
+    return x
+
+
+class Classifier:
+    def __init__(self, fallback=None):
+        self.table = {"sample": self.sample, "mod": on_mod}
+        self.bad = {"sample": self.sample, "fb": fallback}
+
+    def sample(self, x):
+        return x + 1
+
+    def by_attribute(self, kind, x):
+        f = self.table.get(kind)
+        if f is None:
+            return x
+        return f(x)
+
+    def by_subscript(self, kind, x):
+        return self.table[kind](x)
+
+    def by_membership(self, kind, x):
+        if kind in self.table:
+            return self.table[kind](x)
+        return x
+
+    def by_param_value(self, kind, x):
+        return self.bad[kind](x)
+
+
+class Registered:
+    def __init__(self):
+        self.table = {"sample": self.sample}
+
+    def sample(self, x):
+        return x
+
+    def register(self, k, f):
+        self.table[k] = f
+
+    def run(self, kind, x):
+        return self.table[kind](x)
+
+
+class Updated:
+    def __init__(self):
+        self.table = {"sample": self.sample}
+
+    def sample(self, x):
+        return x
+
+    def extend(self, more):
+        self.table.update(more)
+
+    def run(self, kind, x):
+        return self.table[kind](x)
+
+
+class Rebound:
+    def __init__(self):
+        self.table = {"sample": self.sample}
+
+    def sample(self, x):
+        return x
+
+    def reset(self):
+        self.table = {"helper": helper}
+
+    def run(self, kind, x):
+        return self.table[kind](x)
+
+
+class ClassLevel:
+    table = {}
+
+    def __init__(self):
+        self.table = {"sample": self.sample}
+
+    def sample(self, x):
+        return x
+
+    def run(self, kind, x):
+        return self.table[kind](x)
+
+
+class NotInInit:
+    def setup(self):
+        self.table = {"sample": self.sample}
+
+    def sample(self, x):
+        return x
+
+    def run(self, kind, x):
+        return self.table[kind](x)
+`,
+	})
+	for _, name := range []string{"by_attribute", "by_subscript", "by_membership"} {
+		f := pySym(t, ff, "p.Classifier."+name)
+		if !pyCallsTo(f, "app/p.Classifier.sample") || !pyCallsTo(f, "app/h.on_mod") {
+			t.Errorf("%s relations = %v, want calls to Classifier.sample and on_mod", name, f.Relations)
+		}
+		sites := dispatchSitesOf(t, f)
+		if len(sites) != 1 || sites[0]["registry"] != "self.table" || sites[0]["resolution"] != "resolved" {
+			t.Fatalf("%s dispatch_sites = %v, want one resolved site through self.table", name, sites)
+		}
+		if guarded := sites[0]["guarded"] == true; guarded != (name != "by_subscript") {
+			t.Errorf("%s guarded = %v", name, sites[0]["guarded"])
+		}
+	}
+	// A value naming a parameter of __init__ binds nothing; the site is still recorded.
+	f := pySym(t, ff, "p.Classifier.by_param_value")
+	if sites := dispatchSitesOf(t, f); len(sites) != 1 || sites[0]["resolution"] != "unresolved" {
+		t.Errorf("by_param_value dispatch_sites = %v, want one unresolved site", sites)
+	}
+	if pyCallsTo(f, "Classifier.sample") {
+		t.Errorf("by_param_value calls Classifier.sample through a table with an unknown value: %v", f.Relations)
+	}
+	for _, class := range []string{"Registered", "Updated", "Rebound", "ClassLevel", "NotInInit"} {
+		f := pySym(t, ff, "p."+class+".run")
+		if sites := dispatchSitesOf(t, f); len(sites) != 0 || pyCallsTo(f, ".sample") || pyCallsTo(f, ".helper") {
+			t.Errorf("%s.run reads a table something else changes: sites %v, relations %v", class, sites, f.Relations)
+		}
+	}
+}

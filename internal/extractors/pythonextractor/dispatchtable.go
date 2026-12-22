@@ -3,6 +3,7 @@ package pythonextractor
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -73,11 +74,19 @@ type pyDispatchSite struct {
 	entries  []pyDispatchEntry
 }
 
+// pyDispatchScope is where a dict literal's values were written, which decides what
+// a name in them refers to: the body being walked (the zero value), module scope,
+// or an instance table's `__init__`, whose own names are init.
+type pyDispatchScope struct {
+	module bool
+	init   map[string]bool
+}
+
 // dispatchDict reads a dict literal as a possible dispatch table: every member a
 // pair or a spread, and at least one value naming a call target. A dict the class
 // registry binds is not one. Whether each target is a function is known only once
 // every file is resolved.
-func (w *pyWalker) dispatchDict(name string, dict *sitter.Node, module bool) *pyDispatchDict {
+func (w *pyWalker) dispatchDict(name string, dict *sitter.Node, sc pyDispatchScope) *pyDispatchDict {
 	if w.registryClasses(dict) != nil {
 		return nil
 	}
@@ -90,7 +99,7 @@ func (w *pyWalker) dispatchDict(name string, dict *sitter.Node, module bool) *py
 			continue
 		case "pair":
 			v := pair.ChildByFieldName("value")
-			e := pyDispatchEntry{key: pyText(pair.ChildByFieldName("key"), w.src), value: pyText(v, w.src), target: w.dispatchTarget(v, module)}
+			e := pyDispatchEntry{key: pyText(pair.ChildByFieldName("key"), w.src), value: pyText(v, w.src), target: w.dispatchTarget(v, sc)}
 			named = named || e.target != ""
 			d.entries = append(d.entries, e)
 		case "dictionary_splat":
@@ -108,12 +117,17 @@ func (w *pyWalker) dispatchDict(name string, dict *sitter.Node, module bool) *py
 // dispatchTarget is the call target a dict value names: a function of this module,
 // an imported name, or `mod.f` through an imported module; "" for anything else. A
 // module-level dict's values are read in module scope, so a local of the function
-// reading the dict does not hide them.
-func (w *pyWalker) dispatchTarget(v *sitter.Node, module bool) string {
+// reading the dict does not hide them; an instance table's are read in `__init__`,
+// whose locals do.
+func (w *pyWalker) dispatchTarget(v *sitter.Node, sc pyDispatchScope) string {
 	switch kindOf(v) {
 	case "identifier":
 		name := pyText(v, w.src)
-		if pyBuiltins[name] || !module && w.localBound[name] {
+		hidden := w.localBound[name]
+		if sc.module || sc.init != nil {
+			hidden = sc.init[name]
+		}
+		if pyBuiltins[name] || hidden {
 			return ""
 		}
 		if t, ok := w.imported(name); ok {
@@ -132,12 +146,15 @@ func (w *pyWalker) dispatchTarget(v *sitter.Node, module bool) string {
 		}
 		obj, attr := pyText(objNode, w.src), pyText(attrNode, w.src)
 		if obj == "self" || obj == "cls" {
-			if !module && w.currentMethods()[attr] {
+			if !sc.module && w.currentMethods()[attr] {
 				return w.module + "." + w.enclosingType() + "." + attr
 			}
 			return ""
 		}
-		if !isPyDottedName(obj) || module && w.localBound[firstSeg(obj)] {
+		// The receiver is typed in the body being walked (resolveVarType), so a
+		// local of it hides a module name the dict was written against.
+		head := firstSeg(obj)
+		if !isPyDottedName(obj) || (sc.module || sc.init != nil) && w.localBound[head] || sc.init[head] {
 			return ""
 		}
 		if t := w.resolveVarType(obj); t != "" && !isCallMarked(t+".") {
@@ -157,7 +174,21 @@ func (w *pyWalker) dispatchNamed(name string, local map[string]*pyDispatchDict) 
 		return nil
 	}
 	if dict := w.moduleRegistries[name]; dict != nil {
-		return w.dispatchDict(name, dict, true)
+		return w.dispatchDict(name, dict, pyDispatchScope{module: true})
+	}
+	return nil
+}
+
+// dispatchReceiver is the dispatch table an expression reads: a name (see
+// dispatchNamed) or `self.X`, an instance table of the class.
+func (w *pyWalker) dispatchReceiver(n *sitter.Node, local map[string]*pyDispatchDict) *pyDispatchDict {
+	switch kindOf(n) {
+	case "identifier":
+		return w.dispatchNamed(pyText(n, w.src), local)
+	case "attribute":
+		if name, t := w.instanceTable(n); t != nil {
+			return w.dispatchDict("self."+name, t.dict, pyDispatchScope{init: t.initBound})
+		}
 	}
 	return nil
 }
@@ -167,11 +198,7 @@ func (w *pyWalker) dispatchNamed(name string, local map[string]*pyDispatchDict) 
 func (w *pyWalker) dispatchPick(n *sitter.Node, local map[string]*pyDispatchDict) (pyDispatchPick, bool) {
 	switch kindOf(n) {
 	case "subscript":
-		value := n.ChildByFieldName("value")
-		if kindOf(value) != "identifier" {
-			return pyDispatchPick{}, false
-		}
-		d := w.dispatchNamed(pyText(value, w.src), local)
+		d := w.dispatchReceiver(n.ChildByFieldName("value"), local)
 		if d == nil {
 			return pyDispatchPick{}, false
 		}
@@ -182,7 +209,7 @@ func (w *pyWalker) dispatchPick(n *sitter.Node, local map[string]*pyDispatchDict
 			return pyDispatchPick{}, false
 		}
 		obj, attr := fn.ChildByFieldName("object"), fn.ChildByFieldName("attribute")
-		if kindOf(obj) != "identifier" || pyText(attr, w.src) != "get" {
+		if pyText(attr, w.src) != "get" {
 			return pyDispatchPick{}, false
 		}
 		args := n.ChildByFieldName("arguments")
@@ -195,14 +222,14 @@ func (w *pyWalker) dispatchPick(n *sitter.Node, local map[string]*pyDispatchDict
 				return pyDispatchPick{}, false
 			}
 		}
-		d := w.dispatchNamed(pyText(obj, w.src), local)
+		d := w.dispatchReceiver(obj, local)
 		if d == nil {
 			return pyDispatchPick{}, false
 		}
 		p := pyDispatchPick{dict: d, key: pyText(args.NamedChild(0), w.src)}
 		if args.NamedChildCount() == 2 {
 			if def := args.NamedChild(1); kindOf(def) != "none" {
-				p.def = &pyDispatchEntry{value: pyText(def, w.src), target: w.dispatchTarget(def, false), isDefault: true}
+				p.def = &pyDispatchEntry{value: pyText(def, w.src), target: w.dispatchTarget(def, pyDispatchScope{}), isDefault: true}
 			}
 		}
 		return p, true
@@ -289,10 +316,16 @@ func pyExitGuard(stmt *sitter.Node, name string, src []byte) bool {
 	return false
 }
 
-// pyNamesIdent says whether an identifier spelled name occurs in n.
+// pyNamesIdent says whether an identifier spelled name occurs in n, or, for a
+// dotted name such as `self.table`, that attribute expression.
 func pyNamesIdent(n *sitter.Node, name string, src []byte) bool {
-	if kindOf(n) == "identifier" {
+	switch kindOf(n) {
+	case "identifier":
 		return string(src[n.StartByte():n.EndByte()]) == name
+	case "attribute":
+		if strings.Contains(name, ".") && string(src[n.StartByte():n.EndByte()]) == name {
+			return true
+		}
 	}
 	for i := uint(0); i < uint(n.ChildCount()); i++ {
 		if pyNamesIdent(n.Child(i), name, src) {

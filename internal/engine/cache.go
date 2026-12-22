@@ -4903,7 +4903,9 @@ import (
 // symbol, as one that calls nothing does.
 // v963: Python: a value in parentheses is read as the bare value, so `x = (Ctor())`,
 // `self.x = (p or Ctor())` and `TABLE = ({...})` type the name and bind its calls.
-const cacheVersion = "v963"
+// v964: Python: a dict of functions `__init__` assigns once to `self.X`, which nothing in the
+// class changes, is a dispatch table in the class's methods (registry `self.X`).
+const cacheVersion = "v964"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

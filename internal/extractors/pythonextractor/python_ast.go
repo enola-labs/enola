@@ -246,6 +246,9 @@ type pyWalker struct {
 	// clientAttrs are, per enclosing class (innermost last), the attributes that
 	// hold a service client (see collectSelfClientAttrs).
 	clientAttrs []map[string]bool
+	// instanceTables are, per enclosing class (innermost last), the attributes that
+	// hold a dispatch table (see instancetable.go).
+	instanceTables []map[string]*pyInstanceTable
 
 	// returnTypes maps, per enclosing class (innermost last), a method to the
 	// type its return annotation names, and funcReturns a top-level function of
@@ -627,6 +630,9 @@ func (w *pyWalker) popType() {
 	}
 	if len(w.clientAttrs) > len(w.typeStack) {
 		w.clientAttrs = w.clientAttrs[:len(w.clientAttrs)-1]
+	}
+	if len(w.instanceTables) > len(w.typeStack) {
+		w.instanceTables = w.instanceTables[:len(w.instanceTables)-1]
 	}
 	if len(w.returnTypes) > len(w.typeStack) {
 		w.returnTypes = w.returnTypes[:len(w.returnTypes)-1]
@@ -1932,6 +1938,7 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	attrTypes := collectSelfAttrTypes(bodyNode, w.src, w.typeNames(), w.module, w.bodyImportNames)
 	w.attrTypes = append(w.attrTypes, attrTypes)
 	w.clientAttrs = append(w.clientAttrs, collectSelfClientAttrs(bodyNode, w.src))
+	w.instanceTables = append(w.instanceTables, collectInstanceTables(bodyNode, w.src))
 	if len(attrTypes) > 0 {
 		// For subclasses in other files, which call through these attributes
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
