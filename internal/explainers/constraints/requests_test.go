@@ -2,6 +2,7 @@ package constraints
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -68,6 +69,17 @@ func TestExplain_ForbidRequestsBreachesOnTheForbiddenClientOnly(t *testing.T) {
 	}
 	if ev := got[0].Evidence; len(ev) != 1 || ev[0].File != "ios/App/Endpoints.swift" {
 		t.Errorf("evidence = %+v, want the iOS call site", ev)
+	}
+	// The first action is about the call: the code-move cuts written for calls
+	// name no change an HTTP call can make.
+	want = "Stop calling /api/v1/admin/orders from ios/App/Endpoints.swift, or move the route out of admin-api if this client is meant to call it"
+	if acts := got[0].Actions; len(acts) == 0 || acts[0] != want {
+		t.Errorf("actions = %q, want first %q", acts, want)
+	}
+	for _, a := range got[0].Actions {
+		if strings.Contains(a, "No cut the graph can see") {
+			t.Errorf("actions = %q, want no code-move advice for a requests edge", got[0].Actions)
+		}
 	}
 }
 

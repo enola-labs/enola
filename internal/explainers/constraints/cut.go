@@ -14,7 +14,11 @@ const noCut = "No cut the graph can see: the far part declares no public surface
 // a member of the near component to a far target: the far part's public
 // member with the same bare name, else its public surface by path, else the
 // part the offender's remaining edges mostly reach.
-func cutForEdge(resolve *resolver, far string, from facts.Fact, target string) string {
+func cutForEdge(resolve *resolver, far string, from facts.Fact, rel facts.Relation) string {
+	if rel.Kind == facts.RelRequests {
+		return cutForRequest(far, from, rel.Target)
+	}
+	target := rel.Target
 	if far == "" {
 		return noCut
 	}
@@ -108,4 +112,17 @@ func cutForStorage(r rule, resolve *resolver, model, table string) string {
 		return fmt.Sprintf("Route the access to table %s through the public surface of %s (%s)", table, name, strings.Join(c.public, ", "))
 	}
 	return noCut
+}
+
+// cutForRequest answers a breach over a requests edge. The edge is an HTTP call
+// from a client to a route another repository serves, so the code-move cuts above
+// do not apply: no public member or surface stands in for a route, and moving the
+// call site to another component of the client does not change what it calls. The
+// change is to the call, or to where the route sits.
+func cutForRequest(far string, from facts.Fact, route string) string {
+	site := from.Name
+	if from.File != "" {
+		site = from.File
+	}
+	return fmt.Sprintf("Stop calling %s from %s, or move the route out of %s if this client is meant to call it", route, site, far)
 }

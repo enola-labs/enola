@@ -1406,7 +1406,9 @@ routes whose handler is declared there, wherever a router registers
 them. A breach
 names the client call site and the server route it requests
 (`api/v1/admin/orders -> /api/v1/admin/orders via requests`), and
-the web client's call to the same route is no breach. A call site
+the web client's call to the same route is no breach. Its first suggested action
+is about the call: stop calling the route from that client, or move the route out of
+the component if the client is meant to call it. A call site
 often has the same name as the server route, and as other clients'
 call sites, so a `requests` edge lands only on the route the linker
 matched, by its repository and file, never by name alone. The linker
