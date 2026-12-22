@@ -179,3 +179,28 @@ func TestStepsResolvedToOnePathInTwoRepositoriesKeepTwoLinks(t *testing.T) {
 		}
 	}
 }
+
+// Declarations are counted, not repositories: two contracts declaring the name in
+// one other repository are ambiguous and link nowhere.
+func TestTwoDeclarationsInOneOtherRepositoryAreAmbiguous(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		workflow("acme", "nodes/flow/contract.yaml", step(0, "twice", "unresolved")),
+		contract("market", "nodes/a/contract.yaml", "twice"),
+		contract("market", "nodes/b/contract.yaml", "twice"),
+	)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	got := find(t, store, "acme", "nodes/flow/contract.yaml")
+	want := []map[string]any{
+		{"index": 0, "line": 10, "step_id": "twice_step", "target": "twice", "resolution": "ambiguous",
+			"candidates": []map[string]any{{"repo": "market", "path": "nodes/a/contract.yaml"}, {"repo": "market", "path": "nodes/b/contract.yaml"}}},
+	}
+	if records := got.PropAny(facts.PropCrossRepoSteps); !reflect.DeepEqual(records, want) {
+		t.Errorf("cross_repo_steps =\n%v\nwant\n%v", records, want)
+	}
+	if deps := dependsOn(got); len(deps) != 0 {
+		t.Errorf("depends_on = %v, want none", deps)
+	}
+}
