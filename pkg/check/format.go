@@ -74,6 +74,9 @@ type Output struct {
 	Format Format
 	Host   Host
 	Link   string
+	// Repo, with -format annotations, keeps the annotations of one graded
+	// repository, by its label. Empty annotates every repository.
+	Repo string
 	// Tool attributes a SARIF document to the binary that produced it. Ignored
 	// by every other format. Zero means enola; see Tool.
 	Tool Tool
@@ -95,7 +98,7 @@ func (v Verdict) Write(o Output) ([]byte, error) {
 		if o.Host == HostNone {
 			return nil, fmt.Errorf("-format annotations needs -host buildkite or -host github")
 		}
-		return v.Annotations(o.Host, o.Link)
+		return v.Annotations(o.Host, o.Link, o.Repo)
 	case FormatSummary:
 		return []byte(v.Summarize().Render()), nil
 	case FormatSummaryJSON:

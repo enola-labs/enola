@@ -229,6 +229,15 @@ the config, the folder or an MCP `repo_paths` list gives. `enola baseline pin`, 
 check`, `set_baseline`, `diff_snapshot` and `compare_receipts` all use it, so a pin made on
 one surface is the pin the others grade against, and no member's own baseline is touched.
 
+In CI the check runs in the pipeline of one member, and a pull request there should be
+annotated on its own files. `--repo` picks that member: every evidence row in it is
+annotated with a path relative to its root, and findings that sit only in other members
+are named, with their member, in a closing note:
+
+```bash
+enola check --fail-on=unused-routes --format=annotations --host=github --repo=web cluster.yaml
+```
+
 Rename a route in `api` and the verdict can name the client in `web` that called it. This
 can catch a cross-repository mismatch while each repository's tests still pass.
 `enola endpoint 'GET /api/v2/orders' cluster.yaml` asks the same question directly,

@@ -159,6 +159,7 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 		summary       = fs.Bool("summary", false, "print a short plain-language summary instead (an alias of -format summary; with --json, -format summary-json)")
 		host          = fs.String("host", "", "with -format annotations, the CI that shows them: buildkite or github")
 		link          = fs.String("link", "", "with -host buildkite, the pull request's files view to link each line into")
+		repo          = fs.String("repo", "", "with -format annotations, annotate only the files of this repository (a cluster member's folder name), with paths relative to its root")
 		focus         = fs.String("focus", "", "narrow the delta to entries referencing this module/file/symbol")
 		detail        = fs.Bool("detail", false, "print the full delta (changed edges and facts) under the verdict")
 		write         = fs.Bool("write", false, "persist snapshot artifacts to .enola/ (default: read-only, nothing is written)")
@@ -216,6 +217,9 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 	}
 	if outFormat == check.FormatAnnotations && outHost == check.HostNone {
 		r.checkFatal("-format annotations needs -host buildkite or -host github: the host is named, never detected")
+	}
+	if *repo != "" && outFormat != check.FormatAnnotations {
+		r.checkFatal("--repo picks the repository -format annotations are written for; it does nothing for -format %s", outFormat)
 	}
 
 	if *baseRef != "" {
@@ -415,6 +419,11 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 	verdict = check.AttachCensus(verdict, current.Meta, policy, current.Insights)
 	verdict = check.AttachLedger(verdict, eng.Store(), policy, current.Insights, time.Now())
 	verdict = check.AttachSources(verdict, repoPaths, eng.MetaFor)
+	// Checked once the repositories carry the labels their files are recorded
+	// under, which is what --repo is matched against.
+	if *repo != "" && !slices.Contains(verdict.Repositories(), *repo) {
+		r.checkFatal("no repository %q in this check; members: %s", *repo, strings.Join(verdict.Repositories(), ", "))
+	}
 
 	switch outFormat {
 	case check.FormatText:
@@ -430,6 +439,7 @@ func (r *Runner) Check(ctx context.Context, args []string) {
 			Format: outFormat,
 			Host:   outHost,
 			Link:   *link,
+			Repo:   *repo,
 			// A SARIF document is uploaded and attributed, so it names the
 			// binary that actually graded the change. See check.Tool.
 			Tool: check.Tool{Name: r.name(), Version: r.buildVersion()},
