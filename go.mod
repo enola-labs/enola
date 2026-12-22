@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/ebitengine/purego v0.11.3
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/mattn/go-pointer v0.0.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
