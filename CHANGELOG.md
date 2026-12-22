@@ -7,6 +7,44 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.10 — 2026-12-22
+
+**Python calls bound through the shapes real code uses, API prefixes read from code, and a route that loses its last caller graded as a regression**
+
+- Python: `super().m()` follows the class's method resolution order, a `-> Self` method
+  returns the class it was called on, and a `with ... as` target takes its type from
+  `__enter__`. Calls bind through module globals and attribute chains, a construction used
+  as a receiver, a dict of functions or classes used as a dispatch table, a `self`
+  attribute set from a conditional fallback, and a loop or comprehension over a literal of
+  instances. A bare call in a method no longer binds to a member of the enclosing class, a
+  call through `mod.NAME` on a module constant is dropped, and an alias something may
+  rebind links no class.
+- Routes and clients: the API prefix stated in code is applied: an axios instance's
+  `baseURL`, a Retrofit base URL, a Go router's `Mount` path handed to other functions and
+  Swift endpoint properties and switches. A Next.js verb exported as a variable is a route
+  and a Pages API file is an any-method endpoint. A call to a hardcoded external host only
+  matches server paths no longer than its own.
+- Diff and check: a server route that lost its last client caller is a new unused-routes
+  finding, and each matched client call writes a `requests` relation to its route, so a
+  rule can forbid one client from part of another service's API. `check` and the Stop hook
+  grade the snapshot on disk when the tree is clean and unchanged instead of taking it
+  again, `check --base` labels a monorepo project's merge base by its directory, and
+  `--repo` annotates every evidence row of one cluster member.
+- Findings: the coverage finding names each unresolved call site, `coverage --unresolved`
+  says when every call resolved, and `baseline show` and the check summary name a
+  cluster's members. `impact` lists the client callers of the endpoints it reaches.
+- Workflows: a step another repository declares resolves there, a contract handler named
+  as module plus class or through a class alias links the class, and a link records the
+  repository its contract is in.
+- Perf: a C/C++ loop capped by a fixed counter or indexing a fixed local array is
+  constant, an in-loop call reaches its overload by argument count, a Python loop over a
+  helper's literal return is fixed, and a Go look-back over a guarded run counts as part of
+  the scan. Building an HTTP client is not I/O, and a self-call is not I/O because of a
+  token in its own path.
+- Engine: every extractor is fuzzed, a plugin panic is a parse error instead of the end of
+  the run, and on Windows a publish waits for a reader of the file it replaces. Cache
+  version is v966, so existing caches re-extract.
+
 ## v0.5.9 — 2026-12-16
 
 **Swift calls bound through implicit members and witnesses, Kotlin read past its soft keywords, and a project open to contributors**
