@@ -98,7 +98,13 @@ calls the first class after it in its method resolution order (C3, as Python ord
 bases, in the order the class statement writes them) that declares `save`, found by the
 inherited-calls binder across files. A base outside the repository, or one whose import
 could not be resolved, ends the search with no edge, since it may declare the method
-itself; `object`, `Generic`, `Protocol` and `ABC` do not.
+itself; `object`, `Generic`, `Protocol` and `ABC` do not. So a class that lists a
+library base before its own (`class V(LoginRequiredMixin, BaseView)`) gets no edge from
+`super().dispatch()`, even when the library base does not declare `dispatch` and the call
+reaches `BaseView`: enola cannot read the library, and the library base declaring the
+method (`Thread.__init__`, a declarative model base's `__init__`, a filter's `filter`) is
+the more common case. A base declared by another member of a cluster is, for now, treated
+the same way.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
