@@ -253,6 +253,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	resolveRouterPrefixes(routerTopos, consts)
 	allFacts = composeRouterPrefixes(allFacts, routerTopos, fileModules, layout)
 	allFacts = dropPendingRoutes(allFacts)
+	allFacts = dropCalllessMainGuards(allFacts)
 
 	// Propagate the walk-time io_direct flag transitively across the (now canonical)
 	// call graph into performs_io, so a function that reaches DB/network I/O only through

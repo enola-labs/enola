@@ -25,7 +25,9 @@
 // lands on a method. The props are working data and are removed once read. A resolved
 // member call also replaces its written text in the in-loop lists, as an extractor
 // does for a receiver it types itself, so the performance analyzer reads the callee,
-// and so does a call through a type that inherits the member.
+// and so does a call through a type that inherits the member. PropSuperCalls lists
+// the members a method calls through super(), each resolved in the method's type's
+// method resolution order, after the type itself (see superEdges).
 package inheritedcalls
 
 import (
@@ -80,7 +82,8 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	}
 	members, written := memberEdges(store.FactsRef(), ix)
 	named := memberNames(store.FactsRef(), ix)
-	if len(rewrite) == 0 && len(members) == 0 && len(named) == 0 && !hasWorkingProps(store.FactsRef()) {
+	supers := superEdges(store.FactsRef(), ix)
+	if len(rewrite) == 0 && len(members) == 0 && len(named) == 0 && len(supers) == 0 && !hasWorkingProps(store.FactsRef()) {
 		return nil
 	}
 
@@ -91,6 +94,8 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 		}
 		f.DelProp(facts.PropMemberCalls)
 		f.DelProp(facts.PropMemberNames)
+		f.DelProp(facts.PropSuperCalls)
+		f.DelProp(facts.PropBaseOrder)
 		f.DelProp(facts.PropFieldTypes)
 		for _, t := range named[key{f.Repo, f.Name}] {
 			if !f.HasRelation(facts.RelNames, t) {
@@ -98,7 +103,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				added++
 			}
 		}
-		for _, t := range members[key{f.Repo, f.Name}] {
+		for _, t := range append(members[key{f.Repo, f.Name}], supers[key{f.Repo, f.Name}]...) {
 			if !f.HasRelation(facts.RelCalls, t) {
 				f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: t})
 				added++
@@ -290,6 +295,12 @@ func hasWorkingProps(fs []facts.Fact) bool {
 			return true
 		}
 		if _, ok := f.Prop(facts.PropMemberNames); ok {
+			return true
+		}
+		if _, ok := f.Prop(facts.PropSuperCalls); ok {
+			return true
+		}
+		if _, ok := f.Prop(facts.PropBaseOrder); ok {
 			return true
 		}
 		if _, ok := f.Prop(facts.PropFieldTypes); ok {

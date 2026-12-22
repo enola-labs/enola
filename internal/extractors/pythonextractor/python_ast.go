@@ -685,6 +685,13 @@ func (w *pyWalker) currentFabBase() string {
 	return w.fabBases[len(w.fabBases)-1]
 }
 
+// inClassBody says whether the walk is in the body of the innermost class itself,
+// where its members are in scope, and not in one of its methods.
+func (w *pyWalker) inClassBody() bool {
+	i := w.currentOwnerIdx()
+	return i >= 0 && len(w.typeStack) > 0 && w.out[i].Name == w.module+"."+w.enclosingType()
+}
+
 func (w *pyWalker) currentMethods() map[string]bool {
 	if len(w.methodSets) == 0 {
 		return nil
@@ -985,6 +992,7 @@ func (w *pyWalker) walkMainBody(span, body *sitter.Node) {
 		"symbol_kind": facts.SymbolFunc,
 		"language":    "python",
 		"exported":    false,
+		mainGuardProp: true,
 	}
 	w.out = append(w.out, facts.Fact{
 		Kind:      facts.KindSymbol,
@@ -1008,6 +1016,27 @@ func (w *pyWalker) walkMainBody(span, body *sitter.Node) {
 
 // mainGuardName is the function a main guard's body is (walkMainGuard).
 const mainGuardName = "__main__"
+
+// mainGuardProp marks the fact walkMainBody made until dropCalllessMainGuards has
+// seen it: a call on a typed receiver keeps the body at walk time and can still
+// resolve to nothing.
+const mainGuardProp = "main_guard_pending"
+
+// dropCalllessMainGuards removes the main-guard functions that resolution left
+// without a call, and the working prop from the others.
+func dropCalllessMainGuards(allFacts []facts.Fact) []facts.Fact {
+	out := allFacts[:0]
+	for _, f := range allFacts {
+		if f.Kind == facts.KindSymbol && f.Props[mainGuardProp] == true {
+			delete(f.Props, mainGuardProp)
+			if len(f.Relations) == 1 && f.Relations[0].Kind == facts.RelDeclares {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
 
 // isMainGuard reports whether an if_statement is the `if __name__ == "__main__":`
 // block of a script.
@@ -1833,6 +1862,9 @@ func (w *pyWalker) handleClass(node *sitter.Node, decorators []string) {
 	}
 	if abstract {
 		props["abstract"] = true
+	}
+	if len(bases) > 1 {
+		props[facts.PropBaseOrder] = slices.Clone(bases)
 	}
 	if enum {
 		props["enum"] = true
@@ -3075,16 +3107,7 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 				Kind:   facts.RelCalls,
 				Target: target,
 			})
-			// A bare name never reaches a method of the enclosing class: that takes
-			// `self.` or `cls.`. resolveCall binds the edge to a sibling method so
-			// the method stays alive for dead-code analysis, but a method `f` whose
-			// body calls a module-level or locally imported `f(...)` is delegating,
-			// not recursing.
-			if w.currentMethods()[name] {
-				w.recordInLoopCall(target)
-			} else {
-				w.recordCallMetrics(target)
-			}
+			w.recordCallMetrics(target)
 		}
 
 	case "attribute":
@@ -3110,6 +3133,11 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 			}
 			return
 		}
+		if w.superReceiver(objNode) {
+			// The next class in the MRO declares it, often in another file: the
+			// inherited-calls binder walks the bases (facts.PropSuperCalls).
+			owner.AddPropStrings(facts.PropSuperCalls, attr)
+		}
 		// Resolve the receiver to a qualified type via localTypes or importMap, or,
 		// for `self.x`, by what the class declares it holds there.
 		if classes := w.registryReceiver(objNode); classes != nil {
@@ -3123,6 +3151,9 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		}
 		if qualType == "" {
 			qualType = w.callResultType(objNode)
+		}
+		if qualType == "" {
+			qualType = w.receiverChainType(objNode)
 		}
 		if qualType == "" {
 			if name := selfAttrName(objNode, w.src); name != "" && w.enclosingType() != "" {
@@ -3152,6 +3183,32 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 		w.recordCallMetrics(target)
 		w.emitImplementorCalls(w.currentOwnerIdx(), attr, qualType)
 	}
+}
+
+// superReceiver says whether obj is `super()` in a method, or `super(Cls, self)`
+// naming the method's own class: the receiver of a call to the next class in the MRO.
+// In the class body, or a nested def that binds self anew, it is not.
+func (w *pyWalker) superReceiver(obj *sitter.Node) bool {
+	if kindOf(obj) != "call" || len(w.typeStack) == 0 || w.selfRebound > 0 || w.inClassBody() {
+		return false
+	}
+	fn, args := obj.ChildByFieldName("function"), obj.ChildByFieldName("arguments")
+	if fn == nil || args == nil || kindOf(fn) != "identifier" || pyText(fn, w.src) != "super" ||
+		w.localBound["super"] {
+		return false
+	}
+	switch n := args.NamedChildCount(); n {
+	case 0:
+		return true
+	case 2:
+		cls, inst := args.NamedChild(0), args.NamedChild(1)
+		if kindOf(cls) != "identifier" || kindOf(inst) != "identifier" {
+			return false
+		}
+		self := pyText(inst, w.src)
+		return pyText(cls, w.src) == w.typeStack[len(w.typeStack)-1] && (self == "self" || self == "cls")
+	}
+	return false
 }
 
 // pyConstructedMark separates, in a target not yet resolved, the class a capitalized
@@ -3348,8 +3405,10 @@ func (w *pyWalker) resolveCall(name string) string {
 	if w.localBound[name] {
 		return ""
 	}
-	// Same-class method.
-	if methods := w.currentMethods(); methods[name] {
+	// Same-class method, only in the class body itself: a method's body does not
+	// see class scope, so a bare `f()` there is the module's (or an import's) f,
+	// and the method is reached only as `self.f()` or `Cls.f()`.
+	if methods := w.currentMethods(); methods[name] && w.inClassBody() {
 		return w.module + "." + w.enclosingType() + "." + name
 	}
 	// Imported name.

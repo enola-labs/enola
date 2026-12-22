@@ -88,6 +88,17 @@ Any other capitalized name reads as a class: a star import or a module
 `__getattr__` can supply one the module's own definitions do not list, so a
 capitalized module instance (`settings.Session.remove()`) is still recorded as a
 member of a class by that name.
+A bare call inside a method is bound as Python looks the name up: a local, an import, a
+module-level definition. A method body does not see its class's scope, so `refresh(token)`
+inside `TokenView.refresh` is the imported or module `refresh`, never the method itself;
+the method is reached as `self.refresh()` or `cls.refresh()`. In the class body, outside
+any method, a bare name is the class's own member.
+`super().save()` in a method, or `super(Cls, self).save()` naming the method's own class,
+calls the first class after it in its method resolution order (C3, as Python orders
+bases, in the order the class statement writes them) that declares `save`, found by the
+inherited-calls binder across files. A base outside the repository, or one whose import
+could not be resolved, ends the search with no edge, since it may declare the method
+itself; `object`, `Generic`, `Protocol` and `ABC` do not.
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
@@ -116,6 +127,41 @@ DagRunState`, `range(MAX_RETRIES)`), an inner loop reached through the outer ele
 (`for dag in dags: for task in dag.tasks`), and a batch loop (`for chunk in chunked(ids,
 500)`, a three-argument `range`, a `while` that fetches a page and drains it). The rules
 are in [the index](README.md#loops-what-counts-as-nesting).
+
+### Receivers
+
+A method call binds through the declared type of its receiver. Besides a typed parameter
+or local, `self.x` and a call with a return annotation, a receiver is typed when it is:
+
+- a module-level name assigned once from a constructor or with an annotation
+  (`registry = Repo()`), called in its own module, imported by name or reached through
+  its module (`base.registry.get_one()`). A name the module binds anywhere else (in a
+  block, a loop, a tuple, an import, a def, or a function's `global` write) keeps only
+  an annotated type, and one a parameter or local hides has none;
+- an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with
+  `h: Holder`), by what the class declares it holds there, up to three attributes deep.
+  An attribute assigned two types has none, and one read through the class itself
+  (`Holder.client`) is not followed;
+- a construction (`Repo().get_one()`, `models.Repo().run()`). A capitalized function is
+  typed by its return annotation, never by its name, and a builtin by nothing.
+
+A function without a return annotation whose every `return` constructs the same class
+(`return AllRepositories(session)`) returns that class, so a call on its result binds too.
+A generator, a bare `return`, or two classes give it no type.
+
+### What a local holds
+
+A call on a local binds to a method of the local's type, which comes from its annotation,
+a constructor (`r = Repo()`), or the return annotation of the function or method it was
+assigned from. A method annotated `-> Self` (`typing` or `typing_extensions`), or unannotated
+and returning `self` or `cls(...)`, returns the class it is called on:
+`repo = Repo.from_session(s)` is a `Repo` even when a base class declares `from_session`.
+The target of `with X() as x` is what `X.__enter__` returns (`__aenter__` for `async with`),
+by its annotation or because it returns `self`; when `X` declares neither, `x` has no type.
+A loop or comprehension variable takes the element type of a declared list, and of a list,
+tuple or set literal whose elements are all constructed as one class
+(`for r in [Repo(), Repo()]`), directly or through a local assigned once from such a literal
+and never added to. A name bound to different types has none.
 
 ### Constructed classes
 
