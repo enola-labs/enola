@@ -183,3 +183,43 @@ func TestCheckBaseGradesACloneOfDot(t *testing.T) {
 		t.Errorf("the merge-base was labelled unlike the checkout:\n%s", res.stdout)
 	}
 }
+
+// A project in a monorepo is graded from its own directory. The checkout there is
+// labelled by the directory, because a remote names only a repository's root, and the
+// base export was named from the remote: the two sides matched nothing and the check
+// declined. The base must get the label the directory gets.
+func TestCheckBaseGradesAProjectBelowTheRepositoryRoot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	bin := buildEnola(t)
+	repo, home := filepath.Join(t.TempDir(), "mono"), t.TempDir()
+	writeFiles(t, repo, map[string]string{
+		"shop/go.mod":            "module example.com/shop\n\ngo 1.22\n",
+		"shop/web/w.go":          "package web\n\nimport \"example.com/shop/storage\"\n\nfunc Serve() int { return storage.Read() }\n",
+		"shop/storage/s.go":      "package storage\n\nfunc Read() int { return 1 }\n",
+		"shop/enola-intent.yaml": "layers:\n  - {name: web, paths: [\"web/**\"]}\n  - {name: storage, paths: [\"storage/**\"]}\n",
+		"other/go.mod":           "module example.com/other\n\ngo 1.22\n",
+		"other/o.go":             "package other\n\nfunc Other() int { return 2 }\n",
+		".gitignore":             ".enola/\n",
+	})
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	gitIn(t, repo, "remote", "add", "origin", "git@github.com:example/mono.git")
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "base")
+	gitIn(t, repo, "checkout", "-q", "-b", "pr")
+	writeFiles(t, repo, map[string]string{
+		"shop/storage/leak.go": "package storage\n\nimport \"example.com/shop/web\"\n\nfunc Leak() int { return web.Serve() }\n",
+	})
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "storage reaches up")
+
+	project := filepath.Join(repo, "shop")
+	res := runEnola(t, bin, project, home, "check", "--base", "main", "--fail-on=layers", ".")
+	if strings.Contains(res.stdout, "DECLINED") {
+		t.Fatalf("the merge-base was labelled unlike the project's directory:\n%s", res.stdout)
+	}
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1 for the layer the branch crossed\n%s", res.code, res.stdout+res.stderr)
+	}
+}

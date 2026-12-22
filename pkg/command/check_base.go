@@ -49,18 +49,20 @@ func (r *Runner) baseAtRef(ctx context.Context, cfgPath, repo, ref string) (*fac
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	// The export has no .git, so its facts are labelled by its directory name, while the
-	// current snapshot's are labelled from the remote (facts.RepoLabel). A checkout under
-	// another name, such as a worktree, would label the two sides differently and match
-	// nothing, so the export is named for the label the checkout itself gets.
+	// current snapshot's are labelled the way engine.RepoLabel says: from the remote at a
+	// repository's root, from the directory below it. A checkout under another name, such
+	// as a worktree, would label the two sides differently and match nothing, so the
+	// export is named for the label the checkout itself gets. Run in a subdirectory, git
+	// archive exports only that subdirectory, the same tree the current side indexes.
 	var remote string
 	if state := engine.GitState(repo, ""); state != nil {
 		remote = state.Remote
 	}
-	absRepo, err := filepath.Abs(repo)
+	label, err := engine.RepoLabel(repo)
 	if err != nil {
 		return nil, "", err
 	}
-	dir := filepath.Join(tmp, facts.RepoLabel(remote, absRepo))
+	dir := filepath.Join(tmp, label)
 	if err := exportCommit(repo, mb, dir); err != nil {
 		return nil, "", err
 	}

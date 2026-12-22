@@ -817,7 +817,7 @@ $ enola check --base main --fail-on=layers
 enola check: comparing against 14e1c614d, where this branch left main
 ```
 
-The merge-base is exported to a temporary directory, snapshotted with this run's configuration, and removed again; nothing is written to the repository or to `~/.enola`. Commits that landed on `<ref>` after the branch point are not graded as the branch's change. It takes one repository, and replaces `--baseline`.
+The merge-base is exported to a temporary directory, snapshotted with this run's configuration, and removed again; nothing is written to the repository or to `~/.enola`. Commits that landed on `<ref>` after the branch point are not graded as the branch's change. It takes one repository, and replaces `--baseline`. Run in a directory below the repository's root, such as one project of a monorepo, it grades that directory alone, at both commits.
 
 | Exit | Meaning |
 |------|---------|
