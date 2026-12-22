@@ -4901,7 +4901,9 @@ import (
 // a literal of instances.
 // v962: Python: a main guard whose calls all resolve to nothing in the repository gets no
 // symbol, as one that calls nothing does.
-const cacheVersion = "v962"
+// v963: Python: a value in parentheses is read as the bare value, so `x = (Ctor())`,
+// `self.x = (p or Ctor())` and `TABLE = ({...})` type the name and bind its calls.
+const cacheVersion = "v963"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

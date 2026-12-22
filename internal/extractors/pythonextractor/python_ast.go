@@ -3943,7 +3943,7 @@ func collectLocalTypesNode(node *sitter.Node, src []byte, importMap map[string]s
 	case "assignment":
 		// x = MyClass()
 		leftNode := node.ChildByFieldName("left")
-		rightNode := node.ChildByFieldName("right")
+		rightNode := pyUnparen(node.ChildByFieldName("right"))
 		if leftNode != nil && kindOf(leftNode) == "identifier" && rightNode != nil {
 			if kindOf(rightNode) == "call" {
 				if fnNode := rightNode.ChildByFieldName("function"); fnNode != nil && kindOf(fnNode) == "identifier" {

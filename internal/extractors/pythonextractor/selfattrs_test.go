@@ -346,3 +346,85 @@ class OwnClass:
 		t.Errorf("OwnClass.text relations = %v, want a call to the file's own Local.getvalue", f.Relations)
 	}
 }
+
+// Parentheses around a value change nothing: Black wraps a long right-hand side in
+// them, and the name must keep the type the bare value gives it.
+func TestPyParenthesizedValueKeepsItsType(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py": "",
+		"app/v.py": `class Classifier:
+    def sample(self, x):
+        return x + 1
+
+
+def local_grouped(x):
+    c = (Classifier())
+    return c.sample(x)
+
+
+def local_commented(x):
+    c = (  # the default
+        Classifier()
+    )
+    return c.sample(x)
+
+
+class Grouped:
+    def __init__(self, c: Classifier | None = None):
+        self.c = (c if c is not None else Classifier())
+
+    def run(self, x):
+        return self.c.sample(x)
+
+
+class GroupedBranch:
+    def __init__(self, c=None):
+        self.c = c if c is not None else (Classifier())
+
+    def run(self, x):
+        return self.c.sample(x)
+
+
+class OrGrouped:
+    def __init__(self, c=None):
+        self.c = (c or Classifier())
+
+    def run(self, x):
+        return self.c.sample(x)
+
+
+class OrGroupedOperand:
+    def __init__(self, c: Classifier = None):
+        self.c = (c) or (Classifier())
+
+    def run(self, x):
+        return self.c.sample(x)
+
+
+class Constructed:
+    def __init__(self):
+        self.c = ((Classifier()))
+
+    def run(self, x):
+        return self.c.sample(x)
+
+
+async def make():
+    return Classifier()
+
+
+async def awaited(x):
+    c = (await make())
+    return c.sample(x)
+`,
+	})
+	for _, name := range []string{"local_grouped", "local_commented", "Grouped.run", "GroupedBranch.run", "OrGrouped.run", "OrGroupedOperand.run", "Constructed.run"} {
+		if f := pySym(t, ff, "v."+name); !pyCallsTo(f, "v.Classifier.sample") {
+			t.Errorf("%s relations = %v, want a call to Classifier.sample", name, f.Relations)
+		}
+	}
+	// An awaited call is no constructed instance, and make has no return annotation.
+	if f := pySym(t, ff, "v.awaited"); pyCallsTo(f, "Classifier.sample") {
+		t.Errorf("awaited calls Classifier.sample: %v", f.Relations)
+	}
+}

@@ -59,11 +59,11 @@ func collectModuleRegistries(root *sitter.Node, src []byte) map[string]*sitter.N
 				continue
 			}
 			if pass == 0 {
-				if kindOf(asg.ChildByFieldName("right")) == "dictionary" {
+				if right := pyUnparen(asg.ChildByFieldName("right")); kindOf(right) == "dictionary" {
 					if out == nil {
 						out = map[string]*sitter.Node{}
 					}
-					out[pyText(left, src)] = asg.ChildByFieldName("right")
+					out[pyText(left, src)] = right
 				}
 				continue
 			}
@@ -98,7 +98,7 @@ func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 		}
 	})
 	pyEachScopeAssignment(body, func(n *sitter.Node) {
-		left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
+		left, right := n.ChildByFieldName("left"), pyUnparen(n.ChildByFieldName("right"))
 		if kindOf(n) != "assignment" || kindOf(left) != "identifier" || right == nil {
 			return
 		}
@@ -182,7 +182,7 @@ func pyHasDictAssignment(n *sitter.Node) bool {
 	case "function_definition", "class_definition", "decorated_definition", "lambda":
 		return false
 	case "assignment":
-		if kindOf(n.ChildByFieldName("right")) == "dictionary" {
+		if kindOf(pyUnparen(n.ChildByFieldName("right"))) == "dictionary" {
 			return true
 		}
 	}

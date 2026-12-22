@@ -305,3 +305,44 @@ def in_condition(k, x):
 		}
 	}
 }
+
+// A dict literal in parentheses is the same dispatch table, at module level and in
+// a function.
+func TestDispatchTableParenthesized(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py": "",
+		"app/d.py": `def on_a(p):
+    return p
+
+
+def on_b(p):
+    return p
+
+
+HANDLERS = ({"a": on_a})
+
+
+def module_table(kind, p):
+    return HANDLERS[kind](p)
+
+
+def local_table(kind, p):
+    table = (
+        {"b": on_b}
+    )
+    h = table.get(kind)
+    if h is None:
+        return p
+    return h(p)
+`,
+	})
+	for name, want := range map[string]string{"module_table": "app/d.on_a", "local_table": "app/d.on_b"} {
+		f := pySym(t, ff, "d."+name)
+		if !pyCallsTo(f, want) {
+			t.Errorf("%s relations = %v, want a call to %s", name, f.Relations, want)
+		}
+		if sites := dispatchSitesOf(t, f); len(sites) != 1 || sites[0]["resolution"] != "resolved" {
+			t.Errorf("%s dispatch_sites = %v, want one resolved site", name, sites)
+		}
+	}
+}
