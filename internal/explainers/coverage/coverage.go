@@ -96,6 +96,65 @@ func unresolvedCallers(store *facts.Store, repo string) []facts.Evidence {
 	return out
 }
 
+// maxUnresolvedSites caps the per-call rows, like the per-directory breakdown.
+const maxUnresolvedSites = 8
+
+// unresolvedSites names each open call site of one repository: the route it calls,
+// why it did not resolve, and where the call is written. The summary rows say how
+// many calls in which directory; a gate failing on this finding is read by someone
+// who needs the call itself, and when a server renamed the route the call is in
+// another repository from the change. The rows come after the summary so the
+// finding's first line stays the per-edge-type count, and they count the same call
+// sites the per-directory breakdown does.
+func unresolvedSites(store *facts.Store, repo string) []facts.Evidence {
+	var sites []facts.Fact
+	for _, fact := range store.ByKind(facts.KindRoute) {
+		if fact.Repo != repo || !facts.IsOpenClientCall(fact) {
+			continue
+		}
+		if fact.PropString(facts.PropUnmatchedReason) == httpsignal.ReasonDeclaredTarget {
+			continue
+		}
+		sites = append(sites, fact)
+	}
+	sort.Slice(sites, func(i, j int) bool {
+		if sites[i].File != sites[j].File {
+			return sites[i].File < sites[j].File
+		}
+		if sites[i].Line != sites[j].Line {
+			return sites[i].Line < sites[j].Line
+		}
+		return sites[i].Name < sites[j].Name
+	})
+
+	shown := sites
+	if len(shown) > maxUnresolvedSites {
+		shown = shown[:maxUnresolvedSites]
+	}
+	out := make([]facts.Evidence, 0, len(shown)+1)
+	for _, site := range shown {
+		out = append(out, site.EvidenceHere(callDetail(site)))
+	}
+	if more := len(sites) - len(shown); more > 0 {
+		out = append(out, facts.Evidence{Fact: repo,
+			Detail: fmt.Sprintf("and %d more open call site(s), listed by enola coverage --unresolved", more)})
+	}
+	return out
+}
+
+// callDetail words one call site as `enola coverage --unresolved` prints it:
+// method and path, then the linker's reason.
+func callDetail(site facts.Fact) string {
+	call := site.Name
+	if method := site.PropString("method"); method != "" && !strings.HasPrefix(call, method+" ") {
+		call = method + " " + call
+	}
+	if reason := site.PropString(facts.PropUnmatchedReason); reason != "" {
+		call += " (" + reason + ")"
+	}
+	return call
+}
+
 // openFromHere words one directory's open call sites by bucket.
 func openFromHere(unresolved, outside int) string {
 	switch {
@@ -134,6 +193,7 @@ func (e *CoverageExplainer) Explain(ctx context.Context, store *facts.Store) ([]
 		reasons := facts.UnresolvedReasons(store, svc.Repo)
 		evidence = append(evidence, reasonEvidence(svc.Name, reasons)...)
 		evidence = append(evidence, unresolvedCallers(store, svc.Repo)...)
+		evidence = append(evidence, unresolvedSites(store, svc.Repo)...)
 		actions := reasonActions(c.Unresolved, reasons, unextractedServers(store, svc.Repo))
 
 		var insight facts.Insight

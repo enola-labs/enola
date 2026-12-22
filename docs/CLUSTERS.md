@@ -231,6 +231,9 @@ one surface is the pin the others grade against, and no member's own baseline is
 
 Rename a route in `api` and the verdict can name the client in `web` that called it. This
 can catch a cross-repository mismatch while each repository's tests still pass.
+Under `--fail-on coverage`, the call that stopped resolving fails the gate, and the
+finding's evidence names it after the summary rows: `GET /api/v1/promotions (path_unknown)`
+at its file and line in `web`, which is also where `--format sarif` places the finding.
 `enola endpoint 'GET /api/v2/orders' cluster.yaml` asks the same question directly,
 without a baseline.
 

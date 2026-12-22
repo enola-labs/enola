@@ -330,3 +330,77 @@ func TestExplain_AllOutsideServiceIsAGap(t *testing.T) {
 		}
 	}
 }
+
+// TestExplain_NamesEachUnresolvedCall: a gate failing on this finding used to say only
+// which service and directory had an unresolved call, so a reviewer ran a second
+// command to learn which call and which route. The finding now names each call, where
+// it is written and why it did not resolve, after the summary rows, which stay first.
+func TestExplain_NamesEachUnresolvedCall(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		facts.Fact{Kind: facts.KindService, Name: "web", Repo: "web",
+			Relations: []facts.Relation{{Kind: facts.RelDependsOn, Target: "api"}},
+			Props: map[string]any{"edge_coverage": []map[string]any{
+				{"edge_type": "http_client", "detected": 3, "resolved": 1, "unresolved": 1, "declared": 1},
+			}}},
+		facts.Fact{Kind: facts.KindRoute, Name: "/api/v1/products", File: "web/src/api/catalog.ts", Line: 4, Repo: "web",
+			Props: map[string]any{"method": "GET", "role": "client",
+				facts.PropMatchedRoutes: []map[string]any{{"repo": "api", "name": "/api/v1/products", "method": "GET"}}}},
+		facts.Fact{Kind: facts.KindRoute, Name: "/api/v1/promotions", File: "web/src/api/catalog.ts", Line: 9, Column: 21, Repo: "web",
+			Props: map[string]any{"method": "GET", "role": "client",
+				facts.PropUnmatchedByServer: true, "unmatched_reason": "path_unknown"}},
+		// Attributed to a declared target: not open, so not listed.
+		facts.Fact{Kind: facts.KindRoute, Name: "/internal/sync", File: "web/src/api/sync.ts", Line: 3, Repo: "web",
+			Props: map[string]any{"method": "POST", "role": "client",
+				facts.PropUnmatchedByServer: true, "unmatched_reason": "attributed_by_intent"}},
+	)
+
+	insights, err := New().Explain(context.Background(), store)
+	if err != nil {
+		t.Fatalf("Explain: %v", err)
+	}
+	if len(insights) != 1 {
+		t.Fatalf("want one insight for web, got %d: %+v", len(insights), insights)
+	}
+	ev := insights[0].Evidence
+	if len(ev) == 0 || ev[0].Detail != "http_client 1/3 resolved (1 unresolved, 1 declared)" {
+		t.Fatalf("the per-edge-type summary must stay the first row, got %+v", ev)
+	}
+	var sites []facts.Evidence
+	for _, e := range ev {
+		if e.Line > 0 {
+			sites = append(sites, e)
+		}
+	}
+	want := facts.Evidence{File: "web/src/api/catalog.ts", Symbol: "/api/v1/promotions",
+		Detail: "GET /api/v1/promotions (path_unknown)", Line: 9, Column: 21}
+	if len(sites) != 1 || sites[0] != want {
+		t.Errorf("call-site rows = %+v, want only %+v", sites, want)
+	}
+	if last := ev[len(ev)-1]; last != want {
+		t.Errorf("call-site rows must follow the summary rows, last row = %+v", last)
+	}
+}
+
+// TestExplain_CallSiteRowsAreCapped: a client with many open calls lists the first
+// few by file and line and says how many more there are.
+func TestExplain_CallSiteRowsAreCapped(t *testing.T) {
+	reasons := make([]string, maxUnresolvedSites+3)
+	for i := range reasons {
+		reasons[i] = "path_unknown"
+	}
+	in, _ := actionsFor(t, reasonStore(true, reasons...))
+	var calls int
+	for _, e := range in.Evidence {
+		if strings.HasSuffix(e.Detail, "(path_unknown)") {
+			calls++
+		}
+	}
+	if calls != maxUnresolvedSites {
+		t.Errorf("listed %d call sites, want the cap of %d", calls, maxUnresolvedSites)
+	}
+	last := in.Evidence[len(in.Evidence)-1]
+	if last.Detail != "and 3 more open call site(s), listed by enola coverage --unresolved" {
+		t.Errorf("last row = %+v, want the count of calls not listed", last)
+	}
+}
