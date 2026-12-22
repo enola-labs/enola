@@ -142,6 +142,8 @@ It runs in three places, each usable on its own:
 | **In your shell** | `enola check` - reports the delta, and exits `1` on whatever `--fail-on` names |
 | **In CI** | the same command, same exit code, on every pull request - or [`enola-action`](https://github.com/enola-labs/enola-action), which wires it to the pull-request base for you |
 
+In CI, `--format=annotations --host=github` (or `--host=buildkite`) places each finding on its file and line in the pull request. For a [cluster](CLUSTERS.md#4-grade-a-change-across-the-seam), add `--repo=<member>` for the repository the pipeline runs in: its own evidence rows are annotated, with paths relative to its root, and findings in other members are named in a closing note instead of pointing at files the checkout does not have.
+
 Add the CI gate from **[Enola Architecture Check on the GitHub Actions Marketplace](https://github.com/marketplace/actions/enola-architecture-check)**,
 or start from the [complete workflow example](../examples/ci/architecture-gate.yml).
 

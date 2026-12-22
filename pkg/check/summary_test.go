@@ -309,6 +309,28 @@ func TestSummaryRender_SectionsInFixedOrder(t *testing.T) {
 	}
 }
 
+// A cluster's diff names its anchor member as the repository; the summary of
+// a cluster's check names the cluster and its members instead.
+func TestSummary_ClusterNamesItsMembers(t *testing.T) {
+	v := Verdict{Status: StatusClean, Diff: &diff.SnapshotDiff{CurrentRepo: "/src/api"}}
+	for _, label := range []string{"web", "api", "ios"} {
+		v.sources.members = append(v.sources.members, sourceMember{label: label, dir: "/src/" + label})
+	}
+	s := v.Summarize()
+	if s.Repo != "" || !reflect.DeepEqual(s.Repos, []string{"api", "ios", "web"}) {
+		t.Fatalf("repo = %q, repos = %v", s.Repo, s.Repos)
+	}
+	if out := s.Render(); !strings.Contains(out, " Change summary: a cluster of 3 repositories (api, ios, web)\n") || strings.Contains(out, "/src/api") {
+		t.Fatalf("header does not name the cluster:\n%s", out)
+	}
+
+	// One repository keeps its path.
+	v.sources.members = v.sources.members[:1]
+	if s := v.Summarize(); s.Repo != "/src/api" || s.Repos != nil {
+		t.Fatalf("single repository: repo = %q, repos = %v", s.Repo, s.Repos)
+	}
+}
+
 func TestWrite_SummaryFormats(t *testing.T) {
 	v := Verdict{Status: StatusClean}
 	text, err := v.Write(Output{Format: FormatSummary})

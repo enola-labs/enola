@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/enola-labs/enola/pkg/plain"
@@ -10,7 +11,11 @@ import (
 // on every outcome.
 func (s *Summary) Render() string {
 	var b strings.Builder
-	plain.Header(&b, "Change summary", s.Repo)
+	what := s.Repo
+	if len(s.Repos) > 1 {
+		what = fmt.Sprintf("a cluster of %d repositories (%s)", len(s.Repos), strings.Join(s.Repos, ", "))
+	}
+	plain.Header(&b, "Change summary", what)
 
 	more := ""
 	if s.MoreWorse > 0 {
