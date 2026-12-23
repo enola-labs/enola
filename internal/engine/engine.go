@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +27,7 @@ import (
 	"github.com/enola-labs/enola/internal/explainers"
 	"github.com/enola-labs/enola/internal/extractors"
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/fsutil"
 	"github.com/enola-labs/enola/internal/intent"
 	"github.com/enola-labs/enola/internal/linkers/binders"
 	"github.com/enola-labs/enola/internal/linkers/crossrepo"
@@ -1578,32 +1578,11 @@ func publishStaged(stage, outDir string) error {
 		return names[i] < names[j]
 	})
 	for _, n := range names {
-		if err := renameOver(filepath.Join(stage, n), filepath.Join(outDir, n)); err != nil {
+		if err := fsutil.RenameOver(filepath.Join(stage, n), filepath.Join(outDir, n)); err != nil {
 			return fmt.Errorf("publishing %s: %w", n, err)
 		}
 	}
 	return nil
-}
-
-// renameOverWait bounds how long renameOver retries a file another handle holds open.
-const renameOverWait = 2 * time.Second
-
-// renameOver renames from over to. Windows refuses to replace a file another handle
-// holds open, as a restore reading the published graph does, with a permission error;
-// a reader holds it only while it reads, so the rename is retried for a moment there.
-func renameOver(from, to string) error {
-	err := os.Rename(from, to)
-	if err == nil || runtime.GOOS != "windows" || !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	deadline := time.Now().Add(renameOverWait)
-	for pause := 5 * time.Millisecond; time.Now().Before(deadline); pause = min(2*pause, 100*time.Millisecond) {
-		time.Sleep(pause)
-		if err = os.Rename(from, to); err == nil || !errors.Is(err, fs.ErrPermission) {
-			return err
-		}
-	}
-	return err
 }
 
 // ErrGraphChanging is a restore that found files of two writes in one directory: a write
