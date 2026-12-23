@@ -180,3 +180,36 @@ func TestServe_ClusterConfigFileMemberOutsideRootsIsRefused(t *testing.T) {
 		t.Errorf("a cluster config member outside the roots was indexed (IsError=%v):\n%s", res.IsError, text(res))
 	}
 }
+
+// A cluster config beside a folder of repositories that lists no repositories (no repos:
+// key, or repos: []) is refused rather than read as a valid cluster and made to fall back
+// to the working directory — the bug that indexed the cwd and wrote .enola/ there.
+func TestGenerateSnapshot_ClusterConfigWithNoReposIsRefused(t *testing.T) {
+	for name, body := range map[string]string{
+		"no repos key": "cluster_jobs: 2\n",
+		"empty repos":  "repos: []\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent := folderOfFixtureRepos(t)
+			config := writeFile(t, parent, "cluster.yaml", body)
+
+			s := startInMemory(t)
+			s.snapshot(t)
+			before := text(s.call(t, "coverage_report", map[string]any{}))
+
+			res := s.call(t, "generate_snapshot", map[string]any{"repo_path": parent})
+			out := text(res)
+			if !res.IsError {
+				t.Fatalf("generate_snapshot(folder with %s cluster.yaml) must error; got:\n%s", name, out)
+			}
+			for _, want := range []string{config, "lists no repositories", "repos:", "--no-cluster"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("error lacks %q:\n%s", want, out)
+				}
+			}
+			if after := text(s.call(t, "coverage_report", map[string]any{})); after != before {
+				t.Errorf("a refused call changed the store:\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+		})
+	}
+}
