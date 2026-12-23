@@ -330,3 +330,28 @@ func TestRetrofitBaseURL_LeadingParameterAndTemplate(t *testing.T) {
 	})
 	assertRoutes(t, got, "GET /api/v1/{id}/details", "GET ${Other.PATH}/x")
 }
+
+// A Kotlin interface created by a Java builder: `new Retrofit.Builder()`, the class
+// literal `Api.class`, and a `static final String` base URL.
+func TestRetrofitBaseURL_JavaBuilder(t *testing.T) {
+	java := `package x;
+
+import retrofit2.Retrofit;
+
+public final class ApiClient {
+    static final String BASE_URL = "https://api.example/api/v1/";
+
+    public static Api create() {
+        return new Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .build()
+            .create(Api.class);
+    }
+}
+`
+	got := retrofitRouteNames(t, map[string]string{
+		"src/main/java/x/Api.kt":         retrofitAPI,
+		"src/main/java/x/ApiClient.java": java,
+	})
+	assertRoutes(t, got, "GET /api/v1/products", "GET /api/v1/orders", "POST /api/v1/cart/items/{id}", "GET /health", "GET assets/list")
+}

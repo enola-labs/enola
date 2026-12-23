@@ -4910,7 +4910,10 @@ import (
 // v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
 // `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
-const cacheVersion = "v966"
+// v967: Java: a Retrofit interface declares client routes by the Kotlin rules, and a base
+// URL set by a Java builder (`new Retrofit.Builder()`, `create(Api.class)`) is joined onto
+// the relative paths of an interface in either language.
+const cacheVersion = "v967"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -97,9 +97,12 @@ route  /api/v1/topics      ApiService.kt:25
 ```
 
 The builder is tied to the interface named in `.create(X::class.java)` or `.create<X>()`,
-directly on the chain or on the property the built instance is kept in. The base URL is
-read from a string literal, a `const val` holding one, or a `BuildConfig` field set by a
-literal `buildConfigField` in the module's `build.gradle.kts` or `build.gradle`. A field
+directly on the chain or on the property the built instance is kept in. A builder written
+in Java counts the same (`new Retrofit.Builder()`, `.create(X.class)`, a variable
+the built instance is kept in), whichever language the interface is in. The base URL is
+read from a string literal, a `const val` or a Java `final String` holding one, or a
+`BuildConfig` field set by a literal `buildConfigField` in the module's
+`build.gradle.kts` or `build.gradle`. A field
 set per build type or flavor counts only when every value has the same path. A function
 parameter counts by its default only when the function has callers in the repository and
 none of them passes that argument; with no visible caller, a DI framework or reflection

@@ -1,4 +1,4 @@
-package kotlinextractor
+package retrofit
 
 import (
 	"os"
@@ -15,12 +15,14 @@ import (
 // URL of the Retrofit instance that creates it: with
 //
 //	Retrofit.Builder().baseUrl("https://host/api/v1/").build().create(Api::class.java)
+//	new Retrofit.Builder().baseUrl("https://host/api/v1/").build().create(Api.class);
 //
 // @GET("products") requests /api/v1/products. The base URL is written in another
-// file than the interface, often in the module's build script, so the join is a
-// pass over the whole module after every file has been read. It applies only when
-// the base path is certain: every builder that creates the interface yields one
-// literal base path. Anything else leaves the paths as written.
+// file than the interface, often in the module's build script, and the builder may
+// be written in the other JVM language than the interface, so the join is a pass
+// over every Kotlin and Java source after every file has been read. It applies only
+// when the base path is certain: every builder that creates the interface yields
+// one literal base path. Anything else leaves the paths as written.
 
 // retrofitBuilder is one Retrofit builder chain that creates an interface.
 type retrofitBuilder struct {
@@ -29,7 +31,8 @@ type retrofitBuilder struct {
 	expr  string // the baseUrl argument as written; "" when the chain sets none
 	// param is set when expr names a parameter of the enclosing function.
 	param *retrofitParam
-	// consts are the file's `const val` declarations, name to expression.
+	// consts are the file's constants (`const val`, a final Java String), name to
+	// expression.
 	consts map[string]string
 }
 
@@ -50,7 +53,9 @@ type retrofitParam struct {
 var (
 	retrofitBuilderStart = regexp.MustCompile(`\bRetrofit\s*\.\s*Builder\s*\(\s*\)`)
 	builderAssignedTo    = regexp.MustCompile(`\b(?:val|var)\s+([A-Za-z_]\w*)\s*(?::\s*[\w.<>?]+\s*)?=\s*$`)
+	javaAssignedTo       = regexp.MustCompile(`(?:^|[^=!<>])\b([A-Za-z_]\w*)\s*=\s*new\s+$`)
 	classLiteralJava     = regexp.MustCompile(`^\s*([\w.]+)\s*::\s*class\s*\.\s*java\s*$`)
+	javaClassLiteral     = regexp.MustCompile(`^\s*([\w.]+)\s*\.\s*class\s*$`)
 	constValExpr         = regexp.MustCompile(`\bconst\s+val\s+([A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*([^\n]+)`)
 	buildConfigRef       = regexp.MustCompile(`^(?:[\w]+\.)*BuildConfig\.([A-Za-z_]\w*)$`)
 	dottedName           = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
@@ -62,13 +67,18 @@ var (
 	buildConfigField     = regexp.MustCompile(`\bbuildConfigField\s*\(?\s*["']String["']\s*,\s*["']([A-Za-z_]\w*)["']\s*,\s*`)
 )
 
-// scanRetrofitBuilders finds the Retrofit builder chains in a file and the interface
-// each creates, directly (`.build().create(Api::class.java)`, `.create<Api>()`) or
-// through the property the built instance is kept in (`retrofit.create(...)`).
-func scanRetrofitBuilders(src []byte) []retrofitBuilder {
+// scanRetrofitBuilders finds the Retrofit builder chains in a Kotlin or Java file and
+// the interface each creates, directly (`.build().create(Api::class.java)`,
+// `.create<Api>()`, `.create(Api.class)`) or through the property or variable the
+// built instance is kept in (`retrofit.create(...)`).
+func scanRetrofitBuilders(src []byte, java bool) []retrofitBuilder {
 	s := string(src)
 	if !strings.Contains(s, "Builder") || !strings.Contains(s, "Retrofit") {
 		return nil
+	}
+	assigned := builderAssignedTo
+	if java {
+		assigned = javaAssignedTo
 	}
 	var out []retrofitBuilder
 	var consts map[string]string
@@ -92,7 +102,7 @@ func scanRetrofitBuilders(src []byte) []retrofitBuilder {
 			}
 		}
 		if built && len(ifaces) == 0 {
-			if m := builderAssignedTo.FindStringSubmatch(s[max(0, loc[0]-200):loc[0]]); m != nil {
+			if m := assigned.FindStringSubmatch(s[max(0, loc[0]-200):loc[0]]); m != nil {
 				ifaces = createsThrough(s, m[1])
 			}
 		}
@@ -100,11 +110,21 @@ func scanRetrofitBuilders(src []byte) []retrofitBuilder {
 			continue
 		}
 		if consts == nil {
-			consts = fileConstExprs(s)
+			if java {
+				consts = javaConstExprsOf(s)
+			} else {
+				consts = fileConstExprs(s)
+			}
 		}
 		var param *retrofitParam
 		if identifierOnly.MatchString(expr) {
-			param = enclosingParam(s, loc[0], expr)
+			if java {
+				if javaParamNamed(s, loc[0], expr) {
+					expr = "" // a parameter: its value is the caller's, not read
+				}
+			} else {
+				param = enclosingParam(s, loc[0], expr)
+			}
 		}
 		for _, iface := range ifaces {
 			out = append(out, retrofitBuilder{iface: iface, expr: expr, param: param, consts: consts})
@@ -185,6 +205,8 @@ func createdInterface(c chainCall) string {
 	if c.typeArgs != "" && strings.TrimSpace(c.args) == "" {
 		name = c.typeArgs
 	} else if m := classLiteralJava.FindStringSubmatch(c.args); m != nil {
+		name = m[1]
+	} else if m := javaClassLiteral.FindStringSubmatch(c.args); m != nil {
 		name = m[1]
 	}
 	if !dottedName.MatchString(name) {
@@ -326,10 +348,19 @@ type baseURLResolver struct {
 	consts   map[string][]string // const name -> expressions, over every Kotlin file
 }
 
-// joinRetrofitBaseURLs prefixes the relative Retrofit paths of every interface whose
-// base path is certain with it.
-func joinRetrofitBaseURLs(repoPath string, files []string, builders []retrofitBuilder, all []facts.Fact) {
-	if len(builders) == 0 {
+// JoinBaseURLs prefixes the relative Retrofit paths in all, an extractor's facts, of
+// every interface whose base path is certain with it. The builders are read from
+// every non-test Kotlin and Java source in files, whichever language the extractor
+// reads, since an interface in one is often created by a builder in the other.
+func JoinBaseURLs(repoPath string, files []string, all []facts.Fact) {
+	hasRoutes := false
+	for i := range all {
+		if iface, _ := retrofitInterfaceOf(&all[i]); iface != "" {
+			hasRoutes = true
+			break
+		}
+	}
+	if !hasRoutes {
 		return
 	}
 	r := &baseURLResolver{repoPath: repoPath}
@@ -338,6 +369,21 @@ func joinRetrofitBaseURLs(repoPath string, files []string, builders []retrofitBu
 		if (strings.HasSuffix(l, ".kt") || strings.HasSuffix(l, ".java")) && !jvmsrc.IsTestSource(f) && !facts.IsTestPath(f) {
 			r.files = append(r.files, f)
 		}
+	}
+	var builders []retrofitBuilder
+	for _, f := range r.files {
+		data, err := os.ReadFile(filepath.Join(repoPath, filepath.FromSlash(f)))
+		if err != nil {
+			continue
+		}
+		bs := scanRetrofitBuilders(data, isJavaFile(f))
+		for i := range bs {
+			bs[i].file = f
+		}
+		builders = append(builders, bs...)
+	}
+	if len(builders) == 0 {
+		return
 	}
 	// Every builder of an interface must agree on one base path.
 	base := map[string]string{}
@@ -578,25 +624,57 @@ func (r *baseURLResolver) source(f string) string {
 	return string(data)
 }
 
-// constExprs indexes the `const val` declarations of every Kotlin source by name.
+// constExprs indexes the `const val` declarations of every Kotlin source, and the
+// final String declarations of every Java source, by name.
 func (r *baseURLResolver) constExprs() map[string][]string {
 	if r.consts != nil {
 		return r.consts
 	}
 	r.consts = map[string][]string{}
 	for _, f := range r.files {
-		if !isKotlinFile(f) {
-			continue
+		java := isJavaFile(f)
+		key := "const"
+		if java {
+			key = "final"
 		}
 		s := r.source(f)
-		if !strings.Contains(s, "const") {
+		if !strings.Contains(s, key) {
 			continue
 		}
-		for name, e := range fileConstExprs(s) {
+		decls := fileConstExprs(s)
+		if java {
+			decls = javaConstExprsOf(s)
+		}
+		for name, e := range decls {
 			r.consts[name] = append(r.consts[name], e)
 		}
 	}
 	return r.consts
+}
+
+func isJavaFile(f string) bool { return strings.HasSuffix(strings.ToLower(f), ".java") }
+
+// javaMethodHeader matches the end of a Java method or constructor header: the name,
+// its parameter list, an optional throws clause and the opening brace.
+var javaMethodHeader = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\(([^()]*)\)\s*(?:throws\s+[\w.,\s]+)?\{`)
+
+// javaParamNamed reports whether name is a parameter of the Java method whose body
+// holds offset pos.
+func javaParamNamed(s string, pos int, name string) bool {
+	locs := javaMethodHeader.FindAllStringSubmatchIndex(s[:pos], -1)
+	for i := len(locs) - 1; i >= 0; i-- {
+		loc := locs[i]
+		if end := matchBalanced(s, loc[1]-1); end >= 0 && end < pos {
+			continue // a body closed before pos
+		}
+		for _, p := range splitTopLevel(s[loc[4]:loc[5]]) {
+			if f := strings.Fields(p); len(f) > 0 && f[len(f)-1] == name {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // buildConfigValues returns every value the build script of the module holding file
@@ -680,8 +758,9 @@ func moduleBuildFile(repoPath, file string) string {
 	}
 }
 
-// isBuildScript reports whether a file is a Gradle build script.
-func isBuildScript(rel string) bool {
+// IsBuildScript reports whether a file is a Gradle build script, which a base URL
+// read from a BuildConfig field depends on.
+func IsBuildScript(rel string) bool {
 	base := path.Base(rel)
 	return base == "build.gradle" || base == "build.gradle.kts"
 }
