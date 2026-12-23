@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +34,7 @@ import (
 	"github.com/enola-labs/enola/internal/linkers/vocab"
 	"github.com/enola-labs/enola/internal/pathglob"
 	"github.com/enola-labs/enola/internal/providers"
+	"github.com/enola-labs/enola/internal/renameover"
 	"github.com/enola-labs/enola/internal/renderers"
 	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/enola-labs/enola/pkg/plugin"
@@ -81,6 +81,9 @@ type Engine struct {
 	// current holds the published, immutable {store, snapshot, repoPaths, intent}
 	// bundle. Readers Load it lock-free; GenerateSnapshot Stores a new bundle.
 	current atomic.Pointer[snapshotBundle]
+	// verified is the git state AdoptVerified proved the bundle current at; see
+	// verifiedHeads. Read only while it names the published bundle.
+	verified atomic.Pointer[verifiedHeads]
 
 	// persistCache controls whether the per-extractor cache is written back to
 	// disk after a snapshot. The read path is always active when caching is
@@ -1578,32 +1581,11 @@ func publishStaged(stage, outDir string) error {
 		return names[i] < names[j]
 	})
 	for _, n := range names {
-		if err := renameOver(filepath.Join(stage, n), filepath.Join(outDir, n)); err != nil {
+		if err := renameover.Rename(filepath.Join(stage, n), filepath.Join(outDir, n)); err != nil {
 			return fmt.Errorf("publishing %s: %w", n, err)
 		}
 	}
 	return nil
-}
-
-// renameOverWait bounds how long renameOver retries a file another handle holds open.
-const renameOverWait = 2 * time.Second
-
-// renameOver renames from over to. Windows refuses to replace a file another handle
-// holds open, as a restore reading the published graph does, with a permission error;
-// a reader holds it only while it reads, so the rename is retried for a moment there.
-func renameOver(from, to string) error {
-	err := os.Rename(from, to)
-	if err == nil || runtime.GOOS != "windows" || !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	deadline := time.Now().Add(renameOverWait)
-	for pause := 5 * time.Millisecond; time.Now().Before(deadline); pause = min(2*pause, 100*time.Millisecond) {
-		time.Sleep(pause)
-		if err = os.Rename(from, to); err == nil || !errors.Is(err, fs.ErrPermission) {
-			return err
-		}
-	}
-	return err
 }
 
 // ErrGraphChanging is a restore that found files of two writes in one directory: a write

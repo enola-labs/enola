@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/renameover"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
 
@@ -287,7 +288,7 @@ func writeRevisionFile(path string, rev pkghistory.Revision, facts func(*pkghist
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("closing revision: %w", err)
 	}
-	return os.Rename(tmpName, path)
+	return renameover.Rename(tmpName, path)
 }
 
 // pruneSegments drops the oldest segments once more than keep revisions' worth of contents

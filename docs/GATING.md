@@ -160,7 +160,7 @@ Two separate things decide that, and confusing them is the fastest way to be sur
 **Out of the box that policy is empty.** Every finding is reported, the run exits `0`, and the output says in as many words that nothing was enforced. Nothing breaks until you name what should break:
 
 - code reaching across a layer order you declared, like storage talking straight to the delivery layer (`layers`)
-- two modules that ended up depending on each other (`cycles`)
+- two modules that ended up depending on each other (`cycles`). A cycle that only lost members, held together by no edge the change added, is the same cycle smaller: it is reported as altered, not new, so deleting code from a tangle does not fail the gate
 - a cross-repo seam nobody declared, or a declared one the graph never measured (`intent`)
 - a single function or type that a large part of the codebase depends on (`god-class`)
 - a function that nearly everything calls (`hotspots`)
