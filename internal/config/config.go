@@ -1414,6 +1414,16 @@ func (c *Config) RepoPaths() ([]string, error) {
 	return out, nil
 }
 
+// ClusterReposError reports that a cluster config file lists no repositories, naming the
+// file and the ways out. Every surface that reads a cluster config beside a folder of
+// repositories returns it, so the folder and history forms cannot drift in how they say
+// "this file does not name a cluster".
+func ClusterReposError(path string) error {
+	return fmt.Errorf("%s lists no repositories: its repos: list is empty. "+
+		"Add repos: entries to it, remove the file so enola writes one listing the detected repositories, "+
+		"or index the folder as one repository instead (--no-cluster / no_cluster=true)", path)
+}
+
 // IsExtractorEnabled returns true if the named extractor is enabled.
 // extractorAliases maps an extractor's current name to names it also answers to.
 //

@@ -44,6 +44,9 @@ func (s *Server) generateCluster(ctx context.Context, dir string, names []string
 		if err != nil {
 			return errorResult(fmt.Sprintf("reading the cluster config in %s: %v", dir, err)), nil, nil
 		}
+		if len(cfg.Repos) == 0 {
+			return errorResult(config.ClusterReposError(path).Error()), nil, nil
+		}
 		if repoPaths, err = cfg.RepoPaths(); err != nil {
 			return errorResult(fmt.Sprintf("resolving the repositories of %s: %v", path, err)), nil, nil
 		}

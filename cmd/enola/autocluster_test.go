@@ -83,6 +83,34 @@ func TestClusterConfig_ExistingConfigIsUsedNotRewritten(t *testing.T) {
 	}
 }
 
+// A cluster config already in a folder that lists no repositories (no repos: key, or
+// repos: []) is refused rather than read as a valid cluster and made to fall back to the
+// working directory.
+func TestClusterConfig_ExistingConfigWithNoReposIsRefused(t *testing.T) {
+	for name, body := range map[string]string{
+		"no repos key": "cluster_jobs: 2\n",
+		"empty repos":  "repos: []\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := folderOfRepos(t, "api", "web")
+			existing := filepath.Join(dir, "cluster.yaml")
+			if err := os.WriteFile(existing, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			_, _, err := clusterConfig(&out, "enola", config.Default(), dir, []string{"api", "web"}, "")
+			if err == nil {
+				t.Fatalf("clusterConfig with %s cluster.yaml must error; output:\n%s", name, out.String())
+			}
+			for _, want := range []string{existing, "lists no repositories", "repos:"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error lacks %q: %v", want, err)
+				}
+			}
+		})
+	}
+}
+
 // A folder that cannot be written to is still indexed as a cluster, without a file.
 func TestClusterConfig_UnwritableFolderStillClusters(t *testing.T) {
 	if os.Getuid() == 0 {

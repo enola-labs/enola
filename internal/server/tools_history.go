@@ -220,7 +220,7 @@ func clusterMembers(path string) (members []string, source, historyDir string, e
 			return nil, "", "", fmt.Errorf("reading %s: %w", cfgPath, err)
 		}
 		if len(cfg.Repos) == 0 {
-			return nil, "", "", fmt.Errorf("%s has an empty repos list", cfgPath)
+			return nil, "", "", config.ClusterReposError(cfgPath)
 		}
 		members, err := cfg.RepoPaths()
 		if err != nil {

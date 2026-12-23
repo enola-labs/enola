@@ -47,6 +47,9 @@ func clusterConfig(out io.Writer, binName string, cfg *config.Config, dir string
 		if err != nil {
 			return nil, "", err
 		}
+		if len(loaded.Repos) == 0 {
+			return nil, "", config.ClusterReposError(path)
+		}
 		_, _ = fmt.Fprintf(out, "  Using the cluster config already there: %s\n", path)
 		if cfg.SourcePath != "" {
 			_, _ = fmt.Fprintf(out, "  Settings from %s are not applied; that cluster config governs this run.\n", cfg.SourcePath)

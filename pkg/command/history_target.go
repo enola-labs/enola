@@ -93,7 +93,7 @@ func (r *Runner) folderScope(cmd, dir string) (historyScope, bool) {
 			r.cmdFatal(cmd, "reading %s: %v", path, err)
 		}
 		if len(cfg.Repos) == 0 {
-			r.cmdFatal(cmd, "%s has an empty repos list", path)
+			r.cmdFatal(cmd, "%v", config.ClusterReposError(path))
 		}
 		s := r.scopeOf(cmd, cfg)
 		s.cluster = path
