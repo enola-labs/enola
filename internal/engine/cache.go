@@ -4910,7 +4910,9 @@ import (
 // v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
 // `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
-const cacheVersion = "v966"
+// v967: Go: SELECT right after `<` or `</` is an HTML tag name, so a page held in a string
+// literal with a `<select>` no longer lets its prose ("from someone") through as FROM clauses.
+const cacheVersion = "v967"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

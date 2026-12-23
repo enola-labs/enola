@@ -134,7 +134,22 @@ func selectTables(literal string) []string {
 // carries no SELECT — a builder emitting " FROM users WHERE id = $1" — which is now missed.
 // That is the right way to be wrong here: a missing fact is a gap somebody can find and
 // close, while an invented one silently contradicts the graph's whole premise.
-func selectGate(literal string) bool { return reSelectKeyword.MatchString(literal) }
+//
+// SELECT right after `<` or `</` is an HTML tag name, not the keyword. An `html/template`
+// page held in a Go constant has a `<select>` whenever it has a dropdown, and counting the
+// tag let the page's prose ("fixes from someone other than the author") through as FROM
+// clauses. SQL never puts `<` directly before SELECT: a comparison is followed by an
+// operand, and a subquery opens with `(`.
+func selectGate(literal string) bool {
+	for _, loc := range reSelectKeyword.FindAllStringIndex(literal, -1) {
+		before := literal[:loc[0]]
+		before = strings.TrimSuffix(before, "/")
+		if !strings.HasSuffix(before, "<") {
+			return true
+		}
+	}
+	return false
+}
 
 // extractStorage walks a Go file looking for SQL table references and S3 storage patterns.
 //
