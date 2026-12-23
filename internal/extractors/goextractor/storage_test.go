@@ -189,6 +189,39 @@ const (
 	}
 }
 
+// An HTML page embedded as a Go string carries SELECT as a tag name whenever it has a
+// dropdown. `<select>` is markup, not the SQL keyword, so it must not open the gate that
+// lets the page's prose ("fixes from someone", "from outside") be read as FROM clauses. A
+// real query in the same file is still read.
+func TestExtractStorage_HTMLSelectTagIsNotSQL(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"internal/report/views.go": `package report
+
+const page = ` + "`" + `<!DOCTYPE html>
+<html><body>
+<p>Share of fixes from someone other than the author.</p>
+<p>Contributions from outside an area's owners.</p>
+<SELECT id="pick"><option>a</option></select>
+</body></html>` + "`" + `
+
+const query = "SELECT id FROM users WHERE id = $1"
+`,
+	})
+
+	got := map[string]bool{}
+	for _, s := range findFactsByKind(ff, facts.KindStorage) {
+		got[s.Name] = true
+	}
+	for _, bad := range []string{"someone", "outside"} {
+		if got[bad] {
+			t.Errorf("markup prose produced storage fact %q (got %v)", bad, got)
+		}
+	}
+	if !got["users"] {
+		t.Errorf("real SELECT over users was not extracted (got %v)", got)
+	}
+}
+
 // The other half of the same promise: real SQL must still be read, including the shapes the
 // gate could plausibly have broken — a multi-table join, a subquery, and a query spread over
 // several lines.
