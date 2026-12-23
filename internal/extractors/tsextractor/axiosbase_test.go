@@ -229,3 +229,171 @@ export const kept = (id: string) => http.get(` + "`/cases/${id}`" + `);
 	})
 	wantClientRoutes(t, ff, "src/api.ts", "GET /api/v1/cases/{}")
 }
+
+// clientRouteProps finds the client route of a file by "METHOD path".
+func clientRouteProps(t *testing.T, ff []facts.Fact, file, route string) facts.Fact {
+	t.Helper()
+	for _, f := range ff {
+		if f.Kind == facts.KindRoute && f.PropString(facts.PropRole) == facts.RoleClient && f.File == file &&
+			f.PropString("method")+" "+f.Name == route {
+			return f
+		}
+	}
+	t.Fatalf("%s has no client route %q; has %q", file, route, clientRoutesIn(ff, file))
+	return facts.Fact{}
+}
+
+// An absolute baseURL names the host every request of the instance goes to, so a call
+// through it is tagged with that host as a call to the same absolute URL is: the
+// rule `fetch("https://…")` follows, localhost included. A base whose host is not
+// literal stays unread, and a relative base names no host.
+func TestAxiosInstanceBase_AbsoluteBaseNamesTheHost(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"src/stripe.ts": `import axios from "axios";
+export const stripe = axios.create({ baseURL: "https://api.stripe.com/v1" });
+export const bare = axios.create({ baseURL: "https://api.stripe.com" });
+export const local = axios.create({ baseURL: "http://localhost:9000/store" });
+export const rel = axios.create({ baseURL: "/api" });
+export const listStripeCustomers = () => stripe.get("/customers");
+export const listStripeCharges = () => fetch("https://api.stripe.com/v1/charges");
+export const localCarts = () => fetch("http://localhost:9000/store/carts");
+`,
+		"src/customers.ts": `import { stripe, bare, local, rel } from "./stripe";
+export const listCustomers = (id: string) => stripe.get(` + "`customers/${id}`" + `);
+export const balance = () => bare.get("/v1/balance");
+export const products = () => local.post("/products");
+export const me = () => rel.get("/me");
+`,
+		"src/dynamic.ts": `import axios from "axios";
+const port = process.env.PORT;
+const api = axios.create({ baseURL: ` + "`http://localhost:${port}`" + ` });
+export const health = () => api.get("/health");
+`,
+	})
+	for _, c := range []struct{ file, route, host, base string }{
+		{"src/stripe.ts", "GET /v1/customers", "api.stripe.com", "/v1"},
+		{"src/stripe.ts", "GET /v1/charges", "api.stripe.com", ""},
+		{"src/stripe.ts", "GET /store/carts", "localhost:9000", ""},
+		{"src/customers.ts", "GET /v1/customers/{}", "api.stripe.com", "/v1"},
+		{"src/customers.ts", "GET /v1/balance", "api.stripe.com", ""},
+		{"src/customers.ts", "POST /store/products", "localhost:9000", "/store"},
+	} {
+		f := clientRouteProps(t, ff, c.file, c.route)
+		if ext, _ := f.PropAny("external").(bool); !ext || f.PropString("host") != c.host {
+			t.Errorf("%s %s: external=%v host=%q, want external host %q", c.file, c.route, f.PropAny("external"), f.PropString("host"), c.host)
+		}
+		if got := f.PropString("instance_base"); got != c.base {
+			t.Errorf("%s %s: instance_base=%q, want %q", c.file, c.route, got, c.base)
+		}
+	}
+	for _, route := range []string{"GET /api/me"} {
+		if f := clientRouteProps(t, ff, "src/customers.ts", route); f.PropAny("external") != nil || f.PropString("host") != "" {
+			t.Errorf("relative base %s tagged external, host %q", route, f.PropString("host"))
+		}
+	}
+	if f := clientRouteProps(t, ff, "src/dynamic.ts", "GET /health"); f.PropAny("external") != nil || f.PropString("instance_base") != "" {
+		t.Errorf("an unread base changed its call: %v", f.Props)
+	}
+}
+
+// An instance reaches its callers through a module that passes it on: `export { x }
+// from`, `export { x as y } from`, `export *`, or an import exported again. A cycle
+// of such modules ends.
+func TestAxiosInstanceBase_ReexportedInstance(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"src/api/http.ts": `import axios from "axios";
+const inner = axios.create({ baseURL: "/api/v1" });
+export const http = axios.create({ baseURL: "/api/v1" });
+export const admin = axios.create({ baseURL: "/admin" });
+export { inner as gateway };
+export default inner;
+`,
+		"src/api/index.ts": `export { http } from "./http";
+export { admin as adminClient } from "./http";
+export { default as fallback } from "./http";
+export * from "./nested";
+`,
+		"src/api/nested/index.ts": `export * from "../http";
+export * from "../loop";
+`,
+		"src/api/loop.ts": `export * from "./nested";
+`,
+		"src/api/again.ts": `import { http } from "./http";
+export { http };
+`,
+		"src/api/inline.ts": `import axios from "axios";
+export default axios.create({ baseURL: "/inline" });
+`,
+		"src/api/inline-barrel.ts": `export { default as inline } from "./inline";
+`,
+		"src/inline-user.ts": `import { inline } from "./api/inline-barrel";
+export const i = () => inline.get("/i");
+`,
+		"src/catalog.ts": `import { http, adminClient, fallback, gateway } from "./api";
+import { http as again } from "./api/again";
+export const listProducts = () => http.get("/products");
+export const users = () => adminClient.get("/users");
+export const fb = () => fallback.get("/fb");
+export const gw = () => gateway.get("/gw");
+export const ag = () => again.get("/again");
+`,
+	})
+	wantClientRoutes(t, ff, "src/catalog.ts",
+		"GET /api/v1/products", "GET /admin/users", "GET /api/v1/fb", "GET /api/v1/gw", "GET /api/v1/again")
+	wantClientRoutes(t, ff, "src/inline-user.ts", "GET /inline/i")
+}
+
+// A baseURL imported by name from a module that declares it as a literal, or as a value
+// that folds to one in that module, is as readable as one declared in the creating
+// file. Anything else stays unread: a value from the environment, or one the
+// declaring module imports in turn.
+func TestAxiosInstanceBase_ImportedConstantBase(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"src/config.ts": `import { HOST } from "./env";
+const ROOT = "/api";
+export const API_BASE = "/api/v1";
+export const V2 = ROOT + "/v2";
+export const ENV_BASE = process.env.API_BASE;
+export const FROM_HOST = HOST + "/v3";
+export const STRIPE = "https://api.stripe.com/v1";
+`,
+		"src/env.ts": `export const HOST = "https://example.com";
+`,
+		"src/consts/index.ts": `export { API_BASE as BASE } from "../config";
+`,
+		"src/http.ts": `import axios from "axios";
+import { API_BASE, V2, ENV_BASE, FROM_HOST, STRIPE } from "./config";
+import { BASE } from "./consts";
+export const http = axios.create({ baseURL: API_BASE });
+export const v2 = axios.create({ baseURL: V2 });
+export const env = axios.create({ baseURL: ENV_BASE });
+export const host = axios.create({ baseURL: FROM_HOST });
+export const stripe = axios.create({ baseURL: STRIPE });
+export const viaBarrel = axios.create({ baseURL: BASE });
+export const listProducts = () => http.get("/products");
+`,
+		"src/calls.ts": `import { http, v2, env, host, stripe, viaBarrel } from "./http";
+export const a = () => http.get("/a");
+export const b = () => v2.get("/b");
+export const c = () => env.get("/c");
+export const d = () => host.get("/d");
+export const e = () => stripe.get("/e");
+export const f = () => viaBarrel.get("/f");
+`,
+		"src/shadow.ts": `import axios from "axios";
+import { API_BASE } from "./config";
+export function make(API_BASE: string) {
+  return API_BASE;
+}
+export const shadowed = axios.create({ baseURL: API_BASE });
+export const s = () => shadowed.get("/s");
+`,
+	})
+	wantClientRoutes(t, ff, "src/http.ts", "GET /api/v1/products")
+	wantClientRoutes(t, ff, "src/calls.ts",
+		"GET /api/v1/a", "GET /api/v2/b", "GET /c", "GET /d", "GET /v1/e", "GET /api/v1/f")
+	if f := clientRouteProps(t, ff, "src/calls.ts", "GET /v1/e"); f.PropString("host") != "api.stripe.com" {
+		t.Errorf("imported absolute base lost its host: %v", f.Props)
+	}
+	wantClientRoutes(t, ff, "src/shadow.ts", "GET /s")
+}

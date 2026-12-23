@@ -367,6 +367,9 @@ type pathResolver struct {
 	className string
 	constants map[string]string
 	locals    map[string]*sitter.Node
+	// imported is the literal value of a name the file imports and binds nowhere
+	// itself, when the module it comes from states one; nil reads no import.
+	imported map[string]string
 }
 
 // branchPath is one branch of a conditional URL as text, its query string cut.
@@ -421,6 +424,9 @@ func (r pathResolver) parts(n *sitter.Node, depth int) []pathPart {
 	case "identifier":
 		if v, ok := r.locals[nodeText(n, r.src)]; ok && depth < maxLocalFoldDepth {
 			return r.parts(v, depth+1)
+		}
+		if v, ok := r.imported[nodeText(n, r.src)]; ok {
+			return []pathPart{{text: v, known: true}}
 		}
 		return unknown
 

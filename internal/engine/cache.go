@@ -4915,7 +4915,12 @@ import (
 // v968: TypeScript: a SvelteKit +server endpoint is one route per verb it exports, handled by
 // the verb's symbol, and its fallback export the every-method route (*); a call-registered
 // `.all('/literal/path', h)` endpoint has method * instead of ALL.
-const cacheVersion = "v968"
+const cacheVersion = "v970"
+// v969: TypeScript: an axios instance whose baseURL is an absolute URL tags its calls with that
+// host (`external`, `host`), as a call writing the URL out is; an instance passed on through
+// `export { x } from`, `export *` or an import exported again keeps its base; and a baseURL
+// imported by name from a module that declares it as a literal is read.
+const cacheVersion = "v970"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

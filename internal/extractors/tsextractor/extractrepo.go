@@ -178,12 +178,13 @@ func newRepoCtx(ctx context.Context, fw tsFrameworks, tsFiles []string, sources 
 		// Exported request helpers, read before the parallel pass for the same reason:
 		// a helper and the calls to it live in different files.
 		requestHelpers: buildRequestHelperIndex(tsFiles, sources),
-		// The axios instances files export with a base, for the same reason.
-		axiosBases: buildAxiosBaseIndex(tsFiles, sources),
-		stars:      newStarExports(tsFiles, func(f string) []byte { return sources[f] }, knownFiles, packageModules(aliasRoots, knownFiles)),
+		stars:          newStarExports(tsFiles, func(f string) []byte { return sources[f] }, knownFiles, packageModules(aliasRoots, knownFiles)),
 	}
 	rc.files.defaults = rc.stars.readDefaults(ctx, tsFiles)
 	rc.barrels = rc.stars.barrels(tsFiles)
+	// The axios instances files export with a base, read before the parallel pass for
+	// the same reason, and after the stars because a module may pass one on.
+	rc.axiosBases = buildAxiosBaseIndex(tsFiles, sources, rc.stars)
 	if !fw.isNuxt { // which puts what a folder exports in scope without an import
 		rc.files.passedOn = rc.stars.passedOn(rc.barrels)
 	}

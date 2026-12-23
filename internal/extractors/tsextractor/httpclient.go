@@ -239,8 +239,8 @@ func extractHTTPClientFactsCounted(src []byte, relFile string) ([]facts.Fact, cl
 
 // extractHTTPClientFactsWith is extractHTTPClientFactsCounted for a file whose axios
 // instances are known: instances maps each name the file calls one by to the base
-// path its requests go under (see axiosbase.go).
-func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string]string) ([]facts.Fact, clientHosts) {
+// its requests go under (see axiosbase.go).
+func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string]axiosBase) ([]facts.Fact, clientHosts) {
 	dir := factpath.Dir(relFile)
 	api := tsAPIHint(relFile)
 	fileFactoryHint := factoryHint(src)
@@ -417,7 +417,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 		raw, _ := lits.at(m, 2, 3, 4)
 		if base, ok := instanceReceiver(src, m[0], instances); ok {
 			if ownsASegment(raw) {
-				addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
+				addBased(base.request(raw), method, "axios", m[0], "", base.path)
 			}
 			continue
 		}
@@ -455,7 +455,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 				raw, _ := lits.at(m, 2, 3, 4)
 				if instanceRelativePath(raw) && ownsASegment(raw) {
 					method := strings.ToUpper(string(src[m[2]:m[3]]))
-					addBased(joinInstanceBase(base, raw), method, "axios", m[0], "", base)
+					addBased(base.request(raw), method, "axios", m[0], "", base.path)
 				}
 				continue
 			}
