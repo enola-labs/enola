@@ -81,6 +81,9 @@ type Engine struct {
 	// current holds the published, immutable {store, snapshot, repoPaths, intent}
 	// bundle. Readers Load it lock-free; GenerateSnapshot Stores a new bundle.
 	current atomic.Pointer[snapshotBundle]
+	// verified is the git state AdoptVerified proved the bundle current at; see
+	// verifiedHeads. Read only while it names the published bundle.
+	verified atomic.Pointer[verifiedHeads]
 
 	// persistCache controls whether the per-extractor cache is written back to
 	// disk after a snapshot. The read path is always active when caching is

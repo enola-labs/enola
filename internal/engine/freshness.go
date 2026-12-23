@@ -41,7 +41,9 @@ func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 	var st Staleness
 
 	gr, err := LoadGlobalReceipt()
-	snap, loaded := e.loadedGraph()
+	b := e.current.Load()
+	snap, loaded := loadedGraphOf(b)
+	verified := e.verifiedFor(b)
 
 	// Age comes from the LOADED snapshot's own generated_at. That field is
 	// authoritative: it is stamped on every generate and restored verbatim from
@@ -77,10 +79,18 @@ func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 		if cur == nil {
 			continue
 		}
+		// A graph proved current at a later commit (a reuse after a commit that
+		// changed no file) is judged against that commit, not the one it was built at.
+		ref := r.Git
+		if verified != nil {
+			if h := verified.heads[canonicalRepoPath(r.Path)]; h != nil {
+				ref = h
+			}
+		}
 		switch {
-		case cur.Commit != r.Git.Commit:
+		case cur.Commit != ref.Commit:
 			st.Changed = append(st.Changed, RepoChange{Label: r.Label, Reason: "commit moved"})
-		case !r.Git.Dirty && cur.Dirty:
+		case !ref.Dirty && cur.Dirty:
 			st.Changed = append(st.Changed, RepoChange{Label: r.Label, Reason: "uncommitted changes"})
 		}
 	}
@@ -96,7 +106,11 @@ func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 // leaves it nil — so fall back to the snapshot's own RepoPath. An empty result means
 // nothing is loaded, which callers must treat as "cannot verify", never as "matches".
 func (e *Engine) loadedGraph() (*facts.Snapshot, map[string]bool) {
-	b := e.current.Load()
+	return loadedGraphOf(e.current.Load())
+}
+
+// loadedGraphOf is loadedGraph for a bundle the caller already loaded.
+func loadedGraphOf(b *snapshotBundle) (*facts.Snapshot, map[string]bool) {
 	paths := make(map[string]bool, len(b.repoPaths)+1)
 	for _, p := range b.repoPaths {
 		if p != "" {
