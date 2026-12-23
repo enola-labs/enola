@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -318,5 +319,57 @@ export async function sync() {
 	}
 	if len(clients) != 1 || clients[0] != "POST /v1/invoices/sync" {
 		t.Fatalf("client calls = %v, want only the billing call", clients)
+	}
+}
+
+// `app.all('/literal', h)` is an endpoint that serves every verb, so it carries
+// facts.MethodAny, which a call of any verb matches. A wildcard path is a proxy or
+// catch-all, and an `.all` beside a concrete verb on the same path is the middleware
+// idiom: both keep ALL, which the linker does not index. The same holds for a router
+// mounted from another file.
+func TestServerRoutes_ExpressAllLiteralPathServesAnyMethod(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"server/index.js": `
+const express = require('express');
+const app = express();
+const misc = require('./misc');
+
+app.all('/api/orders/sync', syncOrders);
+app.post('/api/orders/create', createOrder);
+app.all('/api/*', proxy);
+app.all('/files/*splat', proxy);
+app.all('/{*path}', dispatch);
+app.all('/account', requireAuth);
+app.get('/account', showAccount);
+app.use('/', misc);
+`,
+		"server/misc.js": `
+const express = require('express');
+const miscRouter = express.Router();
+miscRouter.all('/teapot', getCup);
+module.exports = miscRouter;
+`,
+	}, false)
+	got := map[string][]string{}
+	for _, f := range ff {
+		if f.Kind == facts.KindRoute && f.PropString("role") == "server" {
+			got[f.Name] = append(got[f.Name], f.PropString("method"))
+		}
+	}
+	for path, want := range map[string][]string{
+		"/api/orders/sync":   {facts.MethodAny},
+		"/api/orders/create": {"POST"},
+		"/api/*":             {"ALL"},
+		"/files/*splat":      {"ALL"},
+		"/{*path}":           {"ALL"},
+		"/teapot":            {facts.MethodAny},
+	} {
+		if !slices.Equal(got[path], want) {
+			t.Errorf("%s: methods %v, want %v (all: %v)", path, got[path], want, got)
+		}
+	}
+	account := slices.Sorted(slices.Values(got["/account"]))
+	if !slices.Equal(account, []string{"ALL", "GET"}) {
+		t.Errorf("/account: methods %v, want [ALL GET]", account)
 	}
 }
