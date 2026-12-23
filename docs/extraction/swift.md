@@ -42,6 +42,8 @@ Fixture: [`swift_sample`](../../internal/engine/testdata/repos/swift_sample/)
 | `#if WITH_FAULTS` around an `import` | the dependency with `conditional=true`, `condition=WITH_FAULTS` | `dependency` |
 | a call made only inside `#if WITH_FAULTS` | the call listed in `conditional_calls`, its condition in `conditional_call_conditions` | props |
 | a `TargetType`-style endpoint enum | one client route per case, at the composed path | `route` |
+| in an app, a SwiftUI `App`, `View` or `Scene`, an `ObservableObject` or `@Observable` view model, a UIKit view controller or view | `ios_component` (`swiftui_app`, `swiftui_view`, `viewmodel`, `viewcontroller`, ...) and `framework` | props |
+| in an app, `API.Request(urlPathComponent: "orders/\(id)", method: .delete)` through a request wrapper | a client route at the call site | `route` |
 | `import OtherTarget` | a dependency with `spm=true` and the manifest that declares it (`manifest`, `manifest_line`) | `dependency` |
 | a dependency `Package.swift` declares and no file of the target imports | the same, with `declared_only=true` | `dependency` |
 
@@ -109,6 +111,11 @@ Features/Orders/OrdersTests/…            module  props: module_role=test
 
 An import names its module past attributes and an import kind: `@testable import X` and
 `import enum X.Route` both import X.
+
+An app is a repository with an Info.plist or an asset catalog in its top three
+directory levels, or whose `project.yml` or `.xcodeproj` declares an application target.
+An app whose Info.plist is generated and that has no asset catalog is still one; a
+command-line tool target is not.
 
 ## Symbols
 
