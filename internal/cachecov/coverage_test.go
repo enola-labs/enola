@@ -50,6 +50,7 @@ var versionCoverage = map[int][]string{
 	965: {"TestPyCallThroughSameModuleClass"},
 	966: {"TestPyHTTPClientClassIsNotIO"},
 	967: {"TestExtractStorage_HTMLSelectTagIsNotSQL", "TestExtractStorage_RealSQLSurvivesTheProseGate"},
+	968: {"TestFileRoutes_SvelteKitServerRoutePerVerb", "TestServerRoutes_ExpressAllLiteralPathServesAnyMethod"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},

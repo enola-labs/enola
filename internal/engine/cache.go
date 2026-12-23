@@ -4912,7 +4912,10 @@ import (
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
 // v967: Go: SELECT right after `<` or `</` is an HTML tag name, so a page held in a string
 // literal with a `<select>` no longer lets its prose ("from someone") through as FROM clauses.
-const cacheVersion = "v967"
+// v968: TypeScript: a SvelteKit +server endpoint is one route per verb it exports, handled by
+// the verb's symbol, and its fallback export the every-method route (*); a call-registered
+// `.all('/literal/path', h)` endpoint has method * instead of ALL.
+const cacheVersion = "v968"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

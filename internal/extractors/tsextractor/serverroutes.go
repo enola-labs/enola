@@ -298,3 +298,39 @@ func serverFileRegistrar(src []byte) func(string) bool {
 		return recv == "" || typed[recv] || conventionalServerNames[recv]
 	}
 }
+
+// callRouteFrameworks are the frameworks whose routes this pass and routermount.go
+// register by call.
+var callRouteFrameworks = map[string]bool{"express": true, "fastify": true, "hono": true, "koa": true}
+
+// markEveryMethodEndpoints gives a call-registered `.all('/literal/path', h)` route
+// facts.MethodAny: it is an endpoint the handler serves whatever the verb, which a
+// call of any verb matches. The others keep ALL, which the linker does not index: a
+// path with a wildcard or pattern (`/api/*`, `/files/*splat`, `/{*path}`, `/(.*)`)
+// is a proxy or catch-all, and an `.all` on a path the same file also registers
+// with a concrete verb is middleware running before that handler
+// (`app.all('/account', requireAuth); app.get('/account', show)`).
+func markEveryMethodEndpoints(ff []facts.Fact) {
+	isCallRoute := func(f *facts.Fact) bool {
+		return f.Kind == facts.KindRoute && f.PropString(facts.PropRole) == facts.RoleServer &&
+			callRouteFrameworks[f.PropString("framework")]
+	}
+	var concrete map[string]bool // file + path served with a concrete verb
+	for i := range ff {
+		f := &ff[i]
+		if !isCallRoute(f) || f.PropString("method") != "ALL" || strings.ContainsAny(f.Name, "*()+") {
+			continue
+		}
+		if concrete == nil {
+			concrete = map[string]bool{}
+			for j := range ff {
+				if g := &ff[j]; isCallRoute(g) && g.PropString("method") != "ALL" {
+					concrete[g.File+"\x00"+g.Name] = true
+				}
+			}
+		}
+		if !concrete[f.File+"\x00"+f.Name] {
+			f.SetProp("method", facts.MethodAny)
+		}
+	}
+}

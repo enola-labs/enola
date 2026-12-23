@@ -213,6 +213,14 @@ route  /go/:name           server/index.js:10   props: framework=express, method
 route  /admin/users/:id/ban server/index.js:20  props: framework=express, method=POST
 ```
 
+`app.all('/api/orders/sync', h)` (on an application or a router, Express, Fastify, Hono
+or Koa) is an endpoint that serves every verb, so its method is `*` and a call with any
+verb matches it. Two `.all` forms keep method `ALL`, which the cross-repo linker does not
+index: a path with a wildcard or pattern (`/api/*`, `/files/*splat`, `/{*path}`,
+`/:path+`), which is a proxy or catch-all, and an `.all` on a path the same file also
+registers with a concrete verb (`app.all('/account', requireAuth)` before
+`app.get('/account', show)`), which is middleware in front of that handler.
+
 `unmatched_by_clients=true` is what the `unused-routes` explainer reports: an endpoint
 this repository serves that no loaded client calls. It is a *candidate* at confidence
 `0.6`, not a verdict — the client may simply not be in the graph.
@@ -455,7 +463,7 @@ pages/about.vue                          → route /about          framework=nux
 src/routes/+page.svelte                  → route /               type=page
 src/routes/about/+page.svelte            → route /about          type=page
 src/routes/blog/[slug]/+page.svelte      → route /blog/[slug]    type=page
-src/routes/api/users/+server.ts          → route /api/users      type=server, method=ALL
+src/routes/api/users/+server.ts          → route GET /api/users, POST /api/users   type=server
 src/routes/(app)/dashboard/+page.svelte  → route /dashboard      route group stripped
 src/routes/+layout.svelte                → route /               type=layout
 ```
@@ -471,8 +479,13 @@ symbol exported under that verb, whatever its declaration: `export async functio
 POST()`, `export const POST = withAuth(handler)` (handled by the variable `POST`) and
 `const handler = Auth(opts); export { handler as GET, handler as POST }` (both handled
 by `handler`). One that exports none stays a single route with method `ALL`. A SvelteKit
-`+server.ts` verb is tagged as a route handler in the same forms; its route stays one
-route with method `ALL`. A Pages Router API file (`pages/api/`) is an endpoint, not a
+`+server.ts` (or `.js`) endpoint is split the same way, one route per verb it exports,
+in the same forms, and its `fallback` export, which SvelteKit calls for every method the
+file has no handler for, is a route with method `*` handled by `fallback`. A `+server`
+file that exports no verb and no `fallback` is no route. A verb a `+server` file
+re-exports from another module (`export { GET } from '$lib/handlers'`) is a route with
+no `handled_by`: the barrel index that resolves it is built for Next.js and React
+applications only. A Pages Router API file (`pages/api/`) is an endpoint, not a
 page: one route with method `*` (it serves every verb, so a call with any verb matches
 it), handled by its default export.
 
