@@ -106,14 +106,23 @@ func TestTouchedToolTakesARepositoryLabel(t *testing.T) {
 	res = s.call(t, "touched", map[string]any{"repo": "depot", "commits": true})
 	var listed struct {
 		CommitList []struct {
-			Subject string   `json:"subject"`
-			Symbols []string `json:"symbols"`
+			Subject string            `json:"subject"`
+			Symbols []json.RawMessage `json:"symbols"`
 		} `json:"commit_list"`
 	}
 	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &listed); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.CommitList) != 2 || listed.CommitList[0].Subject != "fix: 2" || !slices.ContainsFunc(listed.CommitList[0].Symbols, func(n string) bool { return strings.HasSuffix(n, "restock") }) {
+	// restock is a function and so sits in the ranking, which already carries its id and
+	// file: commit_list repeats it as a bare name, not a full object.
+	var hasRestock bool
+	for _, raw := range listed.CommitList[0].Symbols {
+		var name string
+		if json.Unmarshal(raw, &name) == nil && strings.HasSuffix(name, "restock") {
+			hasRestock = true
+		}
+	}
+	if len(listed.CommitList) != 2 || listed.CommitList[0].Subject != "fix: 2" || !hasRestock {
 		t.Errorf("commit_list, newest first with the functions each changed: %+v", listed.CommitList)
 	}
 	if res := s.call(t, "touched", map[string]any{"repo": "warehouse"}); !res.IsError {
@@ -151,9 +160,9 @@ func TestTouchedToolCountsIgnoredFiles(t *testing.T) {
 	var out struct {
 		FilesIgnored *int `json:"files_ignored"`
 		CommitList   []struct {
-			Subject      string   `json:"subject"`
-			Symbols      []string `json:"symbols"`
-			FilesIgnored int      `json:"files_ignored"`
+			Subject      string            `json:"subject"`
+			Symbols      []json.RawMessage `json:"symbols"`
+			FilesIgnored int               `json:"files_ignored"`
 		} `json:"commit_list"`
 	}
 	if err := json.Unmarshal([]byte(text), &out); err != nil {
@@ -215,5 +224,57 @@ func TestTouchedToolSaysWhenItStoppedAtTheLimit(t *testing.T) {
 	}
 	if n, limited, _ := call(map[string]any{"repo_path": dir, "max_commits": 0}); n != 3 || limited {
 		t.Errorf("max_commits 0: %d commits, limited %v; want all", n, limited)
+	}
+}
+
+// A commit that changed only a non-function symbol (a variable or constant) has no
+// ranking row, because the ranking counts functions and methods only, so commit_list
+// must carry that symbol's id and file for a client to follow up on it.
+func TestTouchedToolListsNonFunctionSymbols(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	for i, v := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(dir, "cal.ts"), []byte("export const CAL_DOMAINS = \""+v+"\";\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "-A")
+		git("commit", "-q", "-m", "fix: cal domains "+v+strings.Repeat("!", i))
+	}
+	s := startInMemory(t)
+	res, err := s.cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "touched", Arguments: map[string]any{"repo_path": dir, "commits": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	type sym struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		File string `json:"file"`
+	}
+	var out struct {
+		CommitList []struct {
+			Subject string `json:"subject"`
+			Symbols []sym  `json:"symbols"`
+		} `json:"commit_list"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	if len(out.CommitList) != 2 {
+		t.Fatalf("commit_list has %d rows, want 2: %s", len(out.CommitList), text)
+	}
+	if !slices.ContainsFunc(out.CommitList[0].Symbols, func(s sym) bool {
+		return strings.HasSuffix(s.Name, "CAL_DOMAINS") && s.ID != "" && s.File != ""
+	}) {
+		t.Errorf("non-function symbol missing id or file in commit_list: %+v", out.CommitList[0].Symbols)
 	}
 }
