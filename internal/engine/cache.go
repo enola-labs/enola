@@ -4912,7 +4912,8 @@ import (
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
 // v967: Java: a Retrofit interface declares client routes by the Kotlin rules, and a base
 // URL set by a Java builder (`new Retrofit.Builder()`, `create(Api.class)`) is joined onto
-// the relative paths of an interface in either language.
+// the relative paths of an interface in either language. A base URL read with certainty
+// tags the routes that do not name their own host `external` with its host, as a full URL does.
 const cacheVersion = "v967"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.

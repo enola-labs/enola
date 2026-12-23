@@ -170,8 +170,11 @@ public static Api create() {
 ```
 route  /api/v1/products   Api.java:11
        props: role=client, framework=retrofit, source=retrofit, method=GET, language=java,
-              caller=src/main/java/x.Api.products
+              caller=src/main/java/x.Api.products, external=true, host=host
 ```
+
+The base URL's host tags the interface's routes `external`, under the rules
+[Kotlin](kotlin.md#retrofit--the-client-half-of-a-mobile-to-backend-edge) describes.
 
 ## Spring server routes
 

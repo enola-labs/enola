@@ -116,6 +116,16 @@ suffix; a single-segment one matches exactly only, so it reaches a backend under
 version prefix only through a base path enola could read. Inventing a prefix would
 produce a confident edge to the wrong route.
 
+A base URL read this way also names the host of every call on the interface that does
+not name its own, a leading-slash path included, so those routes are tagged
+`external: true` with that `host`, exactly as a full URL in the annotation is, a host
+alone included. The name is not changed. A call that no loaded repository serves is
+then counted as external rather than as an unresolved blind spot; one that a loaded
+service does serve still matches it, since the host may be that service. No tag when the
+base URL cannot be read, when the builders creating the interface name different hosts
+(build types or flavors on a debug and a release host, say), or on a path starting with
+a template enola could not read, which may hold a URL of its own.
+
 ## Room — storage with its DAO
 
 ```

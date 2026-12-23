@@ -63,7 +63,7 @@ var (
 	funHeader            = regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\(`)
 	funDeclTail          = regexp.MustCompile(`\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?$`)
 	namedArg             = regexp.MustCompile(`^\s*([A-Za-z_]\w*)\s*=(?:[^=]|$)`)
-	baseURLPath          = regexp.MustCompile(`^https?://[^/?#]+(/[^?#]*)?`)
+	baseURLPath          = regexp.MustCompile(`^https?://([^/?#]+)(/[^?#]*)?`)
 	buildConfigField     = regexp.MustCompile(`\bbuildConfigField\s*\(?\s*["']String["']\s*,\s*["']([A-Za-z_]\w*)["']\s*,\s*`)
 )
 
@@ -385,18 +385,22 @@ func JoinBaseURLs(repoPath string, files []string, all []facts.Fact) {
 	if len(builders) == 0 {
 		return
 	}
-	// Every builder of an interface must agree on one base path.
-	base := map[string]string{}
+	// Every builder of an interface must agree on one base path, and on the host for
+	// the host to be known.
+	base := map[string]baseURL{}
 	failed := map[string]bool{}
 	for _, b := range builders {
-		p, ok := r.builderBasePath(b)
+		u, ok := r.builderBaseURL(b)
+		prev, seen := base[b.iface]
 		switch {
 		case !ok:
 			failed[b.iface] = true
-		case base[b.iface] != "" && base[b.iface] != p:
+		case seen && prev.path != u.path:
 			failed[b.iface] = true
+		case seen && prev.host != u.host:
+			base[b.iface] = baseURL{path: u.path}
 		default:
-			base[b.iface] = p
+			base[b.iface] = u
 		}
 	}
 	// An interface is named by its simple name; two interfaces of that name are not
@@ -413,18 +417,31 @@ func JoinBaseURLs(repoPath string, files []string, all []facts.Fact) {
 	for i := range all {
 		f := &all[i]
 		iface, _ := retrofitInterfaceOf(f)
-		p := base[iface]
-		if iface == "" || failed[iface] || p == "" || p == "/" || len(owners[iface]) != 1 {
+		u := base[iface]
+		if iface == "" || failed[iface] || u.path == "" || len(owners[iface]) != 1 {
 			continue
 		}
 		if ext, _ := f.Props["external"].(bool); ext {
-			continue
+			continue // a full URL names its own host
 		}
-		if !relativeClientPath(f.Name) {
-			continue
+		// The base URL's host is the host of every call that does not name its own,
+		// a path with a leading slash included: tagged as a full URL in the
+		// annotation is, so a call no loaded service serves is filed as external.
+		// The linker still matches it to a loaded service that serves the path.
+		if u.host != "" && f.Name != "" && !strings.HasPrefix(f.Name, "$") && !strings.Contains(f.Name, "://") {
+			f.Props["external"] = true
+			f.Props["host"] = u.host
 		}
-		f.Name = p + f.Name
+		if u.path != "/" && relativeClientPath(f.Name) {
+			f.Name = u.path + f.Name
+		}
 	}
+}
+
+// baseURL is what a builder's base URL fixes: its path ("/api/v1/", or "/" for a
+// host alone) and its host, "" when the values it may take disagree on one.
+type baseURL struct {
+	path, host string
 }
 
 // retrofitInterfaceOf returns the simple and qualified name of the interface a
@@ -457,80 +474,101 @@ func relativeClientPath(p string) bool {
 		!strings.HasPrefix(p, ".") && !strings.HasPrefix(p, "$")
 }
 
-// builderBasePath returns the path of a builder's base URL ("/api/v1/", or "/" for
-// a host alone), and false when it cannot be read with certainty.
-func (r *baseURLResolver) builderBasePath(b retrofitBuilder) (string, bool) {
+// builderBaseURL returns a builder's base URL, and false when its path cannot be
+// read with certainty.
+func (r *baseURLResolver) builderBaseURL(b retrofitBuilder) (baseURL, bool) {
 	if b.param != nil {
 		if b.param.def == "" || !r.defaultAlwaysUsed(b.param, b.file) {
-			return "", false
+			return baseURL{}, false
 		}
-		return r.basePathOf(b.param.def, b, 0)
+		return r.baseURLOf(b.param.def, b, 0)
 	}
-	return r.basePathOf(b.expr, b, 0)
+	return r.baseURLOf(b.expr, b, 0)
 }
 
-// basePathOf resolves an expression to the path of the base URL it holds. A build
-// config field set to several values resolves only when they share one path.
-func (r *baseURLResolver) basePathOf(expr string, b retrofitBuilder, depth int) (string, bool) {
+// baseURLOf resolves an expression to the base URL it holds. A build config field
+// set to several values resolves only when they share one path, and keeps a host
+// only when they share that too; so does a constant name declared several times.
+func (r *baseURLResolver) baseURLOf(expr string, b retrofitBuilder, depth int) (baseURL, bool) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" || depth > 4 {
-		return "", false
+		return baseURL{}, false
 	}
 	if lit, ok := plainStringLiteral(expr); ok {
-		return urlBasePath(lit)
+		return urlBase(lit)
 	}
 	if m := buildConfigRef.FindStringSubmatch(expr); m != nil {
 		values, ok := r.buildConfigValues(b.file, m[1])
 		if !ok || len(values) == 0 {
-			return "", false
+			return baseURL{}, false
 		}
-		first := ""
-		for i, v := range values {
-			p, ok := urlBasePath(v)
-			if !ok || (i > 0 && p != first) {
-				return "", false
+		var us []baseURL
+		for _, v := range values {
+			u, ok := urlBase(v)
+			if !ok {
+				return baseURL{}, false
 			}
-			first = p
+			us = append(us, u)
 		}
-		return first, true
+		return agree(us)
 	}
 	if !dottedName.MatchString(expr) {
-		return "", false
+		return baseURL{}, false
 	}
 	name := expr[strings.LastIndexByte(expr, '.')+1:]
 	if e, ok := b.consts[name]; ok && !strings.Contains(expr, ".") {
-		return r.basePathOf(e, b, depth+1)
+		return r.baseURLOf(e, b, depth+1)
 	}
 	exprs := r.constExprs()[name]
 	if len(exprs) == 0 {
-		return "", false
+		return baseURL{}, false
 	}
-	first := ""
-	for i, e := range exprs {
-		p, ok := r.basePathOf(e, b, depth+1)
-		if !ok || (i > 0 && p != first) {
-			return "", false
+	var us []baseURL
+	for _, e := range exprs {
+		u, ok := r.baseURLOf(e, b, depth+1)
+		if !ok {
+			return baseURL{}, false
 		}
-		first = p
+		us = append(us, u)
 	}
-	return first, true
+	return agree(us)
 }
 
-// urlBasePath returns the path of a base URL, "/" for a host alone. Retrofit rejects
-// a base URL whose path does not end in a slash, so one does not resolve.
-func urlBasePath(u string) (string, bool) {
+// agree returns the base URL several candidates share: false when their paths
+// differ, the host left out when their hosts do.
+func agree(us []baseURL) (baseURL, bool) {
+	out := us[0]
+	for _, u := range us[1:] {
+		if u.path != out.path {
+			return baseURL{}, false
+		}
+		if u.host != out.host {
+			out.host = ""
+		}
+	}
+	return out, true
+}
+
+// urlBase returns the path of a base URL, "/" for a host alone, and its host.
+// Retrofit rejects a base URL whose path does not end in a slash, so one does not
+// resolve.
+func urlBase(u string) (baseURL, bool) {
 	m := baseURLPath.FindStringSubmatch(strings.TrimSpace(u))
 	if m == nil {
-		return "", false
+		return baseURL{}, false
 	}
-	p := m[1]
+	host := m[1]
+	if strings.ContainsAny(host, "$\\{}") {
+		host = ""
+	}
+	p := m[2]
 	if p == "" || p == "/" {
-		return "/", true
+		return baseURL{path: "/", host: host}, true
 	}
 	if !strings.HasSuffix(p, "/") || strings.ContainsAny(p, "$\\") {
-		return "", false
+		return baseURL{}, false
 	}
-	return p, true
+	return baseURL{path: p, host: host}, true
 }
 
 // plainStringLiteral returns the content of a Kotlin string literal with no

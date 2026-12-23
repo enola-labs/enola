@@ -98,7 +98,7 @@ func TestRetrofit_JavaNeedsRetrofitImport(t *testing.T) {
 }
 
 // A Java builder's literal base URL path is joined onto the interface's relative
-// paths, as for Kotlin.
+// paths, and its host tags them external, as for Kotlin.
 func TestRetrofit_JavaBuilderBaseURL(t *testing.T) {
 	client := `package x;
 
@@ -119,10 +119,19 @@ public final class ApiClient {
 		"src/main/java/x/Api.java":       javaRetrofitAPI,
 		"src/main/java/x/ApiClient.java": client,
 	})
-	keys, _ := retrofitRoutes(ff)
+	keys, byKey := retrofitRoutes(ff)
 	want := []string{"DELETE /api/v1/orders", "GET ${Other.PATH}/x", "GET /api/v1/products", "GET /api/v1/users/{id}", "GET assets/list", "POST /api/v1/catalog/items"}
 	if strings.Join(keys, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("routes:\n got  %q\n want %q", keys, want)
+	}
+	if p := byKey["GET /api/v1/products"]; p.Props["external"] != true || p.Props["host"] != "api.example.com" {
+		t.Errorf("joined route props = %v, want external host api.example.com", p.Props)
+	}
+	if p := byKey["GET ${Other.PATH}/x"]; p.Props["external"] != nil {
+		t.Errorf("an unread template may hold its own URL; got %v", p.Props)
+	}
+	if p := byKey["GET assets/list"]; p.Props["host"] != "cdn.example" {
+		t.Errorf("a full URL keeps its own host; got %v", p.Props)
 	}
 }
 
