@@ -4910,7 +4910,11 @@ import (
 // v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
 // `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
-const cacheVersion = "v966"
+// v967: Swift: an endpoint's verb written as a string (`"POST"`, `"post"`) or a raw-value
+// initializer (`HTTPMethod(rawValue: "POST")`) is read wherever an enum case (`.post`) was: the
+// endpoint enum's method property, a request wrapper's call site and defaults, and a request
+// base's `method:` parameter.
+const cacheVersion = "v967"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

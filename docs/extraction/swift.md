@@ -175,7 +175,9 @@ Every case inherits `"v2"`, so the client routes are `v2/reports.json` for `GET`
 `POST` — composed across a protocol extension that may be three files away. The default
 is read from whichever file declares the `urlPrefixComponent` requirement, so an app whose
 Info.plist is generated and that has no asset catalog, or a networking Swift package, gets
-it too. A direct `URLSession` call is picked up too:
+it too. The verb is read whether `method` returns an enum case (`.post`), a string
+(`"POST"` or `"post"`) or a raw-value initializer (`HTTPMethod(rawValue: "POST")`), per
+case or as one value for every case. A direct `URLSession` call is picked up too:
 
 ```
 route  feed/items   Sources/CoreKit/Networking.swift:17
@@ -212,6 +214,9 @@ route  users/{}/follow       POST   caller=…Follow.init
 route  settings              GET    caller=…settings
 route  catalogue/api/v1/items GET   caller=…ItemsAPI.listRoute
 ```
+
+The `method:` default and the verb passed for it may be written as an enum case, a string
+or a raw-value initializer, as in an endpoint enum.
 
 The endpoint is read from a literal, a call whose only argument is one, or a local bound
 to either earlier in the file; a literal `gatewayEndpointPrefix:` is joined in. A path

@@ -310,7 +310,7 @@ func TestSwitchReturns_MultiLineCaseLabels(t *testing.T) {
       default:
          return .put
       `
-	got := switchReturns(body, swiftReturnEnumCase)
+	got := switchReturns(body, swiftReturnVerb)
 	for _, lbl := range []string{"alpha", "beta", "gamma", "delta", "epsilon"} {
 		if got[lbl] != "post" {
 			t.Errorf("label %q: got %q, want post (multi-line case)", lbl, got[lbl])
