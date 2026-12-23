@@ -292,12 +292,12 @@ func (e *TSExtractor) extractFile(src []byte, relFile string, rc *repoCtx, alias
 	defer tree.Close()
 	root := tree.RootNode()
 
-	var instances map[string]string
+	var instances map[string]axiosBase
 	if !facts.IsTestPath(relFile) && (len(rc.axiosBases) > 0 || mayCreateAxiosInstance(src)) {
 		resolve := func(spec string) (string, bool) {
 			return importedFile(spec, &extractCtx{relFile: relFile, dir: factpath.Dir(relFile), aliases: aliases, knownFiles: rc.knownFiles, files: rc.files})
 		}
-		instances = axiosInstanceBases(kinds, root, src, rc.axiosBases, resolve)
+		instances = axiosInstanceBases(kinds, root, src, relFile, rc.axiosBases, resolve)
 	}
 	result, hosts := sourcePatternFacts(src, blankCommentsIn(root, src), relFile, rc, instances)
 
@@ -365,7 +365,7 @@ func (e *TSExtractor) extractNonScript(kinds *tsutil.KindTable, src []byte, relF
 // code is src with every comment blanked to spaces (offsets kept, so lines stay
 // true). The route-call passes read it: they are regular expressions, and a usage
 // example in a comment reads exactly like a call.
-func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx, instances map[string]string) ([]facts.Fact, clientHosts) {
+func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx, instances map[string]axiosBase) ([]facts.Fact, clientHosts) {
 	var result []facts.Fact
 	var hosts clientHosts
 	// Parse openapi-typescript generated files for backend API route dependencies.

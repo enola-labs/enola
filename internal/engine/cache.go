@@ -4910,7 +4910,11 @@ import (
 // v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
 // `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
-const cacheVersion = "v966"
+// v967: TypeScript: an axios instance whose baseURL is an absolute URL tags its calls with that
+// host (`external`, `host`), as a call writing the URL out is; an instance passed on through
+// `export { x } from`, `export *` or an import exported again keeps its base; and a baseURL
+// imported by name from a module that declares it as a literal is read.
+const cacheVersion = "v967"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -374,13 +374,24 @@ instance (`apiGet(url)` calling `api.get(url)`) carries the base too. The base i
 segment of the call's own: a call whose path is wholly dynamic (``http.get(`/${resource}`)``)
 gets no route, as without the base.
 
+The instance is also followed through a module that passes it on: `export { http }
+from "./http"`, `export { http as api } from`, `export * from "./http"`, or an import
+exported again, through any number of such modules (a cycle of them ends).
+
 The base is read, never guessed. It must be a literal, or fold to one through a name
-bound once in the creating file (`const BASE = "/api/v1"`). An absolute base
-(`https://api.example.com/api/v1`) contributes its path. A base set at run time stays
-unknown, and those calls keep the path they pass: `baseURL: process.env.X`, any
-`.baseURL =` assignment in the creating file, and `<instance>.defaults.baseURL =` in
-the calling file. An instance re-exported through another module, or reached through
-another object (`store.http.get(…)`), is not followed.
+bound once in the creating file (`const BASE = "/api/v1"`), or be a name the creating
+file imports (`import { API_BASE } from "./config"`) from a module that declares it as a
+literal or as a value that folds to one in that module. An absolute base
+(`https://api.example.com/api/v1`) contributes its path and names its host: the call
+is stored as a call to that absolute URL would be, with `external=true` and
+`host=api.example.com`, whatever the host (`localhost:9000` included). As for any
+call tagged so, the linker still matches it against a loaded service that serves the
+path, and counts it `external` only when none does. A base set at run time stays
+unknown, and those calls keep the path they pass: `baseURL: process.env.X`, a host
+built from an unknown value (`` `http://localhost:${port}` ``), a constant its own module
+imports in turn, any `.baseURL =` assignment in the creating file, and
+`<instance>.defaults.baseURL =` in the calling file. An instance reached through
+another object (`store.http.get(…)`) is not followed.
 
 ## Declared in-house clients
 

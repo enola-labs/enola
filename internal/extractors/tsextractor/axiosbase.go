@@ -9,6 +9,7 @@ import (
 	typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
+	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
@@ -27,72 +28,276 @@ import (
 // matched no versioned server route at all.
 //
 // The base is read, never guessed. It must be a literal, or fold to one through names
-// bound once in the creating file; an absolute base keeps only its path. An instance
-// whose base is set at run time (`process.env.X`, a later `.baseURL =` assignment in
-// the creating file, `<instance>.defaults.baseURL =` in the calling file) has no base
-// here, and its calls keep the path they pass. An instance is followed into the files
-// that import it by name or as the default export; a re-export through another module
-// is not followed.
+// bound once in the creating file or through a name it imports from a module that
+// declares the value as a literal (or as one that folds to a literal in that module).
+// An instance whose base is set at run time (`process.env.X`, a later `.baseURL =`
+// assignment in the creating file, `<instance>.defaults.baseURL =` in the calling
+// file) has no base here, and its calls keep the path they pass.
+//
+// An absolute base names the host every request goes to as well as the path prefix:
+// a call through it is a call to that absolute URL, and is read by the rule a call
+// writing the URL out follows (tsClientURL), host and all.
+//
+// An instance is followed into the files that import it by name or as the default
+// export, also through modules that pass it on (`export { x } from`, `export *`,
+// an import exported again), as starExports reads them.
 
-// axiosBaseIndex maps a file to the axios instances it exports, by exported name
-// ("default" for the default export), to each instance's base path.
-type axiosBaseIndex map[string]map[string]string
+// axiosBase is what an instance's baseURL puts before every request: the host of an
+// absolute base, "" for a relative one, and the path prefix, "" when it adds none.
+type axiosBase struct {
+	host, path string
+}
+
+// request is the URL a call through the instance asks for with path: the base path
+// and path joined as axios joins them, under the base's host when it names one.
+func (b axiosBase) request(path string) string {
+	joined := joinInstanceBase(b.path, path)
+	if b.host != "" {
+		return "https://" + b.host + joined
+	}
+	return joined
+}
+
+// axiosFileBases is what one file holds of axios instances with a base.
+type axiosFileBases struct {
+	// exported maps the names the file exports instances under, "default" for the
+	// default export, including the ones it passes on from another module.
+	exported map[string]axiosBase
+	// constants are the literal values of the names the file imports, read for the
+	// bases of the instances it creates.
+	constants map[string]string
+}
+
+// axiosBaseIndex maps a file to the axios instances it exports and the imported
+// constants their bases were read through.
+type axiosBaseIndex map[string]axiosFileBases
 
 // baseURLAssignment is a write to some object's baseURL after it was created: an
 // interceptor or a setup function changing it at run time.
 var baseURLAssignment = regexp.MustCompile(`(?:\.baseURL|\[\s*["']baseURL["']\s*\])\s*=[^=]`)
 
-// buildAxiosBaseIndex parses only the files that could export an instance with a base.
-func buildAxiosBaseIndex(tsFiles []string, sources map[string][]byte) axiosBaseIndex {
+// buildAxiosBaseIndex parses only the files that could create an instance with a
+// base, and then follows the modules that pass an exported one on.
+func buildAxiosBaseIndex(tsFiles []string, sources map[string][]byte, stars *starExports) axiosBaseIndex {
 	ix := axiosBaseIndex{}
+	locals := map[string]map[string]axiosBase{} // instances by the name their file declares them under, per creating file
+	consts := &importedConstants{stars: stars, sources: sources, modules: map[string]map[string]string{}}
 	for _, rel := range tsFiles {
 		src := sources[rel]
-		if src == nil || facts.IsTestPath(rel) || !bytes.Contains(src, []byte("export")) || !mayCreateAxiosInstance(src) {
+		if src == nil || facts.IsTestPath(rel) || !mayCreateAxiosInstance(src) {
 			continue
 		}
-		isTSX := strings.HasSuffix(rel, ".tsx") || strings.HasSuffix(rel, ".jsx")
-		lang := typescript.LanguageTypescript()
-		if isTSX {
-			lang = typescript.LanguageTSX()
-		}
-		parser := sitter.NewParser()
-		if err := parser.SetLanguage(sitter.NewLanguage(lang)); err != nil {
-			parser.Close()
+		withTree(rel, src, func(kinds *tsutil.KindTable, root *sitter.Node) {
+			imported := consts.of(kinds, root, src, rel)
+			local, exported := fileAxiosInstances(kinds, root, src, imported)
+			if len(local) > 0 || len(exported) > 0 {
+				locals[rel] = local
+			}
+			if len(exported) > 0 || len(imported) > 0 {
+				ix[rel] = axiosFileBases{exported: exported, constants: imported}
+			}
+		})
+	}
+	if len(locals) == 0 || stars == nil {
+		return ix
+	}
+	for _, rel := range tsFiles {
+		src := sources[rel]
+		if src == nil || facts.IsTestPath(rel) || !bytes.Contains(src, []byte("export")) ||
+			(!barrelStarRe.Match(src) && !barrelExportFromRe.Match(src) && !barrelExportRe.Match(src)) {
 			continue
 		}
-		tree := parser.Parse(src, nil)
-		if _, exported := fileAxiosInstances(tsKindsFor(isTSX), tree.RootNode(), src); len(exported) > 0 {
-			ix[rel] = exported
+		for name, e := range stars.exportsOf(rel) {
+			if _, creates := locals[e.file]; e.file == rel || !creates {
+				continue
+			}
+			base, ok := passedOnBase(e, locals[e.file], ix[e.file].exported, stars)
+			if !ok {
+				continue
+			}
+			fb := ix[rel]
+			if _, own := fb.exported[name]; own {
+				continue
+			}
+			if fb.exported == nil {
+				fb.exported = map[string]axiosBase{}
+			}
+			fb.exported[name] = base
+			ix[rel] = fb
 		}
-		tree.Close()
-		parser.Close()
 	}
 	return ix
+}
+
+// passedOnBase is the base of the instance a module passes on, declared as e names
+// it: by the name its file declares it under, or as that file's default export.
+func passedOnBase(e starExport, local, exported map[string]axiosBase, stars *starExports) (axiosBase, bool) {
+	dir := factpath.Dir(e.file) + "."
+	if !strings.HasPrefix(e.target, dir) {
+		return axiosBase{}, false
+	}
+	name := e.target[len(dir):]
+	if e.guess { // the module was not read to export the name: only what it was parsed to export
+		b, ok := exported[name]
+		return b, ok
+	}
+	if b, ok := local[name]; ok {
+		return b, true
+	}
+	if d, ok := stars.defaultOf(e.file); ok && d.target == e.target {
+		b, ok := exported["default"]
+		return b, ok
+	}
+	return axiosBase{}, false
+}
+
+// withTree parses one TypeScript source for fn.
+func withTree(rel string, src []byte, fn func(kinds *tsutil.KindTable, root *sitter.Node)) {
+	isTSX := strings.HasSuffix(rel, ".tsx") || strings.HasSuffix(rel, ".jsx")
+	lang := typescript.LanguageTypescript()
+	if isTSX {
+		lang = typescript.LanguageTSX()
+	}
+	parser := sitter.NewParser()
+	defer parser.Close()
+	if err := parser.SetLanguage(sitter.NewLanguage(lang)); err != nil {
+		return
+	}
+	tree := parser.Parse(src, nil)
+	defer tree.Close()
+	fn(tsKindsFor(isTSX), tree.RootNode())
 }
 
 func mayCreateAxiosInstance(src []byte) bool {
 	return bytes.Contains(src, []byte("axios")) && bytes.Contains(src, []byte(".create")) && bytes.Contains(src, []byte("baseURL"))
 }
 
+// importedConstants reads the literal values of names imported from another module
+// of the repository, for a baseURL written as one.
+type importedConstants struct {
+	stars   *starExports
+	sources map[string][]byte
+	modules map[string]map[string]string // per declaring file, its names that fold to a literal
+}
+
+// of maps the names a file imports by name, and binds nowhere itself, to the literal
+// value the module they come from declares them with. A name the module passes on
+// from another is read where it is declared. A value that is not a literal and does
+// not fold to one in its own module (one it imports in turn, one from the
+// environment) is left out.
+func (c *importedConstants) of(kinds *tsutil.KindTable, root *sitter.Node, src []byte, rel string) map[string]string {
+	if c.stars == nil || !bytes.Contains(src, []byte("import")) {
+		return nil
+	}
+	var out map[string]string
+	var bound map[string]bool
+	for i := range root.ChildCount() {
+		stmt := root.Child(i)
+		if kindOf(kinds, stmt) != "import_statement" {
+			continue
+		}
+		source := findChildByKind(kinds, stmt, "string")
+		clause := findChildByKind(kinds, stmt, "import_clause")
+		if source == nil || clause == nil {
+			continue
+		}
+		named := findChildByKind(kinds, clause, "named_imports")
+		if named == nil {
+			continue
+		}
+		file := ""
+		for k := range named.ChildCount() {
+			spec := named.Child(k)
+			n := spec.ChildByFieldName("name")
+			if kindOf(kinds, spec) != "import_specifier" || n == nil {
+				continue
+			}
+			name := strings.Trim(nodeText(n, src), `"'`)
+			local := name
+			if a := spec.ChildByFieldName("alias"); a != nil {
+				local = nodeText(a, src)
+			}
+			if file == "" {
+				if file = c.stars.resolve(rel, strings.Trim(nodeText(source, src), `"'`)); file == "" {
+					break
+				}
+			}
+			e := c.stars.exported(file, name)
+			if e.guess {
+				continue
+			}
+			v, ok := c.value(e)
+			if !ok {
+				continue
+			}
+			if bound == nil {
+				bound = boundNames(kinds, root, src)
+			}
+			if bound[local] {
+				continue // the file shadows or rebinds the imported name somewhere
+			}
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[local] = v
+		}
+	}
+	return out
+}
+
+// value is the literal a module declares the name e points at with, folded through
+// that module's own single-assigned names only.
+func (c *importedConstants) value(e starExport) (string, bool) {
+	dir := factpath.Dir(e.file) + "."
+	if !strings.HasPrefix(e.target, dir) {
+		return "", false
+	}
+	values, read := c.modules[e.file]
+	if !read {
+		values = map[string]string{}
+		if src := c.sources[e.file]; src != nil {
+			withTree(e.file, src, func(kinds *tsutil.KindTable, root *sitter.Node) {
+				module := singleAssignedLocals(kinds, root, src)
+				r := pathResolver{kinds: kinds, src: src, locals: module}
+			names:
+				for name, value := range module {
+					var text strings.Builder
+					for _, p := range r.parts(value, 1) {
+						if !p.known {
+							continue names
+						}
+						text.WriteString(p.text)
+					}
+					values[name] = text.String()
+				}
+			})
+		}
+		c.modules[e.file] = values
+	}
+	v, ok := values[e.target[len(dir):]]
+	return v, ok
+}
+
 // fileAxiosInstances returns the axios instances a file creates with a readable base:
-// by local name, and by the name the file exports each under.
-func fileAxiosInstances(kinds *tsutil.KindTable, root *sitter.Node, src []byte) (local, exported map[string]string) {
+// by local name, and by the name the file exports each under. imported holds the
+// values of the constants the file imports (importedConstants.of).
+func fileAxiosInstances(kinds *tsutil.KindTable, root *sitter.Node, src []byte, imported map[string]string) (local, exported map[string]axiosBase) {
 	if !mayCreateAxiosInstance(src) || baseURLAssignment.Match(src) {
 		return nil, nil
 	}
 	module := singleAssignedLocals(kinds, root, src)
-	r := pathResolver{kinds: kinds, src: src, locals: module}
+	r := pathResolver{kinds: kinds, src: src, locals: module, imported: imported}
 	for name, value := range module {
 		if base, ok := axiosCreateBase(kinds, value, src, r); ok {
 			if local == nil {
-				local = map[string]string{}
+				local = map[string]axiosBase{}
 			}
 			local[name] = base
 		}
 	}
-	export := func(name, base string) {
+	export := func(name string, base axiosBase) {
 		if exported == nil {
-			exported = map[string]string{}
+			exported = map[string]axiosBase{}
 		}
 		exported[name] = base
 	}
@@ -148,20 +353,20 @@ func fileAxiosInstances(kinds *tsutil.KindTable, root *sitter.Node, src []byte) 
 	return local, exported
 }
 
-// axiosCreateBase reads the base path of `axios.create({ baseURL: … })`. ok is false
-// for any other value, for an instance created without a baseURL, and for a baseURL
-// this cannot read as a literal.
-func axiosCreateBase(kinds *tsutil.KindTable, value *sitter.Node, src []byte, r pathResolver) (string, bool) {
+// axiosCreateBase reads the base of `axios.create({ baseURL: … })`. ok is false for
+// any other value, for an instance created without a baseURL, and for a baseURL this
+// cannot read as a literal.
+func axiosCreateBase(kinds *tsutil.KindTable, value *sitter.Node, src []byte, r pathResolver) (axiosBase, bool) {
 	if value == nil || kindOf(kinds, value) != "call_expression" {
-		return "", false
+		return axiosBase{}, false
 	}
 	fn := value.ChildByFieldName("function")
 	if fn == nil || strings.Join(strings.Fields(nodeText(fn, src)), "") != "axios.create" {
-		return "", false
+		return axiosBase{}, false
 	}
 	args := callArguments(kinds, value)
 	if len(args) == 0 || kindOf(kinds, args[0]) != "object" {
-		return "", false
+		return axiosBase{}, false
 	}
 	var base *sitter.Node
 	for i := range args[0].ChildCount() {
@@ -180,53 +385,63 @@ func axiosCreateBase(kinds *tsutil.KindTable, value *sitter.Node, src []byte, r 
 		}
 	}
 	if base == nil {
-		return "", false
+		return axiosBase{}, false
 	}
 	var parts []pathPart
 	if kindOf(kinds, base) == "shorthand_property_identifier" {
 		if v, ok := r.locals["baseURL"]; ok {
 			parts = r.parts(v, 1)
+		} else if v, ok := r.imported["baseURL"]; ok {
+			parts = []pathPart{{text: v, known: true}}
 		}
 	} else {
 		parts = r.parts(base, 0)
 	}
+	if len(parts) == 0 {
+		return axiosBase{}, false
+	}
 	var text strings.Builder
 	for _, p := range parts {
 		if !p.known {
-			return "", false
+			return axiosBase{}, false
 		}
 		text.WriteString(p.text)
 	}
-	return instanceBasePath(text.String())
+	return instanceBase(text.String())
 }
 
-// instanceBasePath is the path prefix a literal baseURL puts before every request: the
-// path of an absolute URL, or a rooted path, without its trailing slash. A base that
-// adds nothing ("/", a bare host) has no prefix to read.
-func instanceBasePath(raw string) (string, bool) {
+// instanceBase is what a literal baseURL puts before every request: for an absolute
+// URL its host and path, for a rooted path the path, without its trailing slash. A
+// relative base that adds nothing ("/") has nothing to read; an absolute one with no
+// path still names its host.
+func instanceBase(raw string) (axiosBase, bool) {
 	p := strings.TrimSpace(raw)
-	if host, rest, absolute := splitAbsoluteURL(p); absolute {
-		if host == "" {
-			return "", false
+	var host string
+	if h, rest, absolute := splitAbsoluteURL(p); absolute {
+		if h == "" || strings.ContainsAny(h, "{}$ ") {
+			return axiosBase{}, false
 		}
-		p = rest
-		if p == "" {
-			return "", false
+		host, p = h, rest
+		if p == "" || p == "/" {
+			return axiosBase{host: host}, true
 		}
 	}
 	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "?#{}$ ") {
-		return "", false
+		return axiosBase{}, false
 	}
 	p = strings.TrimRight(p, "/")
-	return p, p != ""
+	if p == "" && host == "" {
+		return axiosBase{}, false
+	}
+	return axiosBase{host: host, path: p}, true
 }
 
-// axiosInstanceBases maps the names this file calls axios instances by to their base
-// paths: the instances it creates, and the ones it imports from a file that exports
+// axiosInstanceBases maps the names this file calls axios instances by to their
+// bases: the instances it creates, and the ones it imports from a file that exports
 // them. A name the file binds anywhere else, or whose base it sets at run time, is
 // left out.
-func axiosInstanceBases(kinds *tsutil.KindTable, root *sitter.Node, src []byte, ix axiosBaseIndex, resolve func(spec string) (string, bool)) map[string]string {
-	out, _ := fileAxiosInstances(kinds, root, src)
+func axiosInstanceBases(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile string, ix axiosBaseIndex, resolve func(spec string) (string, bool)) map[string]axiosBase {
+	out, _ := fileAxiosInstances(kinds, root, src, ix[relFile].constants)
 	if len(ix) > 0 && bytes.Contains(src, []byte("import")) {
 		var bound map[string]bool
 		for i := range root.ChildCount() {
@@ -240,11 +455,11 @@ func axiosInstanceBases(kinds *tsutil.KindTable, root *sitter.Node, src []byte, 
 				continue
 			}
 			file, ok := resolve(strings.Trim(nodeText(source, src), `"'`))
-			if !ok || ix[file] == nil {
+			if !ok || ix[file].exported == nil {
 				continue
 			}
 			add := func(local, exported string) {
-				base, ok := ix[file][exported]
+				base, ok := ix[file].exported[exported]
 				if !ok {
 					return
 				}
@@ -255,7 +470,7 @@ func axiosInstanceBases(kinds *tsutil.KindTable, root *sitter.Node, src []byte, 
 					return // the file shadows or rebinds the imported name somewhere
 				}
 				if out == nil {
-					out = map[string]string{}
+					out = map[string]axiosBase{}
 				}
 				out[local] = base
 			}
@@ -313,21 +528,21 @@ func runtimeBaseFor(src []byte, name string) bool {
 // identifier right before the dot, when nothing is written before the identifier but
 // whitespace or punctuation. `store.http.get(…)` is a call on whatever store holds,
 // not on the module's http.
-func instanceReceiver(src []byte, off int, instances map[string]string) (string, bool) {
+func instanceReceiver(src []byte, off int, instances map[string]axiosBase) (axiosBase, bool) {
 	if len(instances) == 0 {
-		return "", false
+		return axiosBase{}, false
 	}
 	recv := identifierEndingAt(src, off)
 	base, ok := instances[recv]
 	if !ok {
-		return "", false
+		return axiosBase{}, false
 	}
 	start := off - len(recv)
 	for start > 0 && (src[start-1] == ' ' || src[start-1] == '\t' || src[start-1] == '\n' || src[start-1] == '\r') {
 		start--
 	}
 	if start > 0 && src[start-1] == '.' {
-		return "", false
+		return axiosBase{}, false
 	}
 	return base, true
 }
@@ -340,7 +555,7 @@ func joinInstanceBase(base, path string) string {
 
 // callInstanceBase is the base path of the axios instance a call is made on, when the
 // file binds the receiver once to `axios.create({ baseURL: … })` with a readable base
-// and never sets it at run time; "" otherwise.
+// and never sets it at run time; "" otherwise, and for a base that names only a host.
 func callInstanceBase(kinds *tsutil.KindTable, call *sitter.Node, src []byte, module map[string]*sitter.Node) string {
 	fn := calleeOf(kinds, call)
 	if fn == nil || kindOf(kinds, fn) != "member_expression" {
@@ -358,7 +573,7 @@ func callInstanceBase(kinds *tsutil.KindTable, call *sitter.Node, src []byte, mo
 	if !ok {
 		return ""
 	}
-	return base
+	return base.path
 }
 
 // ownsASegment reports a request path that names something besides an instance's base:
