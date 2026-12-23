@@ -4925,7 +4925,11 @@ import (
 // base's `method:` parameter. A project that declares an application target (project.yml or
 // .xcodeproj) is an app with no Info.plist or asset catalog on disk, so its request-wrapper
 // call-site routes and ios_component roles are recorded.
-const cacheVersion = "v970"
+// v971: Java: a Retrofit interface declares client routes by the Kotlin rules, and a base
+// URL set by a Java builder (`new Retrofit.Builder()`, `create(Api.class)`) is joined onto
+// the relative paths of an interface in either language. A base URL read with certainty
+// tags the routes that do not name their own host `external` with its host, as a full URL does.
+const cacheVersion = "v971"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

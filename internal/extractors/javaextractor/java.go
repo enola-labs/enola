@@ -10,6 +10,7 @@ import (
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
+	"github.com/enola-labs/enola/internal/extractors/retrofit"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -106,6 +107,10 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 			pkgDocs[factpath.Dir(javaFiles[i])] = r.pkgDoc
 		}
 	}
+
+	// A Retrofit interface's relative paths joined to its builder's base URL path,
+	// the builder read from Java and Kotlin sources alike.
+	retrofit.JoinBaseURLs(repoPath, files, allFacts)
 
 	// Cross-language package index (.kt AND .java) so a Java import of a Kotlin
 	// type resolves to the module that declares it, instead of being dropped as
@@ -348,10 +353,14 @@ func (e *JavaExtractor) OwnsFile(relFile string) bool { return isJavaFile(relFil
 // AffectsKey implements plugin.KeyDependent: a .kt or .scala file's package
 // declaration feeds the cross-language package index used to resolve Java imports
 // of Kotlin and Scala types, so a change to either must invalidate the Java
-// extractor's cache. Scala matters here in practice, not only in principle —
+// extractor's cache. A .kt file may also hold the Retrofit builder of a Java
+// interface, and a Gradle build script the BuildConfig field its base URL reads. Scala matters here in practice, not only in principle —
 // apache/spark and apache/pekko both hold hundreds of .java files beside their
 // Scala sources, in the same packages.
 func (e *JavaExtractor) AffectsKey(relFile string) bool {
+	if retrofit.IsBuildScript(relFile) {
+		return true
+	}
 	l := strings.ToLower(relFile)
 	return strings.HasSuffix(l, ".kt") || strings.HasSuffix(l, ".scala") || strings.HasSuffix(l, ".sc")
 }

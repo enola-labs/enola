@@ -330,3 +330,103 @@ func TestRetrofitBaseURL_LeadingParameterAndTemplate(t *testing.T) {
 	})
 	assertRoutes(t, got, "GET /api/v1/{id}/details", "GET ${Other.PATH}/x")
 }
+
+// A Kotlin interface created by a Java builder: `new Retrofit.Builder()`, the class
+// literal `Api.class`, and a `static final String` base URL.
+func TestRetrofitBaseURL_JavaBuilder(t *testing.T) {
+	java := `package x;
+
+import retrofit2.Retrofit;
+
+public final class ApiClient {
+    static final String BASE_URL = "https://api.example/api/v1/";
+
+    public static Api create() {
+        return new Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .build()
+            .create(Api.class);
+    }
+}
+`
+	got := retrofitRouteNames(t, map[string]string{
+		"src/main/java/x/Api.kt":         retrofitAPI,
+		"src/main/java/x/ApiClient.java": java,
+	})
+	assertRoutes(t, got, "GET /api/v1/products", "GET /api/v1/orders", "POST /api/v1/cart/items/{id}", "GET /health", "GET assets/list")
+}
+
+// retrofitRouteHosts extracts the repository and returns "METHOD name host" for
+// every Retrofit client route tagged external, sorted.
+func retrofitRouteHosts(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	dir, rel := writeKotlinRepo(t, files)
+	all, err := New().Extract(context.Background(), dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range all {
+		if f.Kind == facts.KindRoute && f.Props[facts.PropSource] == facts.RouteSourceRetrofit && f.Props["external"] == true {
+			out = append(out, f.Props["method"].(string)+" "+f.Name+" "+f.Props["host"].(string))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// A base URL read with certainty names the host of every call that does not name
+// its own: those routes are tagged external with that host, as a full URL in the
+// annotation is, also when the base is a host alone. The name is unchanged.
+func TestRetrofitBaseURL_LiteralHostTagsExternal(t *testing.T) {
+	for _, base := range []string{`"https://api.example/"`, `"https://api.example"`} {
+		got := retrofitRouteHosts(t, map[string]string{
+			"src/main/java/x/Api.kt":    retrofitAPI,
+			"src/main/java/x/Client.kt": builderFile(base),
+		})
+		assertRoutes(t, got, "GET products api.example", "GET orders api.example", "POST cart/items/{id} api.example",
+			"GET /health api.example", "GET assets/list cdn.example")
+	}
+	got := retrofitRouteHosts(t, map[string]string{
+		"src/main/java/x/Api.kt":    retrofitAPI,
+		"src/main/java/x/Client.kt": builderFile(`"https://api.example/api/v1/"`),
+	})
+	assertRoutes(t, got, "GET /api/v1/products api.example", "GET /api/v1/orders api.example",
+		"POST /api/v1/cart/items/{id} api.example", "GET /health api.example", "GET assets/list cdn.example")
+}
+
+// No host tag when the base URL is not read with certainty, when builders disagree
+// on the host, or for a template that may hold a URL of its own.
+func TestRetrofitBaseURL_HostUncertainStaysUntagged(t *testing.T) {
+	only := []string{"GET assets/list cdn.example"}
+	// Not resolvable.
+	assertRoutes(t, retrofitRouteHosts(t, map[string]string{
+		"src/main/java/x/Api.kt":    retrofitAPI,
+		"src/main/java/x/Client.kt": builderFile(`settings.url`),
+	}), only...)
+	// Two builders, two hosts.
+	assertRoutes(t, retrofitRouteHosts(t, map[string]string{
+		"src/main/java/x/Api.kt":     retrofitAPI,
+		"src/main/java/x/Client.kt":  builderFile(`"https://api.example/"`),
+		"src/main/java/x/Client2.kt": strings.Replace(builderFile(`"https://other.example/"`), "val api:", "val api2:", 1),
+	}), only...)
+	// Build types on two hosts with one path: the path is joined, the host unknown.
+	build := `android {
+    buildTypes {
+        debug { buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/api/v1/\"") }
+        release { buildConfigField("String", "API_BASE_URL", "\"https://api.example/api/v1/\"") }
+    }
+}
+`
+	assertRoutes(t, retrofitRouteHosts(t, map[string]string{
+		"app/build.gradle.kts":          build,
+		"app/src/main/java/x/Api.kt":    retrofitAPI,
+		"app/src/main/java/x/Client.kt": builderFile(`BuildConfig.API_BASE_URL`),
+	}), only...)
+	// A template the extractor could not read.
+	api := "package x\n\ninterface Api {\n    @GET(\"${Other.PATH}/x\")\n    fun o(): String\n\n    @GET(\"{id}/details\")\n    fun d(id: String): String\n}\n"
+	assertRoutes(t, retrofitRouteHosts(t, map[string]string{
+		"src/main/java/x/Api.kt":    api,
+		"src/main/java/x/Client.kt": builderFile(`"https://api.example/"`),
+	}), "GET {id}/details api.example")
+}

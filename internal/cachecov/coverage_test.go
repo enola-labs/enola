@@ -53,6 +53,7 @@ var versionCoverage = map[int][]string{
 	968: {"TestFileRoutes_SvelteKitServerRoutePerVerb", "TestServerRoutes_ExpressAllLiteralPathServesAnyMethod"},
 	969: {"TestAxiosInstanceBase_AbsoluteBaseNamesTheHost", "TestAxiosInstanceBase_ReexportedInstance", "TestAxiosInstanceBase_ImportedConstantBase"},
 	970: {"TestEndpointMethodVerbSpellings", "TestWrapperEndpoint_StringVerbs", "TestRouteBase_StringVerbs", "TestAppTargetWithoutIOSMarkers"},
+	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
 	846: {"TestSwiftIteratorGivenAFunctionIsALoop"},

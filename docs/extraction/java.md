@@ -24,6 +24,7 @@ Fixture: [`java_sample`](../../internal/engine/testdata/repos/java_sample/)
 | `"com.example.Type"`, the whole literal | a `names` edge to the class | `symbol` |
 | `restTemplate.exchange(url, GET, …)` | a client route | `route` |
 | `@FeignClient` + `@GetMapping` | a client route with a `target_hint` | `route` |
+| `@GET("…")` on a Retrofit interface | a client route | `route` |
 
 `override` is recorded **only** from `@Override`, including the qualified
 `@java.lang.Override`. The annotation is a compiler-checked claim — javac rejects it on a
@@ -148,6 +149,32 @@ route  /api/shipping/{id}   ShippingClient.java:12
 
 `target_hint` is the service the annotation names. When that repository is loaded, the
 hint disambiguates between two services that happen to serve the same path.
+
+A Retrofit interface is read by the rules the [Kotlin](kotlin.md#retrofit--the-client-half-of-a-mobile-to-backend-edge)
+extractor uses, in a file that imports Retrofit's annotations: the positional and the
+`value =` argument, a `String` constant or a `+` of constants and literals
+(`@POST(PREFIX + "/items")`), a full URL tagged `external` with its host. A constant
+declared in another file is kept as the template `${Other.PATH}`, as Kotlin keeps one.
+The interface method is the route's caller. Its relative paths are joined to the base
+URL of the builder that creates the interface, in either language:
+
+```java
+public static Api create() {
+    return new Retrofit.Builder()
+        .baseUrl(BASE_URL)                 // static final String BASE_URL = "https://host/api/v1/";
+        .build()
+        .create(Api.class);
+}
+```
+
+```
+route  /api/v1/products   Api.java:11
+       props: role=client, framework=retrofit, source=retrofit, method=GET, language=java,
+              caller=src/main/java/x.Api.products, external=true, host=host
+```
+
+The base URL's host tags the interface's routes `external`, under the rules
+[Kotlin](kotlin.md#retrofit--the-client-half-of-a-mobile-to-backend-edge) describes.
 
 ## Spring server routes
 

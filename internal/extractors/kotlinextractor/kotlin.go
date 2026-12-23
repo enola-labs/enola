@@ -12,6 +12,7 @@ import (
 	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
+	"github.com/enola-labs/enola/internal/extractors/retrofit"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/linescan"
@@ -134,10 +135,9 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	// The detected flags above are read-only, and the per-file extractors are
 	// pure, so parse in parallel and merge in file order for deterministic output.
 	type fileResult struct {
-		facts    []facts.Fact
-		builders []retrofitBuilder // Retrofit builders and the interfaces they create
-		read     bool              // the file was read and parsed
-		inPart   bool              // its tree held an error node after recovery
+		facts  []facts.Fact
+		read   bool // the file was read and parsed
+		inPart bool // its tree held an error node after recovery
 	}
 	perFile := parallel.MapFiles(ctx, kotlinFiles, func(relFile string) fileResult {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
@@ -148,29 +148,22 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 		// A test declares fake endpoints to exercise the client; they are not
 		// routes the app calls or serves.
 		var clients []facts.Fact
-		var builders []retrofitBuilder
 		if !jvmsrc.IsTestSource(relFile) && !facts.IsTestPath(relFile) {
 			clients = append(extractRetrofitFacts(src, relFile), extractServletRouteFacts(src, relFile)...)
-			builders = scanRetrofitBuilders(src)
-			for i := range builders {
-				builders[i].file = relFile
-			}
 		}
 		index := packageIndex
 		if jvmsrc.IsTestSource(relFile) {
 			index = testIndex
 		}
 		ff, inPart := extractFileWithClients(src, relFile, isAndroid, sourceRoot, basePackage, index, declaredNames, clients)
-		return fileResult{facts: ff, builders: builders, read: true, inPart: inPart}
+		return fileResult{facts: ff, read: true, inPart: inPart}
 	})
 
 	modules := make(map[string]bool)
 	readWhole := 0
 	var readInPart []string
-	var builders []retrofitBuilder
 	for i, r := range perFile {
 		allFacts = append(allFacts, r.facts...)
-		builders = append(builders, r.builders...)
 		modules[factpath.Dir(kotlinFiles[i])] = true
 		switch {
 		case r.inPart:
@@ -180,9 +173,9 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 		}
 	}
 
-	// A Retrofit interface's relative paths joined to its builder's base URL path
-	// (retrofitbase.go).
-	joinRetrofitBaseURLs(repoPath, files, builders, allFacts)
+	// A Retrofit interface's relative paths joined to its builder's base URL path,
+	// the builder read from Kotlin and Java sources alike.
+	retrofit.JoinBaseURLs(repoPath, files, allFacts)
 
 	// Calls on a receiver of declared type become edges, and supertypes written by
 	// simple name become implements edges, now that every file has been read.
@@ -262,8 +255,8 @@ func (e *KotlinExtractor) AffectsKey(relFile string) bool {
 	if isKtorConfigFile(relFile) {
 		return true // Ktor modules named in configuration (ktorconfig.go)
 	}
-	if isBuildScript(relFile) {
-		return true // build config fields a Retrofit base URL reads (retrofitbase.go)
+	if retrofit.IsBuildScript(relFile) {
+		return true // build config fields a Retrofit base URL reads (retrofit.JoinBaseURLs)
 	}
 	l := strings.ToLower(relFile)
 	return strings.HasSuffix(l, ".java") || strings.HasSuffix(l, ".scala") || strings.HasSuffix(l, ".sc")
