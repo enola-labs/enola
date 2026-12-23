@@ -4921,6 +4921,13 @@ const cacheVersion = "v970"
 // `export { x } from`, `export *` or an import exported again keeps its base; and a baseURL
 // imported by name from a module that declares it as a literal is read.
 const cacheVersion = "v970"
+// v970: Swift: an endpoint's verb written as a string (`"POST"`, `"post"`) or a raw-value
+// initializer (`HTTPMethod(rawValue: "POST")`) is read wherever an enum case (`.post`) was: the
+// endpoint enum's method property, a request wrapper's call site and defaults, and a request
+// base's `method:` parameter. A project that declares an application target (project.yml or
+// .xcodeproj) is an app with no Info.plist or asset catalog on disk, so its request-wrapper
+// call-site routes and ios_component roles are recorded.
+const cacheVersion = "v970"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

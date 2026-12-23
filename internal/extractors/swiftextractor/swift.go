@@ -75,8 +75,6 @@ func (e *SwiftExtractor) DetectFiles(_ string, files []string) (bool, error) {
 func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []string) ([]facts.Fact, error) {
 	var allFacts []facts.Fact
 
-	isiOS := detectiOSProject(repoPath)
-
 	modules := make(map[string]bool)
 	index := newSwiftIndexes()           // simple-name lookups, see scope.go
 	dirToFile := make(map[string]string) // module identity -> a representative source file
@@ -122,6 +120,10 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 			spmRoots[name] = dir
 		}
 	}
+	// An app is known by an Info.plist or asset catalog on disk, or by the application
+	// target its project declares: an app whose Info.plist is generated has neither
+	// file until it gets an asset catalog.
+	isiOS := detectiOSProject(repoPath) || xp.declaresApp()
 	if fromPBXProj {
 		dropSPMTargets(xp, spmRoots)
 	}
@@ -192,8 +194,8 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 
 	// Some endpoint idioms supply part of the request (verb, or the path itself) at
 	// each instantiation site, so the per-file walk cannot resolve them. Index them
-	// repo-wide and read the missing init arguments from every call site. iOS-only,
-	// matching the endpoint idiom (and the defaultURLPrefix gate above).
+	// repo-wide and read the missing init arguments from every call site. Only in an
+	// app (isiOS), where the request wrappers and stored-method types live.
 	if isiOS {
 		allFacts = append(allFacts,
 			extractCallSiteEndpointFacts(repoPath, files, defaultURLPrefix, moduleForFile)...)

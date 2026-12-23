@@ -23,9 +23,9 @@ var swiftInitHead = regexp.MustCompile(`\binit\s*(?:<[^>(]*>)?\s*\(`)
 // swiftEndpointParam matches an `endpoint: String` initializer parameter.
 var swiftEndpointParam = regexp.MustCompile(`\bendpoint\s*:\s*String\b`)
 
-// swiftMethodParamDefault matches a `method:` parameter with an enum-literal default,
-// capturing the verb.
-var swiftMethodParamDefault = regexp.MustCompile(`\bmethod\s*:\s*[A-Za-z_][\w.]*\s*=\s*\.([A-Za-z]+)`)
+// swiftMethodParamDefault matches a `method:` parameter with a literal default
+// (`= .get`, `= "GET"`, `= HTTPMethod(rawValue: "GET")`); verbOf reads the verb.
+var swiftMethodParamDefault = regexp.MustCompile(`\bmethod\s*:\s*[A-Za-z_][\w.]*\s*=\s*` + swiftVerbExpr)
 
 // swiftClassHead matches a class declaration with an inheritance clause, capturing the
 // name and the clause up to the body's brace.
@@ -72,7 +72,7 @@ func routeBases(text string) []routeBase {
 			if m == nil {
 				continue
 			}
-			if verb := mapSwiftMethod(m[1]); verb != "" {
+			if verb := mapSwiftMethod(verbOf(m)); verb != "" {
 				out = append(out, routeBase{name: name, defaultVerb: verb})
 				break
 			}
@@ -105,7 +105,7 @@ func routeBaseCalls(text string, bases map[string]string) []routeBaseCall {
 		}
 		verb := ""
 		if m := topLevelSubmatch(swiftVerbArg, args); m != nil {
-			verb = mapSwiftMethod(m[1])
+			verb = mapSwiftMethod(verbOf(m))
 		}
 		if verb == "" {
 			verb = bases[base]
