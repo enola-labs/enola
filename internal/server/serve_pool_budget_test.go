@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,4 +112,105 @@ func TestServePool_BudgetCountsGraphsOnlySessionsHold(t *testing.T) {
 			t.Errorf("budget %d: %d graphs held, want %d: %+v", tc.budget, st.Held, tc.wantHeld, st)
 		}
 	}
+}
+
+// A graph reused after a commit that changed no file is current for the new HEAD. That
+// is still so after the budget unloads it and it is read back from artifacts that
+// record the commit it was built at, and each session keeps its own baseline.
+func TestServePool_UnloadKeepsTheReuseBaseline(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	const unloaded = "reloaded from disk"
+	for _, tc := range []struct {
+		name string
+		// edit changes api while its graph is unloaded.
+		edit func(t *testing.T, api string)
+		want string
+	}{
+		{"Unchanged", func(*testing.T, string) {}, ""},
+		{"UncommittedEdit", func(t *testing.T, api string) { addSymbol(t, api, "Later") }, "uncommitted changes"},
+		{"Commit", advanceHead, "commit moved"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, api, web := startOneGraphBudget(t)
+			a, b, c := connectTo(t, s), connectTo(t, s), connectTo(t, s)
+			a.generate(t, api)
+			c.generate(t, api)
+			advanceHead(t, api)
+			if out := a.generate(t, api); !strings.Contains(out, "Reused the graph") {
+				t.Fatalf("expected graph reuse: %s", out)
+			}
+			b.generate(t, web)
+			if st := s.pool.Stats(); st.Evictions != 1 {
+				t.Fatalf("api was not unloaded: %+v", st)
+			}
+			tc.edit(t, api)
+
+			// No query of a's since the reuse: a cached notice would hide the reload's.
+			got := a.freshness(t)
+			if !strings.Contains(got, unloaded) {
+				t.Fatalf("api was not reloaded: %q", got)
+			}
+			if stale := strings.Contains(got, "may be stale"); stale != (tc.want != "") || !strings.Contains(got, tc.want) {
+				t.Errorf("notice after the reload = %q, want %q", got, tc.want)
+			}
+			// c never verified the new HEAD, so a's baseline must not reach it.
+			if got := c.freshness(t); !strings.Contains(got, "another session holds") || !strings.Contains(got, "commit moved") {
+				t.Errorf("the other session's notice = %q, want its copy and commit moved", got)
+			}
+		})
+	}
+}
+
+// The same, for the session handed the copy another session has already reloaded.
+func TestServePool_SharedReloadKeepsTheReuseBaseline(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	s, api, web := startOneGraphBudget(t)
+	a, b, c := connectTo(t, s), connectTo(t, s), connectTo(t, s)
+	a.generate(t, api)
+	c.generate(t, api)
+	advanceHead(t, api)
+	a.generate(t, api)
+	b.generate(t, web)
+
+	if got := c.freshness(t); !strings.Contains(got, "reloaded from disk") || !strings.Contains(got, "commit moved") {
+		t.Errorf("the reloading session's notice = %q, want commit moved", got)
+	}
+	if got := a.freshness(t); !strings.Contains(got, "another session holds") || strings.Contains(got, "may be stale") {
+		t.Errorf("the reusing session's notice = %q, want its copy and nothing stale", got)
+	}
+}
+
+// startOneGraphBudget serves two git repositories, api and web, under a budget that
+// holds either graph and not both.
+func startOneGraphBudget(t *testing.T) (s *served, api, web string) {
+	t.Helper()
+	root, api, web := twoRepos(t)
+	initServedRepo(t, api)
+	initServedRepo(t, web)
+	sized := startServedAt(t, bootstrap.ServeOptions{}, root, api)
+	// A session each: a second repository in one session is appended to the first.
+	connectTo(t, sized).generate(t, api)
+	connectTo(t, sized).generate(t, web)
+	both := sized.pool.Stats().ResidentBytes
+	return startServedAt(t, bootstrap.ServeOptions{MemoryBudget: both - 1}, root, api), api, web
+}
+
+func connectTo(t *testing.T, s *served) *session {
+	t.Helper()
+	sess, err := s.connect(t, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sess
+}
+
+// freshness is the notice a query answers with, "" when there is none.
+func (s *session) freshness(t *testing.T) string {
+	t.Helper()
+	notice, _ := s.locateAlpha(t).Meta["enola/freshness"].(string)
+	return notice
 }

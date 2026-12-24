@@ -92,6 +92,9 @@ type sessionState struct {
 	// this session never asked about.
 	reload   []string
 	reloadID string
+	// reloadGit is the Git state the session had verified the dropped graph at. The
+	// artifacts on disk do not record it: they keep the commit of the build.
+	reloadGit engine.GitBaseline
 	// inflight counts this session's calls running now: a graph a call is reading is
 	// never dropped.
 	inflight int
@@ -195,8 +198,8 @@ func (p *Pool) begin(s *Server, builds bool) string {
 		return ""
 	}
 	st.inflight++
-	paths, want := st.reload, st.reloadID
-	st.reload, st.reloadID = nil, ""
+	paths, want, base := st.reload, st.reloadID, st.reloadGit
+	st.reload, st.reloadID, st.reloadGit = nil, "", engine.GitBaseline{}
 	if paths == nil || builds {
 		p.mu.Unlock()
 		return ""
@@ -208,7 +211,7 @@ func (p *Pool) begin(s *Server, builds bool) string {
 		// it is the one generate_snapshot would serve now too.
 		st.graph, pg.lastUsed = pg.g, time.Now()
 		p.mu.Unlock()
-		s.eng.Adopt(pg.g)
+		s.eng.Adopt(pg.g.WithGitBaseline(base))
 		s.AddNotice(fmt.Sprintf("The graph of %s was unloaded to stay inside the server's memory budget; this call is served the copy another session holds.", where))
 		return ""
 	}
@@ -250,12 +253,12 @@ func (p *Pool) begin(s *Server, builds bool) string {
 				p.mu.Unlock()
 				return fmt.Sprintf("The graph of %s was unloaded to stay inside the server's memory budget and was not reloaded: %v. Call generate_snapshot to build it again.", where, errReplaced)
 			}
-			s.eng.Adopt(rc.g)
 		}
 	}
 	if rc.err != nil {
 		return fmt.Sprintf("The graph of %s was unloaded to stay inside the server's memory budget and was not reloaded: %v. Call generate_snapshot to build it again.", where, rc.err)
 	}
+	s.eng.Adopt(rc.g.WithGitBaseline(base))
 	s.AddNotice(fmt.Sprintf("The graph of %s was unloaded to stay inside the server's memory budget, and was reloaded from disk for this call.", where))
 	return ""
 }
@@ -479,6 +482,10 @@ func (p *Pool) enforceLocked() {
 		evicted = true
 		for s, st := range p.sessions {
 			if victim.g.Same(st.graph) {
+				// From the engine: st.graph need not be the session's own view.
+				if g := s.eng.Graph(); victim.g.Same(g) {
+					st.reloadGit = g.GitBaseline()
+				}
 				s.eng.Adopt(nil)
 				st.graph, st.reload, st.reloadID = nil, victim.paths, victim.g.SnapshotID()
 			}

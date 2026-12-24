@@ -272,3 +272,68 @@ func TestDriftMemo_SharedBetweenEngines(t *testing.T) {
 		t.Errorf("the second engine read %d files the first had hashed", got-reads)
 	}
 }
+
+// A baseline outlives its graph, and applies only to the build it was taken from: a
+// later build of the same facts records its own, newer, commit.
+func TestGraph_GitBaseline(t *testing.T) {
+	repo := graphGitRepo(t)
+	e := graphEngine(t)
+	e.SetGlobalReceipt(false)
+	if _, err := e.GenerateSnapshot(t.Context(), repo, false); err != nil {
+		t.Fatal(err)
+	}
+	g := e.Graph()
+	if base := g.GitBaseline(); base.git != nil || g.WithGitBaseline(base) != g {
+		t.Error("a graph nobody reused has a baseline of its own")
+	}
+	built := *e.Snapshot().Meta.Git
+	gitIn(t, repo, "commit", "--allow-empty", "-qm", "advance")
+	head := gitInfo(repo, e.cfg.Output.Dir)
+	base := e.PrepareReuse(e.CheckReuse(g)).GitBaseline()
+
+	view := g.WithGitBaseline(base)
+	if !view.Same(g) || view.b.store != g.b.store {
+		t.Fatal("the baseline changed which graph it is")
+	}
+	if *view.b.snapshot.Meta.Git != *head || *view.b.members[repo].Git != *head {
+		t.Error("the view is not at the verified HEAD")
+	}
+	if *g.b.snapshot.Meta.Git != built || *g.b.members[repo].Git != built {
+		t.Error("the baseline changed the shared graph")
+	}
+
+	later := *g.b
+	snap := *later.snapshot
+	snap.Meta.GeneratedAt = "2100-01-01T00:00:00Z"
+	later.snapshot = &snap
+	if other := (&Graph{b: &later}); other.WithGitBaseline(base) != other {
+		t.Error("the baseline was applied to another build")
+	}
+}
+
+// Every member of a cluster keeps the commit it was verified at.
+func TestGraph_GitBaselineCoversClusterMembers(t *testing.T) {
+	a, b := graphGitRepo(t), graphGitRepo(t)
+	e := graphEngine(t)
+	e.SetGlobalReceipt(false)
+	if _, err := e.GenerateSnapshot(t.Context(), a, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.GenerateSnapshot(t.Context(), b, true); err != nil {
+		t.Fatal(err)
+	}
+	g := e.Graph()
+	gitIn(t, a, "commit", "--allow-empty", "-qm", "advance")
+	gitIn(t, b, "commit", "--allow-empty", "-qm", "advance")
+	base := e.PrepareReuse(e.CheckReuse(g)).GitBaseline()
+
+	e.Adopt(nil) // unloaded
+	e.Adopt(g.WithGitBaseline(base))
+	if st := e.Staleness(24*time.Hour, time.Now()); st.Stale() {
+		t.Errorf("stale at the verified commits: %+v", st)
+	}
+	gitIn(t, a, "commit", "--allow-empty", "-qm", "again")
+	if st := e.Staleness(24*time.Hour, time.Now()); len(st.Changed) != 1 {
+		t.Errorf("a's later commit was not reported alone: %+v", st)
+	}
+}
