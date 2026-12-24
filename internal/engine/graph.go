@@ -123,13 +123,18 @@ func (g *Graph) EstimatedBytes(graphDirFor func([]string) string) int64 {
 const bytesPerJSONLByte = 2
 
 // PrepareReuse returns a session view of g with current Git metadata, or nil
-// if the tree changed. Capture Git before verifying the files: a commit made
-// after the walk must not become the baseline for files we never verified.
-func (e *Engine) PrepareReuse(g *Graph) *Graph {
+// if verify cannot confirm the tree is unchanged. Capture Git before joining
+// a possibly shared walk: a later commit may contain files we never verified.
+func (e *Engine) PrepareReuse(g *Graph, verify func(*Engine, *Graph) bool) *Graph {
 	if g == nil || g.b.snapshot == nil {
 		return nil
 	}
-	view := *g.b
+	// The session may already have a newer Git baseline than the pool.
+	basis := g
+	if current := e.Graph(); current.Same(g) {
+		basis = current
+	}
+	view := *basis.b
 	snap := *view.snapshot
 	view.snapshot = &snap
 	view.reuseOf = g.identity()
@@ -147,7 +152,7 @@ func (e *Engine) PrepareReuse(g *Graph) *Graph {
 			view.members[path] = meta
 		}
 	}
-	if !e.Current(g) {
+	if !verify(e, g) {
 		return nil
 	}
 	return &Graph{b: &view}

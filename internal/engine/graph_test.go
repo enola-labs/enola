@@ -119,20 +119,18 @@ func TestGraph_ReuseRefreshesGit(t *testing.T) {
 
 	// An in-flight reader can keep the original bundle across both swaps.
 	var readers sync.WaitGroup
-	read := make(chan struct{})
 	readers.Go(func() {
-		for range read {
+		for range 100 {
 			if old.Meta.Git != oldGit || oldGit.Commit != commit ||
 				g.b.members[repo].Git != oldMember || oldMember.Commit != commit {
 				t.Error("reuse mutated published Git metadata")
+				return
 			}
 		}
 	})
 	defer readers.Wait()
-	defer close(read)
 	for range 2 {
-		read <- struct{}{}
-		view := e.PrepareReuse(e.Graph())
+		view := e.PrepareReuse(e.Graph(), (*Engine).Current)
 		if view == nil || view.b.snapshot == old || view.b.reuseOf != g.b {
 			t.Fatal("expected a fresh view of the original graph")
 		}
@@ -145,12 +143,70 @@ func TestGraph_ReuseRefreshesGit(t *testing.T) {
 			t.Fatal("snapshot and member must both describe the new HEAD")
 		}
 	}
-	read <- struct{}{}
+	if old.Meta.Git.Commit != commit || g.b.members[repo].Git.Commit != commit {
+		t.Fatal("original graph no longer describes the original commit")
+	}
 	if st := e.Staleness(24*time.Hour, time.Now()); st.Stale() {
 		t.Fatalf("matching receipt overrode refreshed Git metadata: %+v", st)
 	}
 	if st := e.Staleness(24*time.Hour, time.Now().Add(48*time.Hour)); !st.TooOld {
 		t.Error("reuse suppressed the age warning")
+	}
+}
+
+func TestGraph_ReuseMissingGitPreservesSessionBaseline(t *testing.T) {
+	repo := graphGitRepo(t)
+	e := graphEngine(t)
+	e.SetGlobalReceipt(false)
+	if _, err := e.GenerateSnapshot(t.Context(), repo, false); err != nil {
+		t.Fatal(err)
+	}
+	pooled := e.Graph()
+	original := *e.Snapshot().Meta.Git
+	gitIn(t, repo, "commit", "--allow-empty", "-qm", "advance")
+	head := gitInfo(repo, e.cfg.Output.Dir)
+	if head == nil || head.Commit == original.Commit {
+		t.Fatal("expected HEAD to advance")
+	}
+	reuse := func(t *testing.T) {
+		t.Helper()
+		// The pool returns the original graph even after the session refreshed it.
+		view := e.PrepareReuse(pooled, (*Engine).Current)
+		if !view.Same(pooled) || view.b.store != pooled.b.store {
+			t.Fatal("expected verified reuse of the pooled graph and store")
+		}
+		e.Adopt(view)
+		if snap, member := e.Snapshot().Meta.Git, e.MetaFor(repo).Git; snap == nil || member == nil ||
+			*snap != *head || *member != *head {
+			t.Errorf("snapshot Git = %+v, member Git = %+v, want %+v", snap, member, head)
+		}
+	}
+	reuse(t)
+	t.Run("Git unavailable", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if gitInfo(repo, e.cfg.Output.Dir) != nil {
+			t.Fatal("expected Git capture to fail")
+		}
+		reuse(t)
+	})
+	if *pooled.b.snapshot.Meta.Git != original || *pooled.b.members[repo].Git != original {
+		t.Error("reuse changed the pooled baseline")
+	}
+	if st := e.Staleness(time.Hour, time.Now()); st.Stale() {
+		t.Errorf("stale after Git recovered: %+v", st)
+	}
+}
+
+func TestGraph_ReuseWithoutGitRepository(t *testing.T) {
+	repo := graphRepo(t)
+	e := graphEngine(t)
+	if _, err := e.GenerateSnapshot(t.Context(), repo, false); err != nil {
+		t.Fatal(err)
+	}
+	g := e.Graph()
+	view := e.PrepareReuse(g, (*Engine).Current)
+	if !view.Same(g) || view.b.snapshot.Meta.Git != nil || view.b.members[repo].Git != nil {
+		t.Fatal("expected verified reuse without Git metadata")
 	}
 }
 
@@ -166,7 +222,7 @@ func TestGraph_ReuseRetainsDrift(t *testing.T) {
 		t.Fatal("first member should have been indexed dirty")
 	}
 	gitIn(t, first, "commit", "-qam", "indexed")
-	view := e.PrepareReuse(e.Graph())
+	view := e.PrepareReuse(e.Graph(), (*Engine).Current)
 	if view == nil {
 		t.Fatal("committing indexed content prevented reuse")
 	}
@@ -175,7 +231,7 @@ func TestGraph_ReuseRetainsDrift(t *testing.T) {
 		t.Fatal("the committed member should now be clean")
 	}
 	writeTree(t, first, map[string]string{"a.txt": "changed\n"})
-	if e.PrepareReuse(view) != nil {
+	if e.PrepareReuse(view, (*Engine).Current) != nil {
 		t.Error("a real content change allowed reuse")
 	}
 	if st := e.Staleness(time.Hour, time.Now()); len(st.Changed) != 1 ||
