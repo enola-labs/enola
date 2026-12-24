@@ -460,12 +460,23 @@ func startGitServed(t *testing.T, opts bootstrap.ServeOptions) (*served, *sessio
 		t.Skip("git not installed")
 	}
 	s := startServed(t, opts)
-	gitCommitAll(t, s.repo, "2026-01-01T00:00:00Z", "initial")
+	initServedRepo(t, s.repo)
 	sess, err := s.connect(t, testToken)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, sess
+}
+
+func initServedRepo(t *testing.T, repo string) {
+	t.Helper()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "add", ".").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
+	}
+	advanceHead(t, repo)
 }
 
 // Commit only tracked files, never the generated artifacts.
@@ -478,13 +489,16 @@ func advanceHead(t *testing.T, repo string) {
 	}
 }
 
-func (s *session) locateAlpha(t *testing.T) string {
+func (s *session) locateAlpha(t *testing.T) *mcp.CallToolResult {
 	t.Helper()
 	res := s.call(t, "locate", map[string]any{"locations": []string{"pkg/a/a.go:8"}})
 	if res.IsError {
 		t.Fatalf("locate: %s", text(res))
 	}
-	return text(res)
+	if out := text(res); !json.Valid([]byte(out)) {
+		t.Fatalf("expected valid locate JSON: %q", out)
+	}
+	return res
 }
 
 func (s *session) reuseAndLocate(t *testing.T) {
@@ -492,10 +506,11 @@ func (s *session) reuseAndLocate(t *testing.T) {
 	if out := s.generate(t, s.repo); !strings.Contains(out, "Reused the graph") {
 		t.Fatalf("expected graph reuse: %s", out)
 	}
-	out := s.locateAlpha(t)
-	if !json.Valid([]byte(out)) || strings.Contains(out, "Snapshot may be stale") || strings.Contains(out, "commit moved") {
-		t.Fatalf("expected banner-free locate JSON after reuse: %s", out)
+	res := s.locateAlpha(t)
+	if warning, ok := res.Meta["enola/freshness"]; ok {
+		t.Fatalf("unexpected freshness metadata after reuse: %v", warning)
 	}
+	out := text(res)
 	var got struct {
 		Locations []struct{ Symbols []struct{ Name string } }
 	}
@@ -509,16 +524,28 @@ func TestServe_ReuseAfterEmptyCommitRefreshesFreshness(t *testing.T) {
 	s, sess := startGitServed(t, bootstrap.ServeOptions{})
 	sess.generate(t, s.repo)
 	advanceHead(t, s.repo)
-	// Prime the stale banner, then reuse well inside its TTL.
-	if out := sess.locateAlpha(t); !strings.Contains(out, "commit moved") {
-		t.Fatalf("expected a stale banner before reuse: %s", out)
+	// Prime the freshness cache, then reuse well inside its TTL.
+	res := sess.locateAlpha(t)
+	if warning, ok := res.Meta["enola/freshness"].(string); !ok || !strings.Contains(warning, "commit moved") {
+		t.Fatalf("expected commit moved in freshness metadata before reuse: %v", res.Meta)
 	}
 	sess.reuseAndLocate(t)
 }
 
 func TestServe_ReuseAfterIndexedChangesCommitted(t *testing.T) {
 	s, sess := startGitServed(t, bootstrap.ServeOptions{})
-	writeContractFile(t, s.repo, "pkg/a/a.go", "\nfunc Indexed() {}\n")
+	f, err := os.OpenFile(filepath.Join(s.repo, "pkg", "a", "a.go"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := f.WriteString("\nfunc Indexed() {}\n")
+	closeErr := f.Close()
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
 	sess.generate(t, s.repo)
 	advanceHead(t, s.repo)
 	sess.reuseAndLocate(t)
@@ -543,8 +570,9 @@ func TestServe_ReuseRefreshIsSessionLocal(t *testing.T) {
 	advanceHead(t, s.repo)
 	a.reuseAndLocate(t)
 	// B's first read must still compare against the original HEAD.
-	if out := b.locateAlpha(t); !strings.Contains(out, "commit moved") {
-		t.Fatalf("session A refreshed session B's baseline: %s", out)
+	res := b.locateAlpha(t)
+	if warning, ok := res.Meta["enola/freshness"].(string); !ok || !strings.Contains(warning, "commit moved") {
+		t.Fatalf("expected commit moved in session B's freshness metadata after A reused: %v", res.Meta)
 	}
 	b.reuseAndLocate(t)
 	if st := s.pool.Stats(); st.Graphs != 1 || st.Held != 1 {
