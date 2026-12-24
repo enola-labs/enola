@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/enola-labs/enola/internal/engine"
-	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -519,37 +518,32 @@ func (p *Pool) victimLocked(held []*holding) *holding {
 }
 
 type currentCheck struct {
-	done  chan struct{}
-	ok    bool
-	heads map[string]*facts.GitInfo // read before the walk; see engine.Heads
+	done chan struct{}
+	ok   bool
 }
 
 // current reports whether g is current, as eng.Current does, sharing one walk between
 // every caller that asks while it runs. A caller that arrives after a walk started
 // takes its answer: a file changed between the walk passing it and the caller asking
 // is missed, the same as one changed a moment after a lone walk finished.
-//
-// It also returns the repositories' git state read before the walk: the commits g is
-// current at, which may be later than the ones it was built at.
-func (p *Pool) current(eng *engine.Engine, g *engine.Graph) (map[string]*facts.GitInfo, bool) {
+func (p *Pool) current(eng *engine.Engine, g *engine.Graph) bool {
 	key := g.Key()
 	p.checkMu.Lock()
 	if c, ok := p.checks[key]; ok {
 		p.checkMu.Unlock()
 		<-c.done
-		return c.heads, c.ok
+		return c.ok
 	}
 	c := &currentCheck{done: make(chan struct{})}
 	p.checks[key] = c
 	p.checkMu.Unlock()
 
-	c.heads = eng.Heads(g)
 	c.ok = eng.Current(g)
 	p.checkMu.Lock()
 	delete(p.checks, key)
 	p.checkMu.Unlock()
 	close(c.done)
-	return c.heads, c.ok
+	return c.ok
 }
 
 // PoolStats is what the pool holds, for tests and the log.
@@ -603,13 +597,10 @@ func (s *Server) reuseGraph(args generateSnapshotArgs) *mcp.CallToolResult {
 	}
 	s.genMu.Lock()
 	defer s.genMu.Unlock()
-	heads, ok := s.pool.current(s.eng, g)
-	if !ok {
+	if !s.pool.current(s.eng, g) {
 		return nil
 	}
-	// Adopted with the commits it was proved current at, so a commit that changed
-	// no file does not leave the "commit moved" notice on every later answer.
-	s.eng.AdoptVerified(g, heads)
+	s.eng.Adopt(g)
 	s.snapshotsGenerated = true
 	snap := s.eng.Snapshot()
 	where := "Repository: " + snap.Meta.RepoPath

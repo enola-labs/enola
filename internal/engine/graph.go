@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
-	"sync/atomic"
 
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -36,7 +34,6 @@ func (e *Engine) Graph() *Graph {
 // scratch store IS the published store. Both are let go here, or unloading a graph
 // would free nothing.
 func (e *Engine) Adopt(g *Graph) {
-	e.verified.Store(nil)
 	e.mu.Lock()
 	e.store = facts.NewStore()
 	e.mu.Unlock()
@@ -144,58 +141,4 @@ func (e *Engine) Current(g *Graph) bool {
 		}
 	}
 	return true
-}
-
-// Heads reads each repository of g's git state now, keyed by canonical path. Read it
-// before Current proves the files unchanged, so a commit landing after the proof
-// still reads as moved.
-func (e *Engine) Heads(g *Graph) map[string]*facts.GitInfo {
-	heads := map[string]*facts.GitInfo{}
-	for _, p := range g.RepoPaths() {
-		if gi := gitInfo(p, e.cfg.Output.Dir); gi != nil {
-			heads[canonicalRepoPath(p)] = gi
-		}
-	}
-	return heads
-}
-
-// verifiedHeads is the git state a served graph was proved current at, for the
-// bundle it was proved for. It lives beside the bundle, never in it: a published
-// bundle is shared with other engines that did not make the proof, and is immutable.
-type verifiedHeads struct {
-	b     *snapshotBundle
-	heads map[string]*facts.GitInfo
-	seq   uint64
-}
-
-// verifiedSeq numbers proofs, so a reader keyed on the loaded graph sees a new one.
-var verifiedSeq atomic.Uint64
-
-// AdoptVerified is Adopt for a graph Current proved unchanged on disk at heads (from
-// Heads). The files it was built from are the files at those commits, so freshness
-// compares the repositories with heads rather than the commits g was built at: after
-// a commit that changed no file, the graph is current and is not called stale.
-func (e *Engine) AdoptVerified(g *Graph, heads map[string]*facts.GitInfo) {
-	e.Adopt(g)
-	if g == nil || len(heads) == 0 {
-		return
-	}
-	e.verified.Store(&verifiedHeads{b: g.b, heads: heads, seq: verifiedSeq.Add(1)})
-}
-
-// verifiedFor returns the proof made for bundle b, or nil.
-func (e *Engine) verifiedFor(b *snapshotBundle) *verifiedHeads {
-	if v := e.verified.Load(); v != nil && v.b == b {
-		return v
-	}
-	return nil
-}
-
-// VerifiedStamp names the proof that the loaded graph is current, or "" when there
-// is none, for a cache keyed on what freshness would read.
-func (e *Engine) VerifiedStamp() string {
-	if v := e.verifiedFor(e.current.Load()); v != nil {
-		return strconv.FormatUint(v.seq, 10)
-	}
-	return ""
 }

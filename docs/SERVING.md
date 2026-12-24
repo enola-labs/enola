@@ -184,11 +184,6 @@ again or loading a second copy:
 Reused the graph this server already holds for these repositories: nothing in them changed since it was built.
 ```
 
-A reuse proves the graph current at the repositories' present commits, so after a
-commit that changed no file (an empty commit, or committing edits the graph was
-already refreshed from) the session's answers stop carrying the "commit moved"
-notice. Another session holding the same graph keeps its notice until it asks too.
-
 The same set of repositories is one graph whatever order they are listed in. A
 change to any file in any of them, or an `append`, builds a new graph as usual. A
 folder indexed as a cluster is always built, since what it stands for depends on its

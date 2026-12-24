@@ -494,11 +494,10 @@ func (s *Server) freshnessBanner() string {
 }
 
 // freshnessKey names the loaded snapshot by id and time: a rerun over unchanged inputs
-// keeps its id but is a day younger. A reuse that proved the graph current at a later
-// commit changes neither, so the proof is part of the key too.
+// keeps its id but is a day younger.
 func (s *Server) freshnessKey() string {
 	if snap := s.eng.Snapshot(); snap != nil {
-		return snap.Meta.SnapshotID + "@" + snap.Meta.GeneratedAt + "#" + s.eng.VerifiedStamp()
+		return snap.Meta.SnapshotID + "@" + snap.Meta.GeneratedAt
 	}
 	return ""
 }
