@@ -517,16 +517,10 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 	for k, curGroup := range curFind {
 		pairings[k] = pairInsightGroup(baseFind[k], curGroup)
 	}
-	shrunk := pairShrunkCycles(baseline, current, baseFind, curFind, pairings)
 	for k, curGroup := range curFind {
 		baseGroup := baseFind[k]
 		p := pairings[k]
 		for i, in := range curGroup {
-			if before, ok := shrunk.before[findingRef{k, i}]; ok {
-				// A cycle that only lost members: the same finding, smaller.
-				d.FindingsChanged = append(d.FindingsChanged, InsightChange{Before: before, After: in})
-				continue
-			}
 			if p.curToBase[i] < 0 {
 				// Genuinely new: no baseline member of this identity is left to pair it with.
 				switch {
@@ -559,9 +553,6 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 			p = pairInsightGroup(baseGroup, nil)
 		}
 		for _, i := range p.unpairedBase {
-			if shrunk.consumed[findingRef{k, i}] {
-				continue
-			}
 			in := baseGroup[i]
 			switch {
 			case silenced.byDeclarationChange(in):

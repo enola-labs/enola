@@ -105,9 +105,6 @@ layers:
       - "internal/pathglob/**"
       - "internal/version/**"
       - "internal/filelock/**"
-      # internal/renameover is core, and depends on nothing of enola's: the rename over
-      # a published file, retried on Windows, that the engine and history both write with.
-      - "internal/renameover/**"
       - "internal/parallel/**"
       - "internal/litfold/**"
       # internal/linescan is core, and depends on nothing: the line reader with no

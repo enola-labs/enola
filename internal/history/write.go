@@ -17,7 +17,6 @@ import (
 
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/filelock"
-	"github.com/enola-labs/enola/internal/renameover"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
 
@@ -339,7 +338,7 @@ func rewrite(logPath string, entries []pkghistory.Entry) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("closing history rewrite: %w", err)
 	}
-	if err := renameover.Rename(tmpName, logPath); err != nil {
+	if err := os.Rename(tmpName, logPath); err != nil {
 		return fmt.Errorf("publishing history rewrite: %w", err)
 	}
 	return nil

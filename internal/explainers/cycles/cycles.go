@@ -35,18 +35,6 @@ const maxCycleModules = common.OversizedClusterModules
 // for an oversized coupling cluster.
 const maxClusterMembers = 12
 
-// excludedCouplings are the edges the cycle graph leaves out; Explain says why.
-var excludedCouplings = []string{facts.CouplingAssociation, facts.CouplingReference,
-	facts.CouplingSymbolRollup, facts.CouplingAsset, facts.CouplingTypeOnly, common.DeferredImports}
-
-// Graph is the module graph the cycle findings are derived from, keyed like their
-// evidence. A reader comparing two snapshots' cycles asks it which edges a cycle
-// runs over, rather than rebuilding the graph with its own idea of which imports count.
-func Graph(store *facts.Store) map[string][]string {
-	graph, _ := moduleGraph(store, excludedCouplings...)
-	return graph
-}
-
 // CycleExplainer detects cyclic dependencies between modules using Tarjan's SCC algorithm.
 type CycleExplainer struct{}
 
@@ -94,7 +82,8 @@ func (e *CycleExplainer) Explain(ctx context.Context, store *facts.Store) ([]fac
 	// page is no load-order cycle. A type-only import is erased by the compiler
 	// and loads nothing either, and a deferred one (inside a function, or under
 	// TYPE_CHECKING) runs after every module has loaded, or never.
-	graph, imports := moduleGraph(store, excludedCouplings...)
+	graph, imports := moduleGraph(store, facts.CouplingAssociation, facts.CouplingReference,
+		facts.CouplingSymbolRollup, facts.CouplingAsset, facts.CouplingTypeOnly, common.DeferredImports)
 
 	// Which build unit each module compiles into, where the language models one.
 	// See facts.CompilationUnitProps: a cycle confined to a single unit is not a
