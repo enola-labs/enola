@@ -454,6 +454,20 @@ func (s *Server) freshnessMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 		if banner == "" {
 			return result, err
 		}
+		// Served clients parse the entire response text as JSON. Keep the
+		// warning out of a standalone object or array.
+		if s.served && len(ctr.Content) == 1 {
+			if tc, ok := ctr.Content[0].(*mcp.TextContent); ok && tc != nil {
+				payload := strings.TrimSpace(tc.Text)
+				if (strings.HasPrefix(payload, "{") || strings.HasPrefix(payload, "[")) && json.Valid([]byte(tc.Text)) {
+					if ctr.Meta == nil {
+						ctr.Meta = mcp.Meta{}
+					}
+					ctr.Meta["enola/freshness"] = banner
+					return result, err
+				}
+			}
+		}
 		ctr.Content = append([]mcp.Content{&mcp.TextContent{Text: banner + "\n\n"}}, ctr.Content...)
 		return result, err
 	}

@@ -60,6 +60,9 @@ type snapshotBundle struct {
 	// cluster's directory carries each member's provenance beside the union
 	// (members.json).
 	members map[string]facts.SnapshotMeta
+	// reuseOf identifies the original pooled graph when only this session's
+	// Git baseline has been refreshed. Never points to another refreshed view.
+	reuseOf *snapshotBundle
 }
 
 // Engine orchestrates the snapshot generation pipeline.

@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -451,6 +452,135 @@ func (s *session) generate(t *testing.T, repo string) string {
 		t.Fatalf("generate_snapshot(%s): %s", repo, text(res))
 	}
 	return text(res)
+}
+
+func startGitServed(t *testing.T, opts bootstrap.ServeOptions) (*served, *session) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	s := startServed(t, opts)
+	initServedRepo(t, s.repo)
+	sess, err := s.connect(t, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, sess
+}
+
+func initServedRepo(t *testing.T, repo string) {
+	t.Helper()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "add", ".").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
+	}
+	advanceHead(t, repo)
+}
+
+// Commit only tracked files, never the generated artifacts.
+func advanceHead(t *testing.T, repo string) {
+	t.Helper()
+	cmd := exec.Command("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com",
+		"-c", "commit.gpgsign=false", "commit", "--allow-empty", "-am", "advance HEAD")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v\n%s", err, out)
+	}
+}
+
+func (s *session) locateAlpha(t *testing.T) *mcp.CallToolResult {
+	t.Helper()
+	res := s.call(t, "locate", map[string]any{"locations": []string{"pkg/a/a.go:8"}})
+	if res.IsError {
+		t.Fatalf("locate: %s", text(res))
+	}
+	if out := text(res); !json.Valid([]byte(out)) {
+		t.Fatalf("expected valid locate JSON: %q", out)
+	}
+	return res
+}
+
+func (s *session) reuseAndLocate(t *testing.T) {
+	t.Helper()
+	if out := s.generate(t, s.repo); !strings.Contains(out, "Reused the graph") {
+		t.Fatalf("expected graph reuse: %s", out)
+	}
+	res := s.locateAlpha(t)
+	if warning, ok := res.Meta["enola/freshness"]; ok {
+		t.Fatalf("unexpected freshness metadata after reuse: %v", warning)
+	}
+	out := text(res)
+	var got struct {
+		Locations []struct{ Symbols []struct{ Name string } }
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Locations) != 1 ||
+		len(got.Locations[0].Symbols) != 1 || got.Locations[0].Symbols[0].Name != "example.com/gosample/pkg/a.Alpha" {
+		t.Fatalf("locate did not resolve Alpha: %s", out)
+	}
+}
+
+func TestServe_ReuseAfterEmptyCommitRefreshesFreshness(t *testing.T) {
+	s, sess := startGitServed(t, bootstrap.ServeOptions{})
+	sess.generate(t, s.repo)
+	advanceHead(t, s.repo)
+	// Prime the freshness cache, then reuse well inside its TTL.
+	res := sess.locateAlpha(t)
+	if warning, ok := res.Meta["enola/freshness"].(string); !ok || !strings.Contains(warning, "commit moved") {
+		t.Fatalf("expected commit moved in freshness metadata before reuse: %v", res.Meta)
+	}
+	sess.reuseAndLocate(t)
+}
+
+func TestServe_ReuseAfterIndexedChangesCommitted(t *testing.T) {
+	s, sess := startGitServed(t, bootstrap.ServeOptions{})
+	f, err := os.OpenFile(filepath.Join(s.repo, "pkg", "a", "a.go"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := f.WriteString("\nfunc Indexed() {}\n")
+	closeErr := f.Close()
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	sess.generate(t, s.repo)
+	advanceHead(t, s.repo)
+	sess.reuseAndLocate(t)
+
+	addSymbol(t, s.repo, "Later")
+	if out := sess.generate(t, s.repo); strings.Contains(out, "Reused") || !sess.has(t, "Later") {
+		t.Fatalf("expected a rebuild including Later: %s", out)
+	}
+}
+
+func TestServe_ReuseRefreshIsSessionLocal(t *testing.T) {
+	var ph phases
+	s, a := startGitServed(t, bootstrap.ServeOptions{OnPhase: ph.record})
+	b, err := s.connect(t, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.generate(t, s.repo)
+	if out := a.generate(t, s.repo); !strings.Contains(out, "Reused the graph") {
+		t.Fatalf("expected the sessions to share a graph: %s", out)
+	}
+	advanceHead(t, s.repo)
+	a.reuseAndLocate(t)
+	// B's first read must still compare against the original HEAD.
+	res := b.locateAlpha(t)
+	if warning, ok := res.Meta["enola/freshness"].(string); !ok || !strings.Contains(warning, "commit moved") {
+		t.Fatalf("expected commit moved in session B's freshness metadata after A reused: %v", res.Meta)
+	}
+	b.reuseAndLocate(t)
+	if st := s.pool.Stats(); st.Graphs != 1 || st.Held != 1 {
+		t.Errorf("expected one shared graph: %+v", st)
+	}
+	if got := ph.seen(); !slices.Equal(got, []string{"build"}) {
+		t.Errorf("phases %v, want one build", got)
+	}
 }
 
 // Each session serves the graph it asked for: one consumer indexing another

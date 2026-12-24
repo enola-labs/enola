@@ -50,8 +50,7 @@ type Pool struct {
 	graphDirFor func([]string) string
 	slots       chan struct{}
 
-	// checks coalesces proofs that a pooled graph is current: sessions asking for the
-	// same graph while one walk of its trees is running share that walk's answer.
+	// Sessions checking the same graph share one Git capture and content walk.
 	checkMu sync.Mutex
 	checks  map[any]*currentCheck
 
@@ -518,32 +517,30 @@ func (p *Pool) victimLocked(held []*holding) *holding {
 }
 
 type currentCheck struct {
-	done chan struct{}
-	ok   bool
+	done   chan struct{}
+	result engine.ReuseCheck
 }
 
-// current reports whether g is current, as eng.Current does, sharing one walk between
-// every caller that asks while it runs. A caller that arrives after a walk started
-// takes its answer: a file changed between the walk passing it and the caller asking
-// is missed, the same as one changed a moment after a lone walk finished.
-func (p *Pool) current(eng *engine.Engine, g *engine.Graph) bool {
+// current publishes the leader's pre-walk Git state with the walk's answer.
+// A waiter joining mid-walk must not treat newer edits as already verified.
+func (p *Pool) current(eng *engine.Engine, g *engine.Graph) engine.ReuseCheck {
 	key := g.Key()
 	p.checkMu.Lock()
 	if c, ok := p.checks[key]; ok {
 		p.checkMu.Unlock()
 		<-c.done
-		return c.ok
+		return c.result
 	}
 	c := &currentCheck{done: make(chan struct{})}
 	p.checks[key] = c
 	p.checkMu.Unlock()
 
-	c.ok = eng.Current(g)
+	c.result = eng.CheckReuse(g)
 	p.checkMu.Lock()
 	delete(p.checks, key)
 	p.checkMu.Unlock()
 	close(c.done)
-	return c.ok
+	return c.result
 }
 
 // PoolStats is what the pool holds, for tests and the log.
@@ -597,11 +594,17 @@ func (s *Server) reuseGraph(args generateSnapshotArgs) *mcp.CallToolResult {
 	}
 	s.genMu.Lock()
 	defer s.genMu.Unlock()
-	if !s.pool.current(s.eng, g) {
+	check := s.pool.current(s.eng, g)
+	view := s.eng.PrepareReuse(check)
+	if view == nil {
 		return nil
 	}
-	s.eng.Adopt(g)
+	s.eng.Adopt(view)
 	s.snapshotsGenerated = true
+	// Reuse can change the Git baseline without changing the banner cache key.
+	s.freshMu.Lock()
+	s.freshAt = time.Time{}
+	s.freshMu.Unlock()
 	snap := s.eng.Snapshot()
 	where := "Repository: " + snap.Meta.RepoPath
 	if len(paths) > 1 {

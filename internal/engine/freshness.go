@@ -40,8 +40,15 @@ func (s Staleness) Stale() bool { return s.TooOld || len(s.Changed) > 0 }
 func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 	var st Staleness
 
-	gr, err := LoadGlobalReceipt()
-	snap, loaded := e.loadedGraph()
+	b, loaded := e.loadedGraph()
+	snap := b.snapshot
+	// A reused graph has a verified session baseline. Even a receipt for
+	// exactly these repositories may describe another session's HEAD.
+	var gr *facts.GraphReceipt
+	var err error
+	if b.reuseOf == nil {
+		gr, err = LoadGlobalReceipt()
+	}
 
 	// Age comes from the LOADED snapshot's own generated_at. That field is
 	// authoritative: it is stamped on every generate and restored verbatim from
@@ -65,7 +72,7 @@ func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 		st.TooOld = st.Age > maxAge
 	}
 
-	for _, r := range e.stalenessEntries(gr, err, snap, loaded) {
+	for _, r := range b.stalenessEntries(gr, err, loaded) {
 		if r.Path == "" || r.Git == nil {
 			continue // non-git or unknown: covered by the age signal only
 		}
@@ -87,7 +94,7 @@ func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 	return st
 }
 
-// loadedGraph returns the published snapshot together with the canonical absolute
+// loadedGraph returns the published bundle together with the canonical absolute
 // paths of the repos that graph actually holds. Both come from ONE bundle load, so
 // repoPaths and snapshot are read as a consistent pair (the same reason
 // ResolveFactFile loads once).
@@ -95,7 +102,7 @@ func (e *Engine) Staleness(maxAge time.Duration, now time.Time) Staleness {
 // GenerateSnapshot only builds repoPaths in append mode — a single-repo snapshot
 // leaves it nil — so fall back to the snapshot's own RepoPath. An empty result means
 // nothing is loaded, which callers must treat as "cannot verify", never as "matches".
-func (e *Engine) loadedGraph() (*facts.Snapshot, map[string]bool) {
+func (e *Engine) loadedGraph() (*snapshotBundle, map[string]bool) {
 	b := e.current.Load()
 	paths := make(map[string]bool, len(b.repoPaths)+1)
 	for _, p := range b.repoPaths {
@@ -106,7 +113,7 @@ func (e *Engine) loadedGraph() (*facts.Snapshot, map[string]bool) {
 	if len(paths) == 0 && b.snapshot != nil && b.snapshot.Meta.RepoPath != "" {
 		paths[canonicalRepoPath(b.snapshot.Meta.RepoPath)] = true
 	}
-	return b.snapshot, paths
+	return b, paths
 }
 
 // describesAny reports whether the receipt names at least one repo that is in the
@@ -132,7 +139,15 @@ func describesAny(gr *facts.GraphReceipt, loaded map[string]bool) bool {
 // terminal's repo, and silence about the loaded repo because it was never checked.
 // Filtering here is what makes the wrong verdict unrepresentable rather than merely
 // unlikely. Falls back to a single synthetic entry from the snapshot meta.
-func (e *Engine) stalenessEntries(gr *facts.GraphReceipt, grErr error, snap *facts.Snapshot, loaded map[string]bool) []facts.GraphRepoEntry {
+func (b *snapshotBundle) stalenessEntries(gr *facts.GraphReceipt, grErr error, loaded map[string]bool) []facts.GraphRepoEntry {
+	if b.reuseOf != nil && len(b.members) > 1 {
+		entries := make([]facts.GraphRepoEntry, 0, len(b.members))
+		for _, path := range b.memberPaths() {
+			meta := b.members[path]
+			entries = append(entries, facts.GraphRepoEntry{Label: meta.Label(), Path: path, Git: meta.Git})
+		}
+		return entries
+	}
 	if grErr == nil && gr != nil && len(gr.Repos) > 0 && len(loaded) > 0 {
 		kept := make([]facts.GraphRepoEntry, 0, len(gr.Repos))
 		for _, r := range gr.Repos {
@@ -144,6 +159,7 @@ func (e *Engine) stalenessEntries(gr *facts.GraphReceipt, grErr error, snap *fac
 			return kept
 		}
 	}
+	snap := b.snapshot
 	if snap == nil || snap.Meta.RepoPath == "" {
 		return nil
 	}
