@@ -519,31 +519,31 @@ func (p *Pool) victimLocked(held []*holding) *holding {
 
 type currentCheck struct {
 	done chan struct{}
-	ok   bool
+	view *engine.Graph
 }
 
-// current reports whether g is current, as eng.Current does, sharing one walk between
+// current prepares a verified view of g, sharing one Git capture and walk between
 // every caller that asks while it runs. A caller that arrives after a walk started
 // takes its answer: a file changed between the walk passing it and the caller asking
 // is missed, the same as one changed a moment after a lone walk finished.
-func (p *Pool) current(eng *engine.Engine, g *engine.Graph) bool {
+func (p *Pool) current(eng *engine.Engine, g *engine.Graph) *engine.Graph {
 	key := g.Key()
 	p.checkMu.Lock()
 	if c, ok := p.checks[key]; ok {
 		p.checkMu.Unlock()
 		<-c.done
-		return c.ok
+		return c.view
 	}
 	c := &currentCheck{done: make(chan struct{})}
 	p.checks[key] = c
 	p.checkMu.Unlock()
 
-	c.ok = eng.Current(g)
+	c.view = eng.PrepareReuse(g)
 	p.checkMu.Lock()
 	delete(p.checks, key)
 	p.checkMu.Unlock()
 	close(c.done)
-	return c.ok
+	return c.view
 }
 
 // PoolStats is what the pool holds, for tests and the log.
@@ -597,11 +597,16 @@ func (s *Server) reuseGraph(args generateSnapshotArgs) *mcp.CallToolResult {
 	}
 	s.genMu.Lock()
 	defer s.genMu.Unlock()
-	if !s.pool.current(s.eng, g) {
+	view := s.pool.current(s.eng, g)
+	if view == nil {
 		return nil
 	}
-	s.eng.Adopt(g)
+	s.eng.Adopt(view)
 	s.snapshotsGenerated = true
+	// Reuse can change the Git baseline without changing the banner cache key.
+	s.freshMu.Lock()
+	s.freshAt = time.Time{}
+	s.freshMu.Unlock()
 	snap := s.eng.Snapshot()
 	where := "Repository: " + snap.Meta.RepoPath
 	if len(paths) > 1 {

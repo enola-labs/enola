@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -44,13 +45,19 @@ func (e *Engine) Adopt(g *Graph) {
 	e.current.Store(g.b)
 }
 
-// Key identifies the published graph g is a handle to: two handles to one graph have
-// the same key. For a map keyed by graph.
-func (g *Graph) Key() any { return g.b }
+func (g *Graph) identity() *snapshotBundle {
+	if g.b.reuseOf != nil {
+		return g.b.reuseOf
+	}
+	return g.b
+}
+
+// Key identifies the shared graph, independent of a session's Git baseline.
+func (g *Graph) Key() any { return g.identity() }
 
 // Same reports whether g and other are one published graph.
 func (g *Graph) Same(other *Graph) bool {
-	return g != nil && other != nil && g.b == other.b
+	return g != nil && other != nil && g.identity() == other.identity()
 }
 
 // RepoPaths returns the absolute paths of the repositories in g, sorted.
@@ -114,6 +121,37 @@ func (g *Graph) EstimatedBytes(graphDirFor func([]string) string) int64 {
 // 100 MB (the Linux kernel holds 1.4 GB for 1.16 GB). Rounding up makes a budget
 // unload early, never late. The table is in docs/SERVING.md.
 const bytesPerJSONLByte = 2
+
+// PrepareReuse returns a session view of g with current Git metadata, or nil
+// if the tree changed. Capture Git before verifying the files: a commit made
+// after the walk must not become the baseline for files we never verified.
+func (e *Engine) PrepareReuse(g *Graph) *Graph {
+	if g == nil || g.b.snapshot == nil {
+		return nil
+	}
+	view := *g.b
+	snap := *view.snapshot
+	view.snapshot = &snap
+	view.reuseOf = g.identity()
+	view.members = maps.Clone(view.members)
+	for _, path := range g.RepoPaths() {
+		git := gitInfo(path, e.cfg.Output.Dir)
+		if git == nil {
+			continue // Don't discard a known baseline when Git is unavailable.
+		}
+		if path == snap.Meta.RepoPath {
+			snap.Meta.Git = git
+		}
+		if meta, ok := view.members[path]; ok {
+			meta.Git = git
+			view.members[path] = meta
+		}
+	}
+	if !e.Current(g) {
+		return nil
+	}
+	return &Graph{b: &view}
+}
 
 // Current reports whether every repository in g still has the tree g was built from,
 // as this engine walks it. A comparison it cannot make (no recorded hashes, another

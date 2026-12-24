@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -79,6 +81,106 @@ func TestGraph_SharedAndCurrent(t *testing.T) {
 	}
 	if b.Current(g) {
 		t.Error("a tree with a new file is still current")
+	}
+}
+
+func graphGitRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	repo := graphRepo(t)
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "add", "a.txt")
+	gitIn(t, repo, "commit", "-qm", "initial")
+	return repo
+}
+
+func TestGraph_ReuseRefreshesGit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repo := graphGitRepo(t)
+	e := graphEngine(t)
+	if _, err := e.GenerateSnapshot(t.Context(), repo, false); err != nil {
+		t.Fatal(err)
+	}
+	// A matching receipt from a different process still describes the old HEAD.
+	if err := e.WriteGlobalReceipt(); err != nil {
+		t.Fatal(err)
+	}
+	e.SetGlobalReceipt(false)
+	g := e.Graph()
+	old := e.Snapshot()
+	oldGit := old.Meta.Git
+	oldMember := g.b.members[repo].Git
+	commit := oldGit.Commit
+	gitIn(t, repo, "commit", "--allow-empty", "-qm", "advance")
+	head := gitInfo(repo, e.cfg.Output.Dir)
+
+	// An in-flight reader can keep the original bundle across both swaps.
+	var readers sync.WaitGroup
+	read := make(chan struct{})
+	readers.Go(func() {
+		for range read {
+			if old.Meta.Git != oldGit || oldGit.Commit != commit ||
+				g.b.members[repo].Git != oldMember || oldMember.Commit != commit {
+				t.Error("reuse mutated published Git metadata")
+			}
+		}
+	})
+	defer readers.Wait()
+	defer close(read)
+	for range 2 {
+		read <- struct{}{}
+		view := e.PrepareReuse(e.Graph())
+		if view == nil || view.b.snapshot == old || view.b.reuseOf != g.b {
+			t.Fatal("expected a fresh view of the original graph")
+		}
+		e.Adopt(view)
+		if !g.Same(view) || g.Key() != view.Key() || g.b.store != view.b.store ||
+			g.SnapshotID() != view.SnapshotID() || old.Meta.GeneratedAt != e.Snapshot().Meta.GeneratedAt {
+			t.Fatal("refresh changed the graph identity, store or generation time")
+		}
+		if *e.Snapshot().Meta.Git != *head || *e.MetaFor(repo).Git != *head {
+			t.Fatal("snapshot and member must both describe the new HEAD")
+		}
+	}
+	read <- struct{}{}
+	if st := e.Staleness(24*time.Hour, time.Now()); st.Stale() {
+		t.Fatalf("matching receipt overrode refreshed Git metadata: %+v", st)
+	}
+	if st := e.Staleness(24*time.Hour, time.Now().Add(48*time.Hour)); !st.TooOld {
+		t.Error("reuse suppressed the age warning")
+	}
+}
+
+func TestGraph_ReuseRetainsDrift(t *testing.T) {
+	first, second := graphGitRepo(t), graphGitRepo(t)
+	writeTree(t, first, map[string]string{"a.txt": "indexed\n"})
+	e := graphEngine(t)
+	e.SetGlobalReceipt(false)
+	if _, err := e.GenerateCluster(t.Context(), []string{first, second}, false); err != nil {
+		t.Fatal(err)
+	}
+	if !e.MetaFor(first).Git.Dirty {
+		t.Fatal("first member should have been indexed dirty")
+	}
+	gitIn(t, first, "commit", "-qam", "indexed")
+	view := e.PrepareReuse(e.Graph())
+	if view == nil {
+		t.Fatal("committing indexed content prevented reuse")
+	}
+	e.Adopt(view)
+	if e.MetaFor(first).Git.Dirty || e.Staleness(time.Hour, time.Now()).Stale() {
+		t.Fatal("the committed member should now be clean")
+	}
+	writeTree(t, first, map[string]string{"a.txt": "changed\n"})
+	if e.PrepareReuse(view) != nil {
+		t.Error("a real content change allowed reuse")
+	}
+	if st := e.Staleness(time.Hour, time.Now()); len(st.Changed) != 1 ||
+		st.Changed[0].Label != e.MetaFor(first).Label() || st.Changed[0].Reason != "uncommitted changes" {
+		t.Fatalf("expected newly dirty first member, got %+v", st)
 	}
 }
 
