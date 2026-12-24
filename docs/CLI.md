@@ -1031,6 +1031,12 @@ much they reach.
 they reach the same symbols, and `inside X` names a larger flow that contains
 at least 90% of this one.
 
+`--offset N` skips the first N matching flows after `--through` filtering and
+before `--top`. For example, `enola flows --facts .enola --json --offset 500 --top 500`
+returns the second page of up to 500 flows. Use the same snapshot across pages.
+Ranks keep their original values. The JSON `total` counts all matches, and an
+offset at or beyond it returns an empty list. Omit `--offset` with `--show`.
+
 `enola --generate` writes every flow to `.enola/flows.json`, largest first, and
 gives the first 50 their stages and a summary sentence each. [schema/flows.md](schema/flows.md) is its
 contract.

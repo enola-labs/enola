@@ -155,6 +155,8 @@ func TestFlows_RefusesWhatItCannotPick(t *testing.T) {
 		args []string
 		want string
 	}{
+		"negative offset":  {[]string{"--offset", "-1"}, "--offset must be non-negative"},
+		"offset and show":  {[]string{"--offset", "1", "--show", "shop"}, "pass one"},
 		"unknown flow":     {[]string{"--show", "no-such-flow"}, `no flow is named "no-such-flow"`},
 		"two modes":        {[]string{"--show", "shop", "--through", "pay.sign"}, "pass one"},
 		"top out of range": {[]string{"--top", "0"}, "--top 0 is outside 1-500"},
@@ -163,5 +165,55 @@ func TestFlows_RefusesWhatItCannotPick(t *testing.T) {
 		if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
 			t.Errorf("%s: exit %d, stdout %q, stderr:\n%s", name, code, stdout, stderr)
 		}
+	}
+}
+
+func TestFlows_Offset(t *testing.T) {
+	repo := flowsRepo(t)
+	// Give the second entry its own reach, with one callee shared by both.
+	body := "package main\nimport \"example.com/shop/pay\"\nfunc main() { pay.Charge() }\n"
+	if err := os.WriteFile(filepath.Join(repo, "cmd/hello/main.go"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	page := func(args ...string) flowsReport {
+		t.Helper()
+		stdout, stderr, code := runFlowsIn(t, repo, append([]string{"--json", "--top", "1"}, args...)...)
+		var report flowsReport
+		if code != 0 || json.Unmarshal([]byte(stdout), &report) != nil {
+			t.Fatalf("%v: exit %d, stderr %q, stdout %q", args, code, stderr, stdout)
+		}
+		return report
+	}
+	first := page()
+	second := page("--offset", "1")
+	if first.Total != 2 || second.Total != 2 || len(first.Flows) != 1 || len(second.Flows) != 1 {
+		t.Fatalf("want two pages of one, got %+v and %+v", first, second)
+	}
+	f := second.Flows[0]
+	if f.ID == first.Flows[0].ID || f.Rank != 2 || len(f.Stages) == 0 || f.Summary == "" {
+		t.Fatalf("want the second flow with detail, got %+v", f)
+	}
+	// Only the second flow has this entry. Skip it after filtering.
+	end := page("--through", f.Entry.Name, "--offset", "1")
+	if end.Total != 1 || end.Flows == nil || len(end.Flows) != 0 {
+		t.Fatalf("want an empty page and one match, got %+v", end)
+	}
+	past := page("--offset", "3")
+	if past.Total != 2 || past.Flows == nil || len(past.Flows) != 0 {
+		t.Fatalf("want an empty page past the end, got %+v", past)
+	}
+
+	firstText, _, code := runFlowsIn(t, repo, "--top", "1")
+	if code != 0 || !strings.Contains(firstText, "1 of 2 shown; raise --top to see more.") {
+		t.Fatalf("unpaged listing changed: %d, %q", code, firstText)
+	}
+	zero, _, code := runFlowsIn(t, repo, "--top", "1", "--offset=0")
+	if code != 0 || zero != firstText {
+		t.Fatalf("zero offset: %d, %q", code, zero)
+	}
+	last, _, code := runFlowsIn(t, repo, "--top", "1", "--offset", "1")
+	if code != 0 || !strings.Contains(last, "cmd/hello.main") || strings.Contains(last, "cmd/shop.main") || strings.Contains(last, "raise --top") {
+		t.Fatalf("last page: %d, %q", code, last)
 	}
 }
