@@ -244,7 +244,7 @@ func TestDetectSvelteKitRoute(t *testing.T) {
 		{"nested page", "src/routes/about/+page.svelte", "/about", "page", "GET"},
 		{"dynamic param", "src/routes/blog/[slug]/+page.svelte", "/blog/[slug]", "page", "GET"},
 		{"layout", "src/routes/+layout.svelte", "/", "layout", "GET"},
-		{"api route", "src/routes/api/users/+server.ts", "/api/users", "server", "ALL"},
+		{"api route", "src/routes/api/users/+server.ts", "/api/users", "server", ""}, // its verbs come from the exports
 		{"route group stripped", "src/routes/(app)/dashboard/+page.svelte", "/dashboard", "page", "GET"},
 		{"error page", "src/routes/+error.svelte", "/", "error", "GET"},
 	}

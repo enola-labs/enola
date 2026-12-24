@@ -425,3 +425,71 @@ export default function handler(req: any, res: any) {
 		t.Errorf("routes = %v, want %v", got, want)
 	}
 }
+
+// A SvelteKit +server endpoint is one route per verb it exports, handled by the
+// verb's symbol, as an App Router route.ts is. The fallback export serves every
+// method the file has no verb for, so it is the every-method route (*). A file that
+// exports no verb, and a +page.server file, is no route.
+func TestFileRoutes_SvelteKitServerRoutePerVerb(t *testing.T) {
+	ff := extractAllSvelteKit(t, map[string]string{
+		"src/routes/api/items/+server.ts": `import type { RequestHandler } from "./$types";
+export const GET: RequestHandler = async () => Response.json([]);
+export async function POST({ request }) {
+	return Response.json(await request.json());
+}
+`,
+		"src/routes/api/legacy/+server.ts": `async function handler() {
+	return new Response();
+}
+export { handler as PUT, handler as DELETE };
+`,
+		"src/routes/api/any/[id]/+server.js": `export async function GET() {
+	return new Response();
+}
+export const fallback = async ({ request }) => new Response(request.method);
+`,
+		"src/routes/api/none/+server.ts": `export const prerender = true;
+`,
+		"src/routes/api/shared/+server.ts": `export { GET, fallback } from "../../../lib/handlers";
+`,
+		"src/lib/handlers.ts": `export async function GET() {
+	return new Response();
+}
+export async function fallback() {
+	return new Response();
+}
+`,
+		"src/routes/blog/+page.server.ts": `export async function load() {
+	return {};
+}
+`,
+	})
+	got := map[string]string{}
+	for _, f := range ff {
+		if f.Kind != facts.KindRoute || f.PropString("framework") != "sveltekit" || f.PropString("type") != "server" {
+			continue
+		}
+		var target string
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelHandledBy {
+				target = r.Target
+			}
+		}
+		got[f.PropString("method")+" "+f.Name] = target
+	}
+	want := map[string]string{
+		"GET /api/items":     "src/routes/api/items.GET",
+		"POST /api/items":    "src/routes/api/items.POST",
+		"PUT /api/legacy":    "src/routes/api/legacy.handler",
+		"DELETE /api/legacy": "src/routes/api/legacy.handler",
+		"GET /api/any/[id]":  "src/routes/api/any/[id].GET",
+		"* /api/any/[id]":    "src/routes/api/any/[id].fallback",
+		// Re-exported verbs are routes; their handler is resolved through the
+		// barrel index, which a SvelteKit app does not build, so it has none.
+		"GET /api/shared": "",
+		"* /api/shared":   "",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("routes = %v, want %v", got, want)
+	}
+}

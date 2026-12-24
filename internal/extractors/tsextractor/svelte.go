@@ -283,7 +283,9 @@ func detectSvelteKitRoute(relFile string) *facts.Fact {
 			method := "GET"
 			routeType := baseName[1:] // strip leading "+"
 			if baseName == "+server" {
-				method = "ALL"
+				// An endpoint serves the verbs its file exports, which fileRouteVerbs
+				// reads off the symbols; until then it has none.
+				method = ""
 			}
 
 			return &facts.Fact{

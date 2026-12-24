@@ -46,7 +46,7 @@ func TestSwitchReturns_OneLineClauses(t *testing.T) {
 	if got["list"] != "reports.json" || got["send"] != "send.json" || len(got) != 2 {
 		t.Errorf("one-line clauses: got %q", got)
 	}
-	got = switchReturns(`switch self { case .login: return .post }`, swiftReturnEnumCase)
+	got = switchReturns(`switch self { case .login: return .post }`, swiftReturnVerb)
 	if got["login"] != "post" || len(got) != 1 {
 		t.Errorf("one-line single clause: got %q", got)
 	}
@@ -54,7 +54,7 @@ func TestSwitchReturns_OneLineClauses(t *testing.T) {
 
 // Grouped labels and a `default:` on one line, each in its own clause.
 func TestSwitchReturns_OneLineGroupedAndDefault(t *testing.T) {
-	got := switchReturns(`switch self { case .list, .product: return .get; case .add: return .post; default: return .delete }`, swiftReturnEnumCase)
+	got := switchReturns(`switch self { case .list, .product: return .get; case .add: return .post; default: return .delete }`, swiftReturnVerb)
 	want := map[string]string{"list": "get", "product": "get", "add": "post", swiftDefaultLabel: "delete"}
 	for k, v := range want {
 		if got[k] != v {

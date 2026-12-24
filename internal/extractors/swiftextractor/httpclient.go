@@ -339,8 +339,30 @@ var (
 // swiftReturnString captures the first string literal a `return` yields.
 var swiftReturnString = regexp.MustCompile(`return\s+"([^"]*)"`)
 
-// swiftReturnEnumCase captures the enum case a `return` yields, e.g. `.post`.
-var swiftReturnEnumCase = regexp.MustCompile(`return\s+\.([A-Za-z]+)`)
+// swiftVerbExpr is an HTTP verb as Swift spells it: a raw-value initializer
+// (`HTTPMethod(rawValue: "POST")`, `.init(rawValue: "post")`), a string literal
+// (`"POST"`) or an enum case (`.post`). Each form captures in its own group; verbOf
+// reads whichever matched. The raw-value form comes first so `.init(` is not read as
+// the case `init`.
+const swiftVerbExpr = `(?:(?:[A-Z]\w*|\.init)\(\s*rawValue\s*:\s*"([A-Za-z]+)"\s*\)|"([A-Za-z]+)"|\.([A-Za-z]+))`
+
+// verbOf returns the verb token of a match of a pattern built on swiftVerbExpr: the
+// first group that matched.
+func verbOf(m []string) string {
+	for _, g := range m[1:] {
+		if g != "" {
+			return g
+		}
+	}
+	return ""
+}
+
+// swiftVerbValue finds the first verb in a body, e.g. a single-value `{ .put }`.
+var swiftVerbValue = regexp.MustCompile(swiftVerbExpr)
+
+// swiftReturnVerb captures the verb a `return` yields: `.post`, `"POST"` or
+// `HTTPMethod(rawValue: "POST")`.
+var swiftReturnVerb = regexp.MustCompile(`return\s+` + swiftVerbExpr)
 
 // swiftCaseDot captures each `.label` token of a `case .a, .b(let x):` line.
 var swiftCaseDot = regexp.MustCompile(`\.([A-Za-z_]\w*)`)
@@ -390,14 +412,14 @@ func scopeEndpointFacts(scope endpointScope, text, relFile, dir, defaultPrefix, 
 	if len(pathByCase) == 0 {
 		return nil
 	}
-	methodByCase := switchReturns(methodBody, swiftReturnEnumCase)
+	methodByCase := switchReturns(methodBody, swiftReturnVerb)
 	// A single-value method property (`var method: HTTPMethod { return .post }`, no
 	// switch) yields no per-case entries; read its lone returned verb and apply it to
 	// every case, mirroring how prefixResolver handles a single-value prefix body.
 	methodConst := ""
 	if len(methodByCase) == 0 {
-		if m := swiftReturnEnumCase.FindStringSubmatch(methodBody); m != nil {
-			methodConst = m[1]
+		if m := swiftReturnVerb.FindStringSubmatch(methodBody); m != nil {
+			methodConst = verbOf(m)
 		}
 	}
 	resolvePrefix := prefixResolver(scope.text, defaultPrefix)
@@ -554,7 +576,7 @@ func switchReturns(body string, valueRe *regexp.Regexp) map[string]string {
 		if m := valueRe.FindStringSubmatch(t); m != nil {
 			for _, lbl := range cur {
 				if _, ok := out[lbl]; !ok {
-					out[lbl] = m[1]
+					out[lbl] = verbOf(m)
 				}
 			}
 		}
@@ -783,11 +805,11 @@ var swiftStoredMethod = regexp.MustCompile(`\b(?:let|var)\s+method\s*:\s*[A-Za-z
 // type name. The trailing `(` is where the argument span begins.
 var swiftConstructorCall = regexp.MustCompile(`\b([A-Z]\w*)\s*\(`)
 
-// swiftVerbArg matches a direct enum-literal method initializer argument
-// (`method: .post` or `httpMethod: .put`), capturing the verb token. The leading-dot
-// anchor excludes dynamically-computed verbs (`method: cond ? .put : .post`), which
-// are out of scope.
-var swiftVerbArg = regexp.MustCompile(`\b(?:method|httpMethod)\s*:\s*\.([A-Za-z]+)`)
+// swiftVerbArg matches a literal method initializer argument (`method: .post`,
+// `httpMethod: "PUT"`, `method: HTTPMethod(rawValue: "POST")!`); verbOf reads the
+// verb. Anchoring the verb right after the colon excludes dynamically-computed verbs
+// (`method: cond ? .put : .post`), which are out of scope.
+var swiftVerbArg = regexp.MustCompile(`\b(?:method|httpMethod)\s*:\s*` + swiftVerbExpr)
 
 // swiftPathArg matches a string-literal urlPathComponent initializer argument
 // (`urlPathComponent: "posts/\(id)"`), capturing the literal. Used for request-wrapper
@@ -804,10 +826,10 @@ var swiftStoredPathProp = regexp.MustCompile(`(?m)^\s*(?:let|var)\s+urlPathCompo
 // reads computed prefixes, so wrapper types (which store the prefix) need this.
 var swiftStoredPrefix = regexp.MustCompile(`\b(?:let|var)\s+urlPrefixComponent\b[^={\n]*=\s*"([^"]*)"`)
 
-// swiftStoredVerbDefault matches a stored method/httpMethod property with an
-// enum-literal default (`var method: HTTPMethod = .get`, `var httpMethod: HTTPMethod = .post`),
-// capturing the verb — a wrapper type's default verb when a call site omits it.
-var swiftStoredVerbDefault = regexp.MustCompile(`\b(?:method|httpMethod)\s*(?::[^=\n]*)?=\s*\.([A-Za-z]+)`)
+// swiftStoredVerbDefault matches a stored method/httpMethod property with a literal
+// default (`var method: HTTPMethod = .get`, `var method: String = "POST"`), whose
+// verb verbOf reads — a wrapper type's default verb when a call site omits it.
+var swiftStoredVerbDefault = regexp.MustCompile(`\b(?:method|httpMethod)\s*(?::[^=\n]*)?=\s*` + swiftVerbExpr)
 
 // storedEndpointDef is a stored-method endpoint type discovered in one file: its
 // simple type name, the resolved (prefix-joined) URL path, and where it lives.
@@ -901,12 +923,8 @@ func endpointCallSites(text, relFile string) []endpointCallSite {
 			rec.pathArg, rec.pathLiteral = span[m[2]:m[3]], true
 			break
 		}
-		for _, m := range swiftVerbArg.FindAllStringSubmatchIndex(span, -1) {
-			if depthAt(span[:m[0]]) != 0 {
-				continue
-			}
-			rec.verb = span[m[2]:m[3]]
-			break
+		if m := topLevelSubmatch(swiftVerbArg, span); m != nil {
+			rec.verb = verbOf(m)
 		}
 		out = append(out, rec)
 	}
@@ -979,13 +997,13 @@ func wrapperPrefix(body, defaultPrefix string) string {
 // fixed in the conformance extension), else GET.
 func wrapperDefaultVerb(fileText, body string) string {
 	if m := swiftStoredVerbDefault.FindStringSubmatch(body); m != nil {
-		if v := mapSwiftMethod(m[1]); v != "" {
+		if v := mapSwiftMethod(verbOf(m)); v != "" {
 			return v
 		}
 	}
 	if mb, _ := firstPropBody(fileText, []string{"method"}); mb != "" && !containsSwitch(mb) {
-		if cm := swiftCaseDot.FindStringSubmatch(mb); cm != nil {
-			if v := mapSwiftMethod(cm[1]); v != "" {
+		if cm := swiftVerbValue.FindStringSubmatch(mb); cm != nil {
+			if v := mapSwiftMethod(verbOf(cm)); v != "" {
 				return v
 			}
 		}

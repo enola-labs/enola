@@ -292,12 +292,12 @@ func (e *TSExtractor) extractFile(src []byte, relFile string, rc *repoCtx, alias
 	defer tree.Close()
 	root := tree.RootNode()
 
-	var instances map[string]string
+	var instances map[string]axiosBase
 	if !facts.IsTestPath(relFile) && (len(rc.axiosBases) > 0 || mayCreateAxiosInstance(src)) {
 		resolve := func(spec string) (string, bool) {
 			return importedFile(spec, &extractCtx{relFile: relFile, dir: factpath.Dir(relFile), aliases: aliases, knownFiles: rc.knownFiles, files: rc.files})
 		}
-		instances = axiosInstanceBases(kinds, root, src, rc.axiosBases, resolve)
+		instances = axiosInstanceBases(kinds, root, src, relFile, rc.axiosBases, resolve)
 	}
 	result, hosts := sourcePatternFacts(src, blankCommentsIn(root, src), relFile, rc, instances)
 
@@ -365,7 +365,7 @@ func (e *TSExtractor) extractNonScript(kinds *tsutil.KindTable, src []byte, relF
 // code is src with every comment blanked to spaces (offsets kept, so lines stay
 // true). The route-call passes read it: they are regular expressions, and a usage
 // example in a comment reads exactly like a call.
-func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx, instances map[string]string) ([]facts.Fact, clientHosts) {
+func sourcePatternFacts(src, code []byte, relFile string, rc *repoCtx, instances map[string]axiosBase) ([]facts.Fact, clientHosts) {
 	var result []facts.Fact
 	var hosts clientHosts
 	// Parse openapi-typescript generated files for backend API route dependencies.
@@ -457,8 +457,8 @@ func (e *TSExtractor) fileDeclarations(kinds *tsutil.KindTable, root *sitter.Nod
 	// Mark the corresponding symbols as exported.
 	markExported(decls, collectExportedLocalNames(kinds, root, ctx.src))
 	markDefaultExportedName(kinds, root, ctx, decls)
-	if ctx.isNextJS {
-		markNextConventionExports(kinds, root, ctx, decls)
+	if ctx.isNextJS || ctx.isSvelteKit {
+		markConventionExports(kinds, root, ctx, decls)
 	}
 	markK6Entrypoints(ctx, decls)
 	markToolConfig(kinds, root, ctx, decls)
@@ -502,6 +502,23 @@ func (e *TSExtractor) frameworkPasses(kinds *tsutil.KindTable, root *sitter.Node
 				if len(verbs) > 0 {
 					routeFact.SetProp(propVerbsFrom, strings.Join(verbs, "\n"))
 				}
+			}
+			result = append(result, *routeFact)
+		}
+	}
+	// A SvelteKit endpoint. The route is a stand-in until fileRouteVerbs splits it
+	// into one route per verb the file exports, declared here or re-exported.
+	if ctx.isSvelteKit && isSvelteKitServerFile(relFile) && !facts.IsTestPath(relFile) {
+		if routeFact := detectSvelteKitRoute(relFile); routeFact != nil {
+			names := reexportedNames(kinds, root, ctx)
+			var verbs []string
+			for _, export := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "fallback"} {
+				if e, ok := names[export]; ok {
+					verbs = append(verbs, svelteKitServerMethod(export)+"\x00"+e[0]+"\x00"+e[1])
+				}
+			}
+			if len(verbs) > 0 {
+				routeFact.SetProp(propVerbsFrom, strings.Join(verbs, "\n"))
 			}
 			result = append(result, *routeFact)
 		}
@@ -1895,11 +1912,11 @@ func classifySymbol(kinds *tsutil.KindTable, f *facts.Fact, name string, body *s
 		f.SetProp("framework", "sveltekit")
 		return
 	}
-	// SvelteKit +server.ts HTTP-method export (GET/POST/...) under routes/.
-	if verbHandler && reactHTTPMethods[name] && ctx.isSvelteKit &&
-		isUnderRoutesDir(ctx.relFile) && svelteKitFileBasename(ctx.relFile) == "+server" {
+	// SvelteKit +server.ts HTTP-method export (GET/POST/...) under routes/, and its
+	// fallback, which serves every method the file exports no verb for.
+	if method := svelteKitServerMethod(name); verbHandler && method != "" && ctx.isSvelteKit && isSvelteKitServerFile(ctx.relFile) {
 		f.SetProp("web_component", "route_handler")
-		f.SetProp("method", name)
+		f.SetProp("method", method)
 		f.SetProp("framework", "sveltekit")
 		return
 	}
@@ -2011,17 +2028,33 @@ var nextConventionExports = map[string]bool{
 	"generateImageMetadata": true, "generateSitemaps": true,
 }
 
-// markNextConventionExports marks what Next.js calls in an App Router file by the
-// name it is exported under. A handler exported under an alias
-// (`export { notFound as GET, notFound as POST }`) is the route's handler, and
-// generateStaticParams or generateMetadata is called at build or render time;
-// none of them is referenced by an in-repository call.
-func markNextConventionExports(kinds *tsutil.KindTable, root *sitter.Node, ctx *extractCtx, decls []facts.Fact) {
+// markConventionExports marks what Next.js calls in an App Router file, and
+// SvelteKit in a +server endpoint, by the name it is exported under. A handler
+// exported under an alias (`export { notFound as GET, notFound as POST }`) is the
+// route's handler, and generateStaticParams or generateMetadata is called at build
+// or render time; none of them is referenced by an in-repository call.
+func markConventionExports(kinds *tsutil.KindTable, root *sitter.Node, ctx *extractCtx, decls []facts.Fact) {
 	inApp := false
-	for _, seg := range strings.Split(filepath.ToSlash(ctx.relFile), "/") {
-		inApp = inApp || seg == "app"
+	if ctx.isNextJS {
+		for _, seg := range strings.Split(filepath.ToSlash(ctx.relFile), "/") {
+			inApp = inApp || seg == "app"
+		}
 	}
-	if !inApp {
+	// verbOf is the method an export name serves in this file's route, and fw the
+	// framework that calls it.
+	var verbOf func(string) string
+	var fw string
+	switch {
+	case inApp && isAppRouteFile(ctx.relFile):
+		verbOf, fw = func(as string) string {
+			if reactHTTPMethods[as] {
+				return as
+			}
+			return ""
+		}, "nextjs"
+	case ctx.isSvelteKit && isSvelteKitServerFile(ctx.relFile):
+		verbOf, fw = svelteKitServerMethod, "sveltekit"
+	case !inApp:
 		return
 	}
 	aliases := map[string][]string{} // local name -> names it is exported as
@@ -2051,7 +2084,7 @@ func markNextConventionExports(kinds *tsutil.KindTable, root *sitter.Node, ctx *
 			aliases[local] = append(aliases[local], as)
 		}
 	}
-	route := isAppRouteFile(ctx.relFile)
+	route := verbOf != nil
 	for i := range decls {
 		f := &decls[i]
 		// A variable exported under a verb (`const handler = Auth(opts); export
@@ -2067,24 +2100,43 @@ func markNextConventionExports(kinds *tsutil.KindTable, root *sitter.Node, ctx *
 		}
 		for _, as := range exportedAs {
 			switch {
-			case route && reactHTTPMethods[as] && f.PropString("web_component") == "":
+			case route && verbOf(as) != "" && f.PropString("web_component") == "":
 				f.SetProp("web_component", "route_handler")
-				f.SetProp("method", as)
-				f.SetProp("framework", "nextjs")
-			case nextConventionExports[as] && kind == facts.SymbolFunc:
+				f.SetProp("method", verbOf(as))
+				f.SetProp("framework", fw)
+			case inApp && nextConventionExports[as] && kind == facts.SymbolFunc:
 				f.SetProp(facts.PropFrameworkRoot, "nextjs")
 			}
 		}
 		var verbs []string
 		for _, as := range aliases[local] {
-			if route && reactHTTPMethods[as] && !slices.Contains(verbs, as) {
-				verbs = append(verbs, as)
+			if route && verbOf(as) != "" && !slices.Contains(verbs, verbOf(as)) {
+				verbs = append(verbs, verbOf(as))
 			}
 		}
 		if len(verbs) > 0 {
 			f.SetProp(propVerbAliases, strings.Join(verbs, "\n"))
 		}
 	}
+}
+
+// isSvelteKitServerFile reports whether relFile is a SvelteKit endpoint, a
+// +server.{ts,js} under routes/.
+func isSvelteKitServerFile(relFile string) bool {
+	return isUnderRoutesDir(relFile) && svelteKitFileBasename(relFile) == "+server"
+}
+
+// svelteKitServerMethod is the method a +server export serves: its verb, or
+// facts.MethodAny for fallback, which SvelteKit calls for every method the file
+// exports no handler for. "" for any other export.
+func svelteKitServerMethod(export string) string {
+	switch {
+	case reactHTTPMethods[export]:
+		return export
+	case export == "fallback":
+		return facts.MethodAny
+	}
+	return ""
 }
 
 // svelteKitLoadFileBasenames are +page/+layout (client or server) file basenames

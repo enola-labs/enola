@@ -275,6 +275,21 @@ func subdividable(targetType string) bool {
 	return false
 }
 
+// declaresApp reports whether the project builds an app: a target of type
+// application or one of its variants (`application.watchapp2`). A command-line tool,
+// a framework or a test bundle is no app. Nil-safe.
+func (xp *xcodeProject) declaresApp() bool {
+	if xp == nil {
+		return false
+	}
+	for _, t := range xp.targets {
+		if t.Type == "application" || strings.HasPrefix(t.Type, "application.") {
+			return true
+		}
+	}
+	return false
+}
+
 // targetPriority ranks target types so that, on the rare overlap, an app or
 // extension outranks a plain framework, and any product target outranks a test
 // bundle. Test bundles are modeled (priority 1) so their files collapse into one

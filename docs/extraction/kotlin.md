@@ -97,9 +97,12 @@ route  /api/v1/topics      ApiService.kt:25
 ```
 
 The builder is tied to the interface named in `.create(X::class.java)` or `.create<X>()`,
-directly on the chain or on the property the built instance is kept in. The base URL is
-read from a string literal, a `const val` holding one, or a `BuildConfig` field set by a
-literal `buildConfigField` in the module's `build.gradle.kts` or `build.gradle`. A field
+directly on the chain or on the property the built instance is kept in. A builder written
+in Java counts the same (`new Retrofit.Builder()`, `.create(X.class)`, a variable
+the built instance is kept in), whichever language the interface is in. The base URL is
+read from a string literal, a `const val` or a Java `final String` holding one, or a
+`BuildConfig` field set by a literal `buildConfigField` in the module's
+`build.gradle.kts` or `build.gradle`. A field
 set per build type or flavor counts only when every value has the same path. A function
 parameter counts by its default only when the function has callers in the repository and
 none of them passes that argument; with no visible caller, a DI framework or reflection
@@ -112,6 +115,16 @@ it is). Matching reconciles a relative path of two or more segments with the ser
 suffix; a single-segment one matches exactly only, so it reaches a backend under a
 version prefix only through a base path enola could read. Inventing a prefix would
 produce a confident edge to the wrong route.
+
+A base URL read this way also names the host of every call on the interface that does
+not name its own, a leading-slash path included, so those routes are tagged
+`external: true` with that `host`, exactly as a full URL in the annotation is, a host
+alone included. The name is not changed. A call that no loaded repository serves is
+then counted as external rather than as an unresolved blind spot; one that a loaded
+service does serve still matches it, since the host may be that service. No tag when the
+base URL cannot be read, when the builders creating the interface name different hosts
+(build types or flavors on a debug and a release host, say), or on a path starting with
+a template enola could not read, which may hold a URL of its own.
 
 ## Room — storage with its DAO
 

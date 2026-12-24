@@ -196,12 +196,29 @@ func svelteKitActionRoutes(allFacts []facts.Fact) []facts.Fact {
 	return out
 }
 
-// nextRouteVerbs splits each Next.js App Router route.ts into one route per HTTP verb
-// the file exports, handled by the symbol exported under that verb: `export async
-// function POST()` is the POST route, and so are `export const POST =
-// withAuth(handler)` and `export { handler as POST }`. A route.ts that exports no
-// verb keeps its one ALL route.
-func nextRouteVerbs(allFacts []facts.Fact, reach []*fileReach) []facts.Fact {
+// isVerbFileRoute reports whether f is a route whose file serves one handler per
+// exported verb: a Next.js App Router route.ts or a SvelteKit +server endpoint.
+func isVerbFileRoute(f facts.Fact) bool {
+	if f.Kind != facts.KindRoute {
+		return false
+	}
+	switch f.PropString("framework") {
+	case "nextjs":
+		return f.PropString("type") == "route" && f.PropString("router") == "app"
+	case "sveltekit":
+		return f.PropString("type") == "server"
+	}
+	return false
+}
+
+// fileRouteVerbs splits each Next.js App Router route.ts and SvelteKit +server
+// endpoint into one route per HTTP verb the file exports, handled by the symbol
+// exported under that verb: `export async function POST()` is the POST route, and
+// so are `export const POST = withAuth(handler)` and `export { handler as POST }`.
+// A SvelteKit fallback export is the route of every other method (facts.MethodAny).
+// A route.ts that exports no verb keeps its one ALL route; a +server file that
+// exports none is no route.
+func fileRouteVerbs(allFacts []facts.Fact, reach []*fileReach) []facts.Fact {
 	type verbHandler struct {
 		verb, symbol string
 		line         int
@@ -209,8 +226,7 @@ func nextRouteVerbs(allFacts []facts.Fact, reach []*fileReach) []facts.Fact {
 	var verbs map[string][]verbHandler // file -> the verbs it exports and their symbols
 	out := allFacts[:0:0]
 	for _, f := range allFacts {
-		if f.Kind != facts.KindRoute || f.PropString("framework") != "nextjs" || f.PropString("type") != "route" ||
-			f.PropString("router") != "app" {
+		if !isVerbFileRoute(f) {
 			out = append(out, f)
 			continue
 		}
@@ -236,6 +252,9 @@ func nextRouteVerbs(allFacts []facts.Fact, reach []*fileReach) []facts.Fact {
 		if len(handlers) == 0 {
 			if routes := reexportedVerbRoutes(f, reach); len(routes) > 0 {
 				out = append(out, routes...)
+				continue
+			}
+			if f.PropString("framework") == "sveltekit" {
 				continue
 			}
 			f.DelProp(propVerbsFrom)
@@ -274,7 +293,7 @@ const (
 	propVerbsFrom = "verbs_from"
 	// propVerbAliases is, on a symbol of a route handler file, the HTTP verbs it is
 	// exported as under an alias (`export { handler as GET, handler as POST }`), one
-	// per line. A note to nextRouteVerbs.
+	// per line. A note to fileRouteVerbs.
 	propVerbAliases = "verb_aliases"
 )
 

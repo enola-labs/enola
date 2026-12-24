@@ -213,6 +213,14 @@ route  /go/:name           server/index.js:10   props: framework=express, method
 route  /admin/users/:id/ban server/index.js:20  props: framework=express, method=POST
 ```
 
+`app.all('/api/orders/sync', h)` (on an application or a router, Express, Fastify, Hono
+or Koa) is an endpoint that serves every verb, so its method is `*` and a call with any
+verb matches it. Two `.all` forms keep method `ALL`, which the cross-repo linker does not
+index: a path with a wildcard or pattern (`/api/*`, `/files/*splat`, `/{*path}`,
+`/:path+`), which is a proxy or catch-all, and an `.all` on a path the same file also
+registers with a concrete verb (`app.all('/account', requireAuth)` before
+`app.get('/account', show)`), which is middleware in front of that handler.
+
 `unmatched_by_clients=true` is what the `unused-routes` explainer reports: an endpoint
 this repository serves that no loaded client calls. It is a *candidate* at confidence
 `0.6`, not a verdict — the client may simply not be in the graph.
@@ -374,13 +382,24 @@ instance (`apiGet(url)` calling `api.get(url)`) carries the base too. The base i
 segment of the call's own: a call whose path is wholly dynamic (``http.get(`/${resource}`)``)
 gets no route, as without the base.
 
+The instance is also followed through a module that passes it on: `export { http }
+from "./http"`, `export { http as api } from`, `export * from "./http"`, or an import
+exported again, through any number of such modules (a cycle of them ends).
+
 The base is read, never guessed. It must be a literal, or fold to one through a name
-bound once in the creating file (`const BASE = "/api/v1"`). An absolute base
-(`https://api.example.com/api/v1`) contributes its path. A base set at run time stays
-unknown, and those calls keep the path they pass: `baseURL: process.env.X`, any
-`.baseURL =` assignment in the creating file, and `<instance>.defaults.baseURL =` in
-the calling file. An instance re-exported through another module, or reached through
-another object (`store.http.get(…)`), is not followed.
+bound once in the creating file (`const BASE = "/api/v1"`), or be a name the creating
+file imports (`import { API_BASE } from "./config"`) from a module that declares it as a
+literal or as a value that folds to one in that module. An absolute base
+(`https://api.example.com/api/v1`) contributes its path and names its host: the call
+is stored as a call to that absolute URL would be, with `external=true` and
+`host=api.example.com`, whatever the host (`localhost:9000` included). As for any
+call tagged so, the linker still matches it against a loaded service that serves the
+path, and counts it `external` only when none does. A base set at run time stays
+unknown, and those calls keep the path they pass: `baseURL: process.env.X`, a host
+built from an unknown value (`` `http://localhost:${port}` ``), a constant its own module
+imports in turn, any `.baseURL =` assignment in the creating file, and
+`<instance>.defaults.baseURL =` in the calling file. An instance reached through
+another object (`store.http.get(…)`) is not followed.
 
 ## Declared in-house clients
 
@@ -455,7 +474,7 @@ pages/about.vue                          → route /about          framework=nux
 src/routes/+page.svelte                  → route /               type=page
 src/routes/about/+page.svelte            → route /about          type=page
 src/routes/blog/[slug]/+page.svelte      → route /blog/[slug]    type=page
-src/routes/api/users/+server.ts          → route /api/users      type=server, method=ALL
+src/routes/api/users/+server.ts          → route GET /api/users, POST /api/users   type=server
 src/routes/(app)/dashboard/+page.svelte  → route /dashboard      route group stripped
 src/routes/+layout.svelte                → route /               type=layout
 ```
@@ -471,8 +490,13 @@ symbol exported under that verb, whatever its declaration: `export async functio
 POST()`, `export const POST = withAuth(handler)` (handled by the variable `POST`) and
 `const handler = Auth(opts); export { handler as GET, handler as POST }` (both handled
 by `handler`). One that exports none stays a single route with method `ALL`. A SvelteKit
-`+server.ts` verb is tagged as a route handler in the same forms; its route stays one
-route with method `ALL`. A Pages Router API file (`pages/api/`) is an endpoint, not a
+`+server.ts` (or `.js`) endpoint is split the same way, one route per verb it exports,
+in the same forms, and its `fallback` export, which SvelteKit calls for every method the
+file has no handler for, is a route with method `*` handled by `fallback`. A `+server`
+file that exports no verb and no `fallback` is no route. A verb a `+server` file
+re-exports from another module (`export { GET } from '$lib/handlers'`) is a route with
+no `handled_by`: the barrel index that resolves it is built for Next.js and React
+applications only. A Pages Router API file (`pages/api/`) is an endpoint, not a
 page: one route with method `*` (it serves every verb, so a call with any verb matches
 it), handled by its default export.
 

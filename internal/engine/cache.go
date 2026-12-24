@@ -4910,7 +4910,26 @@ import (
 // v966: Python: calling a class from an HTTP-client module (`requests.Response()`,
 // `httpx.Timeout(...)`) builds an object and no longer makes the function io_direct. Opening a
 // client (`requests.Session()`, `aiohttp.ClientSession()`) still does.
-const cacheVersion = "v966"
+// v967: Go: SELECT right after `<` or `</` is an HTML tag name, so a page held in a string
+// literal with a `<select>` no longer lets its prose ("from someone") through as FROM clauses.
+// v968: TypeScript: a SvelteKit +server endpoint is one route per verb it exports, handled by
+// the verb's symbol, and its fallback export the every-method route (*); a call-registered
+// `.all('/literal/path', h)` endpoint has method * instead of ALL.
+// v969: TypeScript: an axios instance whose baseURL is an absolute URL tags its calls with that
+// host (`external`, `host`), as a call writing the URL out is; an instance passed on through
+// `export { x } from`, `export *` or an import exported again keeps its base; and a baseURL
+// imported by name from a module that declares it as a literal is read.
+// v970: Swift: an endpoint's verb written as a string (`"POST"`, `"post"`) or a raw-value
+// initializer (`HTTPMethod(rawValue: "POST")`) is read wherever an enum case (`.post`) was: the
+// endpoint enum's method property, a request wrapper's call site and defaults, and a request
+// base's `method:` parameter. A project that declares an application target (project.yml or
+// .xcodeproj) is an app with no Info.plist or asset catalog on disk, so its request-wrapper
+// call-site routes and ios_component roles are recorded.
+// v971: Java: a Retrofit interface declares client routes by the Kotlin rules, and a base
+// URL set by a Java builder (`new Retrofit.Builder()`, `create(Api.class)`) is joined onto
+// the relative paths of an interface in either language. A base URL read with certainty
+// tags the routes that do not name their own host `external` with its host, as a full URL does.
+const cacheVersion = "v971"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

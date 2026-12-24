@@ -4,6 +4,8 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
+	"github.com/enola-labs/enola/internal/extractors/retrofit"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -39,6 +41,11 @@ func extractFileAST(src []byte, relFile string) []facts.Fact {
 		importMap:  make(map[string]string),
 		fileRefIdx: noOwner,
 	}
+	// A Retrofit interface's methods are outbound HTTP calls; a test declares fake
+	// endpoints to exercise a client, not calls the app makes.
+	if retrofit.JavaUsesRetrofit(src) && !jvmsrc.IsTestSource(relFile) && !facts.IsTestPath(relFile) {
+		w.retrofitConsts = retrofit.JavaStringConsts(src)
+	}
 	root := tree.RootNode()
 	w.pkg = w.findPackage(root)
 	w.walkProgram(root)
@@ -51,6 +58,10 @@ type astWalker struct {
 	relFile string
 	dir     string
 	pkg     string // dotted package name, e.g. "com.example.auth" ("" if none)
+
+	// retrofitConsts is non-nil when the file can declare Retrofit endpoints: the
+	// String constants their annotations may name.
+	retrofitConsts map[string]string
 
 	out []facts.Fact
 
@@ -974,6 +985,15 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 		case rs.isController:
 			w.out = append(w.out, springRouteFacts(rs.basePath, annotations, w.relFile,
 				line, w.dir, w.canonicalName(w.qualify(name)))...)
+		case rs.isInterface && w.retrofitConsts != nil && modifiers != nil:
+			// A Retrofit endpoint, read by the rules the Kotlin extractor shares; the
+			// interface method is the call, so it is the caller, as for Feign.
+			caller := w.canonicalName(w.qualify(name))
+			for _, ep := range retrofit.JavaEndpoints(nodeText(modifiers, w.src), int(modifiers.StartPosition().Row)+1, w.retrofitConsts) {
+				if rf, ok := retrofit.RouteFact(ep, w.relFile, "java", caller); ok {
+					w.out = append(w.out, rf)
+				}
+			}
 		}
 	}
 
