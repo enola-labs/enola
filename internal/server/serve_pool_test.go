@@ -12,13 +12,29 @@ import (
 	"github.com/enola-labs/enola/internal/engine"
 )
 
-func TestServePool_ReuseWaiterCapturesOwnHEAD(t *testing.T) {
+func TestServePool_ReuseWaiterUsesLeaderBaseline(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, tc := range []struct {
+		name, warning string
+		edit, commit  bool
+	}{
+		{"CommittedChange", "commit moved", true, true},
+		{"UncommittedChange", "uncommitted changes", true, false},
+		{"EmptyCommit", "commit moved", false, true},
+		{"FailedCheck", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testReuseWaiter(t, tc.edit, tc.commit, tc.warning)
+		})
+	}
+}
+
+func testReuseWaiter(t *testing.T, edit, commit bool, warning string) {
 	repo := t.TempDir()
-	git := func(t *testing.T, args ...string) string {
+	git := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
 		out, err := cmd.CombinedOutput()
@@ -27,13 +43,17 @@ func TestServePool_ReuseWaiterCapturesOwnHEAD(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	git(t, "init", "-q")
-	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("a\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write := func(contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	git(t, "add", "a.txt")
-	git(t, "commit", "-qm", "X")
-	x := git(t, "rev-parse", "HEAD")
+	git("init", "-q")
+	write("a\n")
+	git("add", "a.txt")
+	git("commit", "-qm", "X")
+	x := git("rev-parse", "HEAD")
 
 	p := &Pool{graphs: map[string]*pooledGraph{}, checks: map[any]*currentCheck{}}
 	session := func() *Server {
@@ -42,63 +62,118 @@ func TestServePool_ReuseWaiterCapturesOwnHEAD(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &Server{eng: eng, cfg: cfg, pool: p}
+		eng.SetGlobalReceipt(false)
+		return &Server{eng: eng, cfg: cfg, pool: p, served: true}
 	}
-	owner, a, b := session(), session(), session()
+	owner, leader, waiter := session(), session(), session()
 	if _, err := owner.eng.GenerateSnapshot(t.Context(), repo, false); err != nil {
 		t.Fatal(err)
 	}
 	g := owner.eng.Graph()
 	p.graphs[graphKey(g.RepoPaths(), g.ExtractorVersion())] = &pooledGraph{g: g}
 	args := generateSnapshotArgs{RepoPath: repo, NoCluster: true}
-	if a.reuseGraph(args) == nil {
-		t.Fatal("session A could not reuse the graph at X")
+	leader.eng.Adopt(g)
+	waiter.eng.Adopt(g)
+	notice := func() string {
+		t.Helper()
+		const payload = `{"facts":[]}`
+		result := textResult(payload)
+		callFreshness(t, waiter, "query_facts", result, nil)
+		checkFreshnessJSON(t, result, payload)
+		banner, _ := result.Meta["enola/freshness"].(string)
+		return banner
+	}
+	if got := notice(); got != "" {
+		t.Fatalf("unexpected warning at X: %q", got)
+	}
+	before, cached := waiter.eng.Snapshot(), waiter.freshAt
+
+	// Verify at Y with the same content as pooled X. Delay publishing the
+	// result until the waiter joins, after HEAD or the worktree may have changed.
+	git("commit", "--allow-empty", "-qm", "Y")
+	y := git("rev-parse", "HEAD")
+	success := edit || commit
+	if !success {
+		write("drift before the walk\n")
+	}
+	result := p.current(leader.eng, g)
+	view := leader.eng.PrepareReuse(result)
+	if (view != nil) != success {
+		t.Fatalf("leader reuse = %v, want %v", view != nil, success)
+	}
+	if view != nil {
+		leader.eng.Adopt(view)
+	}
+	if !success {
+		write("a\n") // A fresh walk would succeed, but the shared one failed.
+	}
+	if edit {
+		write("changed after the walk\n")
+	}
+	if commit {
+		git("commit", "--allow-empty", "-qam", "Z")
 	}
 
 	synctest.Test(t, func(t *testing.T) {
-		// Hold A's check open while B joins at Y. Capturing after the wait
-		// would give B Z; sharing A's capture would give it X.
-		for _, current := range []bool{true, false} {
-			check := &currentCheck{done: make(chan struct{})}
-			p.checks[g.Key()] = check
-			if current {
-				git(t, "commit", "--allow-empty", "-qm", "Y")
-			}
-			want := git(t, "rev-parse", "HEAD")
-			before := b.eng.Snapshot()
-			reused := make(chan bool, 1)
-			go func() { reused <- b.reuseGraph(args) != nil }()
-			synctest.Wait()
-			if len(reused) != 0 || b.eng.Snapshot() != before {
-				t.Fatal("session B did not wait for the shared content check")
-			}
-			if current {
-				git(t, "commit", "--allow-empty", "-qm", "Z")
-			}
-			check.current = current
-			delete(p.checks, g.Key())
-			close(check.done)
-			if got := <-reused; got != current {
-				t.Fatalf("reuse = %v, want shared result %v", got, current)
-			}
-			if !current {
-				if b.eng.Snapshot() != before {
-					t.Error("failed verification replaced B's snapshot")
-				}
-				continue
-			}
-			if snap, member := b.eng.Snapshot().Meta.Git, b.eng.MetaFor(repo).Git; snap == nil || member == nil ||
-				snap.Commit != want || member.Commit != want {
-				t.Errorf("B snapshot Git = %+v, member Git = %+v, want Y (%s), not X (%s) or Z", snap, member, want, x)
-			}
+		check := &currentCheck{done: make(chan struct{})}
+		p.checks[g.Key()] = check
+		reused := make(chan bool, 1)
+		go func() { reused <- waiter.reuseGraph(args) != nil }()
+		synctest.Wait()
+		if len(reused) != 0 || waiter.eng.Snapshot() != before {
+			t.Error("waiter did not wait for the shared check")
+		}
+		check.result = result
+		delete(p.checks, g.Key())
+		close(check.done)
+		if got := <-reused; got != success {
+			t.Errorf("waiter reuse = %v, want %v", got, success)
 		}
 	})
-	if !a.eng.Graph().Same(g) || !b.eng.Graph().Same(g) {
-		t.Error("sessions no longer share the pooled graph")
+	if !success {
+		if waiter.eng.Snapshot() != before || waiter.freshAt != cached || waiter.snapshotsGenerated {
+			t.Error("failed verification changed the waiter's snapshot or freshness cache")
+		}
+		return
 	}
-	for _, s := range []*Server{owner, a} {
-		if s.eng.Snapshot().Meta.Git.Commit != x || s.eng.MetaFor(repo).Git.Commit != x {
-			t.Error("B changed the pooled graph or A's Git baseline")
+	if !waiter.freshAt.IsZero() || !waiter.snapshotsGenerated {
+		t.Error("successful reuse did not invalidate the cache and mark the graph generated")
+	}
+	if waiter.eng.Snapshot() == before || waiter.eng.Snapshot() == leader.eng.Snapshot() {
+		t.Error("waiter did not receive its own snapshot view")
+	}
+	checkBaseline := func(s *Server, want string) {
+		t.Helper()
+		if !s.eng.Graph().Same(g) {
+			t.Error("session no longer shares the pooled graph")
+		}
+		if snap, member := s.eng.Snapshot().Meta.Git, s.eng.MetaFor(repo).Git; snap == nil || member == nil ||
+			snap.Commit != want || member.Commit != want || snap.Dirty || member.Dirty {
+			t.Errorf("snapshot Git = %+v, member Git = %+v, want clean %s", snap, member, want)
 		}
 	}
+	checkBaseline(owner, x)
+	checkBaseline(leader, y)
+	checkBaseline(waiter, y)
+	if got := notice(); !strings.Contains(got, warning) {
+		t.Errorf("waiter freshness warning = %q, want %q", got, warning)
+	}
+
+	wantWaiter := y
+	if edit {
+		if waiter.reuseGraph(args) != nil {
+			t.Error("subsequent reuse ignored real content drift")
+		}
+	} else {
+		wantWaiter = git("rev-parse", "HEAD") // Z
+		if waiter.reuseGraph(args) == nil {
+			t.Fatal("empty commit prevented subsequent reuse")
+		}
+		if got := notice(); got != "" {
+			t.Errorf("warning after verifying empty commit: %q", got)
+		}
+	}
+	checkBaseline(owner, x)
+	checkBaseline(leader, y)
+	checkBaseline(waiter, wantWaiter)
 }

@@ -189,10 +189,17 @@ change to any file in any of them, or an `append`, builds a new graph as usual. 
 folder indexed as a cluster is always built, since what it stands for depends on its
 contents.
 
+When a served tool result consists of a single text block containing a valid JSON
+object or array, freshness warnings and other graph notices appear in the result's
+`_meta["enola/freshness"]`. The JSON stays unchanged. Otherwise, the server puts
+the notice in the first text block, before the tool's output.
+
 `--memory-budget` (`16GiB`, `512MiB`) bounds the graphs held for sessions. Past it,
 the least recently used graph that no call is reading is unloaded and the server logs
-it. The session that held it reloads it from its artifacts on disk at its next call,
-which is told so in the result:
+it. When the session next needs the graph, the server restores it from disk or uses
+the copy another session holds. The next applicable successful query receives a
+notice that the graph was unloaded and how it was restored, in the same metadata
+or first text block described above. The server log looks like this:
 
 ```
 [pool] unloaded /srv/repos/roslyn (596 MiB) to stay inside the 1024 MiB budget

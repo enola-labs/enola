@@ -50,8 +50,7 @@ type Pool struct {
 	graphDirFor func([]string) string
 	slots       chan struct{}
 
-	// checks coalesces proofs that a pooled graph is current: sessions asking for the
-	// same graph while one walk of its trees is running share that walk's answer.
+	// Sessions checking the same graph share one Git capture and content walk.
 	checkMu sync.Mutex
 	checks  map[any]*currentCheck
 
@@ -518,31 +517,30 @@ func (p *Pool) victimLocked(held []*holding) *holding {
 }
 
 type currentCheck struct {
-	done    chan struct{}
-	current bool
+	done   chan struct{}
+	result engine.ReuseCheck
 }
 
-// current shares only the content walk's answer. Each caller captures its own
-// Git baseline before joining. A change to a file the walk already passed is
-// missed, the same as one made a moment after a lone walk finished.
-func (p *Pool) current(eng *engine.Engine, g *engine.Graph) bool {
+// current publishes the leader's pre-walk Git state with the walk's answer.
+// A waiter joining mid-walk must not treat newer edits as already verified.
+func (p *Pool) current(eng *engine.Engine, g *engine.Graph) engine.ReuseCheck {
 	key := g.Key()
 	p.checkMu.Lock()
 	if c, ok := p.checks[key]; ok {
 		p.checkMu.Unlock()
 		<-c.done
-		return c.current
+		return c.result
 	}
 	c := &currentCheck{done: make(chan struct{})}
 	p.checks[key] = c
 	p.checkMu.Unlock()
 
-	c.current = eng.Current(g)
+	c.result = eng.CheckReuse(g)
 	p.checkMu.Lock()
 	delete(p.checks, key)
 	p.checkMu.Unlock()
 	close(c.done)
-	return c.current
+	return c.result
 }
 
 // PoolStats is what the pool holds, for tests and the log.
@@ -596,7 +594,8 @@ func (s *Server) reuseGraph(args generateSnapshotArgs) *mcp.CallToolResult {
 	}
 	s.genMu.Lock()
 	defer s.genMu.Unlock()
-	view := s.eng.PrepareReuse(g, s.pool.current)
+	check := s.pool.current(s.eng, g)
+	view := s.eng.PrepareReuse(check)
 	if view == nil {
 		return nil
 	}
