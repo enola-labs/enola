@@ -253,6 +253,21 @@ func (e *Engine) assembleGraphReceipt(b *snapshotBundle, now time.Time) facts.Gr
 // then atomically replaces the file. It never aborts a snapshot: a missing home dir
 // is logged and skipped, and a corrupt prior receipt is treated as no prior state.
 func (e *Engine) WriteGlobalReceipt() error {
+	return e.writeGlobalReceipt(false)
+}
+
+// RefreshReceiptCommit rewrites the graph-wide receipt with each repository's present
+// HEAD, for a graph adopted unchanged. The facts still describe the tree (the files
+// match), but HEAD moved, so the receipt's stale commit would keep the freshness check
+// reporting "commit moved".
+func (e *Engine) RefreshReceiptCommit() error {
+	return e.writeGlobalReceipt(true)
+}
+
+// writeGlobalReceipt is WriteGlobalReceipt and RefreshReceiptCommit. With live it
+// re-reads each repository's git state instead of keeping the state the snapshot
+// recorded, so an adopted graph sits under its present commit.
+func (e *Engine) writeGlobalReceipt(live bool) error {
 	if e.noGlobalReceipt {
 		return nil
 	}
@@ -274,6 +289,13 @@ func (e *Engine) WriteGlobalReceipt() error {
 
 	now := time.Now().UTC()
 	gr := e.assembleGraphReceipt(b, now)
+	if live {
+		for i := range gr.Repos {
+			if gi := gitInfo(gr.Repos[i].Path, e.cfg.Output.Dir); gi != nil {
+				gr.Repos[i].Git = gi
+			}
+		}
+	}
 
 	// Merge forward membership timestamps from the prior receipt, if any. Repos
 	// present in the prior receipt but absent now are simply omitted: the receipt

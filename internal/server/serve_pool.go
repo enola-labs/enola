@@ -601,6 +601,14 @@ func (s *Server) reuseGraph(args generateSnapshotArgs) *mcp.CallToolResult {
 		return nil
 	}
 	s.eng.Adopt(g)
+	// The files match, but HEAD may have moved since the graph was built — an empty
+	// commit, or a commit of content already indexed. Refresh the receipt to the
+	// present commit, or the freshness check keeps answering "commit moved" for a
+	// graph whose facts are still exact.
+	if err := s.eng.RefreshReceiptCommit(); err != nil {
+		log.Printf("[server] warning: failed to refresh global receipt: %v", err)
+	}
+	s.invalidateFreshness()
 	s.snapshotsGenerated = true
 	snap := s.eng.Snapshot()
 	where := "Repository: " + snap.Meta.RepoPath

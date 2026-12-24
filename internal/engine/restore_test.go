@@ -162,6 +162,61 @@ func TestStaleness_CommitMoved(t *testing.T) {
 	}
 }
 
+// TestRefreshReceiptCommit_AdoptsPresentHead verifies a graph adopted unchanged
+// re-records the working tree's present HEAD in the receipt, so a moved commit that
+// changed no file stops reading as "commit moved" (enola-labs/enola#855).
+func TestRefreshReceiptCommit_AdoptsPresentHead(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	isolateGit(t)
+	testpath.SetHome(t, t.TempDir())
+
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init")
+	writeFile(t, filepath.Join(repo, "f.txt"), "hello\n")
+	git("add", ".")
+	git("commit", "-m", "init")
+
+	cfg := config.Default()
+	eng, err := engine.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	eng.SetSnapshot(&facts.Snapshot{Meta: facts.SnapshotMeta{
+		RepoPath:    repo,
+		GeneratedAt: now.Format(time.RFC3339),
+		Git:         &facts.GitInfo{Commit: "0000000000000000000000000000000000000000"},
+	}})
+	if err := eng.WriteGlobalReceipt(); err != nil {
+		t.Fatalf("write receipt: %v", err)
+	}
+
+	// HEAD moves with no file change: the recorded commit is now behind.
+	git("commit", "-q", "--allow-empty", "-m", "two")
+
+	if st := eng.Staleness(24*time.Hour, now); len(st.Changed) != 1 || st.Changed[0].Reason != "commit moved" {
+		t.Fatalf("precondition: got Changed=%+v, want one 'commit moved'", st.Changed)
+	}
+
+	if err := eng.RefreshReceiptCommit(); err != nil {
+		t.Fatalf("refresh receipt: %v", err)
+	}
+
+	// After the refresh the receipt records HEAD again, so nothing is stale.
+	if st := eng.Staleness(24*time.Hour, now); len(st.Changed) != 0 {
+		t.Errorf("adopted present HEAD still reported staleness: %+v", st.Changed)
+	}
+}
+
 // writeForeignGlobalReceipt writes ~/.enola/receipt.json describing a repo that is
 // NOT in the loaded graph — exactly what a second enola server in another agent
 // terminal leaves behind, since WriteGlobalReceipt rebuilds `repos` from its own

@@ -459,6 +459,15 @@ func (s *Server) freshnessMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// invalidateFreshness drops the cached freshness banner so the next call recomputes.
+// A reused graph serves the same facts but may sit under a new HEAD, whose freshness
+// the stale cache would otherwise keep misreporting.
+func (s *Server) invalidateFreshness() {
+	s.freshMu.Lock()
+	s.freshAt = time.Time{}
+	s.freshMu.Unlock()
+}
+
 // freshnessBanner returns a one-line staleness warning for the loaded graph, or ""
 // when it is fresh. Results are memoized for freshTTL because the underlying check
 // shells out to git per repo.
