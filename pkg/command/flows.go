@@ -29,6 +29,7 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 	fs.SetOutput(stderr)
 	var (
 		top     = fs.Int("top", 10, "how many flows to list (1-500)")
+		offset  = fs.Int("offset", 0, "skip this many matching flows before applying --top")
 		show    = fs.String("show", "", "describe one flow: its stages, what it reaches and a summary. Takes a flow's name or a part of it that only one has")
 		through = fs.String("through", "", "list only the flows that reach this symbol")
 		asJSON  = fs.Bool("json", false, "emit the report as JSON, every listed flow with its stages and summary")
@@ -71,6 +72,14 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 	rest := fs.Args()
 	if *top < 1 || *top > 500 {
 		say("--top %d is outside 1-500", *top)
+		return usageError
+	}
+	if *offset < 0 {
+		say("--offset must be non-negative")
+		return usageError
+	}
+	if *show != "" && *offset != 0 {
+		say("--show describes one flow and --offset pages a listing; pass one")
 		return usageError
 	}
 	if *show != "" && *through != "" {
@@ -137,7 +146,7 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 			say("no symbol is named %q", *through)
 			return usageError
 		}
-		listed := pickFlows(analysis, indexes, *top)
+		listed := pickFlows(analysis, indexes, *offset, *top)
 		if *asJSON {
 			if !writeFlowsJSON(&out, flowsReport{Through: *through, Total: len(indexes), Flows: listed}) {
 				say("encoding the report failed")
@@ -151,9 +160,12 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 				if len(indexes) == 1 {
 					verb = "reaches"
 				}
-				fmt.Fprintf(&out, "%s %s %s\n\n", plural(len(indexes), "flow"), verb, *through)
-				writeFlowTable(&out, listed, multiRepo)
-				writeFlowsCut(&out, len(listed), len(indexes))
+				fmt.Fprintf(&out, "%s %s %s\n", plural(len(indexes), "flow"), verb, *through)
+				if len(listed) > 0 {
+					fmt.Fprintln(&out)
+					writeFlowTable(&out, listed, multiRepo)
+				}
+				writeFlowsCut(&out, *offset, len(listed), len(indexes))
 			}
 		}
 	default:
@@ -161,7 +173,7 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 		for i := range indexes {
 			indexes[i] = i
 		}
-		listed := pickFlows(analysis, indexes, *top)
+		listed := pickFlows(analysis, indexes, *offset, *top)
 		if *asJSON {
 			if !writeFlowsJSON(&out, flowsReport{Roots: analysis.Roots, Leaves: &analysis.Leaves, Total: len(analysis.Flows), Flows: listed}) {
 				say("encoding the report failed")
@@ -172,7 +184,9 @@ func (r *Runner) runFlows(ctx context.Context, args []string, stdout, stderr io.
 			if len(listed) > 0 {
 				fmt.Fprintln(&out)
 				writeFlowTable(&out, listed, multiRepo)
-				writeFlowsCut(&out, len(listed), len(analysis.Flows))
+			}
+			writeFlowsCut(&out, *offset, len(listed), len(analysis.Flows))
+			if len(listed) > 0 {
 				fmt.Fprint(&out, "\nreach: symbols the calls from the entry reach. unresolved: calls whose target\nis no symbol in the graph, most of them into the standard library or an\nimported package.\n")
 			}
 		}
@@ -192,8 +206,9 @@ type flowsReport struct {
 	Flows []flows.Flow `json:"flows"`
 }
 
-// pickFlows describes and returns the first limit flows of indexes.
-func pickFlows(a *flows.Analysis, indexes []int, limit int) []flows.Flow {
+// pickFlows pages the matching indexes before describing the selected flows.
+func pickFlows(a *flows.Analysis, indexes []int, offset, limit int) []flows.Flow {
+	indexes = indexes[min(offset, len(indexes)):]
 	if len(indexes) > limit {
 		indexes = indexes[:limit]
 	}
@@ -294,8 +309,10 @@ func flowNote(f flows.Flow) string {
 	return strings.Join(notes, "; ")
 }
 
-func writeFlowsCut(w *strings.Builder, shown, total int) {
-	if shown < total {
+func writeFlowsCut(w *strings.Builder, offset, shown, total int) {
+	if offset > 0 {
+		fmt.Fprintf(w, "\n%d of %d shown after skipping %d.\n", shown, total, min(offset, total))
+	} else if shown < total {
 		fmt.Fprintf(w, "\n%d of %d shown; raise --top to see more.\n", shown, total)
 	}
 }

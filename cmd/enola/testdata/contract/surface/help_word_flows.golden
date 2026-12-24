@@ -40,6 +40,8 @@ Flags:
     	answer from a stored snapshot instead of the working tree: an output directory holding facts.jsonl, or the file itself
   -json
     	emit the report as JSON, every listed flow with its stages and summary
+  -offset int
+    	skip this many matching flows before applying --top
   -show string
     	describe one flow: its stages, what it reaches and a summary. Takes a flow's name or a part of it that only one has
   -through string
