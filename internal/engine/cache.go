@@ -4940,7 +4940,9 @@ import (
 // of EXTRACT and a name that runs on into a format verb are no tables, and a DELETE is not
 // also a read. INSERT OR IGNORE INTO, REPLACE INTO, an UPDATE of a quoted or aliased table,
 // MERGE INTO and TRUNCATE TABLE name theirs.
-const cacheVersion = "v974"
+// v975: Go: a function lists the tables its queries read and write in reads_tables and
+// writes_tables, beside the depends_on it already had.
+const cacheVersion = "v975"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -19,8 +19,8 @@ import (
 // uses maps each function of the file, by its symbol name, to the tables the queries
 // it holds name: a query written in its body, or held in a package-level constant or
 // variable the body refers to. A query outside any function names no user.
-func extractStorage(fset *token.FileSet, f *ast.File, relFile, pkgDir string, consts map[string]string) (result []facts.Fact, uses map[string][]string) {
-	uses = map[string][]string{}
+func extractStorage(fset *token.FileSet, f *ast.File, relFile, pkgDir string, consts map[string]string) (result []facts.Fact, uses map[string][]sqltext.Ref) {
+	uses = map[string][]sqltext.Ref{}
 	// owner is the function, or the "\x00value\x00"-prefixed package-level constant or
 	// variable, whose code is being read.
 	owner := ""
@@ -41,8 +41,8 @@ func extractStorage(fset *token.FileSet, f *ast.File, relFile, pkgDir string, co
 	// scan reads the tables one SQL text names, at line.
 	scan := func(val string, line int) {
 		for _, ref := range sqltext.Refs(val) {
-			if owner != "" && !slices.Contains(uses[owner], ref.Table) {
-				uses[owner] = append(uses[owner], ref.Table)
+			if owner != "" && !slices.Contains(uses[owner], ref) {
+				uses[owner] = append(uses[owner], ref)
 			}
 			if seen[ref] {
 				continue
@@ -161,9 +161,9 @@ func extractStorage(fset *token.FileSet, f *ast.File, relFile, pkgDir string, co
 		name := funcSymbolName(fn, pkgDir)
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
-				for _, table := range uses[valuePrefix+id.Name] {
-					if !slices.Contains(uses[name], table) {
-						uses[name] = append(uses[name], table)
+				for _, ref := range uses[valuePrefix+id.Name] {
+					if !slices.Contains(uses[name], ref) {
+						uses[name] = append(uses[name], ref)
 					}
 				}
 			}

@@ -19,6 +19,7 @@ Fixtures: [`go_sample`](../../internal/engine/testdata/repos/go_sample/) ·
 | a call inside a function | a `calls` relation on the calling symbol | relation |
 | `r.Base.Query()` through an embedded field | a `calls` relation to the field type's method, as `r.Query()` gets | relation |
 | `stmt, err := tx.PrepareContext(…)` then `stmt.ExecContext(…)` | a call to `database/sql.Stmt.ExecContext`, a database call; `rows.Next` and `rows.Scan` resolve as cursor reads | relation |
+| a query in a string, or in a constant the function refers to | each table it names, with `depends_on` from the function, which lists it in `reads_tables` or `writes_tables` | `storage` |
 | a call inside a `for` | the callee also in `calls_in_loop` / `calls_in_scaling_loop` | props |
 | `r.HandleFunc("/x", h)` | a server route, **at its composed runtime path** | `route` |
 | `http.Get(base + "/x")` | a client route with `role: client` and a resolved `host` | `route` |
