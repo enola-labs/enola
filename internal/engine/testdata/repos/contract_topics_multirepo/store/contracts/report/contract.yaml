@@ -1,0 +1,15 @@
+name: report
+node_type: effect
+handler_routing:
+  handlers:
+    - operation: read
+      handler:
+        name: HandlerReportRead
+        module: shop.report
+    - operation: write
+      handler:
+        name: HandlerReportWrite
+        module: shop.report
+event_bus:
+  subscribe_topics:
+    - shop.evt.checked-out.v2

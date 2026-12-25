@@ -49,6 +49,7 @@ func configuredPythonSymbol(value string) string {
 // packages must not hide unrelated dead functions through short-name matching.
 // classAliases are the module-level `Alias = Class` names of the repository (see
 // pySymbolIndex.classAliases): a handler naming an alias links the class it binds.
+// A handler a contract's topic reaches gets its `subscribes` edge in ff itself.
 func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact, classAliases map[string]string) []facts.Fact {
 	modules := make(map[string]bool, len(pyFiles))
 	for _, file := range pyFiles {
@@ -59,8 +60,16 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	roots := importableRoots(modules, layout)
 	reexports := buildReexportIndex(ff, layout)
 	symbols := make(map[string]bool)
-	for _, f := range ff {
+	symbolAt := make(map[string]int)
+	packages := make(map[string]bool)
+	for i, f := range ff {
+		if f.Kind == facts.KindModule {
+			packages[f.Name] = true
+		}
 		if f.Kind == facts.KindSymbol {
+			if !symbols[f.Name] {
+				symbolAt[f.Name] = i
+			}
 			symbols[f.Name] = true
 		}
 	}
@@ -154,6 +163,17 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	}
 	var out []facts.Fact
 	for i, file := range configFiles {
+		topics, topicRels := parsed[i].topics.topicFacts(file, packages)
+		perFile[i] = append(perFile[i], topicRels...)
+		for _, topic := range parsed[i].topics.subscribes {
+			for _, target := range parsed[i].topics.receivers(topic.name, handlerRecords[i]) {
+				handler := &ff[symbolAt[target]]
+				if !handler.HasRelation(facts.RelSubscribes, topic.name) {
+					handler.Relations = append(handler.Relations, facts.Relation{Kind: facts.RelSubscribes, Target: topic.name})
+				}
+			}
+		}
+		out = append(out, topics...)
 		if len(perFile[i]) == 0 && parsed[i].contract == "" {
 			continue
 		}
@@ -184,6 +204,7 @@ type configFile struct {
 	contract string
 	steps    []workflowStep
 	handlers []handlerRef
+	topics   contractTopics
 }
 
 // workflowStep is one execution_graph node naming the contract it runs.
@@ -245,8 +266,9 @@ func readConfigFile(file string, src []byte) configFile {
 		if yaml.Unmarshal(src, &root) != nil {
 			return configFile{}
 		}
-		name, steps, handlers := contractNodeRefs(&root)
-		return configFile{values: yamlStringValues(&root), contract: name, steps: steps, handlers: handlers}
+		cf := contractNodeRefs(&root)
+		cf.values = yamlStringValues(&root)
+		return cf
 	}
 	return configFile{values: configuredPythonValues(file, src)}
 }
@@ -303,19 +325,19 @@ func directoryHints(inDir []declaredContract, target string) []map[string]any {
 }
 
 // contractNodeRefs reads a node contract: a document whose top level declares both
-// `name` and `node_type`. It returns the declared name and, from
+// `name` and `node_type`. It returns the declared name, the topics and, from
 // workflow_coordination.workflow_definition.execution_graph.nodes, each step's
 // step_config.node: the name of the contract that step runs. Only that path is read,
 // so a `node:` value anywhere else names nothing. It also returns the handlers the
 // contract declares by separate keys.
-func contractNodeRefs(root *yaml.Node) (string, []workflowStep, []handlerRef) {
+func contractNodeRefs(root *yaml.Node) configFile {
 	doc := root
 	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
 		doc = doc.Content[0]
 	}
 	name := yamlScalar(yamlKey(doc, "name"))
 	if name == "" || yamlScalar(yamlKey(doc, "node_type")) == "" {
-		return "", nil, nil
+		return configFile{}
 	}
 	graph := doc
 	for _, key := range []string{"workflow_coordination", "workflow_definition", "execution_graph", "nodes"} {
@@ -330,7 +352,8 @@ func contractNodeRefs(root *yaml.Node) (string, []workflowStep, []handlerRef) {
 			}
 		}
 	}
-	return name, steps, contractHandlers(doc)
+	handlers := contractHandlers(doc)
+	return configFile{contract: name, steps: steps, handlers: handlers, topics: readContractTopics(doc, handlers)}
 }
 
 // handlerRef is a handler a node contract declares by separate keys of one
@@ -349,19 +372,25 @@ type handlerRef struct {
 // (input_model: {module, class}) declares no handler.
 func contractHandlers(doc *yaml.Node) []handlerRef {
 	var out []handlerRef
-	if ref, ok := handlerMapping(yamlKey(doc, "handler"), "handler"); ok {
+	if ref, ok := handlerMapping(yamlKey(doc, "handler"), rootHandlerPath); ok {
 		out = append(out, ref)
 	}
 	routes := yamlKey(yamlKey(doc, "handler_routing"), "handlers")
 	if routes != nil && routes.Kind == yaml.SequenceNode {
 		for i, entry := range routes.Content {
-			path := "handler_routing.handlers[" + strconv.Itoa(i) + "].handler"
-			if ref, ok := handlerMapping(yamlKey(entry, "handler"), path); ok {
+			if ref, ok := handlerMapping(yamlKey(entry, "handler"), routedHandlerPath(i)); ok {
 				out = append(out, ref)
 			}
 		}
 	}
 	return out
+}
+
+// rootHandlerPath and routedHandlerPath are where a contract's handler mappings sit.
+const rootHandlerPath = "handler"
+
+func routedHandlerPath(i int) string {
+	return "handler_routing.handlers[" + strconv.Itoa(i) + "].handler"
 }
 
 func handlerMapping(m *yaml.Node, path string) (handlerRef, bool) {

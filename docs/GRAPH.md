@@ -51,8 +51,8 @@ Most kinds are **measured** from source. `intent` is **declared**: it is what yo
 | `depends_on` | one repository depends on another |
 | `handled_by` | a route is served by a handler symbol (added after extraction) |
 | `implemented_by` | a declared contract operation is implemented by a code symbol (added after extraction) |
-| `publishes` | code emits, sends or enqueues an in-process event or job queue (never coupling) |
-| `subscribes` | code handles an in-process event or job queue (never coupling) |
+| `publishes` | code emits, sends or enqueues an in-process event or job queue, or a node contract publishes a topic (never coupling) |
+| `subscribes` | code handles an in-process event or job queue, or a node contract or its handler receives a topic (never coupling) |
 | `exercises` | a test file requests, visits or sends a route or GraphQL operation (added after linking; never coupling) |
 | `requests` | in a multi-repo graph, a client call site requests the server route of another repository it was matched to (added after linking; never coupling, and not followed by traversal or impact) |
 | `has_method` | a type owns a method (added when the graph is built) |

@@ -265,6 +265,12 @@ var fixtures = []fixture{
 	// or name link their classes, and a directory that kept an old contract name is a
 	// hint on the step that names it.
 	{name: "workflow_contracts_multirepo", subRepos: []string{"pipeline", "catalog", "archive"}},
+	// Node contract topics: a contract subscribes to and publishes the topics its
+	// event_bus lists, and the handler an entry's topic names, or the only handler,
+	// subscribes too. Two handlers with no entry topic, and a handler that does not
+	// exist, leave the contract alone. store publishes a topic ledger subscribes to,
+	// the only thing linking the two repositories (via kafka).
+	{name: "contract_topics_multirepo", subRepos: []string{"store", "ledger"}},
 	// stimulus-resolver: an ERB data-action grounds on the controller's toggle method,
 	// and the action naming a method the controller lacks stays unresolved.
 	{name: "stimulus_sample", subRepos: []string{"."}},

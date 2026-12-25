@@ -24,6 +24,7 @@ Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/)
 | `@app.route` / `Blueprint` (Flask) | one route per HTTP method the decorator lists | `route` |
 | SQLAlchemy models | an entity with its table name | `storage` |
 | a `.proto` service + generated stub | both sides of a gRPC edge | `route` |
+| a node contract's `event_bus` topics | a topic per direction, with `subscribes` / `publishes` edges | `storage` |
 | module-level statements | a `file_ref` carrying the call edges | `file_ref` |
 | `tests/`, `test_*.py`, `conftest.py` | a reference-only `test_ref` | `test_ref` |
 
@@ -335,6 +336,27 @@ contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,
 `class`, `resolution` and, when resolved, `target`. `resolution` is `resolved`,
 `unresolved` (no module, no class, or no such symbol) or `ambiguous` (`class` and
 `name` both written and different, recorded in `name`; it links neither).
+
+Each entry of a node contract's `event_bus.subscribe_topics` and
+`event_bus.publish_topics` is a topic: a `storage` fact with `storage_kind` `topic` and
+`source` `node-contract`, which the contract `subscribes` to or `publishes`. Only those
+two lists declare one. A topic named in a description, or by a routing entry and not by
+`subscribe_topics`, creates none. Names match exactly, and the same name in two
+contracts is one topic, with a fact in each file.
+
+A handler class `subscribes` to a topic only where the contract says so:
+
+- every `handler_routing.handlers[]` entry names the same handler: it receives every
+  subscribed topic;
+- the entries name several handlers: the handler of an entry whose own `topic` is the
+  subscribed one receives it. A topic no entry names stays on the contract, and which
+  handler gets it is not guessed;
+- the contract has no routing entries: its root `handler` receives every topic. Beside
+  entries the root handler receives none, since it may be a part the routed handler
+  calls in process.
+
+A handler that does not resolve leaves the topic on the contract. The contract does not
+say which handler sends what it publishes, so `publishes` is always the contract's.
 
 Markdown document and heading symbols remain in the architectural graph but are
 excluded from dead-code candidates and their population. Public APIs still need
