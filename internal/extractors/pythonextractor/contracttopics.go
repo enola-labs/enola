@@ -13,7 +13,7 @@ import (
 type contractTopics struct {
 	subscribes []contractTopic
 	publishes  []contractTopic
-	routes     []contractRoute
+	routes     []contractRoute // whether or not it subscribes to anything
 }
 
 type contractTopic struct {
@@ -36,9 +36,6 @@ func readContractTopics(doc *yaml.Node, handlers []handlerRef) contractTopics {
 	out := contractTopics{
 		subscribes: topicList(yamlKey(bus, "subscribe_topics")),
 		publishes:  topicList(yamlKey(bus, "publish_topics")),
-	}
-	if len(out.subscribes) == 0 {
-		return out
 	}
 	byPath := make(map[string]int, len(handlers))
 	for i, h := range handlers {
@@ -94,9 +91,8 @@ func (t contractTopics) receivers(topic string, records []map[string]any) []stri
 			out = append(out, target)
 		}
 	}
-	if t.singleHandler(records) {
-		add(t.routes[0])
-		return out
+	if only := t.onlyHandler(records); only != "" {
+		return []string{only}
 	}
 	for _, r := range t.routes {
 		if r.topic == topic {
@@ -104,6 +100,16 @@ func (t contractTopics) receivers(topic string, records []map[string]any) []stri
 		}
 	}
 	return out
+}
+
+// onlyHandler returns the symbol of the one handler the contract routes to, "" when it
+// routes to several, to none, or to one that did not resolve.
+func (t contractTopics) onlyHandler(records []map[string]any) string {
+	if !t.singleHandler(records) {
+		return ""
+	}
+	target, _ := records[t.routes[0].handler]["target"].(string)
+	return target
 }
 
 // singleHandler reports a contract whose routes all name the same handler. An entry
@@ -149,7 +155,7 @@ func (t contractTopics) topicFacts(file string, modules map[string]bool) ([]fact
 					"storage_kind":               facts.StorageKindTopic,
 					facts.PropMessagingRole:      role,
 					facts.PropMessagingOperation: operation,
-					facts.PropSource:             facts.MessagingSourceNodeContract,
+					facts.PropSource:             facts.SourceNodeContract,
 					"language":                   "python",
 				},
 				Relations: slices.Clone(declares),

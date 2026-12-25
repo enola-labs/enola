@@ -318,6 +318,13 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
 
 - `storage_kind`: e.g. `topic` — a messaging topic reference, as opposed to a
   database table or object store. The topic name is the fact's `name`.
+- `storage_kind` `table_reference`: a table a query or a node contract names, as opposed
+  to one the repository defines (`table`). A node contract's (`source` `node-contract`)
+  carries the declared `schema`, `database` and `access` (`read`, `write`, `read_write`).
+- Whoever uses a table `depends_on` it, whichever way the rows go. The direction is on the
+  user: `reads_tables` and `writes_tables` list the tables a node contract, its handler or
+  a notebook reads and writes, so `query_facts(prop="writes_tables", prop_value="orders")`
+  is what writes `orders`. A use whose direction is not stated is in neither list.
 - `messaging_role`: `producer` | `consumer`. Absent when only a bare topic
   reference was seen; the direction is then inferred from the topic name's
   owning-service prefix.
@@ -448,7 +455,7 @@ revision of each repository is its `git.commit` in `members.json`.
 | `imports` | Source imports/depends on target (module or package) |
 | `calls` | Source calls target. A call the extractor spelled through a subtype (`Concrete.run`) to a member the subtype inherits names the declaration (`Base.run`), rewritten by the post-link inherited-calls binder, and the caller lists the spelling it replaced in `inherited_calls`. The same binder adds the calls a method makes on its own object, or through one of its attributes, whose target is declared in another file on a base class: the extractor records the attribute types of each class and the calls it could not place, the binder looks each up through the class and its bases, and an edge is written only where it lands on a symbol. Those working records are not kept in the facts |
 | `implements` | Source implements/extends target (an interface, a base class) |
-| `depends_on` | Source depends on target — used for cross-repo service edges (multi-repo mode) |
+| `depends_on` | Source depends on target — used for cross-repo service edges (multi-repo mode), and from code or a node contract to a table it uses |
 | `instantiates` | Source constructs an instance of target via a constructor call |
 | `injects` | Source declares target as a DI-injected constructor parameter |
 | `has_method` | Owner type (struct/interface/class) declares target as a method. Synthesized, not read from source |

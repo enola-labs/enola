@@ -18,3 +18,9 @@ event_bus:
     - shop.cmd.refund.v1
   publish_topics:
     - shop.evt.paid.v1
+db_io:
+  db_tables:
+    - name: payments
+      schema: public
+      database_ref: app
+      access: read_write

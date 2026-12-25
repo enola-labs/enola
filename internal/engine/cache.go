@@ -4932,7 +4932,10 @@ import (
 // v972: Python: a node contract's event_bus subscribe_topics and publish_topics are topic
 // facts the contract subscribes to or publishes, and the handler an entry's own topic names,
 // or the only handler the contract routes to, subscribes to them.
-const cacheVersion = "v972"
+// v973: Python: a node contract's db_io.db_tables are table_reference facts the contract
+// depends on, and the only handler it routes to depends on them too. Both list them in
+// reads_tables and writes_tables by the declared access. A notebook's reads_tables is a list.
+const cacheVersion = "v973"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

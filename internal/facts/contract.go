@@ -74,11 +74,12 @@ const (
 	// MessagingSourceRubyCall is a Ruby publication or subscription that names its
 	// topic; the broker is not stated in the source.
 	MessagingSourceRubyCall = "ruby-messaging-call"
-	// MessagingSourceNodeContract is a topic a YAML node contract declares. It is a
-	// declaration, not a call site, so it is no code source: messaging-coverage does
-	// not ask for an AsyncAPI operation beside it.
-	MessagingSourceNodeContract = "node-contract"
 )
+
+// SourceNodeContract is a topic or a table a YAML node contract declares. It is a
+// declaration, not a call site, so it is no messaging code source: messaging-coverage
+// does not ask for an AsyncAPI operation beside it.
+const SourceNodeContract = "node-contract"
 
 // IsMessagingCodeSource is the central registry of extractor sources that may
 // implement a messaging contract. New language integrations extend this one

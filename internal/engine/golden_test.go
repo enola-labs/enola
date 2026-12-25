@@ -269,7 +269,8 @@ var fixtures = []fixture{
 	// event_bus lists, and the handler an entry's topic names, or the only handler,
 	// subscribes too. Two handlers with no entry topic, and a handler that does not
 	// exist, leave the contract alone. store publishes a topic ledger subscribes to,
-	// the only thing linking the two repositories (via kafka).
+	// the only thing linking the two repositories (via kafka). Both use the table
+	// payments, declared in db_io, which links neither to the other.
 	{name: "contract_topics_multirepo", subRepos: []string{"store", "ledger"}},
 	// stimulus-resolver: an ERB data-action grounds on the controller's toggle method,
 	// and the action naming a method the controller lacks stays unresolved.
