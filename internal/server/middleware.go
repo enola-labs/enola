@@ -479,8 +479,9 @@ func (s *Server) freshnessMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 func (s *Server) freshnessBanner() string {
 	s.freshMu.Lock()
 	defer s.freshMu.Unlock()
+	snap := s.eng.Snapshot()
 	key := s.freshnessKey()
-	if !s.freshAt.IsZero() && time.Since(s.freshAt) < freshTTL && s.freshFor == key {
+	if !s.freshAt.IsZero() && time.Since(s.freshAt) < freshTTL && s.freshFor == key && s.freshSnap == snap {
 		return s.freshBanner
 	}
 
@@ -504,11 +505,13 @@ func (s *Server) freshnessBanner() string {
 	s.freshBanner = banner
 	s.freshAt = time.Now()
 	s.freshFor = key
+	s.freshSnap = snap
 	return banner
 }
 
 // freshnessKey names the loaded snapshot by id and time: a rerun over unchanged inputs
-// keeps its id but is a day younger.
+// keeps its id but is a day younger. Two builds in the same second share both fields,
+// which freshnessBanner covers by comparing the snapshot itself.
 func (s *Server) freshnessKey() string {
 	if snap := s.eng.Snapshot(); snap != nil {
 		return snap.Meta.SnapshotID + "@" + snap.Meta.GeneratedAt
