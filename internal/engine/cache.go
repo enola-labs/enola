@@ -4929,7 +4929,10 @@ import (
 // URL set by a Java builder (`new Retrofit.Builder()`, `create(Api.class)`) is joined onto
 // the relative paths of an interface in either language. A base URL read with certainty
 // tags the routes that do not name their own host `external` with its host, as a full URL does.
-const cacheVersion = "v971"
+// v972: Python: a node contract's event_bus subscribe_topics and publish_topics are topic
+// facts the contract subscribes to or publishes, and the handler an entry's own topic names,
+// or the only handler the contract routes to, subscribes to them.
+const cacheVersion = "v972"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

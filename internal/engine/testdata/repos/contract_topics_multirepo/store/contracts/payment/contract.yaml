@@ -1,0 +1,20 @@
+name: payment
+node_type: effect
+handler_routing:
+  handlers:
+    - operation: pay
+      topic: shop.evt.checked-out.v1
+      handler:
+        name: HandlerPay
+        module: shop.payment
+    - operation: refund
+      topic: shop.cmd.refund.v1
+      handler:
+        name: HandlerRefund
+        module: shop.payment
+event_bus:
+  subscribe_topics:
+    - shop.evt.checked-out.v1
+    - shop.cmd.refund.v1
+  publish_topics:
+    - shop.evt.paid.v1

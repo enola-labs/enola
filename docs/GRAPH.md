@@ -51,8 +51,8 @@ Most kinds are **measured** from source. `intent` is **declared**: it is what yo
 | `depends_on` | one repository depends on another |
 | `handled_by` | a route is served by a handler symbol (added after extraction) |
 | `implemented_by` | a declared contract operation is implemented by a code symbol (added after extraction) |
-| `publishes` | code emits, sends or enqueues an in-process event or job queue (never coupling) |
-| `subscribes` | code handles an in-process event or job queue (never coupling) |
+| `publishes` | code emits, sends or enqueues an in-process event or job queue, or a node contract publishes a topic (never coupling) |
+| `subscribes` | code handles an in-process event or job queue, or a node contract or its handler receives a topic (never coupling) |
 | `exercises` | a test file requests, visits or sends a route or GraphQL operation (added after linking; never coupling) |
 | `requests` | in a multi-repo graph, a client call site requests the server route of another repository it was matched to (added after linking; never coupling, and not followed by traversal or impact) |
 | `has_method` | a type owns a method (added when the graph is built) |
@@ -97,6 +97,11 @@ The linker then connects them from evidence the extractors already found:
 
 - **HTTP:** a route one repository calls is matched to the route another serves, by normalised path and method.
 - **Messaging:** a Kafka topic one repository consumes is matched to the repository that owns it.
+  `find_path` and a forward `traverse` go on from a topic something `publishes` to what
+  `subscribes` to it, in the same repository or another, and mark the subscriber
+  `through_topic`. A node contract met that way is where the walk ends: the contract calls
+  every handler it declares, and the handler the topic reaches subscribes itself.
+  `impact_analysis` does not cross: a subscriber cannot break its publisher.
 - **gRPC and GraphQL:** calls are matched to the services and operations that serve them.
 - **Imports:** a shared library one repository imports from another.
 - **Shared code:** two repositories declaring the same distinctive types are recorded as coupled, without a direction and without an edge.

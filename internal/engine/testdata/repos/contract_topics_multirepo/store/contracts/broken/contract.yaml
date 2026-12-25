@@ -1,0 +1,11 @@
+name: broken
+node_type: effect
+handler_routing:
+  handlers:
+    - operation: gone
+      handler:
+        name: HandlerGone
+        module: shop.gone
+event_bus:
+  subscribe_topics:
+    - shop.evt.paid.v1

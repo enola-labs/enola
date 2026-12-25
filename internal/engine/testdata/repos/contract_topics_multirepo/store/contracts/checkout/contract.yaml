@@ -1,0 +1,14 @@
+name: checkout
+node_type: effect
+description: Mentions shop.cmd.mentioned.v1, which is not a declaration.
+handler_routing:
+  handlers:
+    - operation: place
+      handler:
+        name: HandlerCheckout
+        module: shop.checkout
+event_bus:
+  subscribe_topics:
+    - shop.cmd.checkout.v1
+  publish_topics:
+    - shop.evt.checked-out.v1

@@ -341,7 +341,13 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
 - `source` on a topic fact: a third vocabulary on the `source` key, again
   discriminated by kind — `asyncapi` (read from an AsyncAPI spec),
   `go-kafka-call`, `typescript-kafka-call` or `ruby-messaging-call` (a call site;
-  the Ruby one states no `messaging` protocol, which the source does not name).
+  the Ruby one states no `messaging` protocol, which the source does not name), or
+  `node-contract` (declared by a YAML node contract's `event_bus`, which names no
+  protocol either; a declaration, so `messaging-coverage` does not ask for an AsyncAPI
+  operation beside it).
+- A topic is joined by `name`. Each declaration or call site of one topic is a fact of
+  its own, so where a repository holds several for a name, a `publishes` or `subscribes`
+  relation to it carries no `target_id` ([Relation target resolution](#relation-target-resolution)).
 - `messaging`: the protocol carried by the topic operation (e.g. `kafka`).
   Security suffixes describe the transport, not a different broker, so
   `kafka-secure` is read as the same family as `kafka`.
@@ -448,8 +454,8 @@ revision of each repository is its `git.commit` in `members.json`.
 | `has_method` | Owner type (struct/interface/class) declares target as a method. Synthesized, not read from source |
 | `handled_by` | A route/endpoint is served by target, its handler symbol. Written at extraction where the route sits on its handler (decorator and annotation frameworks, .NET, Rails routes, Laravel routes) and by post-link binders elsewhere: a Go handler that is a package function or has the `func(http.ResponseWriter, *http.Request)` signature, a routes-file handler named `<type fqn>.<method>` (Play), and gRPC implementations. For a Rails route the handler is the method that serves it: looked for inside the namespace the route's engine isolates, and on the controller's ancestors when the action is inherited. Emitted only when the target is a symbol the snapshot declares under that exact name |
 | `implemented_by` | A declared contract operation is implemented by a code symbol. Added post-extraction |
-| `publishes` | Source code emits, sends or enqueues the target event or job queue (a `storage` fact, `storage_kind` `topic`). Never coupling; `impact_analysis` and `traverse` follow it |
-| `subscribes` | Source code handles the target event or job queue. Never coupling; `impact_analysis` and `traverse` follow it |
+| `publishes` | Source code emits, sends or enqueues the target event or job queue (a `storage` fact, `storage_kind` `topic`), or a node contract declares that it publishes the topic. Never coupling; `impact_analysis` and `traverse` follow it |
+| `subscribes` | Source code handles the target event or job queue, or a node contract declares that it subscribes to the topic. Never coupling; `impact_analysis` and `traverse` follow it |
 | `exercises` | A test file (`test_ref`) hits target: a server route it requests or intercepts, a page route it visits, a GraphQL operation it sends. Added post-link, matching the test's calls against every loaded route the way the HTTP linker matches a client call. Never coupling: fan-in, hotspots and package metrics ignore it, `impact_analysis` and `traverse` follow it |
 | `requests` | A client route (an HTTP call site) requests target, the server route of another repository the cross-repo HTTP linker matched it to: one relation per entry of the call's `matched_routes` in another repository, `verified` or `probable`. The call and the route often share a name, so the writer resolves `target_id` from the `matched_routes` entry, never by name. Added post-link. Never coupling and not in the graph: flows, `impact_analysis`, `traverse`, cycles and package metrics ignore it; constraint rules read it with `via: requests`, and snapshot diffs count it |
 | `names` | Source names target without calling it — a method name passed as data for something else to dispatch, a PHP class written as `Foo::class`, an enum case, a class constant or a static property, a Metal function a Swift symbol gives to Metal by its string name, or a type a Metal function or type uses. A reference, not a call |

@@ -1,0 +1,11 @@
+name: post
+node_type: effect
+handler_routing:
+  handlers:
+    - operation: post
+      handler:
+        name: HandlerPost
+        module: books.post
+event_bus:
+  subscribe_topics:
+    - shop.evt.paid.v1
