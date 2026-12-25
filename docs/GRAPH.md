@@ -97,6 +97,11 @@ The linker then connects them from evidence the extractors already found:
 
 - **HTTP:** a route one repository calls is matched to the route another serves, by normalised path and method.
 - **Messaging:** a Kafka topic one repository consumes is matched to the repository that owns it.
+  `find_path` and a forward `traverse` go on from a topic something `publishes` to what
+  `subscribes` to it, in the same repository or another, and mark the subscriber
+  `through_topic`. A node contract met that way is where the walk ends: the contract calls
+  every handler it declares, and the handler the topic reaches subscribes itself.
+  `impact_analysis` does not cross: a subscriber cannot break its publisher.
 - **gRPC and GraphQL:** calls are matched to the services and operations that serve them.
 - **Imports:** a shared library one repository imports from another.
 - **Shared code:** two repositories declaring the same distinctive types are recorded as coupled, without a direction and without an edge.

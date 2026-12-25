@@ -182,6 +182,9 @@ type TraversalNode struct {
 	// the interface method it implements, or back. A call on the interface method
 	// may run another implementation, so the hop is possible, not certain.
 	ThroughInterface bool `json:"through_interface,omitempty"`
+	// ThroughTopic marks a subscriber reached from a topic something published to:
+	// a message, not a call.
+	ThroughTopic bool `json:"through_topic,omitempty"`
 }
 
 // Declaration is one symbol among several sharing a graph node's name.
@@ -886,7 +889,7 @@ func (g *Graph) declaredTypeNamed(name string) string {
 // maxDepth limits traversal depth (0 = use default 5).
 // maxNodes limits total returned nodes (0 = use default 100).
 func (g *Graph) Traverse(start, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int) TraversalResult {
-	return g.traverseFrom([]string{start}, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil)
+	return g.traverseFrom([]string{start}, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil, false)
 }
 
 // TraverseFrom performs a BFS traversal seeded at every name in starts (see
@@ -894,7 +897,7 @@ func (g *Graph) Traverse(start, direction string, relKinds, nodeKinds []string, 
 // type also covers its methods and constructor — otherwise callers that reference
 // the type only through its methods are missed (the bug impact_analysis avoids).
 func (g *Graph) TraverseFrom(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int) TraversalResult {
-	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil)
+	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil, false)
 }
 
 // TraverseDispatching is TraverseFrom that also crosses interfaces. dispatch maps
@@ -904,9 +907,9 @@ func (g *Graph) TraverseFrom(starts []string, direction string, relKinds, nodeKi
 // implementations. Each such hop is an implements edge, oriented from the
 // implementation to the interface, and the node it reaches is marked
 // ThroughInterface. It is taken only when relKinds is empty or admits calls or
-// implements.
+// implements. A forward walk also crosses topics (see topicwalk.go).
 func (g *Graph) TraverseDispatching(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int, dispatch map[string][]string) TraversalResult {
-	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, dispatch)
+	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, dispatch, true)
 }
 
 // dispatchOf is the dispatch entry of node id: the one under its name, and, when it
@@ -935,7 +938,7 @@ func (g *Graph) RollupSeeds(name string) []string {
 // is seeded at depth 0 (deduplicated), so a logical entity spread across several
 // fact nodes — e.g. a type plus its methods and constructor — can be traversed as
 // one origin. Single-source callers pass a one-element slice.
-func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int, dispatch map[string][]string) TraversalResult {
+func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int, dispatch map[string][]string, crossTopics bool) TraversalResult {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 
@@ -983,6 +986,17 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 	if !hasDependsOn {
 		dependsOn = noRel
 	}
+	publishes, crosses := noRel, false
+	if crossTopics && !reverse {
+		publishes, crosses = g.topicCrossing(relSet)
+	}
+	crossed := make(map[uint32]struct{}) // topics the walk went on from
+	cross := func(topic uint32, depth int) {
+		if _, done := crossed[topic]; !done {
+			crossed[topic] = struct{}{}
+			queue = append(queue, queueItem{id: topic | pastTopic, depth: depth})
+		}
+	}
 	for _, start := range starts {
 		ids := g.lookupAll(start)
 		if len(ids) == 0 {
@@ -996,31 +1010,65 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			visited[id] = struct{}{}
 			queue = append(queue, queueItem{id: id, depth: 0})
 			result.Nodes = append(result.Nodes, g.nodeForID(id, 0, ""))
+			if crosses && len(g.topicSubscribers(id)) > 0 {
+				cross(id, 0)
+			}
 		}
 	}
 
 	truncated := false
 	maxDepthReached := 0
 
+	// subscription records one subscribes edge, which the walk may meet from both ends:
+	// going past the topic, and leaving the subscriber.
+	recorded := make(map[[2]uint32]struct{})
+	subscription := func(subscriber, topic uint32) {
+		edge := [2]uint32{subscriber, topic}
+		if _, done := recorded[edge]; done {
+			return
+		}
+		recorded[edge] = struct{}{}
+		result.Stats.EdgesTraversed++
+		result.Edges = append(result.Edges, TraversalEdge{Source: g.names[subscriber], Target: g.names[topic], Kind: RelSubscribes})
+	}
+
+	// ended holds the node contracts a topic led to. The walk stops at each, and one it
+	// also reaches by an edge is walked on from without being listed twice.
+	ended := make(map[uint32]struct{})
+
 	// visit enqueues a node reached over one edge, unless already seen, and
 	// records it in the result.
-	visit := func(tid uint32, newDepth int, relKind string, throughInterface bool) {
+	visit := func(state uint32, newDepth int, relKind string, throughInterface, throughTopic bool) {
+		tid := nodeOf(state)
 		if _, seen := visited[tid]; seen {
 			return
 		}
-		visited[tid] = struct{}{}
+		_, listed := ended[tid]
+		if state != tid {
+			if listed {
+				return
+			}
+			ended[tid] = struct{}{}
+		} else {
+			visited[tid] = struct{}{}
+			if listed {
+				queue = append(queue, queueItem{id: tid, depth: newDepth})
+				return
+			}
+		}
 		if newDepth > maxDepthReached {
 			maxDepthReached = newDepth
 		}
 
 		node := g.nodeForID(tid, newDepth, relKind)
 		node.ThroughInterface = throughInterface
+		node.ThroughTopic = throughTopic
 
 		// Apply node kind filter
 		if kindSet != nil {
 			if _, ok := kindSet[node.Kind]; !ok {
 				// Still traverse through this node but don't include it in results
-				queue = append(queue, queueItem{id: tid, depth: newDepth})
+				queue = append(queue, queueItem{id: state, depth: newDepth})
 				return
 			}
 		}
@@ -1035,12 +1083,12 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			// are unaffected, so the returned set stays the BFS-order prefix
 			// of an uncapped traversal.
 			truncated = true
-			queue = append(queue, queueItem{id: tid, depth: newDepth})
+			queue = append(queue, queueItem{id: state, depth: newDepth})
 			return
 		}
 
 		result.Nodes = append(result.Nodes, node)
-		queue = append(queue, queueItem{id: tid, depth: newDepth})
+		queue = append(queue, queueItem{id: state, depth: newDepth})
 	}
 
 	// Use an index pointer instead of re-slicing to avoid keeping the full
@@ -1049,6 +1097,16 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 		item := queue[qi]
 
 		if item.depth >= maxDepth {
+			continue
+		}
+		if topic := nodeOf(item.id); topic != item.id {
+			if _, isTopic := crossed[topic]; !isTopic {
+				continue // a node contract: the walk ends there
+			}
+			for _, sub := range g.topicSubscribers(topic) {
+				subscription(nodeOf(sub), topic)
+				visit(sub, item.depth+1, "", false, true)
+			}
 			continue
 		}
 		throughStorage := !reverse && item.depth > 0 && g.storageOnly(item.id)
@@ -1069,9 +1127,13 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			}
 			relKind := g.relName(relID)
 
-			result.Stats.EdgesTraversed++
-
 			// Record the edge
+			if crosses && relKind == RelSubscribes {
+				subscription(item.id, tid)
+				visit(tid, item.depth+1, relKind, false, false)
+				continue
+			}
+			result.Stats.EdgesTraversed++
 			if reverse {
 				result.Edges = append(result.Edges, TraversalEdge{
 					Source: g.names[tid],
@@ -1086,7 +1148,10 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 				})
 			}
 
-			visit(tid, item.depth+1, relKind, false)
+			visit(tid, item.depth+1, relKind, false, false)
+			if crosses && relID == publishes {
+				cross(tid, item.depth+1)
+			}
 		}
 
 		for _, other := range g.dispatchOf(dispatch, item.id) {
@@ -1100,11 +1165,16 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			}
 			result.Stats.EdgesTraversed++
 			result.Edges = append(result.Edges, TraversalEdge{Source: impl, Target: iface, Kind: RelImplements})
-			visit(tid, item.depth+1, RelImplements, true)
+			visit(tid, item.depth+1, RelImplements, true, false)
 		}
 	}
 
 	result.Stats.NodesVisited = len(visited)
+	for id := range ended {
+		if _, also := visited[id]; !also {
+			result.Stats.NodesVisited++
+		}
+	}
 	result.Stats.MaxDepthReached = maxDepthReached
 	result.Stats.Truncated = truncated
 
@@ -1130,7 +1200,9 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 	return result
 }
 
-// FindPath finds the shortest path between two nodes using BFS.
+// FindPath finds the shortest path between two nodes using BFS. It crosses a topic
+// from what publishes it to what subscribes (see topicwalk.go); the subscriber is
+// marked ThroughTopic and the edge written as it is, subscriber to topic.
 // relKinds filters to specific relation types (nil = all).
 // maxDepth limits search depth (0 = use default 10).
 func (g *Graph) FindPath(from, to string, relKinds []string, maxDepth int) PathResult {
@@ -1201,9 +1273,14 @@ func (g *Graph) findPath(from, to string, relKinds []string, maxDepth int, dispa
 		isTo[id] = true
 	}
 	var queue []queueItem
+	publishes, crosses := g.topicCrossing(relSet)
 	for _, id := range fromIDs {
 		visited[id] = struct{}{}
 		queue = append(queue, queueItem{id: id, depth: 0})
+		if crosses && len(g.topicSubscribers(id)) > 0 {
+			visited[id|pastTopic] = struct{}{}
+			queue = append(queue, queueItem{id: id | pastTopic, depth: 0})
+		}
 	}
 	lineage := g.lineageStart(fromIDs)
 	dependsOn, hasDependsOn := g.relIDs[RelDependsOn]
@@ -1220,6 +1297,23 @@ func (g *Graph) findPath(from, to string, relKinds []string, maxDepth int, dispa
 		if item.depth >= maxDepth {
 			continue
 		}
+		if topic := nodeOf(item.id); topic != item.id {
+			for _, sub := range g.topicSubscribers(topic) {
+				if _, seen := visited[sub]; seen {
+					continue
+				}
+				visited[sub] = struct{}{}
+				parent[sub] = item.id
+				if isTo[nodeOf(sub)] {
+					found, toID = true, sub
+					break
+				}
+				if sub == nodeOf(sub) {
+					queue = append(queue, queueItem{id: sub, depth: item.depth + 1})
+				}
+			}
+			continue
+		}
 		throughStorage := item.depth > 0 && g.storageOnly(item.id)
 		if throughStorage && !lineage {
 			continue // see storageOnly
@@ -1233,6 +1327,14 @@ func (g *Graph) findPath(from, to string, relKinds []string, maxDepth int, dispa
 			if relSet != nil {
 				if _, ok := relSet[rels[i]]; !ok {
 					continue
+				}
+			}
+			if past := tid | pastTopic; crosses && rels[i] == publishes {
+				if _, seen := visited[past]; !seen {
+					visited[past] = struct{}{}
+					parent[past] = item.id
+					parentRel[past] = publishes
+					queue = append(queue, queueItem{id: past, depth: item.depth + 1})
 				}
 			}
 			if _, seen := visited[tid]; seen {
@@ -1296,31 +1398,32 @@ func (g *Graph) findPath(from, to string, relKinds []string, maxDepth int, dispa
 	return result
 }
 
-// writePath fills a found result's nodes and edges from the path's node ids, each
-// later hop identified by the relation that reached it, or as an implemented_by
-// hop across an interface.
+// writePath fills a found result's nodes and edges from the path's walk states, each
+// later hop identified by the relation that reached it, as an implemented_by hop
+// across an interface, or as the subscription that took it past a topic.
 func (g *Graph) writePath(result *PathResult, path []uint32, parentRel map[uint32]uint16, viaIface map[uint32]bool) {
-	via := func(id uint32) string {
-		if viaIface[id] {
-			return RelImplementedBy
+	for i, state := range path {
+		id := nodeOf(state)
+		if i == 0 {
+			// The origin has no incoming edge.
+			result.Path = append(result.Path, g.nodeForID(id, i, ""))
+			continue
 		}
-		return g.relName(parentRel[id])
-	}
-	for i, id := range path {
-		// The origin has no incoming edge.
-		node := g.nodeForID(id, i, "")
-		if i > 0 {
-			node = g.nodeForID(id, i, via(id))
-			node.ThroughInterface = viaIface[id]
+		prev := nodeOf(path[i-1])
+		edge := TraversalEdge{Source: g.names[prev], Target: g.names[id], Kind: g.relName(parentRel[state])}
+		reachedBy := edge.Kind
+		switch {
+		case path[i-1] != prev:
+			edge = TraversalEdge{Source: g.names[id], Target: g.names[prev], Kind: RelSubscribes}
+			reachedBy = ""
+		case viaIface[state]:
+			edge.Kind, reachedBy = RelImplementedBy, RelImplementedBy
 		}
+		node := g.nodeForID(id, i, reachedBy)
+		node.ThroughInterface = viaIface[state]
+		node.ThroughTopic = path[i-1] != prev
 		result.Path = append(result.Path, node)
-	}
-	for i := 1; i < len(path); i++ {
-		result.Edges = append(result.Edges, TraversalEdge{
-			Source: g.names[path[i-1]],
-			Target: g.names[path[i]],
-			Kind:   via(path[i]),
-		})
+		result.Edges = append(result.Edges, edge)
 	}
 }
 
@@ -1435,15 +1538,38 @@ func (g *Graph) findPathBetween(froms, tos []string, relKinds []string, maxDepth
 		dependsOn = noRel
 	}
 	queue := make([]queueItem, 0, len(sources))
+	relSet := g.relIDSet(relKinds)
+	publishes, crosses := g.topicCrossing(relSet)
 	for _, id := range sources {
 		visited[id] = struct{}{}
 		queue = append(queue, queueItem{id: id})
+		if crosses && len(g.topicSubscribers(id)) > 0 {
+			past := id | pastTopic
+			visited[past], seeded[past] = struct{}{}, true
+			queue = append(queue, queueItem{id: past})
+		}
 	}
-	relSet := g.relIDSet(relKinds)
 	reached, found := uint32(0), false
 	for qi := 0; qi < len(queue) && !found; qi++ {
 		item := queue[qi]
 		if item.depth >= maxDepth {
+			continue
+		}
+		if topic := nodeOf(item.id); topic != item.id {
+			for _, sub := range g.topicSubscribers(topic) {
+				if _, seen := visited[sub]; seen {
+					continue
+				}
+				visited[sub] = struct{}{}
+				parent[sub] = item.id
+				if targetIDs[nodeOf(sub)] {
+					reached, found = sub, true
+					break
+				}
+				if sub == nodeOf(sub) {
+					queue = append(queue, queueItem{id: sub, depth: item.depth + 1})
+				}
+			}
 			continue
 		}
 		throughStorage := item.depth > 0 && g.storageOnly(item.id)
@@ -1460,6 +1586,14 @@ func (g *Graph) findPathBetween(froms, tos []string, relKinds []string, maxDepth
 			if relSet != nil {
 				if _, ok := relSet[rels[i]]; !ok {
 					continue
+				}
+			}
+			if past := tid | pastTopic; crosses && rels[i] == publishes {
+				if _, seen := visited[past]; !seen {
+					visited[past] = struct{}{}
+					parent[past] = item.id
+					parentRel[past] = publishes
+					queue = append(queue, queueItem{id: past, depth: item.depth + 1})
 				}
 			}
 			if _, seen := visited[tid]; seen {
@@ -1506,7 +1640,7 @@ func (g *Graph) findPathBetween(froms, tos []string, relKinds []string, maxDepth
 	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 		path[i], path[j] = path[j], path[i]
 	}
-	result.From, result.To, result.Found = g.names[path[0]], g.names[reached], true
+	result.From, result.To, result.Found = g.names[nodeOf(path[0])], g.names[nodeOf(reached)], true
 	g.writePath(&result.PathResult, path, parentRel, viaIface)
 	return result
 }
@@ -1586,7 +1720,7 @@ func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth,
 		maxNodes = 500
 	}
 
-	rev := g.traverseFrom(seeds, "reverse", nil, nil, maxDepth, maxNodes, dispatch)
+	rev := g.traverseFrom(seeds, "reverse", nil, nil, maxDepth, maxNodes, dispatch, false)
 
 	// max_nodes caps rev.Nodes, so len(rev.Nodes) is not the dependent count.
 	// (The cap bounds the returned set only — the BFS itself walks the full

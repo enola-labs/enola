@@ -22,7 +22,7 @@ func (s *Server) registerTraverseTool() {
 		Name: "traverse",
 		Description: "Multi-hop walk of the dependency and call graph from one node: forward answers \"what does X depend on?\", reverse answers \"what depends on X?\". Use it instead of repeated explore calls. " +
 			"From a struct or interface, forward follows its methods and their calls; reverse also starts from its methods and constructor, so callers that reach the type only through a method (cross-repo too) appear, as in impact_analysis. " +
-			"It crosses interfaces both ways, marking such nodes through_interface: another implementation may run. " +
+			"It crosses interfaces both ways, marking nodes through_interface: another implementation may run; forward, topics too. " +
 			"Output grows fast: start with output_mode=summary and keep max_depth and max_nodes bounded.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args traverseArgs) (*mcp.CallToolResult, any, error) {
 		store := s.eng.Store()
@@ -128,8 +128,8 @@ func invertDispatch(dispatch map[string][]string) map[string][]string {
 func (s *Server) registerFindPathTool() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "find_path",
-		Description: "Shortest path, by hop count, between two nodes: \"how does X reach Y?\", \"what is the call chain from A to B?\". Crosses interfaces. " +
-			"An ambiguous endpoint is not an error: the top candidates are tried (for a type, its methods and constructor too) and the first path found is returned, with the ranked candidates. " +
+		Description: "Shortest path, by hop count, between two nodes: \"how does X reach Y?\", \"what is the call chain from A to B?\". Crosses interfaces and topics. " +
+			"For an ambiguous endpoint the top candidates are tried (for a type, its methods and constructor too); the first path found is returned, with the candidates. " +
 			"With no path, found=false and a note says why. " +
 			"To ask how one part reaches another, pass from_nodes and to_nodes instead: exact node names, one search " +
 			"from any of the first to any of the second. A file path stands for the symbols the file declares.",
@@ -784,6 +784,9 @@ func compactNodeLine(n facts.TraversalNode) string {
 	}
 	if n.ThroughInterface {
 		s += " [through interface]"
+	}
+	if n.ThroughTopic {
+		s += " [through topic]"
 	}
 	if len(n.Conflated) > 1 {
 		// The node's name is shared by facts of several kinds, so it merges them.
