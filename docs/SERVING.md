@@ -199,7 +199,9 @@ the least recently used graph that no call is reading is unloaded and the server
 it. When the session next needs the graph, the server restores it from disk or uses
 the copy another session holds. The next applicable successful query receives a
 notice that the graph was unloaded and how it was restored, in the same metadata
-or first text block described above. The server log looks like this:
+or first text block described above. A session that had already verified its graph
+against a newer commit, by a `generate_snapshot` that reused it, keeps that: the
+restored graph is not reported stale for it. The server log looks like this:
 
 ```
 [pool] unloaded /srv/repos/roslyn (596 MiB) to stay inside the 1024 MiB budget

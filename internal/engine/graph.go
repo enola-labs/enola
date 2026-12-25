@@ -158,12 +158,18 @@ func (e *Engine) PrepareReuse(check ReuseCheck) *Graph {
 	if current := e.Graph(); current.Same(g) {
 		basis = current
 	}
-	view := *basis.b
+	return basis.withGit(check.git)
+}
+
+// withGit returns a view of g with the Git state of the repositories byRepo names.
+// Published bundles are shared, so g itself is left as it is.
+func (g *Graph) withGit(byRepo map[string]*facts.GitInfo) *Graph {
+	view := *g.b
 	snap := *view.snapshot
 	view.snapshot = &snap
 	view.reuseOf = g.identity()
 	view.members = maps.Clone(view.members)
-	for path, git := range check.git {
+	for path, git := range byRepo {
 		if path == snap.Meta.RepoPath {
 			snap.Meta.Git = git
 		}
@@ -173,6 +179,43 @@ func (e *Engine) PrepareReuse(check ReuseCheck) *Graph {
 		}
 	}
 	return &Graph{b: &view}
+}
+
+// GitBaseline is the Git state a session verified a reused graph at, apart from the
+// graph: kept while the graph is unloaded, it holds none of the graph's memory.
+type GitBaseline struct {
+	snapshotID, generatedAt string
+	git                     map[string]*facts.GitInfo
+}
+
+// GitBaseline returns the state g was verified at, or the zero value when g is not a
+// reused view: its artifacts on disk then record the same commits it does.
+func (g *Graph) GitBaseline() GitBaseline {
+	if g == nil || g.b.reuseOf == nil {
+		return GitBaseline{}
+	}
+	meta := g.b.snapshot.Meta
+	base := GitBaseline{snapshotID: meta.SnapshotID, generatedAt: meta.GeneratedAt, git: map[string]*facts.GitInfo{}}
+	if meta.Git != nil {
+		base.git[meta.RepoPath] = meta.Git
+	}
+	for path, m := range g.b.members {
+		if m.Git != nil {
+			base.git[path] = m.Git
+		}
+	}
+	return base
+}
+
+// WithGitBaseline returns a view of g at base, or g itself when base was not taken
+// from this build. A snapshot ID covers the facts, not the commit, so a later build
+// can share it; that build's own Git state is then the right one.
+func (g *Graph) WithGitBaseline(base GitBaseline) *Graph {
+	meta := g.b.snapshot.Meta
+	if len(base.git) == 0 || meta.SnapshotID != base.snapshotID || meta.GeneratedAt != base.generatedAt {
+		return g
+	}
+	return g.withGit(base.git)
 }
 
 // Current reports whether every repository in g still has the tree g was built from,
