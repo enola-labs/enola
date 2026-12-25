@@ -1,6 +1,7 @@
 package goextractor
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -470,5 +471,21 @@ func count() string { return "SELECT COUNT(*) FROM books JOIN loans ON loans.boo
 		if hasRelation(f, facts.RelDependsOn, "archive") {
 			t.Errorf("%s depends on archive, which only a constant nothing refers to names", f.Name)
 		}
+	}
+}
+
+// A table a query qualifies is named after itself, as an unqualified query names it.
+func TestExtractStorage_SchemaIsNotTheTable(t *testing.T) {
+	ff := findFactsByKind(extractAll(t, map[string]string{"store/s.go": `package store
+func save() string { return "INSERT INTO public.shipments (id) VALUES ($1)" }
+func load() string { return "SELECT id FROM shipments" }
+`}), facts.KindStorage)
+	slices.SortFunc(ff, func(a, b facts.Fact) int { return a.Line - b.Line })
+	var got []string
+	for _, f := range ff {
+		got = append(got, f.Name+" "+f.PropString("operation")+" "+f.PropString("schema"))
+	}
+	if want := []string{"shipments INSERT public", "shipments SELECT "}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

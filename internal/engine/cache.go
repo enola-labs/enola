@@ -4935,7 +4935,12 @@ import (
 // v973: Python: a node contract's db_io.db_tables are table_reference facts the contract
 // depends on, and the only handler it routes to depends on them too. Both list them in
 // reads_tables and writes_tables by the declared access. A notebook's reads_tables is a list.
-const cacheVersion = "v973"
+// v974: Go: a table a query qualifies is named after the table, with the schema as a prop,
+// not after the schema. A CTE, a function, the second operand of IS DISTINCT FROM, the FROM
+// of EXTRACT and a name that runs on into a format verb are no tables, and a DELETE is not
+// also a read. INSERT OR IGNORE INTO, REPLACE INTO, an UPDATE of a quoted or aliased table,
+// MERGE INTO and TRUNCATE TABLE name theirs.
+const cacheVersion = "v974"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

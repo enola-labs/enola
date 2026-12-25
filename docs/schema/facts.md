@@ -319,7 +319,8 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
 - `storage_kind`: e.g. `topic` — a messaging topic reference, as opposed to a
   database table or object store. The topic name is the fact's `name`.
 - `storage_kind` `table_reference`: a table a query or a node contract names, as opposed
-  to one the repository defines (`table`). A node contract's (`source` `node-contract`)
+  to one the repository defines (`table`). It is named after the table alone. A query's
+  carries the statement's `operation` and the `schema` the query wrote. A node contract's (`source` `node-contract`)
   carries the declared `schema`, `database` and `access` (`read`, `write`, `read_write`).
 - Whoever uses a table `depends_on` it, whichever way the rows go. The direction is on the
   user: `reads_tables` and `writes_tables` list the tables a node contract, its handler or
