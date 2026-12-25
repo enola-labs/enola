@@ -4942,7 +4942,10 @@ import (
 // MERGE INTO and TRUNCATE TABLE name theirs.
 // v975: Go: a function lists the tables its queries read and write in reads_tables and
 // writes_tables, beside the depends_on it already had.
-const cacheVersion = "v975"
+// v976: Python: the tables a query written in a string names are storage facts, and the
+// function that holds or refers to the query lists them in reads_tables and writes_tables.
+// In Go too, the database's own catalog and words after an English "from" are no tables.
+const cacheVersion = "v976"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

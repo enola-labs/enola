@@ -42,9 +42,9 @@ var (
 		{"CREATE", regexp.MustCompile(`(?i)\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?` + tableName)},
 		{"ALTER", regexp.MustCompile(`(?i)\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?` + tableName)},
 		{"INSERT", regexp.MustCompile(`(?i)\b(?:INSERT\s+(?:OR\s+\w+\s+|IGNORE\s+)?|REPLACE\s+)INTO\s+` + tableName)},
-		{"UPDATE", regexp.MustCompile(`(?i)\bUPDATE\s+(?:ONLY\s+)?` + tableName + `(?:\s+(?:AS\s+)?\w+)?\s+SET\b`)},
+		{"UPDATE", regexp.MustCompile(`(?i)\bUPDATE\s+(?:ONLY\s+)?` + tableName + `(?:\s+SET\b|\s+(?:AS\s+)?\w+\s+SET\s[^;]*?=)`)},
 		{"DELETE", regexp.MustCompile(`(?i)\bDELETE\s+FROM\s+(?:ONLY\s+)?` + tableName)},
-		{"MERGE", regexp.MustCompile(`(?i)\bMERGE\s+INTO\s+` + tableName + `(?:\s+(?:AS\s+)?\w+)?\s+USING\b`)},
+		{"MERGE", regexp.MustCompile(`(?i)\bMERGE\s+INTO\s+` + tableName + `(?:\s+WITH\s*\([^()]*\))?(?:\s+(?:AS\s+)?\w+)?\s+USING\b`)},
 		{"TRUNCATE", regexp.MustCompile(`(?i)\bTRUNCATE\s+TABLE\s+(?:ONLY\s+)?` + tableName)},
 	}
 	reFrom = regexp.MustCompile(`(?i)\bFROM\s+(?:ONLY\s+)?` + tableName)
@@ -58,11 +58,30 @@ var (
 	// reCTE matches the name a WITH clause gives a query: `WITH a AS (`, `, b (x) AS (`.
 	reCTE  = regexp.MustCompile(`(?i)(?:\bWITH\s+(?:RECURSIVE\s+)?|,\s*)"?(\w+)"?\s*(?:\([^()]*\)\s*)?AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(`)
 	reWith = regexp.MustCompile(`(?i)\bWITH\b`)
+	// reQueryName matches a named query wherever its WITH may be: a program can keep
+	// the parts of one statement in several strings.
+	reQueryName = regexp.MustCompile(`(?i)(?:\b(TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?)?\b(\w+)"?\s*(?:\([^()]*\)\s*)?\bAS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES|\{)`)
 	// reNotAClause matches what stands before a FROM that opens no FROM clause.
 	reNotAClause = regexp.MustCompile(`(?i)\b(?:DELETE|DISTINCT)\s+$`)
 	// reFromFunction matches a function whose arguments are separated by FROM.
 	reFromFunction = regexp.MustCompile(`(?i)\b(?:EXTRACT|SUBSTRING|TRIM|OVERLAY|POSITION)\s*$`)
 )
+
+// reStatement matches the verb a statement opens with, after what may stand before it: a
+// parenthesis, or a part the code fills in.
+var reStatement = regexp.MustCompile(`(?i)^(?:[\s(;]|\{\w*\}|%s)*(SELECT|WITH|INSERT|REPLACE|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|EXPLAIN|BEGIN|SET|DECLARE)\b`)
+
+// IsStatement reports that text is a SQL statement from its first word on. Code writes
+// the verb in one case, all upper or all lower; "Select a file from the list" is a
+// sentence. For a language whose strings are full of prose this is the gate to put
+// before Refs.
+func IsStatement(text string) bool {
+	if len(text) > maxLiteral {
+		return false
+	}
+	m := reStatement.FindStringSubmatch(stripComments(text))
+	return m != nil && (m[1] == strings.ToUpper(m[1]) || m[1] == strings.ToLower(m[1]))
+}
 
 // maxLiteral is the largest string searched for SQL.
 //
@@ -162,11 +181,23 @@ func table(text string, m []int, call bool) (Ref, bool) {
 	if q := strings.TrimRight(text[m[2]:m[3]], " \t\r\n."); q != "" {
 		schema = strings.Trim(strings.TrimSpace(q[strings.LastIndexByte(q, '.')+1:]), "\"`[]'")
 		switch strings.ToLower(schema) {
-		case "information_schema", "pg_catalog":
+		case "information_schema", "pg_catalog", "sys":
 			return Ref{}, false
 		}
 	}
 	return Ref{Table: name, Schema: schema}, true
+}
+
+// QueryNames returns, in lower case, the names a source file's strings give to queries, for
+// a caller whose statements are assembled from several of them.
+func QueryNames(source string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range reQueryName.FindAllStringSubmatch(source, -1) {
+		if m[1] == "" {
+			out[strings.ToLower(m[2])] = true
+		}
+	}
+	return out
 }
 
 // cteNames returns, in lower case, the names a WITH clause gives its queries. Reading one
@@ -264,6 +295,11 @@ func selectGate(literal string) bool {
 // isNoise returns true for common SQL keywords that are not table names.
 func isNoise(name string) bool {
 	lower := strings.ToLower(name)
+	// The database's own catalog says nothing about what the program stores, and
+	// `__TABLE__` is a name the code replaces.
+	if strings.HasPrefix(lower, "pg_") || (strings.HasPrefix(lower, "__") && strings.HasSuffix(lower, "__")) {
+		return true
+	}
 	switch lower {
 	case "select", "from", "where", "set", "into", "values", "table",
 		"index", "view", "trigger", "procedure", "function",
@@ -271,7 +307,11 @@ func isNoise(name string) bool {
 		// More SQL keywords that reached the capture as though they were tables, each
 		// seen in real code: `as` and `by` from clause boundaries, `length` from a call
 		// in a column list.
-		"as", "by", "length",
+		"as", "by", "length", "lateral",
+		"sqlite_master", "sqlite_schema", "sqlite_sequence",
+		// What English puts after "from" and "into". None names a table.
+		"the", "a", "an", "this", "that", "these", "those", "your", "my", "our", "its",
+		"their", "each", "every",
 		// Go's regexp is RE2 and has no atomic groups, so `CREATE TABLE (?:IF NOT
 		// EXISTS )?(\w+)` backtracks out of the optional clause when the literal ENDS
 		// right after it — which is what `sql = "CREATE TABLE IF NOT EXISTS "` does in

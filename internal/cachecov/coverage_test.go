@@ -57,6 +57,7 @@ var versionCoverage = map[int][]string{
 	973: {"TestContractTablesLinkTheContractAndItsOnlyHandler", "TestNotebookReadsTheTablesItsQueriesName"},
 	974: {"TestRefsReadsTheTablesAStatementNames", "TestExtractStorage_SchemaIsNotTheTable"},
 	975: {"TestExtractStorage_FunctionListsWhatItReadsAndWrites"},
+	976: {"TestSQLTables_FunctionListsWhatItsQueriesReadAndWrite", "TestSQLTables_ProseIsNotAQuery", "TestSQLTables_PackageOfTheSameName"},
 	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},

@@ -24,6 +24,7 @@ Fixtures: [`python_sample`](../../internal/engine/testdata/repos/python_sample/)
 | `@app.route` / `Blueprint` (Flask) | one route per HTTP method the decorator lists | `route` |
 | SQLAlchemy models | an entity with its table name | `storage` |
 | a `.proto` service + generated stub | both sides of a gRPC edge | `route` |
+| a SQL statement in a string | each table it names, with `depends_on` from the function that holds or refers to it, which lists it in `reads_tables` or `writes_tables` | `storage` |
 | a node contract's `event_bus` topics | a topic per direction, with `subscribes` / `publishes` edges | `storage` |
 | a node contract's `db_io` tables | a table reference, with `depends_on` from the contract and its only handler | `storage` |
 | module-level statements | a `file_ref` carrying the call edges | `file_ref` |
@@ -368,6 +369,18 @@ so its class gets the same relation and lists. With several handlers, or one tha
 resolve, only the contract is linked. It is what the contract declares, not what the code
 was seen to do. A table named like a top-level package is listed without the relation, which
 would name the package.
+
+A SQL statement written in a string gives a `storage` fact per table and operation in the
+file: `table` for `CREATE` and `ALTER`, `table_reference` for the rest, named after the
+table alone, with `operation` and `schema` as props. The string has to be a statement from
+its first word on, with the verb in one case, so "Select a file from the list" is none. A
+query is read across implicit concatenation, `+` and f-strings, and through constants of
+the same module or class (`f"INSERT INTO {TABLE}"`, `self.query`), and belongs to the
+innermost function that holds it or refers to the constant. Not read, rather than guessed:
+a table name that is a parameter, a local variable, a constant of another file or part of a
+longer name (`events_{day}`), and queries built by `.format()` or a query builder. A
+function that only defines a table (`CREATE`, `ALTER`) has the relation and neither list.
+Tests and notebooks are not read for this.
 
 Markdown document and heading symbols remain in the architectural graph but are
 excluded from dead-code candidates and their population. Public APIs still need

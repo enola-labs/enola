@@ -28,8 +28,9 @@ func TestRefsReadsTheTablesAStatementNames(t *testing.T) {
 		{"REPLACE INTO seen (id) VALUES (?)", "INSERT seen"},
 		{"UPDATE stock SET n = 1", "UPDATE stock"},
 		{"UPDATE ONLY stock AS s SET n = 1", "UPDATE stock"},
-		{"INSERT INTO a (x) VALUES (1) ON CONFLICT (x) DO UPDATE SET x = 2", "INSERT a"},
+		{"INSERT INTO seen (x) VALUES (1) ON CONFLICT (x) DO UPDATE SET x = 2", "INSERT seen"},
 		{"MERGE INTO totals USING staged ON true", "MERGE totals"},
+		{"MERGE INTO totals WITH (HOLDLOCK) AS target USING (SELECT 1) AS source ON true", "MERGE totals"},
 		{"TRUNCATE TABLE totals", "TRUNCATE totals"},
 		{"CREATE TABLE IF NOT EXISTS app.users(id int)", "CREATE app.users"},
 		{"ALTER TABLE users ADD COLUMN x int", "ALTER users"},
@@ -63,7 +64,15 @@ func TestRefsReadsTheTablesAStatementNames(t *testing.T) {
 		{"SELECT id FROM `my-project.sales.orders`", ""},
 		{"CREATE TABLE IF NOT EXISTS ", ""},
 
+		// The database's own tables, a keyword, and a name the code replaces.
+		{"SELECT relname FROM pg_class JOIN orders ON true", "SELECT orders"},
+		{"SELECT name FROM sqlite_master", ""},
+		{"SELECT name FROM sys.tables", ""},
+		{"SELECT id FROM orders LEFT JOIN LATERAL (SELECT 1) x ON true", "SELECT orders"},
+		{"UPDATE __TABLE__ SET n = 1", ""},
+
 		// Prose and markup.
+		{"Failed to update Onyx document set", ""},
 		{"append=true: merge into one graph", ""},
 		{"UPDATE `user` SET n = 1", "UPDATE user"},
 		{"MERGE INTO totals AS t USING staged ON true", "MERGE totals"},
@@ -88,5 +97,24 @@ func TestRefDirection(t *testing.T) {
 		if r := (Ref{Operation: op}); r.Reads() != want[0] || r.Writes() != want[1] {
 			t.Errorf("%s reads %v writes %v", op, r.Reads(), r.Writes())
 		}
+	}
+}
+
+func TestIsStatement(t *testing.T) {
+	for text, want := range map[string]bool{
+		"SELECT 1": true, "\n  -- all\n  select id from t": true, "(SELECT 1)": true, "{} SELECT 1": true,
+		"WITH a AS (SELECT 1) SELECT 1": true, "DROP TABLE a; CREATE TABLE a (id INT)": true,
+		"Select a file": false, "Please SELECT one": false, "selected rows from x": false, "": false,
+	} {
+		if got := IsStatement(text); got != want {
+			t.Errorf("IsStatement(%q) = %v", text, got)
+		}
+	}
+}
+
+func TestQueryNames(t *testing.T) {
+	got := QueryNames("WITH a AS (SELECT 1), B (x) AS MATERIALIZED (\n SELECT 1)\nCREATE TABLE c AS (SELECT 1)\nx AS (y)")
+	if len(got) != 2 || !got["a"] || !got["b"] {
+		t.Errorf("QueryNames = %v, want a and b", got)
 	}
 }

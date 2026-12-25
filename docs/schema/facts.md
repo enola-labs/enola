@@ -323,7 +323,7 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
   carries the statement's `operation` and the `schema` the query wrote. A node contract's (`source` `node-contract`)
   carries the declared `schema`, `database` and `access` (`read`, `write`, `read_write`).
 - Whoever uses a table `depends_on` it, whichever way the rows go. The direction is on the
-  user: `reads_tables` and `writes_tables` list the tables a Go function, a node
+  user: `reads_tables` and `writes_tables` list the tables a Go or Python function, a node
   contract, its handler or a notebook reads and writes, so `query_facts(prop="writes_tables", prop_value="orders")`
   is what writes `orders`. A use whose direction is not stated, and a
   statement that defines the table, is in neither list.
