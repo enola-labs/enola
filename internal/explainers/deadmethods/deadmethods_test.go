@@ -175,3 +175,13 @@ func TestCallersAreCountedWithinTheirRepository(t *testing.T) {
 		}
 	}
 }
+
+// `super` that leaves the repository: the ancestor calls the override by its name.
+func TestAnOverrideOfAnUnseenMethodIsAlive(t *testing.T) {
+	over := method("Exporter#log_process_action", "app/services/exporter.rb")
+	over.SetProp(facts.PropUnresolvedSuper, []string{"log_process_action"})
+	out := titles(t, over, method("Exporter#export_meetings", "app/services/exporter.rb", "x"))
+	if strings.Contains(out, "log_process_action") || !strings.Contains(out, "export_meetings") {
+		t.Errorf("findings: %s", out)
+	}
+}

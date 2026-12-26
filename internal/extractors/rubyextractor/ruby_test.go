@@ -3,6 +3,7 @@ package rubyextractor
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1532,8 +1533,9 @@ end
 	}
 }
 
-// TestExtractFile_SuperReferencesAncestor checks that a `super` call records a
-// reference to the same-named ancestor method (the base an override delegates to).
+// TestExtractFile_SuperReferencesAncestor checks that `super` in a module, whose ancestor is that
+// of the class it is mixed into, keeps the method's name: the base an override delegates
+// to is not dead code.
 func TestExtractFile_SuperReferencesAncestor(t *testing.T) {
 	src := `module EE
   module IssuesFinder
@@ -1543,10 +1545,13 @@ func TestExtractFile_SuperReferencesAncestor(t *testing.T) {
   end
 end
 `
-	result := extractFileAST([]byte(src), "ee/app/finders/ee/issues_finder.rb", true, true)
+	result := extractConstRepo(t, map[string]string{
+		"ee/app/finders/ee/issues_finder.rb": src,
+		"app/finders/issues_finder.rb":       "class IssuesFinder\n  def negatable_params; end\nend\n",
+	})
 	meth := symbolsByName(result)["EE::IssuesFinder#negatable_params"]
-	if !hasCall(meth, "negatable_params") {
-		t.Errorf("super should record a call to the same-named ancestor method; relations = %v", meth.Relations)
+	if got := meth.PropStrings(facts.PropUnresolvedSuper); !slices.Equal(got, []string{"negatable_params"}) {
+		t.Errorf("unresolved_super = %v; relations = %v", got, meth.Relations)
 	}
 }
 

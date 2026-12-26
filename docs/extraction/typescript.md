@@ -83,6 +83,14 @@ Any other name taken off an object (`({ onSave }) => onSave()`) is recorded on t
 `file_ref` as `<file>.onSave`. It names no symbol, and `find_orphans` matches it by its
 last part, so a member used only that way is not reported as dead.
 
+## Calls to the parent's method
+
+`super.save()` calls the `save` of the nearest parent class that declares it, never the
+calling class's own. The parent is found through the file's imports, a namespace import
+(`extends ns.Repo`) and re-exports. A parent from a package, or one an expression builds
+(`extends mix(Repo)`), gets no edge: the name goes to the `unresolved_super` prop, and
+dead-code findings take the method for an override that parent runs.
+
 ## Re-exports
 
 An import that goes through a module which only passes a name on binds to the

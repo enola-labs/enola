@@ -245,20 +245,23 @@ end
 func TestRbComplexity_SuperIsNotRecursion(t *testing.T) {
 	// `super` climbs the inheritance chain and terminates — it is not self-recursion.
 	// It was the dominant recursion false positive (every override calling super).
-	src := `class ShadowUser < Base
+	src := `class Base
+  def hood_id; end
+end
+class ShadowUser < Base
   def hood_id
     deprecate(__method__)
     super
   end
 end
 `
-	f := symbolsByName(extractFileAST([]byte(src), "app/shadow_user.rb", false, false))["ShadowUser#hood_id"]
+	f := symbolsByName(extractConstRepo(t, map[string]string{"app/shadow_user.rb": src}))["ShadowUser#hood_id"]
 	if v, _ := f.Props["recursive_self"].(bool); v {
 		t.Errorf("recursive_self = true for a method whose only self-name call is `super`; want unset")
 	}
-	// The `super` call edge must still be recorded (dead-code marks the ancestor used).
-	if !hasCall(f, "hood_id") {
-		t.Errorf("super should still record a call edge to the same-named ancestor; relations = %v", f.Relations)
+	// The `super` call edge goes to the ancestor (dead-code marks it used).
+	if !hasCall(f, "Base#hood_id") {
+		t.Errorf("super should record a call edge to the same-named ancestor; relations = %v", f.Relations)
 	}
 }
 

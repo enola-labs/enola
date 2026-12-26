@@ -182,6 +182,11 @@ func candidates(store *facts.Store) (uncalled, testOnly []candidate) {
 	for _, kind := range []string{facts.KindSymbol, facts.KindFileRef, facts.KindTestRef} {
 		for fact := range store.OfKind(kind) {
 			wanted := rubyRepos[fact.Repo]
+			if wanted {
+				for _, m := range fact.PropStrings(facts.PropUnresolvedSuper) {
+					addCaller(fact.Repo, m, fact.File)
+				}
+			}
 			for _, rel := range fact.Relations {
 				if rel.Kind == facts.RelCalls || rel.Kind == facts.RelNames {
 					if !wanted {

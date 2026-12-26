@@ -1,5 +1,5 @@
 {
-  "cache_version": "v977",
+  "cache_version": "v983",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -151,7 +151,7 @@
     },
     "ruby_sample": {
       "input": "46d845a45707b736368b7eb4703833c5827a4a2e75018828f7e2f8bc6bd7b67d",
-      "facts": "d65def6cab8e7a065c419e8a0a2569688f37703361058a7ecccc10f4eee851c3"
+      "facts": "c202862e74236bd9388732604753f70217aa481c25dba4ee108d1a02e7c1861e"
     },
     "rust_sample": {
       "input": "6cf03f49b77047bc8cb4284b5e38373226c6a9c0eb48e7a445a0fb6e000b2937",
@@ -167,7 +167,7 @@
     },
     "swift_sample": {
       "input": "e08053d20b84728e0ffd3beed09f31a2d4f61856688f80d0b38cd912386ff15e",
-      "facts": "a8acb23f4b5c730aea3e04d207b6e501423a8f851f536e0ae77a14f14f905558"
+      "facts": "a34cfde7e0f723ff6fd2028eee353d22dc917bf2980cff9a1ecadd1784f9f10d"
     },
     "ts_axios_instance_multirepo": {
       "input": "2cbf01969259e60a49b5d7251b027ca6e57dbe613a3fe368cd23c08f8e28e5ff",

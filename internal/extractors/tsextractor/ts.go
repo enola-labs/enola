@@ -922,6 +922,9 @@ func (e *TSExtractor) classSymbol(kinds *tsutil.KindTable, node, classBody *sitt
 			f.SetProp(superclassModuleProp, module)
 		}
 	}
+	if base := ctx.superBase(kinds, node); base != "" {
+		f.SetProp(facts.PropSuperBase, base)
+	}
 
 	if doc := tsDoc(kinds, node, src); doc != "" {
 		facts.SetDoc(&f, doc)
@@ -3306,6 +3309,7 @@ type tsBodyMetrics struct {
 	ioCalls               []string        // the resolved calls that are themselves the round trip
 	ioNamedCalls          []string        // resolved calls that are I/O by method name alone, settled per repo
 	memberCalls           map[string]bool // `this.<field>.<method>` calls on a field this class does not type
+	superCalls            []string        // methods called as `super.<method>()` (supers.go)
 	fieldsWritten         []string        // distinct `this.<name>` targets the body assigns to
 	writeSeen             map[string]bool // dedup set for fieldsWritten
 }
@@ -3906,6 +3910,8 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 				w.metrics.memberCalls = map[string]bool{}
 			}
 			w.metrics.memberCalls[field+"."+method] = true
+		} else if method := w.superCall(n); method != "" && !slices.Contains(w.metrics.superCalls, method) {
+			w.metrics.superCalls = append(w.metrics.superCalls, method)
 		}
 	}
 	if target != "" {
@@ -4268,6 +4274,9 @@ func applyTSMetrics(props map[string]any, m *tsBodyMetrics) {
 	props["cyclomatic"] = 1 + m.decisions
 	if len(m.memberCalls) > 0 {
 		props[facts.PropMemberCalls] = slices.Sorted(maps.Keys(m.memberCalls))
+	}
+	if len(m.superCalls) > 0 {
+		props[facts.PropSuperCalls] = m.superCalls
 	}
 	if len(m.fieldsWritten) > 0 {
 		sort.Strings(m.fieldsWritten)

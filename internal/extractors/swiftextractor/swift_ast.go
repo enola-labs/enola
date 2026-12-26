@@ -966,6 +966,9 @@ func (w *astWalker) handleClassDeclaration(node *sitter.Node) {
 		super = supertypes[0]
 	}
 	w.superclasses = append(w.superclasses, super)
+	if super != "" {
+		w.out[ownerIdx].SetProp(facts.PropSuperBase, super)
+	}
 	w.pushContainer(swiftContainer{exported: f.PropBool("exported")})
 	w.noteDeclaredMemberTypes(ownerIdx, node, body)
 	savedExt := w.extendedType
@@ -1814,6 +1817,8 @@ func (w *astWalker) noteCall(callee, node *sitter.Node, name, root string, isNav
 	switch {
 	case isNav && w.noteInitDelegation(callee, node):
 		// self.init(…), super.init(…), Type.init(…)
+	case isNav && name != "" && w.noteSuperCall(callee, name):
+		// super.save(…): bound to the superclass's (supers.go)
 	case name == "":
 		// unresolved
 	case !isNav:

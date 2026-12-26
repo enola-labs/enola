@@ -70,9 +70,10 @@ class OrderController extends Controller implements Auditable, Responds
 	wantTargets(t, "implements", relationsOf(t, ff, class, facts.RelImplements),
 		`App\Http\Controllers\Controller`, `App\Contracts\Auditable`, `App\Http\Controllers\Responds`,
 		`Vendor\Support\Macroable`, `App\Http\Controllers\LogsActivity`)
+	// parent::store() is Controller's, which another file declares: no edge here.
 	wantTargets(t, "calls", relationsOf(t, ff, class+"::store", facts.RelCalls),
 		`App\Http\Controllers\Helper::run`, `Globals::boot`,
-		class+"::store", class+"::make", `$class::make`)
+		class+"::make", `$class::make`)
 	wantTargets(t, "instantiates", relationsOf(t, ff, class+"::store", facts.RelInstantiates),
 		`App\Http\Controllers\Presenter`, `DateTime`)
 }

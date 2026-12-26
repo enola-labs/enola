@@ -416,6 +416,21 @@ const PropMemberCalls = "member_calls"
 // search: it may declare the member itself.
 const PropSuperCalls = "super_calls"
 
+// PropSuperBase is the prop on a class naming the parent its calls to the parent's
+// method start from, and PropSuperMixins the modules or traits mixed into it, in order
+// (supercalls.AddMixin). Working data: the extractor's call to supercalls.Bind reads
+// both, and the PropSuperCalls it recorded, and removes them.
+const (
+	PropSuperBase   = "super_base"
+	PropSuperMixins = "super_mixins"
+)
+
+// PropUnresolvedSuper is the prop on a method listing the members it calls on its parent
+// that bind to no method: the parent is outside the repository, or the call is written
+// in a trait or a module. The call may run any method of that name. A method listing its
+// own name overrides one the graph does not have, whose callers may run it.
+const PropUnresolvedSuper = "unresolved_super"
+
 // PropBaseOrder is the prop on a type with more than one base listing them in the
 // order its declaration writes them, spelled as its implements relations are, for a
 // reader that needs that order (relations are kept sorted). Working data: the
