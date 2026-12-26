@@ -40,6 +40,7 @@ func resolveRubyCalls(allFacts []facts.Fact, consts *constTable) {
 		}
 		at := consts.scopeOf(f)
 		f.DelProp(propSingletonBody)
+		f.DelProp(propHookMethod)
 		// The walker gives a class method the function kind.
 		if k := f.PropString("symbol_kind"); k != facts.SymbolMethod && k != facts.SymbolFunc {
 			consts.bindRelations(f, at)
@@ -116,6 +117,9 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef, inTe
 		if m := ix.member(owner, "#", target[1:]); m != "" {
 			return m, ""
 		}
+		if m := ix.concernInstanceMethod(owner, target[1:]); m != "" {
+			return m, ""
+		}
 		return "new." + target[1:], ""
 
 	case strings.Contains(target, "#"):
@@ -135,12 +139,24 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef, inTe
 			if m := ix.singleton(owner, target, inTest); m != "" {
 				return m, ""
 			}
+			if m := ix.concernClassMethod(owner, target); m != "" {
+				return m, ""
+			}
 			return target, ""
 		}
 		if m := ix.member(owner, sep, target); m != "" {
 			return m, ""
 		}
 		if m := ix.member(owner, ".", target); m != "" {
+			return m, ""
+		}
+		// In a concern, `self.class` is the class it hands its class methods to.
+		if m := ix.concernClassMethod(owner, target); m != "" {
+			return m, ""
+		}
+		// A class method that defines a method or a callback names the instance's own in
+		// the block: `define_method(:limit) { limiter }`.
+		if m := ix.concernInstanceMethod(owner, target); m != "" {
 			return m, ""
 		}
 		return target, ""
@@ -167,6 +183,28 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef, inTe
 		return m, ""
 	}
 	return constFullName(class) + target[dot:], ""
+}
+
+// concernClassMethod returns the class method name that the concern owner belongs to
+// hands to the class that includes it, or "". owner is the concern or its ClassMethods.
+func (ix *handlerIndex) concernClassMethod(owner, name string) string {
+	concern := strings.TrimSuffix(owner, "::"+classMethodsModule)
+	if m := concern + "::" + classMethodsModule + "#" + name; ix.declared[m] {
+		return m
+	}
+	if m := concern + "." + name; ix.hookMethods[m] {
+		return m
+	}
+	return ""
+}
+
+// concernInstanceMethod returns the instance method name of the concern whose class
+// methods owner holds, or "". It is one of the class those class methods end up in.
+func (ix *handlerIndex) concernInstanceMethod(owner, name string) string {
+	if concern, ok := strings.CutSuffix(owner, "::"+classMethodsModule); ok {
+		return ix.member(concern, "#", name)
+	}
+	return ""
 }
 
 // instanceMethod returns the instance method name of an object of class: the class's

@@ -149,17 +149,24 @@ type handlerIndex struct {
 	// them. testMixins holds those a test file writes: a spec that reopens a constant to
 	// stub it does not change what production code calls.
 	mixins, testMixins map[string][]supercalls.Mixin
+	// hookMethods holds the class methods defined in an `included do` block, by the name
+	// of the concern: the class that includes it has them.
+	hookMethods map[string]bool
 }
 
 func buildHandlerIndex(allFacts []facts.Fact) *handlerIndex {
 	ix := &handlerIndex{declared: map[string]bool{}, superclass: map[string]string{}, folded: map[string]string{},
-		mixins: map[string][]supercalls.Mixin{}, testMixins: map[string][]supercalls.Mixin{}}
+		mixins: map[string][]supercalls.Mixin{}, testMixins: map[string][]supercalls.Mixin{},
+		hookMethods: map[string]bool{}}
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
 		ix.declared[f.Name] = true
+		if f.PropBool(propHookMethod) {
+			ix.hookMethods[f.Name] = true
+		}
 		if m := supercalls.Mixins(f); len(m) > 0 {
 			into := ix.mixins
 			if facts.IsTestPath(f.File) {
@@ -239,6 +246,9 @@ func (ix *handlerIndex) singleton(class, name string, inTest bool) string {
 		if n := class + "." + name; ix.declared[n] {
 			return n
 		}
+		if n := ix.hookMethod(class, name, map[string]bool{}); n != "" {
+			return n
+		}
 		if n := ix.mixedIn(class, supercalls.Extend, name, inTest, map[string]bool{}); n != "" {
 			return n
 		}
@@ -247,6 +257,27 @@ func (ix *handlerIndex) singleton(class, name string, inTest bool) string {
 			return ""
 		}
 		class = next
+	}
+	return ""
+}
+
+// hookMethod returns the class method name that the `included do` block of a concern
+// typ includes defines.
+func (ix *handlerIndex) hookMethod(typ, name string, seen map[string]bool) string {
+	if len(ix.hookMethods) == 0 {
+		return ""
+	}
+	for _, m := range slices.Backward(ix.mixins[typ]) {
+		if m.Kind == supercalls.Extend || seen[m.Name] {
+			continue
+		}
+		seen[m.Name] = true
+		if n := m.Name + "." + name; ix.hookMethods[n] {
+			return n
+		}
+		if n := ix.hookMethod(m.Name, name, seen); n != "" {
+			return n
+		}
 	}
 	return ""
 }

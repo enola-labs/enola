@@ -140,6 +140,11 @@ end
   `ClassMethods` of an included module), then the same on each superclass. A module the
   repository does not declare is stepped over. An `extend` written in a test file answers
   test code only.
+- A concern's `class_methods do` block is the module `ClassMethods` inside the concern, as
+  ActiveSupport makes it, so its methods are `Finders::ClassMethods#build`. The class that
+  includes the concern has them as class methods, and so it has what the `included do`
+  block extends or defines with `def self.`, and what a concern included by that concern
+  hands on. The mixin's dependency fact has `mixin_hook` when the `extend` is in the block.
 
 ## DSL macros, delegation and dynamic dispatch
 

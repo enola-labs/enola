@@ -141,3 +141,37 @@ func TestMixinBindsToTheModuleTheRelationNames(t *testing.T) {
 		t.Errorf("Shop::Order owns %v", owned)
 	}
 }
+
+// A concern's class methods reach the class that includes it as class methods: those of
+// its ClassMethods, and those of a module its `included do` block extends. The concern
+// itself does not get the latter.
+func TestBind_IncluderOwnsWhatAConcernHandsOn(t *testing.T) {
+	hook := mixin("Finders", "Tools", "extend")
+	hook.Props[facts.PropMixinHook] = true
+	store := facts.NewStore()
+	store.Add(
+		symbol("Finders", facts.SymbolInterface),
+		symbol("Finders#fill", facts.SymbolMethod),
+		symbol("Finders::ClassMethods", facts.SymbolInterface),
+		symbol("Finders::ClassMethods#build", facts.SymbolMethod),
+		symbol("Tools", facts.SymbolInterface),
+		symbol("Tools#make", facts.SymbolMethod),
+		symbol("Post", facts.SymbolClass),
+		hook,
+		mixin("Post", "Finders", "include"),
+	)
+	if err := New().Bind(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	_, members := hasMethods(store, "Post")
+	for name, kind := range map[string]string{
+		"Finders#fill": "include", "Finders::ClassMethods#build": "extend", "Tools#make": "extend",
+	} {
+		if members[name] != kind {
+			t.Errorf("Post has %s as %v, want %s", name, members[name], kind)
+		}
+	}
+	if owned, _ := hasMethods(store, "Finders"); owned["Tools#make"] {
+		t.Error("the concern owns what its block gives the including class")
+	}
+}

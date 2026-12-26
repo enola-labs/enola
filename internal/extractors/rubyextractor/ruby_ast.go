@@ -180,7 +180,10 @@ type rubyScope struct {
 	// (instance, not `def self.x`) method. For a module this signals a mixin
 	// (meant to be included), which makes the module abstract for package metrics.
 	hasInstanceMethod bool
-	symFactIdx        int // index into w.out of this scope's class/module symbol fact, or -1
+	// inHook is set while the walk is in the `included do` block of a concern, which runs
+	// in the body of the class that includes it.
+	inHook     bool
+	symFactIdx int // index into w.out of this scope's class/module symbol fact, or -1
 }
 
 type rubyWalker struct {
@@ -758,7 +761,7 @@ func (w *rubyWalker) walkStatement(node *sitter.Node) {
 		// This case still descends into a trailing do/brace block to capture nested
 		// DECLARATIONS (def/class/const inside included/class_methods/concerning blocks).
 		if body := blockBody(node); body != nil {
-			w.walkBody(body)
+			w.walkBlockBody(node, body)
 		}
 	case "identifier":
 		// Bare statements: visibility markers and module_function.
@@ -1048,6 +1051,9 @@ func (w *rubyWalker) handleMethod(node *sitter.Node, isClassMethod bool) {
 	}
 	if w.inEigenclass() {
 		props[propSingletonBody] = true
+	}
+	if isClassMethod && w.inHook() {
+		props[propHookMethod] = true
 	}
 
 	w.out = append(w.out, facts.Fact{
@@ -2446,10 +2452,7 @@ func (w *rubyWalker) handleBodyCall(node *sitter.Node) {
 			EndLine:   endLine(node),
 			Column:    column(node),
 			EndColumn: endColumn(node),
-			Props: map[string]any{
-				"language":   "ruby",
-				"mixin_kind": method,
-			},
+			Props:     mixinProps(method, w.inHook()),
 			Relations: []facts.Relation{{Kind: facts.RelImplements, Target: mixin}},
 		})
 

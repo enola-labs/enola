@@ -292,6 +292,10 @@ func SpellsSuperclass(written, target string) bool {
 // that brought it, so a reader can tell a declared member from a projected one.
 const PropMixinMembers = "mixin_members"
 
+// PropMixinHook is the prop on a Ruby mixin written in the `included do` block of a
+// concern: it extends the class that includes the concern, not the concern.
+const PropMixinHook = "mixin_hook"
+
 // PropInheritedCalls is the prop on a caller listing each call it made through a
 // subtype to a member the subtype inherits, spelled as the extractor wrote it
 // (`Concrete.run`). Its calls relation names the declaration (`Base.run`); this

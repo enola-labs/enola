@@ -37,6 +37,9 @@ func (w *rubyWalker) noteMixins(how string, args *sitter.Node) {
 	if idx < 0 {
 		return
 	}
+	if how == supercalls.Extend && w.inHook() {
+		how = hookExtend
+	}
 	// `include A, B` puts A before B, where `include A` and then `include B` does not.
 	for i := int(args.NamedChildCount()) - 1; i >= 0; i-- {
 		switch a := args.NamedChild(uint(i)); kindOf(a) {
@@ -53,33 +56,45 @@ func (w *rubyWalker) noteMixins(how string, args *sitter.Node) {
 }
 
 // bindMixins names the modules noteMixins recorded as they are declared, once the
-// constants are known. The call resolution and the lookup of `super` both read them.
+// constants are known, and extends a class with what the concerns it includes hand on.
+// The call resolution and the lookup of `super` both read them.
 func bindMixins(allFacts []facts.Fact, consts *constTable) {
+	own := map[string][]supercalls.Mixin{}
+	written := map[int][]supercalls.Mixin{}
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
-		written := supercalls.Mixins(f)
-		if len(written) == 0 {
+		list := supercalls.Mixins(f)
+		if len(list) == 0 {
 			continue
 		}
 		f.DelProp(facts.PropSuperMixins)
 		at := consts.scopeOf(f)
-		for _, m := range written {
-			full := m.Name
-			if full != f.Name { // `extend self`
-				if b := consts.bind(m.Name, at); b != "" {
-					full = b
-				}
+		for j, m := range list {
+			if m.Name == f.Name { // `extend self`
+				continue
 			}
-			supercalls.AddMixin(f, m.Kind, full)
+			if full := consts.bind(m.Name, at); full != "" {
+				list[j].Name = full
+			}
+		}
+		written[i] = list
+		own[f.Name] = append(own[f.Name], list...)
+	}
+	isModule := func(name string) bool { return consts.modules[constFullName(name)] }
+	for i := range allFacts {
+		f := &allFacts[i]
+		for _, m := range written[i] {
+			if m.Kind == hookExtend {
+				continue // the including class's, not this module's
+			}
+			supercalls.AddMixin(f, m.Kind, m.Name)
 			if m.Kind != supercalls.Include {
 				continue
 			}
-			// ActiveSupport::Concern, and the `included` hook written by hand, extend the
-			// class with the module of this name.
-			if cm := consts.bind(m.Name+"::ClassMethods", at); cm != "" {
+			for _, cm := range handedOn(m.Name, own, isModule, map[string]bool{}) {
 				supercalls.AddMixin(f, supercalls.Extend, cm)
 			}
 		}
