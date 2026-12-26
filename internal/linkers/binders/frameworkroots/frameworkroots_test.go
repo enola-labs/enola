@@ -317,6 +317,40 @@ func TestBind_RegisteringHooksRootTheirContract(t *testing.T) {
 	}
 }
 
+// `Catalog.register(klass)` where Catalog extends the module that has register: the call
+// names the module's own method, and the hook still enrols the subclass.
+func TestBind_RegistrationThroughAnExtendedModule(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		symbol("Util::Registry", facts.SymbolInterface, "lib/util/registry.rb", nil),
+		symbol("Util::Registry#register", facts.SymbolMethod, "lib/util/registry.rb", nil),
+		symbol("Util::Sizes", facts.SymbolInterface, "lib/util/sizes.rb", nil),
+		symbol("Util::Sizes#measure", facts.SymbolMethod, "lib/util/sizes.rb", nil),
+		symbol("Checks", facts.SymbolInterface, "lib/checks.rb",
+			map[string]any{facts.PropMixinMembers: map[string]any{"Util::Registry#register": "extend", "Util::Sizes#measure": "include"}}),
+
+		symbol("Checks::Base", facts.SymbolClass, "lib/checks/base.rb", nil),
+		symbol("Checks::Base.inherited", facts.SymbolFunc, "lib/checks/base.rb", nil, calls("Checks", "Util::Registry#register")...),
+		symbol("Checks::Base#validate", facts.SymbolMethod, "lib/checks/base.rb", nil),
+		symbol("Checks::Length", facts.SymbolClass, "lib/checks/length.rb", map[string]any{"superclass": "Checks::Base"}),
+		symbol("Checks::Length#validate", facts.SymbolMethod, "lib/checks/length.rb", nil),
+
+		// The method is not a class method of the constant the hook calls.
+		symbol("Shapes::Base", facts.SymbolClass, "lib/shapes/base.rb", nil),
+		symbol("Shapes::Base.inherited", facts.SymbolFunc, "lib/shapes/base.rb", nil, calls("Checks", "Util::Sizes#measure")...),
+		symbol("Shapes::Base#draw", facts.SymbolMethod, "lib/shapes/base.rb", nil),
+		symbol("Shapes::Round", facts.SymbolClass, "lib/shapes/round.rb", map[string]any{"superclass": "Shapes::Base"}),
+		symbol("Shapes::Round#draw", facts.SymbolMethod, "lib/shapes/round.rb", nil),
+	)
+	bind(t, store)
+	if got := propOf(store, facts.KindSymbol, "Checks::Length#validate", RootProp); got != MechanismRegistry {
+		t.Errorf("Checks::Length#validate: root = %q, want %q", got, MechanismRegistry)
+	}
+	if got := propOf(store, facts.KindSymbol, "Shapes::Round#draw", RootProp); got != "" {
+		t.Errorf("Shapes::Round#draw: root = %q, want none", got)
+	}
+}
+
 // A superclass written relative to the class's namespace (`< Base` inside
 // Grape::Validations::Validators) resolves to the innermost enclosing namespace
 // that declares it, so the registering base's contract reaches the subclass.
