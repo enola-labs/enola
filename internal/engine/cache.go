@@ -4948,7 +4948,8 @@ import (
 // v977: Python: a method called on a module-level name imported relatively
 // (`from .base import repo`) binds through that name's type, as with an absolute import.
 // A parameter, local, comprehension variable or lambda parameter hides such a name.
-const cacheVersion = "v977"
+// v978: Python: a method a module-level name's type inherits is named on that type.
+const cacheVersion = "v978"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

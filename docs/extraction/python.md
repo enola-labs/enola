@@ -145,7 +145,7 @@ or local, `self.x` and a call with a return annotation, a receiver is typed when
 - a module-level name assigned once from a constructor or with an annotation
   (`registry = Repo()`), called in its own module, imported by name (absolutely or
   relatively, `from .base import registry`) or reached through its module
-  (`base.registry.get_one()`). A name the module binds anywhere else (in a
+  (`base.registry.get_one()`). A method its type inherits binds to the base class's. A name the module binds anywhere else (in a
   block, a loop, a tuple, an import, a def, or a function's `global` write) keeps only
   an annotated type, and one a parameter or local hides has none;
 - an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with

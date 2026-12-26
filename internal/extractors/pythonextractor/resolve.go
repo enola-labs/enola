@@ -191,6 +191,18 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			if symbols[typed] {
 				return typed, true, true // a type of the global's own module, already a symbol path
 			}
+			// A method the type inherits is named on the type, which the
+			// inherited-calls binder looks up through its bases.
+			li := strings.LastIndexByte(typed, '.')
+			cls, method := typed[:li], typed[li+1:]
+			if !classes[cls] {
+				if c, k := resolveDottedTarget(cls, fileIdx, topPkgs, importerDir, reexports, symbols); k {
+					cls = c
+				}
+			}
+			if classes[cls] && returns.inherited(cls, method) != "" {
+				return cls + "." + method, true, true
+			}
 			r, k := resolveDottedTarget(typed, fileIdx, topPkgs, importerDir, reexports, symbols)
 			if !k {
 				// The type is a library's: the call leaves the repository, as that

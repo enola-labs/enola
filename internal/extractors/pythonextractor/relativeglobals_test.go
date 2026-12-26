@@ -9,7 +9,12 @@ import (
 const relativeGlobalsBase = `import requests
 
 
-class Repo:
+class Shared:
+    def shared(self):
+        return 1
+
+
+class Repo(Shared):
     LIMIT = 5
 
     def get_one(self):
@@ -97,6 +102,15 @@ def two_types():
     return rebound.get_one()
 
 
+def inherited():
+    return repo.shared()
+
+
+def inherited_loop(ids):
+    for i in ids:
+        repo.shared()
+
+
 def missing():
     return repo.nothing()
 
@@ -179,6 +193,13 @@ func TestCallOnModuleGlobalImportedRelatively(t *testing.T) {
 			}) {
 				t.Errorf("%s must bind no method; calls: %v", f.Name, pyCallTargets(f))
 			}
+		}
+		// An inherited method is named on the type; the inherited-calls binder finds it.
+		if f := pySym(t, ff, mod+".inherited"); !slices.Equal(pyCallTargets(f), []string{"app/svc/base.Repo.shared"}) {
+			t.Errorf("%s must call shared on Repo; calls: %v", f.Name, pyCallTargets(f))
+		}
+		if in := stringSliceProp(pySym(t, ff, mod+".inherited_loop").Props, "calls_in_loop"); !slices.Equal(in, []string{"app/svc/base.Repo.shared"}) {
+			t.Errorf("%s.inherited_loop calls_in_loop = %v", mod, in)
 		}
 		// A method's name does not hide the import in its own body.
 		for _, name := range []string{"View", "View.repo"} {
