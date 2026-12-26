@@ -20,14 +20,11 @@ func canonicalizeConformances(allFacts []facts.Fact, index *swiftIndexes, vis *s
 		if f.Kind != facts.KindSymbol || len(f.Relations) == 0 {
 			continue
 		}
-		typeDirs := index.forFile(f.File).typeDirs
 		rels := f.Relations[:0]
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelImplements && !strings.Contains(r.Target, ".") {
-				if t := named.resolve(f, r.Target, vis); t != "" {
+				if t := declaredType(f, r.Target, index, vis, named); t != "" {
 					r.Target = t
-				} else if dir := vis.resolve(f, typeDirs[r.Target]); dir != "" {
-					r.Target = dir + "." + r.Target
 				}
 				if t := r.Target; slices.ContainsFunc(rels, func(x facts.Relation) bool { return x.Kind == r.Kind && x.Target == t }) {
 					continue
@@ -37,4 +34,16 @@ func canonicalizeConformances(allFacts []facts.Fact, index *swiftIndexes, vis *s
 		}
 		f.Relations = rels
 	}
+}
+
+// declaredType returns the repository's declaration of a type named in f by its simple
+// name, or "".
+func declaredType(f *facts.Fact, typ string, index *swiftIndexes, vis *swiftTypeVisibility, named *swiftNamedTypes) string {
+	if t := named.resolve(f, typ, vis); t != "" {
+		return t
+	}
+	if dir := vis.resolve(f, index.forFile(f.File).typeDirs[typ]); dir != "" {
+		return dir + "." + typ
+	}
+	return ""
 }

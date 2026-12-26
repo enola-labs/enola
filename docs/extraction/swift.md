@@ -275,6 +275,11 @@ whose type the context states do the same, and so does a static factory written 
 with no declared init (a memberwise one) or a framework type keeps the `instantiates` edge
 alone.
 
+`super.save()` calls the `save` of the nearest superclass that declares it, in an extension
+or in its body, then of a protocol extension a superclass conforms to. The class's own
+override and the protocols it adds itself are no part of `super`. Where the superclass is
+a framework's, the name goes to the `unresolved_super` prop instead of an edge.
+
 A local or stored property with no annotation has the type it is constructed from, with or
 without type arguments: after `let box = Box<Int>(value: 1)` a call on `box` binds to
 `Box`'s method. When no Swift source declares the type (`NSCache<NSString, AnyObject>()`),

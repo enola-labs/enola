@@ -67,30 +67,39 @@ type Options struct {
 
 // Bind resolves and removes PropSuperCalls, PropSuperBase and PropSuperMixins.
 func Bind(all []facts.Fact, opt Options) {
+	var x *index
+	Apply(all, opt.Written, func(f *facts.Fact, m string) string {
+		if x == nil {
+			x = newIndex(all, opt)
+		}
+		owner, _ := split(f.Name)
+		if t := x.types[owner]; t == nil || t.mixin {
+			return ""
+		}
+		d, _ := x.after(owner, m, true, map[string]bool{owner: true})
+		return d
+	})
+}
+
+// Apply is Bind with the language's own lookup: it returns the method that the call to
+// the parent's member written in f runs, or "".
+func Apply(all []facts.Fact, written string, lookup func(f *facts.Fact, member string) string) {
 	if !slices.ContainsFunc(all, func(f facts.Fact) bool { _, ok := f.Prop(facts.PropSuperCalls); return ok }) {
 		dropWorkingProps(all)
 		return
 	}
-	x := newIndex(all, opt)
 	for i := range all {
 		f := &all[i]
 		members := f.PropStrings(facts.PropSuperCalls)
 		if len(members) == 0 {
 			continue
 		}
-		owner, _ := split(f.Name)
 		bound := map[string]string{}
 		for _, m := range members {
-			decl := ""
-			if t := x.types[owner]; t != nil && !t.mixin {
-				if d, st := x.after(owner, m, true, map[string]bool{owner: true}); st == found {
-					decl = d
-				}
-			}
-			switch {
+			switch decl := lookup(f, m); {
 			case decl != "":
-				if opt.Written != "" {
-					bound[opt.Written+m] = decl
+				if written != "" {
+					bound[written+m] = decl
 				}
 				if !f.HasRelation(facts.RelCalls, decl) {
 					f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: decl})

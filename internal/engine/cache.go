@@ -4951,7 +4951,8 @@ import (
 // v978: Python: a method a module-level name's type inherits is named on that type.
 // v979: PHP: parent::m() calls the method an ancestor declares, not the class's own m.
 // v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
-const cacheVersion = "v980"
+// v981: Swift: super.m() calls the method the superclass has, not whichever m the project declares.
+const cacheVersion = "v981"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
