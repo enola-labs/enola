@@ -1316,14 +1316,12 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 		// `super` invokes the same-named method in an ancestor (superclass or mixin),
 		// so it references that base method. Only meaningful inside a method body
 		// (metrics != nil), where selfShort is the enclosing method's bare name.
-		// Record the call edge (dead-code marks the ancestor method used) but NOT the
-		// complexity metrics: `super` climbs the inheritance chain and terminates —
-		// it is not self-recursion, and treating it as such was the dominant recursion
-		// false positive (every override with a `super` call). Recurse afterwards to
-		// capture any calls in `super(args)`.
-		if w.metrics != nil && w.selfShort != "" {
-			w.addCall(ownerIdx, seen, w.selfShort)
-		}
+		// Which ancestor that is only the class tree tells: supercalls.Bind adds the
+		// edge. Nothing goes to the complexity metrics: `super` climbs the inheritance
+		// chain and terminates, and treating it as self-recursion was the dominant
+		// recursion false positive (every override with a `super` call). Recurse
+		// afterwards to capture any calls in `super(args)`.
+		w.noteSuper(ownerIdx)
 		for i := uint(0); i < node.ChildCount(); i++ {
 			w.walkForCalls(node.Child(i), ownerIdx, seen, locals)
 		}
@@ -1352,6 +1350,9 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 	case "call":
 		method := node.ChildByFieldName("method")
 		recv := node.ChildByFieldName("receiver")
+		if kindOf(method) == "super" { // `super(args)`
+			w.noteSuper(ownerIdx)
+		}
 		if method != nil && rubyPreloaders[rubyText(method, w.src)] && w.metrics != nil {
 			for _, association := range symbolNamesIn(node.ChildByFieldName("arguments"), w.src) {
 				w.metrics.recordPreload(association)
@@ -2414,6 +2415,7 @@ func (w *rubyWalker) handleBodyCall(node *sitter.Node) {
 		})
 
 	case "include", "extend", "prepend":
+		w.noteMixins(method, args)
 		mixin := firstConstArg(args, w.src)
 		if mixin == "" || mixin == "ActiveSupport::Concern" {
 			return

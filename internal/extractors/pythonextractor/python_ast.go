@@ -275,6 +275,15 @@ type pyWalker struct {
 	// and value-reference resolution against shadowing. Reset per handleFunction call.
 	localBound map[string]bool
 
+	// ownName is the name of the method being walked, in localBound though its body does
+	// not see it: `def paginator(self)` calls the module's paginator.
+	ownName string
+
+	// outerImports is importMap as the file's own scope has it, while a function's
+	// import scope is open (inImportScope), for hidesImport.
+	outerImports  map[string]string
+	inImportScope bool
+
 	// Per-function complexity state, set up by handleFunction around walkForCalls.
 	// metrics is nil outside a function body walk. loopDepth is the current loop
 	// nesting depth; selfName is the enclosing function's qualified name (for
@@ -1429,6 +1438,10 @@ func (w *pyWalker) setImport(local, target string) {
 // function must not answer for the `Cart` of the next.
 func (w *pyWalker) openImportScope() func() {
 	outer, shared := w.importMap, w.importsShared
+	outermost := !w.inImportScope
+	if outermost {
+		w.inImportScope, w.outerImports = true, outer
+	}
 	w.importsShared = outer != nil
 	return func() {
 		for name, target := range w.importMap {
@@ -1448,6 +1461,9 @@ func (w *pyWalker) openImportScope() func() {
 			w.typeImports = nil
 		}
 		w.importMap, w.importsShared = outer, shared
+		if outermost {
+			w.inImportScope, w.outerImports = false, nil
+		}
 	}
 }
 
@@ -2517,6 +2533,16 @@ func (w *pyWalker) walkForCalls(node *sitter.Node) {
 		return
 	}
 	kind := kindOf(node)
+	if kind == "lambda" {
+		// Its parameters hide the body's names while it is walked.
+		outer := w.localBound
+		w.localBound = maps.Clone(outer)
+		if w.localBound == nil {
+			w.localBound = make(map[string]bool)
+		}
+		pyParamBoundNames(node.ChildByFieldName("parameters"), w.src, w.localBound)
+		defer func() { w.localBound = outer }()
+	}
 	if kind == "call" {
 		w.callStart = node.StartByte()
 		if rel, ok := w.getattrRefRelation(node); ok {
@@ -2810,13 +2836,25 @@ func (w *pyWalker) walkNestedScope(node *sitter.Node) {
 	for k := range savedBound {
 		bound[k] = true
 	}
-	pyBindTargets(def.ChildByFieldName("name"), w.src, bound)
 	body := def.ChildByFieldName("body")
+	if kindOf(def) == "class_definition" {
+		pyBindTargets(def.ChildByFieldName("name"), w.src, bound)
+	}
 	if kindOf(def) == "function_definition" {
 		params := def.ChildByFieldName("parameters")
 		pyParamBoundNames(params, w.src, bound)
 		if body != nil {
 			walkLocalBoundNames(body, w.src, bound)
+		}
+		savedOwn := w.ownName
+		defer func() { w.ownName = savedOwn }()
+		w.ownName = ""
+		// A function in a function binds its name there. A method's name is its class's.
+		if name := pyText(def.ChildByFieldName("name"), w.src); !bound[name] {
+			w.ownName = name
+			bound[name] = true
+		}
+		if body != nil {
 			// Function-local (lazy) imports resolve for this subtree, matching
 			// registerBodyImports' treatment of top-level function bodies — including
 			// their deferral, since this is a nested function body by construction.
@@ -3261,10 +3299,25 @@ func (w *pyWalker) resolveVarType(obj string) string {
 	if strings.IndexByte(obj, '.') >= 0 {
 		return w.importedModulePath(obj)
 	}
+	if w.hidesImport(obj) {
+		return ""
+	}
 	if t, _ := w.imported(obj); t != "" {
 		return t
 	}
 	return w.moduleClass(obj)
+}
+
+// hidesImport says whether a parameter, a local or a comprehension's variable hides what
+// the file imports relatively under name. A name a function imports itself (`try: from .x
+// import y`, `except: y = None`) is still that import. A name imported absolutely is not
+// asked about: a receiver that hides one binds through the import, as it always has.
+func (w *pyWalker) hidesImport(name string) bool {
+	target := w.outerImports[name]
+	if strings.IndexByte(target, '/') < 0 || w.importMap[name] != target || name == w.ownName {
+		return false
+	}
+	return w.localBound[name] || slices.ContainsFunc(w.loopScopes, func(sc pyLoopScope) bool { return sc.vars[name] })
 }
 
 // moduleClass is the class this module declares under name, as a receiver:

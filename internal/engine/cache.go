@@ -4945,7 +4945,15 @@ import (
 // v976: Python: the tables a query written in a string names are storage facts, and the
 // function that holds or refers to the query lists them in reads_tables and writes_tables.
 // In Go too, the database's own catalog and words after an English "from" are no tables.
-const cacheVersion = "v976"
+// v977: Python: a method called on a module-level name imported relatively
+// (`from .base import repo`) binds through that name's type, as with an absolute import.
+// A parameter, local, comprehension variable or lambda parameter hides such a name.
+// v978: Python: a method a module-level name's type inherits is named on that type.
+// v979: PHP: parent::m() calls the method an ancestor declares, not the class's own m.
+// v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
+// v981: Swift: super.m() calls the method the superclass has, not whichever m the project declares.
+// v982: TypeScript: super.m() calls the method the parent class has.
+const cacheVersion = "v982"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

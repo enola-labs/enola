@@ -19,6 +19,7 @@ import (
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
+	"github.com/enola-labs/enola/internal/extractors/supercalls"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -214,6 +215,8 @@ func (e *PHPExtractor) Extract(ctx context.Context, repoPath string, files []str
 	// (stringcallables.go).
 	bindStringCallables(allFacts)
 	allFacts = dropCallSites(allFacts)
+	// parent::m() runs an ancestor's m, declared in another file.
+	supercalls.Bind(allFacts, supercalls.Options{Written: superWritten})
 
 	// File-scope code calls helper functions declared in another file.
 	allFacts = bindFileScopeCalls(allFacts)

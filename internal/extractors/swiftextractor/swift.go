@@ -248,6 +248,9 @@ func (e *SwiftExtractor) Extract(ctx context.Context, repoPath string, files []s
 	// protocol hierarchies are traversable. Runs before computePerformsIO so its
 	// closure follows the newly-resolved inheritance edges.
 	resolveInheritedCalls(allFacts, &swiftHierarchies{facts: allFacts})
+	resolveSuperCalls(allFacts, func(f *facts.Fact, typ string) string {
+		return declaredType(f, typ, index, vis, named)
+	})
 
 	// Functions and methods handed over by name (funcvalues.go). Runs after every
 	// call is bound, so a value that is also called here adds nothing.

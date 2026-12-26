@@ -4,6 +4,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/supercalls"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -262,6 +263,10 @@ func (w *phpWalker) declareClassLike(node *sitter.Node, kind, fqn string) {
 		rels = append(rels, facts.Relation{Kind: facts.RelImplements, Target: parent})
 	}
 
+	if base := w.superBase(node); base != "" {
+		props[facts.PropSuperBase] = base
+	}
+
 	w.out = append(w.out, facts.Fact{
 		Kind:      facts.KindSymbol,
 		Name:      fqn,
@@ -319,6 +324,22 @@ func (w *phpWalker) parentRefs(node *sitter.Node) []string {
 	return out
 }
 
+// superWritten is how a call to the parent's method starts in the source.
+const superWritten = "parent::"
+
+// superBase is the class a class extends, where its parent:: calls start.
+func (w *phpWalker) superBase(node *sitter.Node) string {
+	if k := kindOf(node); k != "class_declaration" && k != "anonymous_class" {
+		return "" // an interface extends a list, and declares no body to call
+	}
+	for i := uint(0); i < node.ChildCount(); i++ {
+		if c := node.Child(i); kindOf(c) == "base_clause" && c.NamedChildCount() > 0 {
+			return w.classRef(phpText(c.NamedChild(0), w.src))
+		}
+	}
+	return ""
+}
+
 // handleTraitUse records a `use SomeTrait;` inside a class body as an implements
 // edge on the enclosing type, so trait composition counts toward coupling.
 func (w *phpWalker) handleTraitUse(node *sitter.Node) {
@@ -336,6 +357,7 @@ func (w *phpWalker) handleTraitUse(node *sitter.Node) {
 			if ref := w.classRef(phpText(c, w.src)); ref != "" {
 				w.out[ownerIdx].Relations = append(w.out[ownerIdx].Relations,
 					facts.Relation{Kind: facts.RelImplements, Target: ref})
+				supercalls.AddMixin(&w.out[ownerIdx], supercalls.Trait, ref)
 			}
 		}
 	}
@@ -589,14 +611,16 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 		method := node.ChildByFieldName("name")
 		if scope != nil && method != nil {
 			target := w.scopeRef(scope) + "::" + phpText(method, w.src)
-			w.addCall(ownerIdx, seen, target)
-			// resolveRef folds `parent` into the current class, so `parent::m()` in
-			// an override of m, every constructor that calls its parent's included,
-			// carries this method's own name.
-			if phpText(scope, w.src) == "parent" {
-				w.recordInLoopCall(target)
-			} else {
+			switch {
+			case phpText(scope, w.src) != "parent":
+				w.addCall(ownerIdx, seen, target)
 				w.recordCallMetrics(target)
+			case kindOf(method) == "name":
+				// The method an ancestor declares, which only the class tree tells:
+				// supercalls.Bind looks it up. resolveRef folds `parent` into the
+				// current class, so target is this class's own override.
+				w.out[ownerIdx].AddPropStrings(facts.PropSuperCalls, phpText(method, w.src))
+				w.recordInLoopCall(superWritten + phpText(method, w.src))
 			}
 			w.recordIODirect(phpText(method, w.src), phpIOMethods)
 			if isBladeDirectiveCall(target) {
