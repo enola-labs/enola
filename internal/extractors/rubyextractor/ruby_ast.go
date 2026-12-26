@@ -1172,6 +1172,20 @@ func isClassHoldingReceiver(recv *sitter.Node, src []byte) bool {
 	return false
 }
 
+// omittedValue returns the key of a hash pair written without a value (`styles:`), which
+// Ruby reads as the local or the method of that name. "" for any other pair, and for a
+// constant's name.
+func omittedValue(pair *sitter.Node, src []byte) string {
+	key := pair.ChildByFieldName("key")
+	if key == nil || pair.ChildByFieldName("value") != nil || kindOf(key) != "hash_key_symbol" {
+		return ""
+	}
+	if name := rubyText(key, src); isBareMethodName(name) {
+		return name
+	}
+	return ""
+}
+
 // isVarReceiver reports whether a call receiver node kind is a simple variable
 // reference — a local/method identifier or an instance/class/global variable.
 // A no-arg, underscored call on such a receiver (`items.preload_relations`,
@@ -1589,6 +1603,13 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 			w.recordCallMetrics(name)
 		}
 		return
+	case "pair":
+		// `f(styles:)` is `f(styles: styles)`: the key is read as the value.
+		if name := omittedValue(node, w.src); name != "" && !locals[name] && !rubyNonCalls[name] {
+			w.addCall(ownerIdx, seen, name)
+			w.recordCallMetrics(name)
+			return
+		}
 	case "constant", "scope_resolution":
 		// A bare constant reference in expression position — an argument
 		// (register(MyJob)), array/hash element, case/when or rescue clause,
@@ -1825,6 +1846,10 @@ func (w *rubyWalker) walkTestRefs(node *sitter.Node, add func(string)) {
 		// A bare identifier: an arg-less method call or a local read. Emit unless a
 		// keyword/builtin; matching is conservative so over-emitting is safe.
 		if name := rubyText(node, w.src); name != "" && !rubyNonCalls[name] {
+			add(name)
+		}
+	case "pair":
+		if name := omittedValue(node, w.src); name != "" && !rubyNonCalls[name] {
 			add(name)
 		}
 	case "constant", "scope_resolution":

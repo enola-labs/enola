@@ -4956,7 +4956,8 @@ import (
 // v983: Ruby: Const.m finds m in the modules the class extends.
 // v984: Ruby: a concern's class_methods, and what its included block defines or extends,
 // are class methods of the class that includes it.
-const cacheVersion = "v984"
+// v985: Ruby: f(styles:) calls styles.
+const cacheVersion = "v985"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

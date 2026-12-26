@@ -146,6 +146,9 @@ end
   block extends or defines with `def self.`, and what a concern included by that concern
   hands on. The mixin's dependency fact has `mixin_hook` when the `extend` is in the block.
 
+`f(styles:)` and `{styles:}` are read as `styles: styles`: a call to `styles`, unless it is
+a local variable or a parameter.
+
 ## DSL macros, delegation and dynamic dispatch
 
 Ruby's metaprogramming is where naive extraction produces false dead code. Three cases,
