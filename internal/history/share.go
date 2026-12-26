@@ -71,7 +71,7 @@ func initShare(dir string) error {
 		}
 	}
 	markerPath := filepath.Join(dir, pkghistory.ShareFormatFileName)
-	if raw, err := os.ReadFile(markerPath); err == nil {
+	if raw, err := fsutil.ReadFile(markerPath); err == nil {
 		if v := strings.TrimSpace(string(raw)); v != pkghistory.ShareFormatValue {
 			return &pkghistory.UnknownShareFormatError{Dir: dir, Format: v}
 		}
