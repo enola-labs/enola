@@ -536,8 +536,11 @@ func (e *GoExtractor) extractFile(fset *token.FileSet, f *ast.File, relFile, pkg
 		if sym.Kind != facts.KindSymbol || sym.File != relFile {
 			continue
 		}
-		for _, table := range tableUses[sym.Name] {
-			sym.Relations = append(sym.Relations, facts.Relation{Kind: facts.RelDependsOn, Target: table})
+		for _, ref := range tableUses[sym.Name] {
+			if !sym.HasRelation(facts.RelDependsOn, ref.Table) {
+				sym.Relations = append(sym.Relations, facts.Relation{Kind: facts.RelDependsOn, Target: ref.Table})
+			}
+			facts.AddTableAccess(sym, ref.Table, ref.Reads(), ref.Writes())
 		}
 	}
 

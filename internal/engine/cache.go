@@ -4932,7 +4932,20 @@ import (
 // v972: Python: a node contract's event_bus subscribe_topics and publish_topics are topic
 // facts the contract subscribes to or publishes, and the handler an entry's own topic names,
 // or the only handler the contract routes to, subscribes to them.
-const cacheVersion = "v972"
+// v973: Python: a node contract's db_io.db_tables are table_reference facts the contract
+// depends on, and the only handler it routes to depends on them too. Both list them in
+// reads_tables and writes_tables by the declared access. A notebook's reads_tables is a list.
+// v974: Go: a table a query qualifies is named after the table, with the schema as a prop,
+// not after the schema. A CTE, a function, the second operand of IS DISTINCT FROM, the FROM
+// of EXTRACT and a name that runs on into a format verb are no tables, and a DELETE is not
+// also a read. INSERT OR IGNORE INTO, REPLACE INTO, an UPDATE of a quoted or aliased table,
+// MERGE INTO and TRUNCATE TABLE name theirs.
+// v975: Go: a function lists the tables its queries read and write in reads_tables and
+// writes_tables, beside the depends_on it already had.
+// v976: Python: the tables a query written in a string names are storage facts, and the
+// function that holds or refers to the query lists them in reads_tables and writes_tables.
+// In Go too, the database's own catalog and words after an English "from" are no tables.
+const cacheVersion = "v976"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

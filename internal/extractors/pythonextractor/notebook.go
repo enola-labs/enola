@@ -133,7 +133,7 @@ func notebookTableReads(ctx context.Context, repoPath string, notebooks []string
 		}
 		f := facts.Fact{
 			Kind: facts.KindFileRef, Name: relFile, File: relFile, Line: 1,
-			Props: map[string]any{"notebook": true, "language": "python", "reads_tables": strings.Join(tables, " ")},
+			Props: map[string]any{"notebook": true, "language": "python", facts.PropReadsTables: tables},
 		}
 		for _, t := range tables {
 			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelDependsOn, Target: t})

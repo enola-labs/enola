@@ -280,6 +280,8 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		})
 	}
 
+	linkSQLTables(allFacts, modules)
+
 	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases)...)
 
 	// What the notebooks call, resolved against the production modules.

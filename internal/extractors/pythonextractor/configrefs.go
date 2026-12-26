@@ -49,7 +49,8 @@ func configuredPythonSymbol(value string) string {
 // packages must not hide unrelated dead functions through short-name matching.
 // classAliases are the module-level `Alias = Class` names of the repository (see
 // pySymbolIndex.classAliases): a handler naming an alias links the class it binds.
-// A handler a contract's topic reaches gets its `subscribes` edge in ff itself.
+// A handler a contract's topic reaches gets its `subscribes` edge in ff itself, and a
+// contract's only handler the tables the contract declares.
 func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact, classAliases map[string]string) []facts.Fact {
 	modules := make(map[string]bool, len(pyFiles))
 	for _, file := range pyFiles {
@@ -174,6 +175,13 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 			}
 		}
 		out = append(out, topics...)
+		only := parsed[i].topics.onlyHandler(handlerRecords[i])
+		for _, table := range parsed[i].tables {
+			out = append(out, table.fact(file, packages))
+			if only != "" {
+				linkTable(&ff[symbolAt[only]], table.name, table.reads(), table.writes(), packages)
+			}
+		}
 		if len(perFile[i]) == 0 && parsed[i].contract == "" {
 			continue
 		}
@@ -190,8 +198,12 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		if len(handlerRecords[i]) > 0 {
 			props[propHandlerRefs] = handlerRecords[i]
 		}
-		out = append(out, facts.Fact{Kind: facts.KindFileRef, Name: file, File: file, Line: 1,
-			Props: props, Relations: perFile[i]})
+		ref := facts.Fact{Kind: facts.KindFileRef, Name: file, File: file, Line: 1,
+			Props: props, Relations: perFile[i]}
+		for _, table := range parsed[i].tables {
+			linkTable(&ref, table.name, table.reads(), table.writes(), packages)
+		}
+		out = append(out, ref)
 	}
 	return out
 }
@@ -205,6 +217,7 @@ type configFile struct {
 	steps    []workflowStep
 	handlers []handlerRef
 	topics   contractTopics
+	tables   []contractTable
 }
 
 // workflowStep is one execution_graph node naming the contract it runs.
@@ -325,7 +338,7 @@ func directoryHints(inDir []declaredContract, target string) []map[string]any {
 }
 
 // contractNodeRefs reads a node contract: a document whose top level declares both
-// `name` and `node_type`. It returns the declared name, the topics and, from
+// `name` and `node_type`. It returns the declared name, the topics, the tables and, from
 // workflow_coordination.workflow_definition.execution_graph.nodes, each step's
 // step_config.node: the name of the contract that step runs. Only that path is read,
 // so a `node:` value anywhere else names nothing. It also returns the handlers the
@@ -353,7 +366,7 @@ func contractNodeRefs(root *yaml.Node) configFile {
 		}
 	}
 	handlers := contractHandlers(doc)
-	return configFile{contract: name, steps: steps, handlers: handlers, topics: readContractTopics(doc, handlers)}
+	return configFile{contract: name, steps: steps, handlers: handlers, topics: readContractTopics(doc, handlers), tables: readContractTables(doc)}
 }
 
 // handlerRef is a handler a node contract declares by separate keys of one

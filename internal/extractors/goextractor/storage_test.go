@@ -1,6 +1,7 @@
 package goextractor
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -469,6 +470,61 @@ func count() string { return "SELECT COUNT(*) FROM books JOIN loans ON loans.boo
 		}
 		if hasRelation(f, facts.RelDependsOn, "archive") {
 			t.Errorf("%s depends on archive, which only a constant nothing refers to names", f.Name)
+		}
+	}
+}
+
+// A table a query qualifies is named after itself, as an unqualified query names it.
+func TestExtractStorage_SchemaIsNotTheTable(t *testing.T) {
+	ff := findFactsByKind(extractAll(t, map[string]string{"store/s.go": `package store
+func save() string { return "INSERT INTO public.shipments (id) VALUES ($1)" }
+func load() string { return "SELECT id FROM shipments" }
+`}), facts.KindStorage)
+	slices.SortFunc(ff, func(a, b facts.Fact) int { return a.Line - b.Line })
+	var got []string
+	for _, f := range ff {
+		got = append(got, f.Name+" "+f.PropString("operation")+" "+f.PropString("schema"))
+	}
+	if want := []string{"shipments INSERT public", "shipments SELECT "}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// depends_on says a function uses a table; the lists say which way the rows go. Defining a
+// table is neither.
+func TestExtractStorage_FunctionListsWhatItReadsAndWrites(t *testing.T) {
+	ff := extractAll(t, map[string]string{"shop/s.go": `package shop
+
+const drop = "DELETE FROM carts WHERE id = ?"
+
+func archive() string { return "INSERT INTO old_orders (id) SELECT id FROM orders" }
+func clear() string   { return drop }
+func touch() []string { return []string{"SELECT id FROM stock", "UPDATE stock SET n = 1"} }
+func setup() string   { return "CREATE TABLE stock (id INT)" }
+func none() string    { return "stock" }
+`})
+	for name, want := range map[string][3][]string{
+		"shop.archive": {{"orders"}, {"old_orders"}, {"old_orders", "orders"}},
+		"shop.clear":   {nil, {"carts"}, {"carts"}},
+		"shop.touch":   {{"stock"}, {"stock"}, {"stock"}},
+		"shop.setup":   {nil, nil, {"stock"}},
+		"shop.none":    {nil, nil, nil},
+	} {
+		sym, ok := findFact(ff, name)
+		if !ok {
+			t.Fatalf("expected a fact for %s", name)
+		}
+		reads, _ := sym.PropAny(facts.PropReadsTables).([]string)
+		writes, _ := sym.PropAny(facts.PropWritesTables).([]string)
+		var deps []string
+		for _, r := range sym.Relations {
+			if r.Kind == facts.RelDependsOn {
+				deps = append(deps, r.Target)
+			}
+		}
+		slices.Sort(deps)
+		if !slices.Equal(reads, want[0]) || !slices.Equal(writes, want[1]) || !slices.Equal(deps, want[2]) {
+			t.Errorf("%s reads %v writes %v depends on %v, want %v", name, reads, writes, deps, want)
 		}
 	}
 }

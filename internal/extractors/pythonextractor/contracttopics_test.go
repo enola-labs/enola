@@ -188,7 +188,7 @@ event_bus:
 		if f.Kind != facts.KindStorage {
 			continue
 		}
-		if f.PropString("storage_kind") != facts.StorageKindTopic || f.PropString(facts.PropSource) != facts.MessagingSourceNodeContract {
+		if f.PropString("storage_kind") != facts.StorageKindTopic || f.PropString(facts.PropSource) != facts.SourceNodeContract {
 			t.Errorf("%s: props %v", f.Name, f.Props)
 		}
 		if facts.IsMessagingCodeSource(f.PropString(facts.PropSource)) {
