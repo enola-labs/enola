@@ -1233,9 +1233,9 @@ func TestExtractFile_TopLevelMacroNoSymbolEdge(t *testing.T) {
 	}
 }
 
-// TestExtractFile_SelfAndSelfClassReceivers checks that `self.foo` and
-// `self.class.bar` dispatch is resolved to the bare method name, while a bare
-// `self.class` receiver does not emit a spurious `class` edge.
+// TestExtractFile_SelfAndSelfClassReceivers checks that `self.foo` is a call to the bare
+// method name and `self.class.bar` is kept apart from it for resolveRubyCalls, while a
+// bare `self.class` receiver does not emit a spurious `class` edge.
 func TestExtractFile_SelfAndSelfClassReceivers(t *testing.T) {
 	src := `class Job
   def run
@@ -1246,10 +1246,11 @@ end
 `
 	result := extractFileAST([]byte(src), "app/jobs/job.rb", false, true)
 	meth := symbolsByName(result)["Job#run"]
-	for _, want := range []string{"perform_when_readonly?", "reset"} {
-		if !hasCall(meth, want) {
-			t.Errorf("missing self-receiver RelCalls -> %s; relations = %v", want, meth.Relations)
-		}
+	if !hasCall(meth, "reset") {
+		t.Errorf("missing self-receiver RelCalls -> reset; relations = %v", meth.Relations)
+	}
+	if got := meth.PropStrings(propClassCalls); !slices.Equal(got, []string{"perform_when_readonly?"}) {
+		t.Errorf("calls on self.class = %v", got)
 	}
 	if hasCall(meth, "class") {
 		t.Errorf("self.class receiver must not emit a bare 'class' edge; relations = %v", meth.Relations)

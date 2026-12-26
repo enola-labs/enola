@@ -140,6 +140,11 @@ end
   `ClassMethods` of an included module), then the same on each superclass. A module the
   repository does not declare is stepped over. An `extend` written in a test file answers
   test code only.
+- A call on self and `Report.new.build` are the class's own `build`, then that of a module
+  mixed into it (prepended ones first, then the last one included), then the same on each
+  superclass. Where a prepended module and the class both declare it, the edge names the
+  class's, which the prepended one reaches with `super`. A Rails route finds its action in
+  the same way. `self.class.build` is a class method.
 - A concern's `class_methods do` block is the module `ClassMethods` inside the concern, as
   ActiveSupport makes it, so its methods are `Finders::ClassMethods#build`. The class that
   includes the concern has them as class methods, and so it has what the `included do`

@@ -220,13 +220,40 @@ func (ix *handlerIndex) resolve(target string) string {
 	return ix.member(class, "#", action)
 }
 
-// member returns the method name declares on class or on the nearest ancestor that
-// declares it, as "Class#name" for an instance method (sep "#") or "Class.name" for
-// a singleton one (sep "."), or "".
+// member returns the method `name` reaches on class: as "Class#name" for an instance
+// method (sep "#") or "Class.name" for a singleton one (sep "."), or "". See instance for
+// the first; the second is looked for on the class and its ancestors alone.
 func (ix *handlerIndex) member(class, sep, name string) string {
+	if sep == "#" {
+		return ix.instance(class, name, false)
+	}
 	for range maxAncestors {
 		if ix.declared[class+sep+name] {
 			return class + sep + name
+		}
+		next := ix.parentClass(class)
+		if next == "" || next == class {
+			return ""
+		}
+		class = next
+	}
+	return ""
+}
+
+// instance returns the instance method name runs on an object of class, or "": on the
+// class and then on each ancestor its own, then one of a module mixed into it, the last
+// one first. Ruby runs a prepended module's before the class's own; the class's is named,
+// which that one calls with super, and which no edge would reach otherwise. A module the
+// repository does not declare is stepped over. inTest says the caller is test code.
+func (ix *handlerIndex) instance(class, name string, inTest bool) string {
+	for range maxAncestors {
+		if n := class + "#" + name; ix.declared[n] {
+			return n
+		}
+		for _, kind := range [...]string{supercalls.Prepend, supercalls.Include} {
+			if n := ix.mixedIn(class, kind, name, inTest, map[string]bool{}); n != "" {
+				return n
+			}
 		}
 		next := ix.parentClass(class)
 		if next == "" || next == class {

@@ -1402,7 +1402,11 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 		}
 		w.noteTypedCall(node, ownerIdx)
 		if target := w.callTarget(node); target != "" {
-			w.addCall(ownerIdx, seen, target)
+			if w.selfShort != "" && w.onSelfClass(node) {
+				w.out[ownerIdx].AddPropStrings(propClassCalls, target)
+			} else {
+				w.addCall(ownerIdx, seen, target)
+			}
 			if strings.Contains(target, "#") {
 				target = stripLeadingColons(target)
 			}
@@ -2240,10 +2244,8 @@ func (w *rubyWalker) callTarget(node *sitter.Node) string {
 		// (receiver kind "self", method "class"). Emit the OUTER method name, bare.
 		// No args-gate: the receiver is provably the class, so the name is provably
 		// a method (unlike a lowercase-variable attribute read).
-		if innerRecv := recv.ChildByFieldName("receiver"); innerRecv != nil && kindOf(innerRecv) == "self" {
-			if innerMethod := recv.ChildByFieldName("method"); innerMethod != nil && rubyText(innerMethod, w.src) == "class" {
-				return methodName
-			}
+		if w.onSelfClass(node) {
+			return methodName
 		}
 		// Chained call, e.g. Rails.logger.info(x): use the inner call's method
 		// name as a pseudo-receiver when it is a lowercase identifier.
@@ -2253,6 +2255,13 @@ func (w *rubyWalker) callTarget(node *sitter.Node) string {
 		}
 	}
 	return ""
+}
+
+// onSelfClass reports whether a call is made on `self.class`.
+func (w *rubyWalker) onSelfClass(call *sitter.Node) bool {
+	recv := call.ChildByFieldName("receiver")
+	return recv != nil && kindOf(recv) == "call" && kindOf(recv.ChildByFieldName("receiver")) == "self" &&
+		rubyText(recv.ChildByFieldName("method"), w.src) == "class"
 }
 
 // --- assignments (constants and explicit table names) ---
