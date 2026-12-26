@@ -143,8 +143,9 @@ A method call binds through the declared type of its receiver. Besides a typed p
 or local, `self.x` and a call with a return annotation, a receiver is typed when it is:
 
 - a module-level name assigned once from a constructor or with an annotation
-  (`registry = Repo()`), called in its own module, imported by name or reached through
-  its module (`base.registry.get_one()`). A name the module binds anywhere else (in a
+  (`registry = Repo()`), called in its own module, imported by name (absolutely or
+  relatively, `from .base import registry`) or reached through its module
+  (`base.registry.get_one()`). A name the module binds anywhere else (in a
   block, a loop, a tuple, an import, a def, or a function's `global` write) keeps only
   an annotated type, and one a parameter or local hides has none;
 - an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with

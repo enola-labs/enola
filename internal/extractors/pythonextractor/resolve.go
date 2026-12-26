@@ -88,7 +88,8 @@ func resolveImports(allFacts []facts.Fact, modules map[string]bool, fileModules 
 // dead-code detector and the graph both see the reference. A target whose first
 // segment names no internal directory (numpy, sqlalchemy) or a stdlib module is
 // external: its edge is removed to avoid short-name collisions that would hide real
-// dead code. Same-module and relative targets (already slash paths) are untouched.
+// dead code. Same-module and relative targets are already slash paths: only one that
+// calls a method on a module-level name still has to be read through that name's type.
 // resolveCallTargetsWith does it.
 
 // pyKnown is what the production pass learned about the repository's names: its
@@ -180,6 +181,24 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		}
 		resolveMarkedRelations(f, returns, idx)
 		importerDir := fileDir(f.File)
+		// throughType resolves a method of a module-level name's declared type. ok is
+		// false when it names nothing: a value read through the global
+		// (`settings.DEBUG` as an argument) goes on as before.
+		throughType := func(typed string) (target string, keep, ok bool) {
+			if typed == "" {
+				return "", false, false
+			}
+			if symbols[typed] {
+				return typed, true, true // a type of the global's own module, already a symbol path
+			}
+			r, k := resolveDottedTarget(typed, fileIdx, topPkgs, importerDir, reexports, symbols)
+			if !k {
+				// The type is a library's: the call leaves the repository, as that
+				// type's method.
+				return typed, false, true
+			}
+			return r, true, symbols[r]
+		}
 		// resolve is resolveDottedTarget, and where that lands on no symbol, the
 		// same for the target read as a method of a module-level name's declared
 		// type: `pkg.security_manager.can_access` as `SecurityManager.can_access`.
@@ -193,28 +212,22 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			if !keep || symbols[resolved] || len(globals) == 0 {
 				return resolved, keep
 			}
-			typed := methodOfGlobal(target, globals, fileIdx, topPkgs, importerDir, reexports)
-			if typed == "" {
-				return resolved, keep
-			}
-			if symbols[typed] {
-				// A type of the global's own module, already a symbol path. Anything
-				// else, such as a value read through the global (`settings.DEBUG` as
-				// an argument), goes on as before.
-				return typed, true
-			}
-			r, k := resolveDottedTarget(typed, fileIdx, topPkgs, importerDir, reexports, symbols)
-			switch {
-			case !k:
-				// The type is a library's: the call leaves the repository, as that
-				// type's method.
-				return typed, false
-			case symbols[r]:
-				return r, true
+			if typed, keep, ok := throughType(methodOfGlobal(target, globals, fileIdx, topPkgs, importerDir, reexports)); ok {
+				return typed, keep
 			}
 			return resolved, keep
 		}
 		resolve := func(target string) (string, bool) {
+			if !isDottedCallTarget(target) {
+				// A relative import named the module already.
+				if len(globals) == 0 || members[target] || symbols[reexports.follow(target, symbols)] {
+					return target, true
+				}
+				if typed, keep, ok := throughType(methodOfPathGlobal(target, globals, reexports)); ok {
+					return typed, keep
+				}
+				return target, true
+			}
 			resolved, keep := resolveTyped(target)
 			if keep && resolved == target && !symbols[resolved] {
 				if m := inheritedMemberTarget(target, fileIdx, topPkgs, importerDir, reexports, symbols, classes); m != "" {
@@ -266,7 +279,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				!moduleMemberIsClass(rel.Target, classes, globals, fileIdx, topPkgs, importerDir, reexports) {
 				continue
 			}
-			if (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) && isDottedCallTarget(rel.Target) {
+			if (rel.Kind == facts.RelCalls || rel.Kind == facts.RelInstantiates || rel.Kind == facts.RelNames) && strings.IndexByte(rel.Target, '.') >= 0 {
 				resolved, keep := resolve(rel.Target)
 				if !keep {
 					if rel.Kind == facts.RelCalls {
@@ -278,7 +291,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				// repository (`providers/google/…` beside `google.cloud`) reads as
 				// internal, and its targets are kept dotted. One that named no
 				// symbol here is still the library's member.
-				if rel.Kind == facts.RelCalls && resolved == rel.Target && !symbols[resolved] {
+				if rel.Kind == facts.RelCalls && resolved == rel.Target && isDottedCallTarget(resolved) && !symbols[resolved] {
 					lib.note(resolved, false)
 				}
 				rel.Target = resolved
@@ -298,7 +311,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		}
 		f.Relations = out
 		resolveDispatchSites(f, func(target string) string {
-			if isDottedCallTarget(target) {
+			if strings.IndexByte(target, '.') >= 0 {
 				resolved, keep := resolve(target)
 				if !keep {
 					return ""
@@ -329,7 +342,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 				if slices.Contains(written, c) {
 					continue
 				}
-				if !isDottedCallTarget(c) {
+				if strings.IndexByte(c, '.') < 0 {
 					list[j] = reexports.follow(c, symbols)
 					continue
 				}
@@ -341,7 +354,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 					lib.note(list[j], true)
 				} else if resolved != "" {
 					list[j] = reexports.follow(resolved, symbols)
-					if resolved == c && !symbols[resolved] {
+					if resolved == c && isDottedCallTarget(c) && !symbols[resolved] {
 						lib.note(resolved, true) // see the relations loop
 					}
 				}
@@ -425,6 +438,27 @@ func methodOfGlobal(target string, globals map[string]string, fileIdx suffixInde
 	}
 	if mod := reexports.lookup(prefix, name, topPkgs, importerDir); mod != "" {
 		if typ, ok := globals[mod+"."+name]; ok {
+			return typ + "." + method
+		}
+	}
+	return ""
+}
+
+// methodOfPathGlobal is methodOfGlobal for a target whose module is already a path,
+// as a relative import leaves it (`app/svc/base.repo.get_one`).
+func methodOfPathGlobal(target string, globals map[string]string, reexports reexportIndex) string {
+	mi := strings.LastIndexByte(target, '.')
+	if mi <= 0 {
+		return ""
+	}
+	holder, method := target[:mi], target[mi+1:]
+	ni := strings.LastIndexByte(holder, '.')
+	if ni <= strings.LastIndexByte(holder, '/') {
+		return "" // a module's own member: no name between the module and the method
+	}
+	module, name := holder[:ni], holder[ni+1:]
+	for _, mod := range []string{module, module + "/__init__", reexports.byDir[module][name]} {
+		if typ, ok := globals[mod+"."+name]; ok && mod != "" {
 			return typ + "." + method
 		}
 	}
