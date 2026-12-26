@@ -160,6 +160,13 @@ App\Http\Controllers\ProfileController::__invoke --calls--> App\Services\UserDir
 The bare method name stays beside it. A receiver typed by an interface reaches the
 interface's method, and the implementing method when exactly one class implements it.
 
+`parent::save()` resolves to the `save` of the nearest ancestor that declares it, a trait
+that ancestor uses included, and never to the class's own override. Where the parent, or
+an ancestor on the way, is outside the repository there is no edge. The same holds in a
+trait, whose parent is that of the class using it. When the repository declares another
+method of that name, the call is then listed in the `unresolved_super` prop, and
+dead-code findings count it as a use of the name.
+
 A closure or arrow function is a scope of its own. Its parameter hides an outer variable
 of the same name and takes the type it is written with, or none; a closure sees of the
 outer variables only those its `use` clause captures, and an arrow function sees all of

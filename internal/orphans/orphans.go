@@ -1489,6 +1489,10 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		// A symbol declared in test code (when tests are indexed at all) is a test
 		// source: what it calls is test use, not production use.
 		add := refAdder(refSources, isTestPath(f.File) && !projects.ownSource(&f) || testTargets.contains(f.Repo, f.File) || facts.IsNonProductionCode(&f), f.File)
+		// A call to a parent's method that bound to none may run any method of the name.
+		for _, m := range f.PropStrings(facts.PropUnresolvedSuper) {
+			add(m, f.Name)
+		}
 		for _, r := range f.Relations {
 			switch {
 			case r.Kind == facts.RelDeclares && si != nil && si.Package == "":

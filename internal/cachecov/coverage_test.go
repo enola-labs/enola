@@ -60,6 +60,7 @@ var versionCoverage = map[int][]string{
 	976: {"TestSQLTables_FunctionListsWhatItsQueriesReadAndWrite", "TestSQLTables_ProseIsNotAQuery", "TestSQLTables_PackageOfTheSameName"},
 	977: {"TestCallOnModuleGlobalImportedRelatively"},
 	978: {"TestCallOnModuleGlobalImportedRelatively"},
+	979: {"TestParentCall_RunsTheAncestorsMethod"},
 	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},

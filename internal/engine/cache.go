@@ -4949,7 +4949,8 @@ import (
 // (`from .base import repo`) binds through that name's type, as with an absolute import.
 // A parameter, local, comprehension variable or lambda parameter hides such a name.
 // v978: Python: a method a module-level name's type inherits is named on that type.
-const cacheVersion = "v978"
+// v979: PHP: parent::m() calls the method an ancestor declares, not the class's own m.
+const cacheVersion = "v979"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
