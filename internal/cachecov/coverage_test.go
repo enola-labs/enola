@@ -70,6 +70,7 @@ var versionCoverage = map[int][]string{
 	986: {"TestStaticCall_OnAClassOfTheSameFile", "TestCallOnConstruction_NamesTheMethod"},
 	987: {"TestExtends_IsARelationToTheBase"},
 	988: {"TestIncludedModule_AnswersInstanceMethodCalls", "TestRoute_ServedByAnActionOfAnIncludedConcern"},
+	989: {"TestEigenclassAccessor_IsTheClassesOwn"},
 	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},

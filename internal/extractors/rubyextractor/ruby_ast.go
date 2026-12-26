@@ -2496,21 +2496,29 @@ func (w *rubyWalker) handleBodyCall(node *sitter.Node) {
 		if scope == "" {
 			scope = w.dir
 		}
+		sep := "#"
+		if w.inEigenclass() {
+			sep = "."
+		}
 		for _, attr := range symbolArgs(args, w.src) {
+			props := map[string]any{
+				"symbol_kind": facts.SymbolVariable,
+				"exported":    w.exported(),
+				"language":    "ruby",
+				"attr_kind":   attrKind,
+			}
+			if sep == "." && w.inHook() {
+				props[propHookMethod] = true
+			}
 			w.out = append(w.out, facts.Fact{
 				Kind:      facts.KindSymbol,
-				Name:      scope + "#" + attr,
+				Name:      scope + sep + attr,
 				File:      w.relFile,
 				Line:      line(node),
 				EndLine:   endLine(node),
 				Column:    column(node),
 				EndColumn: endColumn(node),
-				Props: map[string]any{
-					"symbol_kind": facts.SymbolVariable,
-					"exported":    w.exported(),
-					"language":    "ruby",
-					"attr_kind":   attrKind,
-				},
+				Props:     props,
 				Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
 			})
 		}

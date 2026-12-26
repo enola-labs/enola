@@ -139,3 +139,51 @@ func TestRoute_ServedByAnActionOfAnIncludedConcern(t *testing.T) {
 		t.Errorf("resolve = %q", got)
 	}
 }
+
+// attr_accessor in `class << self` declares a method of the class, not of its instances.
+func TestEigenclassAccessor_IsTheClassesOwn(t *testing.T) {
+	all := extractConstRepo(t, map[string]string{
+		"app/conf.rb": `class Conf
+  class << self
+    attr_accessor :data
+  end
+  attr_reader :size
+  def on_class; self.class.data; end
+  def on_self; size; end
+end
+class Kid < Conf
+  def inherited; self.class.data; end
+end
+class User
+  def go; Conf.data; end
+end
+module Store
+  extend ActiveSupport::Concern
+  included do
+    class << self
+      attr_accessor :stored
+    end
+  end
+  class_methods do
+    def names; stored; end
+  end
+end
+class Kept
+  include Store
+  def all; self.class.stored; end
+end
+`,
+	})
+	got := symbolsByName(all)
+	if _, ok := got["Conf#data"]; ok {
+		t.Error("the class's accessor is named as an instance's")
+	}
+	for caller, want := range map[string]string{
+		"Conf#on_class": "Conf.data", "Conf#on_self": "Conf#size", "Kid#inherited": "Conf.data", "User#go": "Conf.data",
+		"Store::ClassMethods#names": "Store.stored", "Kept#all": "Store.stored",
+	} {
+		if f := got[caller]; !hasCall(f, want) {
+			t.Errorf("%s: %v, want a call to %s", caller, f.Relations, want)
+		}
+	}
+}

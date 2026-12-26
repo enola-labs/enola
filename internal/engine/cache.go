@@ -4961,7 +4961,8 @@ import (
 // v987: TypeScript: a class has an implements relation to the class it extends.
 // v988: Ruby: a call on self or on a new object finds the instance methods of included and
 // prepended modules, and self.class.m is a class method.
-const cacheVersion = "v988"
+// v989: Ruby: an accessor in class << self is the class's own (C.x, not C#x).
+const cacheVersion = "v989"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
