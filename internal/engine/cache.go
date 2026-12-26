@@ -4950,7 +4950,8 @@ import (
 // A parameter, local, comprehension variable or lambda parameter hides such a name.
 // v978: Python: a method a module-level name's type inherits is named on that type.
 // v979: PHP: parent::m() calls the method an ancestor declares, not the class's own m.
-const cacheVersion = "v979"
+// v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
+const cacheVersion = "v980"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

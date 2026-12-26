@@ -163,9 +163,9 @@ interface's method, and the implementing method when exactly one class implement
 `parent::save()` resolves to the `save` of the nearest ancestor that declares it, a trait
 that ancestor uses included, and never to the class's own override. Where the parent, or
 an ancestor on the way, is outside the repository there is no edge. The same holds in a
-trait, whose parent is that of the class using it. When the repository declares another
-method of that name, the call is then listed in the `unresolved_super` prop, and
-dead-code findings count it as a use of the name.
+trait, whose parent is that of the class using it. The call is then listed in the
+`unresolved_super` prop. Dead-code findings count it as a use of the name, and take a
+method that calls its own name on such a parent for an override the parent dispatches.
 
 A closure or arrow function is a scope of its own. Its parameter hides an outer variable
 of the same name and takes the type it is written with, or none; a closure sees of the

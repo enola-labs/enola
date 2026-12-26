@@ -479,6 +479,20 @@ func trimFileQualifier(seg string) string {
 // file qualifier.
 func bareName(name string) string { return trimFileQualifier(lastSeg(name)) }
 
+// overridesUnseen reports whether a method calls its own name on a parent the graph does
+// not have: the parent declares it, and dispatches to it.
+func overridesUnseen(f *facts.Fact) bool {
+	supers := f.PropStrings(facts.PropUnresolvedSuper)
+	if len(supers) == 0 {
+		return false
+	}
+	name := bareName(f.Name)
+	if i := strings.LastIndex(name, "::"); i >= 0 { // PHP
+		name = name[i+2:]
+	}
+	return slices.Contains(supers, name)
+}
+
 // refCandidates returns the forms a reference to sym may take. It is candidateNames
 // for every symbol but one kind: a Go package-level function, which is matched by its
 // full name and by its package-qualified form (`git.CreateBranch` for
@@ -1584,7 +1598,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 		if f.PropBool(facts.PropPrivate) {
 			si.Private = true
 		}
-		if ov, ok := f.PropAny(propOverride).(bool); ok && ov || f.PropBool(propRequirement) {
+		if ov, ok := f.PropAny(propOverride).(bool); ok && ov || f.PropBool(propRequirement) || overridesUnseen(&f) {
 			si.Override = true
 		}
 		if di, ok := f.PropAny(propDIProvider).(bool); ok && di {

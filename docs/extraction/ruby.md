@@ -197,8 +197,16 @@ def display_label
 end
 ```
 
-`super` records a call to the same-named ancestor method and is deliberately *not*
-flagged `recursive_self` — it climbs the ancestor chain and terminates.
+`super` is a call to the method an ancestor declares and is deliberately *not* flagged
+`recursive_self` — it climbs the ancestor chain and terminates.
+
+The ancestor is the one Ruby's lookup finds after the class's own method: the modules it
+includes, the last one first, then the parent class with what is prepended to it. A class
+method looks in the extended modules, and in the `ClassMethods` of an included one. Where
+the lookup meets a class or module outside the repository there is no edge, and none for
+`super` in a module, whose ancestors are those of the class it is mixed into. The call is
+then listed in the `unresolved_super` prop, and dead-code findings take the method for an
+override that something outside the graph runs.
 
 ## Views and tests
 

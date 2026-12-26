@@ -103,7 +103,7 @@ class Outside extends \Vendor\Base {
 	for name, want := range map[string][]string{
 		`App\Logs::fromTrait`:       {"save"},
 		`App\Audit\Outside::save`:   {"save"},
-		`App\Audit\Outside::run`:    nil,
+		`App\Audit\Outside::run`:    {"run"},
 		`App\Audit\AuditRepo::save`: nil,
 	} {
 		f := byName[name]

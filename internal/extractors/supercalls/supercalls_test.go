@@ -58,7 +58,7 @@ func TestBind_WalksUpFromTheCallersClass(t *testing.T) {
 		"an extended module's instance method for a class method": {[]facts.Fact{
 			class("Kid", "Base", ext), method("Kid.m", "m"), module("Mod"), method("Mod#m"), class("Base", ""), method("Base.m")}, "Mod#m", nil},
 		"a class method is no instance method": {[]facts.Fact{
-			class("Kid", "Base"), method("Kid.m", "m"), class("Base", ""), method("Base#m")}, "", nil},
+			class("Kid", "Base"), method("Kid.m", "m"), class("Base", ""), method("Base#m")}, "", []string{"m"}},
 		"no edge past a parent outside the repository": {[]facts.Fact{
 			class("Kid", "Gem"), method("Kid#m", "#m"), class("Other", ""), method("Other#m")}, "", []string{"m"}},
 		"no edge past a module outside the repository": {[]facts.Fact{
@@ -66,7 +66,7 @@ func TestBind_WalksUpFromTheCallersClass(t *testing.T) {
 		"no edge where two declarations name different parents": {[]facts.Fact{
 			class("Kid", "Base"), class("Kid", "Else"), method("Kid#m", "#m"), class("Base", ""), method("Base#m"), class("Else", "")}, "", []string{"m"}},
 		"a class that inherits from itself ends": {[]facts.Fact{
-			class("Kid", "Mid"), method("Kid#m", "#m"), class("Mid", "Kid")}, "", nil},
+			class("Kid", "Mid"), method("Kid#m", "#m"), class("Mid", "Kid")}, "", []string{"m"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			Bind(c.all, Options{})

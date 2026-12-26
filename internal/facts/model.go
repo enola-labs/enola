@@ -427,8 +427,8 @@ const (
 
 // PropUnresolvedSuper is the prop on a method listing the members it calls on its parent
 // that bind to no method: the parent is outside the repository, or the call is written
-// in a trait or a module. It is there only when the repository declares another method
-// of that name, which the call may run.
+// in a trait or a module. The call may run any method of that name. A method listing its
+// own name overrides one the graph does not have, whose callers may run it.
 const PropUnresolvedSuper = "unresolved_super"
 
 // PropBaseOrder is the prop on a type with more than one base listing them in the

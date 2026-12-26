@@ -11,8 +11,8 @@
 // The walk ends without an edge at a parent or a mixin the repository does not declare,
 // which may define the method itself. A call from a trait or a module has no parent to
 // start from: that is the class using it. A call left without an edge is kept under
-// facts.PropUnresolvedSuper when the repository declares another method of its name, so
-// that a reader looking for unused methods does not take the ancestor's for one.
+// facts.PropUnresolvedSuper: a reader looking for unused methods must take neither the
+// method it may run nor an override the parent dispatches for one.
 //
 // An extractor calls this before it propagates I/O along its calls. Python orders a
 // class's bases differently and binds super() in the inherited-calls binder.
@@ -40,6 +40,19 @@ func AddMixin(f *facts.Fact, kind, name string) {
 	if had := f.PropStrings(facts.PropSuperMixins); !slices.Contains(had, entry) {
 		f.SetProp(facts.PropSuperMixins, append(slices.Clone(had), entry))
 	}
+}
+
+// A Mixin is one entry AddMixin recorded.
+type Mixin struct{ Kind, Name string }
+
+// Mixins reads what AddMixin recorded on f.
+func Mixins(f *facts.Fact) []Mixin {
+	var out []Mixin
+	for _, e := range f.PropStrings(facts.PropSuperMixins) {
+		kind, name, _ := strings.Cut(e, " ")
+		out = append(out, Mixin{kind, name})
+	}
+	return out
 }
 
 // Options is what differs between the languages.
@@ -76,11 +89,13 @@ func Bind(all []facts.Fact, opt Options) {
 			}
 			switch {
 			case decl != "":
-				bound[opt.Written+m] = decl
+				if opt.Written != "" {
+					bound[opt.Written+m] = decl
+				}
 				if !f.HasRelation(facts.RelCalls, decl) {
 					f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: decl})
 				}
-			case x.elsewhere(m, f.Name):
+			default:
 				f.AddPropStrings(facts.PropUnresolvedSuper, strings.TrimPrefix(m, "#"))
 			}
 		}
@@ -118,24 +133,21 @@ func renameInLoop(f *facts.Fact, to map[string]string) {
 
 type typeNode struct {
 	base   string // its parent as recorded, "" for none
-	mixins []mixin
+	mixins []Mixin
 	mixin  bool // a trait or a module itself
 	// torn is set when two declarations of the name disagree on the parent.
 	torn bool
 }
 
-type mixin struct{ kind, name string }
-
 type index struct {
 	opt     Options
 	types   map[string]*typeNode
-	members map[string]bool     // declared methods, by full name
-	other   map[string]bool     // members a type declares that are no method
-	named   map[string][]string // up to two methods per member name
+	members map[string]bool // declared methods, by full name
+	other   map[string]bool // members a type declares that are no method
 }
 
 func newIndex(all []facts.Fact, opt Options) *index {
-	x := &index{opt: opt, types: map[string]*typeNode{}, members: map[string]bool{}, other: map[string]bool{}, named: map[string][]string{}}
+	x := &index{opt: opt, types: map[string]*typeNode{}, members: map[string]bool{}, other: map[string]bool{}}
 	for i := range all {
 		f := &all[i]
 		if f.Kind != facts.KindSymbol {
@@ -152,16 +164,10 @@ func newIndex(all []facts.Fact, opt Options) *index {
 				t.torn = t.torn || t.base != "" && t.base != b
 				t.base = b
 			}
-			for _, e := range f.PropStrings(facts.PropSuperMixins) {
-				kind, name, _ := strings.Cut(e, " ")
-				t.mixins = append(t.mixins, mixin{kind, name})
-			}
+			t.mixins = append(t.mixins, Mixins(f)...)
 			t.mixin = t.mixin || f.PropBool("trait") || f.PropString("symbol_kind") == facts.SymbolInterface
 		case facts.SymbolMethod, facts.SymbolFunc, facts.SymbolGetter:
 			x.members[f.Name] = true
-			if _, m := split(f.Name); len(x.named[m]) < 2 && !slices.Contains(x.named[m], f.Name) {
-				x.named[m] = append(x.named[m], f.Name)
-			}
 		default:
 			x.other[f.Name] = true
 		}
@@ -184,11 +190,6 @@ func split(name string) (owner, member string) {
 		return name[:at], name[at:]
 	}
 	return name[:at], name[at+width:]
-}
-
-// elsewhere says whether a method other than self declares the member's name.
-func (x *index) elsewhere(member, self string) bool {
-	return slices.ContainsFunc(x.named[member], func(n string) bool { return n != self })
 }
 
 type state int
@@ -261,7 +262,7 @@ func (x *index) after(t, member string, own bool, seen map[string]bool) (string,
 // mixed looks the member up in the type's mixins of a kind, the last one first.
 func (x *index) mixed(t, member, kind string, seen map[string]bool) (string, state) {
 	for _, m := range slices.Backward(x.types[t].mixins) {
-		if m.kind != kind {
+		if m.Kind != kind {
 			continue
 		}
 		look := member
@@ -271,7 +272,7 @@ func (x *index) mixed(t, member, kind string, seen map[string]bool) (string, sta
 		case kind == Prepend && !strings.HasPrefix(member, "#"):
 			continue // it changes instance methods only
 		}
-		if d, st := x.in(x.resolve(t, m.name), look, seen); st != absent {
+		if d, st := x.in(x.resolve(t, m.Name), look, seen); st != absent {
 			return d, st
 		}
 	}
