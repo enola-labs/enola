@@ -240,6 +240,51 @@ func TestCompute_ResolvedFinding(t *testing.T) {
 	}
 }
 
+// TestCompute_ShrunkCycleIsAltered pins that a cycle which only lost a member is the
+// SAME finding, smaller — reported as altered — rather than a new regression plus a
+// resolution. `--fail-on cycles` must pass on a change whose every delta is a removal.
+func TestCompute_ShrunkCycleIsAltered(t *testing.T) {
+	base := snap(
+		[]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "d", "a"), mod("d", "d.go", "a")},
+		[]facts.Insight{cycleInsight("a", "b", "c", "d")},
+	)
+	// d is gone, along with its import from c; the surviving a, b, c still form a cycle.
+	cur := snap(
+		[]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "a")},
+		[]facts.Insight{cycleInsight("a", "b", "c")},
+	)
+
+	d := Compute(base, cur)
+	if len(d.FindingsChanged) != 1 {
+		t.Fatalf("expected 1 altered finding, got %+v", d.FindingsChanged)
+	}
+	if len(d.FindingsNew) != 0 || len(d.FindingsResolved) != 0 {
+		t.Fatalf("a shrunken cycle is neither new nor resolved: new=%+v resolved=%+v", d.FindingsNew, d.FindingsResolved)
+	}
+}
+
+// TestCompute_ShrunkCycleWithAddedEdgeStaysNew pins the guard on the shrink rule: a
+// cycle the change holds together with a NEW edge is a new regression, not a shrink.
+func TestCompute_ShrunkCycleWithAddedEdgeStaysNew(t *testing.T) {
+	base := snap(
+		[]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "d"), mod("d", "d.go", "a")},
+		[]facts.Insight{cycleInsight("a", "b", "c", "d")},
+	)
+	// d is gone, but the change adds c→a, which is what closes the surviving a, b, c.
+	cur := snap(
+		[]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "a")},
+		[]facts.Insight{cycleInsight("a", "b", "c")},
+	)
+
+	d := Compute(base, cur)
+	if len(d.FindingsNew) != 1 {
+		t.Fatalf("a cycle closed by a new edge is a new regression, got new=%+v changed=%+v", d.FindingsNew, d.FindingsChanged)
+	}
+	if len(d.FindingsChanged) != 0 {
+		t.Fatalf("a cycle closed by a new edge is not a shrink: changed=%+v", d.FindingsChanged)
+	}
+}
+
 // TestCompute_RankWindowFindingIsIncidental is the regression guard for the false
 // positives found dogfooding: a finding about an UNCHANGED subject — e.g. a module
 // that rose into a top-N list only because a worse one was removed — must be
