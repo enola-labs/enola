@@ -135,6 +135,11 @@ end
 - A module written under the same path in a namespace around the caller (`module Pro;
   module Mailer` for `::Mailer`) is taken to be mixed into it when only the module
   declares the method or constant.
+- `Report.build` is the class's own singleton method, then the `build` of a module it
+  extends (the last one extended first; `extend self` counts, and so does the
+  `ClassMethods` of an included module), then the same on each superclass. A module the
+  repository does not declare is stepped over. An `extend` written in a test file answers
+  test code only.
 
 ## DSL macros, delegation and dynamic dispatch
 

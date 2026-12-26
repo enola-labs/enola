@@ -3,9 +3,11 @@ package rubyextractor
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/supercalls"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 	ruby "github.com/tree-sitter/tree-sitter-ruby/bindings/go"
@@ -143,16 +145,28 @@ type handlerIndex struct {
 	// folded maps a lower-cased class name to the class declared under it, and to ""
 	// when two classes differ only in casing.
 	folded map[string]string
+	// mixins maps a class or module to the modules mixed into it, as bindMixins named
+	// them. testMixins holds those a test file writes: a spec that reopens a constant to
+	// stub it does not change what production code calls.
+	mixins, testMixins map[string][]supercalls.Mixin
 }
 
 func buildHandlerIndex(allFacts []facts.Fact) *handlerIndex {
-	ix := &handlerIndex{declared: map[string]bool{}, superclass: map[string]string{}, folded: map[string]string{}}
+	ix := &handlerIndex{declared: map[string]bool{}, superclass: map[string]string{}, folded: map[string]string{},
+		mixins: map[string][]supercalls.Mixin{}, testMixins: map[string][]supercalls.Mixin{}}
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
 		ix.declared[f.Name] = true
+		if m := supercalls.Mixins(f); len(m) > 0 {
+			into := ix.mixins
+			if facts.IsTestPath(f.File) {
+				into = ix.testMixins
+			}
+			into[f.Name] = append(into[f.Name], m...)
+		}
 		if sk, _ := f.PropAny("symbol_kind").(string); sk == facts.SymbolClass {
 			key := strings.ToLower(f.Name)
 			if prior, seen := ix.folded[key]; seen && prior != f.Name {
@@ -212,6 +226,51 @@ func (ix *handlerIndex) member(class, sep, name string) string {
 			return ""
 		}
 		class = next
+	}
+	return ""
+}
+
+// singleton returns the method `class.name` runs, or "": on the class and then on each
+// ancestor its own singleton method, then the instance method of a module it extends,
+// the last one extended first. A module the repository does not declare is stepped over,
+// as an undeclared mixin of an ancestor is in member. inTest says the caller is test code.
+func (ix *handlerIndex) singleton(class, name string, inTest bool) string {
+	for range maxAncestors {
+		if n := class + "." + name; ix.declared[n] {
+			return n
+		}
+		if n := ix.mixedIn(class, supercalls.Extend, name, inTest, map[string]bool{}); n != "" {
+			return n
+		}
+		next := ix.parentClass(class)
+		if next == "" || next == class {
+			return ""
+		}
+		class = next
+	}
+	return ""
+}
+
+// mixedIn returns the instance method name of the modules of one kind mixed into a type.
+func (ix *handlerIndex) mixedIn(typ, kind, name string, inTest bool, seen map[string]bool) string {
+	from := ix.mixins[typ]
+	if inTest {
+		from = slices.Concat(from, ix.testMixins[typ])
+	}
+	for _, m := range slices.Backward(from) {
+		if m.Kind != kind || seen[m.Name] {
+			continue
+		}
+		seen[m.Name] = true
+		if n := ix.mixedIn(m.Name, supercalls.Prepend, name, inTest, seen); n != "" {
+			return n
+		}
+		if n := m.Name + "#" + name; ix.declared[n] {
+			return n
+		}
+		if n := ix.mixedIn(m.Name, supercalls.Include, name, inTest, seen); n != "" {
+			return n
+		}
 	}
 	return ""
 }

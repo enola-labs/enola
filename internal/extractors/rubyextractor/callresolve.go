@@ -18,7 +18,8 @@ import (
 //     declares it.
 //   - A constant is looked up from the scopes it is written in outward, so `Report`
 //     inside `module Admin` is `Admin::Report` when that is declared (constants.go).
-//   - A method a class inherits is declared on the ancestor.
+//   - A method a class inherits is declared on the ancestor, and a singleton method
+//     may be the instance method of a module the class extends.
 //
 // A call this cannot settle keeps the name the walker gave it. The one exception is a
 // call on a new instance, which falls back to the spelling it had before this pass
@@ -50,12 +51,13 @@ func resolveRubyCalls(allFacts []facts.Fact, consts *constTable) {
 			continue
 		}
 		seen := map[string]bool{}
+		inTest := facts.IsTestPath(f.File)
 		var named []string
 		out := f.Relations[:0]
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelCalls {
 				var class string
-				r.Target, class = ix.resolveCall(r.Target, owner, sep, at)
+				r.Target, class = ix.resolveCall(r.Target, owner, sep, at, inTest)
 				if class != "" && !slices.Contains(named, class) {
 					named = append(named, class)
 				}
@@ -85,8 +87,8 @@ func resolveRubyCalls(allFacts []facts.Fact, consts *constTable) {
 const propSingletonBody = "rb_singleton_body"
 
 // propNamedReceivers lists, on a method, the classes it calls a singleton method
-// on that an ancestor declares: `User::Action::SuspendAll.call` resolved to
-// `Service::ActionBase.call`. The call edge names the ancestor, but the code names
+// on that an ancestor or an extended module declares: `User::Action::SuspendAll.call`
+// resolved to `Service::ActionBase.call`. The call edge names the ancestor, but the code names
 // the class, and the class is what the method couples to. resolveImports reads it
 // and removes it.
 const propNamedReceivers = "named_receivers"
@@ -107,7 +109,7 @@ func methodOwner(name string) (owner, sep string) {
 // resolveCall returns the declared method a call target reaches from a method of
 // owner, or the target as the walker wrote it. When a singleton method on a named
 // class resolves to an ancestor's, it also returns the class.
-func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef) (resolved, named string) {
+func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef, inTest bool) (resolved, named string) {
 	switch {
 	case strings.HasPrefix(target, "#"):
 		// `new(...).call` inside the class: an instance method of the class itself.
@@ -129,13 +131,17 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef) (res
 	case isBareMethodName(target):
 		// A call on self: a method of the caller's own kind first, then, for an
 		// instance method calling `self.class.name`, a singleton one.
+		if sep == "." {
+			if m := ix.singleton(owner, target, inTest); m != "" {
+				return m, ""
+			}
+			return target, ""
+		}
 		if m := ix.member(owner, sep, target); m != "" {
 			return m, ""
 		}
-		if sep == "#" {
-			if m := ix.member(owner, ".", target); m != "" {
-				return m, ""
-			}
+		if m := ix.member(owner, ".", target); m != "" {
+			return m, ""
 		}
 		return target, ""
 	}
@@ -153,8 +159,9 @@ func (ix *handlerIndex) resolveCall(target, owner, sep string, at scopeRef) (res
 	if class == "" {
 		return ix.consts.bindCall(target, at), ""
 	}
-	if m := ix.member(class, ".", target[dot+1:]); m != "" {
-		if declaring, _ := methodOwner(m); declaring != class {
+	if m := ix.singleton(class, target[dot+1:], inTest); m != "" {
+		// A module's own instance method (`extend self`) is not written as the class's.
+		if declaring, kind := methodOwner(m); declaring != class || kind == "#" {
 			return m, class
 		}
 		return m, ""

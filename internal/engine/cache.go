@@ -4953,7 +4953,8 @@ import (
 // v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
 // v981: Swift: super.m() calls the method the superclass has, not whichever m the project declares.
 // v982: TypeScript: super.m() calls the method the parent class has.
-const cacheVersion = "v982"
+// v983: Ruby: Const.m finds m in the modules the class extends.
+const cacheVersion = "v983"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
