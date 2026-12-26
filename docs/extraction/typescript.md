@@ -83,6 +83,12 @@ Any other name taken off an object (`({ onSave }) => onSave()`) is recorded on t
 `file_ref` as `<file>.onSave`. It names no symbol, and `find_orphans` matches it by its
 last part, so a member used only that way is not reported as dead.
 
+## Calls on a class the call names
+
+`Cfg.apply()` calls the static method of a class, imported or declared in the same file,
+and `new Svc().run()` the method of the class it constructs. A parameter or local of the
+class's name hides it, and an interface of that name is no receiver.
+
 ## Calls to the parent's method
 
 `super.save()` calls the `save` of the nearest parent class that declares it, never the

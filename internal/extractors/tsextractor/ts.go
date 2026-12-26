@@ -4412,6 +4412,7 @@ func tsIsTrueCondition(kinds *tsutil.KindTable, c *sitter.Node, src []byte) bool
 //   - `this.method()` inside a class → "<dir>.<className>.method"
 //   - `this.field.method()` on a field of stated type T → "<qualified T>.method"
 //   - `x.member()` where x is a member-call root (see memberCallRoots) → "<qualified x>.member"
+//   - `C.method()` on a class of this file, and `new C().method()` → "<qualified C>.method"
 //   - `make().method()` where make is a function of this file declared to return T → "<qualified T>.method"
 func (s callScope) resolve(call *sitter.Node) string {
 	kinds, src, dir, className := s.kinds, s.src, s.dir, s.className
@@ -4444,6 +4445,11 @@ func (s callScope) resolve(call *sitter.Node) string {
 		if kindOf(kinds, object) == "identifier" && kindOf(kinds, property) == "property_identifier" {
 			if root, ok := memberRoots[nodeText(object, src)]; ok {
 				return root + "." + nodeText(property, src)
+			}
+		}
+		if kindOf(kinds, property) == "property_identifier" {
+			if class := s.writtenClass(object); class != "" {
+				return class + "." + nodeText(property, src)
 			}
 		}
 		// `this.make().method()`: a call on the result of a method of the class.

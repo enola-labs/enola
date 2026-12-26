@@ -4957,7 +4957,8 @@ import (
 // v984: Ruby: a concern's class_methods, and what its included block defines or extends,
 // are class methods of the class that includes it.
 // v985: Ruby: f(styles:) calls styles.
-const cacheVersion = "v985"
+// v986: TypeScript: C.m() on a class of the same file and new C().m() call the method.
+const cacheVersion = "v986"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
