@@ -17,6 +17,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/filelock"
+	"github.com/enola-labs/enola/internal/fsutil"
 	pkghistory "github.com/enola-labs/enola/pkg/history"
 )
 
@@ -99,7 +100,7 @@ func initShare(dir string) error {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("writing %s: %w", markerPath, err)
 	}
-	if err := os.Rename(tmp.Name(), markerPath); err != nil {
+	if err := fsutil.RenameOver(tmp.Name(), markerPath); err != nil {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("writing %s: %w", markerPath, err)
 	}
@@ -297,7 +298,7 @@ func writeShareEntry(path string, raw []byte) (bool, error) {
 	if err := tmp.Close(); err != nil {
 		return false, fmt.Errorf("closing shared entry: %w", err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := fsutil.RenameOver(tmpName, path); err != nil {
 		return false, fmt.Errorf("publishing shared entry: %w", err)
 	}
 	return true, nil

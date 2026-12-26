@@ -10,10 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -218,7 +221,7 @@ func openShare(dir string, lenient bool) (*Share, error) {
 }
 
 func checkShareFormat(dir string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, ShareFormatFileName))
+	raw, err := readFormatMarker(filepath.Join(dir, ShareFormatFileName))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%w at %s (no %s marker — `history push` creates one)", ErrNoShare, dir, ShareFormatFileName)
@@ -229,6 +232,28 @@ func checkShareFormat(dir string) error {
 		return &UnknownShareFormatError{Dir: dir, Format: v}
 	}
 	return nil
+}
+
+// readRetryWait bounds how long readFormatMarker retries a file a concurrent push is
+// renaming into place. It matches the window fsutil.RenameOver gives the writer.
+const readRetryWait = 2 * time.Second
+
+// readFormatMarker reads the store format marker. On Windows a concurrent push may be
+// renaming the marker into place at the same moment, and opening a file that is being
+// replaced fails with a sharing violation, so the read is retried for a moment there.
+func readFormatMarker(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err == nil || runtime.GOOS != "windows" || !errors.Is(err, fs.ErrPermission) {
+		return data, err
+	}
+	deadline := time.Now().Add(readRetryWait)
+	for pause := 5 * time.Millisecond; time.Now().Before(deadline); pause = min(2*pause, 100*time.Millisecond) {
+		time.Sleep(pause)
+		if data, err = os.ReadFile(path); err == nil || !errors.Is(err, fs.ErrPermission) {
+			return data, err
+		}
+	}
+	return data, err
 }
 
 func readChain(path, source string, lenient bool) ([]ShareRecord, string, []ChainBreak, error) {
