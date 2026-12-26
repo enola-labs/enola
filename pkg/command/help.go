@@ -198,6 +198,7 @@ var helpPages = map[string]helpPage{
 			{Comment: "Name every dependent, two hops deep", Command: "enola impact --list --max-depth 2 SessionStore"},
 			{Comment: "Narrow an ambiguous target with a scope prefix", Command: "enola impact 'file:internal/auth SessionStore'"},
 			{Comment: "Also what the target itself depends on", Command: "enola impact --include-forward SessionStore"},
+			{Comment: "The radius as of a recorded revision", Command: "enola impact --at HEAD~1 SessionStore"},
 		},
 		seeAlso: []string{"endpoint", "flows", "plan"},
 	},

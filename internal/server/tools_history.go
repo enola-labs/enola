@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/resolve"
 	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/enola-labs/enola/pkg/history"
 )
@@ -196,6 +197,25 @@ func (s *Server) readHistory(repoPath string) (entries []history.Entry, root, no
 	}
 	// Timeline order — see history.SortedByTime.
 	return history.SortedByTime(entries), root, note, nil
+}
+
+// recordedResolver resolves names against the recorded revision at selects, whose graph
+// is built for this call; the loaded graph stays. note says which revision answered.
+func (s *Server) recordedResolver(at string) (r resolve.Resolver, note string, err error) {
+	entries, root, note, err := s.readHistory("")
+	if err != nil {
+		return r, "", err
+	}
+	e, err := history.Resolve(entries, at)
+	if err != nil {
+		return r, "", err
+	}
+	snap, err := history.Load(root, e)
+	if err != nil {
+		return r, "", fmt.Errorf("revision %s: %w", e.Short(), err)
+	}
+	r = resolve.Resolver{Store: s.eng.GraphOf(snap.Facts), RepoPaths: s.eng.RepoPaths(), RepoPath: snap.Meta.RepoPath}
+	return r, fmt.Sprintf("%sAnswering against revision %s (%s).\n\n", note, e.Short(), e.At), nil
 }
 
 // clusterMembers returns the repositories path stands for when it is a folder of
