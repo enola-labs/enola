@@ -11,6 +11,7 @@ import (
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
+	"github.com/enola-labs/enola/internal/extractors/supercalls"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -361,6 +362,9 @@ func (a *tsAssembly) compose(repoPath string, rc *repoCtx, templates map[string]
 	bindGraphQL(a.facts)
 	a.facts = bindEvents(a.facts, a.eventConsts, a.emitters)
 	resolveMemberTypedCalls(a.facts, rc.barrels)
+	supercalls.Bind(a.facts, supercalls.Options{Written: "super.", Resolve: func(_, name string, _ func(string) bool) string {
+		return rc.barrels[name]
+	}})
 	settleIONamedCalls(a.facts, a.modules)
 	ioclosure.PropagateWith(a.facts, ioclosure.Options{
 		Declared:        declaredImplementers(a.facts),

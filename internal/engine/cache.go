@@ -4952,7 +4952,8 @@ import (
 // v979: PHP: parent::m() calls the method an ancestor declares, not the class's own m.
 // v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
 // v981: Swift: super.m() calls the method the superclass has, not whichever m the project declares.
-const cacheVersion = "v981"
+// v982: TypeScript: super.m() calls the method the parent class has.
+const cacheVersion = "v982"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

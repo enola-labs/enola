@@ -73,7 +73,7 @@ func Bind(all []facts.Fact, opt Options) {
 			x = newIndex(all, opt)
 		}
 		owner, _ := split(f.Name)
-		if t := x.types[owner]; t == nil || t.mixin {
+		if t := x.types[owner]; t == nil || t.mixin && !t.class {
 			return ""
 		}
 		d, _ := x.after(owner, m, true, map[string]bool{owner: true})
@@ -144,6 +144,7 @@ type typeNode struct {
 	base   string // its parent as recorded, "" for none
 	mixins []Mixin
 	mixin  bool // a trait or a module itself
+	class  bool // a class; with mixin, one a TypeScript interface of its name merges into
 	// torn is set when two declarations of the name disagree on the parent.
 	torn bool
 }
@@ -174,7 +175,8 @@ func newIndex(all []facts.Fact, opt Options) *index {
 				t.base = b
 			}
 			t.mixins = append(t.mixins, Mixins(f)...)
-			t.mixin = t.mixin || f.PropBool("trait") || f.PropString("symbol_kind") == facts.SymbolInterface
+			mixin := f.PropBool("trait") || f.PropString("symbol_kind") == facts.SymbolInterface
+			t.mixin, t.class = t.mixin || mixin, t.class || !mixin
 		case facts.SymbolMethod, facts.SymbolFunc, facts.SymbolGetter:
 			x.members[f.Name] = true
 		default:

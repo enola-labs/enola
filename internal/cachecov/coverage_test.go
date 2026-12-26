@@ -63,6 +63,7 @@ var versionCoverage = map[int][]string{
 	979: {"TestParentCall_RunsTheAncestorsMethod"},
 	980: {"TestSuper_RunsTheAncestorsMethod"},
 	981: {"TestSuperCall_RunsTheSuperclassMethod"},
+	982: {"TestSuperCall_RunsTheParentsMethod"},
 	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
 	845: {"TestSwiftLoopShapesAndRecursion"},
