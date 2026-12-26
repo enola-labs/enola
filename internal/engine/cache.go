@@ -4958,7 +4958,8 @@ import (
 // are class methods of the class that includes it.
 // v985: Ruby: f(styles:) calls styles.
 // v986: TypeScript: C.m() on a class of the same file and new C().m() call the method.
-const cacheVersion = "v986"
+// v987: TypeScript: a class has an implements relation to the class it extends.
+const cacheVersion = "v987"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

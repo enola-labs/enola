@@ -50,7 +50,7 @@ Fixtures: [`ts_sample`](../../internal/engine/testdata/repos/ts_sample/) ·
 | `constructor(…)` | a symbol like any other member | `symbol` |
 | `@Input()` on a class member | the member's `decorators` prop | `symbol` |
 | `get total()` | a symbol, not a skipped accessor | `symbol` |
-| `class A extends B` | an `extends` prop naming the base and the module it came from | `symbol` |
+| `class A extends B` | the `superclass` and `superclass_module` props, and an `implements` edge when `B` is a class of the repository | `symbol` |
 | `exports.name = function` (CommonJS) | a declared symbol | `symbol` |
 | `this.x = …` inside a method | the method's `assigns_fields` prop | `symbol` |
 | any function or method | `takes_parameters`, whether it declares one at all | `symbol` |

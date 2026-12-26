@@ -233,21 +233,22 @@ export class Job extends Model implements Readable, Countable {}
 	}
 }
 
-// TestSuperclass_NoInheritanceRelation: the props are the whole claim. An edge
-// to the bare identifier would fuse every `Controller` in a repository onto one
-// node that is not a class anywhere, which is the confusion the module prop
-// exists to end.
-func TestSuperclass_NoInheritanceRelation(t *testing.T) {
+// TestSuperclass_UnresolvedBaseHasNoRelation: a base from a package has the props and no
+// edge, even where the repository declares a class of that name. An edge to the bare
+// identifier would fuse every `Controller` in a repository onto one node.
+func TestSuperclass_UnresolvedBaseHasNoRelation(t *testing.T) {
 	ff := extractAll(t, map[string]string{
-		"src/base.ts": `export default class Base {}
+		"src/base.ts": `export default class Controller {}
 `,
-		"src/leaf.ts": `import Base from "./base"
+		"src/leaf.ts": `import { Controller } from "@hotwired/stimulus"
 
-export class Leaf extends Base {}
+export class Leaf extends Controller {}
 `,
 	}, false)
 
-	for _, rel := range classFact(t, ff, "src.Leaf").Relations {
+	leaf := classFact(t, ff, "src.Leaf")
+	wantSuperclass(t, leaf, "Controller", "@hotwired/stimulus")
+	for _, rel := range leaf.Relations {
 		if rel.Kind == facts.RelImplements {
 			t.Errorf("Leaf carries an implements edge to %q built from its extends clause", rel.Target)
 		}

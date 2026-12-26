@@ -911,11 +911,10 @@ func (e *TSExtractor) classSymbol(kinds *tsutil.KindTable, node, classBody *sitt
 	}
 
 	// The base class the source names, and the module the file imported that
-	// name from. No relation accompanies them: the identifier alone is not a
-	// symbol identity (409 classes in one frontend write the same `Controller`
-	// against two unrelated base classes), and the local name a default or
-	// aliased import binds is not the name the exporting file declares, so an
-	// edge built from either would be a resolution nothing measured.
+	// name from. The identifier alone is not a symbol identity (409 classes in one
+	// frontend write the same `Controller` against two unrelated base classes), and
+	// the local name a default or aliased import binds is not the name the exporting
+	// file declares, so the relation is built from the resolved base (bindBases).
 	if super := tsSuperclassName(kinds, node, src); super != "" {
 		f.SetProp(superclassProp, super)
 		if module := ctx.imports.modules[super]; module != "" {
