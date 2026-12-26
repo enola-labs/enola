@@ -63,7 +63,7 @@ func TestNotebookReadsTheTablesItsQueriesName(t *testing.T) {
 	})
 	var got []string
 	for _, f := range ff {
-		if f.Kind != facts.KindFileRef || f.PropString("reads_tables") == "" {
+		if f.Kind != facts.KindFileRef || len(readsTables(f)) == 0 {
 			continue
 		}
 		for _, r := range f.Relations {

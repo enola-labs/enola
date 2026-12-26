@@ -105,7 +105,8 @@ func extractFileIndexed(src []byte, relFile string, isDjango, isFlask, isFastAPI
 	topo.consts = collectConsts(root, src, module, imports)
 	local.globals = collectGlobalTypes(root, src, module, imports)
 	local.returns = collectReturnTypes(root, src, module, factpath.Dir(relFile), imports)
-	return w.out, topo, local, w.pendingImpl, pyBlockDocstring(root, src)
+	out := addSQLTables(root, src, relFile, w.dir, w.out)
+	return out, topo, local, w.pendingImpl, pyBlockDocstring(root, src)
 }
 
 type pyWalker struct {

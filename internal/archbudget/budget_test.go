@@ -51,7 +51,9 @@ var hubBudgets = map[string]int{
 	// the extractors that walk the tree themselves use.
 	// 17: internal/clilog, so a failure the pipeline reports reaches a quiet
 	// command-line run as a warning instead of the buffer only --verbose shows.
-	"internal/engine": 17,
+	// 18: internal/fsutil, so the engine publishes a staged snapshot with the same
+	// rename-over retry the history store uses on Windows shared stores.
+	"internal/engine": 18,
 	// 21: internal/explainers/importclosure, so query_insights asks the explainer's own
 	// graph builder whether it had input, instead of a copy of its edge rules.
 	// 22: internal/testselect, so select_tests runs the selection `enola tests` runs.

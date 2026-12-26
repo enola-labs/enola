@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/fsutil"
 )
 
 const (
@@ -218,7 +219,7 @@ func openShare(dir string, lenient bool) (*Share, error) {
 }
 
 func checkShareFormat(dir string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, ShareFormatFileName))
+	raw, err := fsutil.ReadFile(filepath.Join(dir, ShareFormatFileName))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%w at %s (no %s marker — `history push` creates one)", ErrNoShare, dir, ShareFormatFileName)

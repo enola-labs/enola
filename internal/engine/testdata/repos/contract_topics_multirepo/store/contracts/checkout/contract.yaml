@@ -12,3 +12,13 @@ event_bus:
     - shop.cmd.checkout.v1
   publish_topics:
     - shop.evt.checked-out.v1
+db_io:
+  db_tables:
+    - name: carts
+      schema: public
+      database_ref: app
+      access: write
+    - name: prices
+      schema: public
+      database_ref: app
+      access: read

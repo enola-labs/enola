@@ -48,7 +48,7 @@ Most kinds are **measured** from source. `intent` is **declared**: it is what yo
 | `instantiates` | a symbol constructs an instance of a type |
 | `injects` | a symbol receives a type through dependency injection |
 | `names` | a symbol refers to another by name without calling it: a method passed as data, a Metal function Swift loads by its string name, a type a Metal function uses |
-| `depends_on` | one repository depends on another |
+| `depends_on` | one repository depends on another; code or a node contract uses a table |
 | `handled_by` | a route is served by a handler symbol (added after extraction) |
 | `implemented_by` | a declared contract operation is implemented by a code symbol (added after extraction) |
 | `publishes` | code emits, sends or enqueues an in-process event or job queue, or a node contract publishes a topic (never coupling) |

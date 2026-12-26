@@ -105,6 +105,9 @@ layers:
       - "internal/pathglob/**"
       - "internal/version/**"
       - "internal/filelock/**"
+      # internal/fsutil is core, and depends on nothing of enola's: the
+      # cross-platform rename-over and marker-read retry the history store shares.
+      - "internal/fsutil/**"
       - "internal/parallel/**"
       - "internal/litfold/**"
       # internal/linescan is core, and depends on nothing: the line reader with no
