@@ -118,20 +118,25 @@ func (w *astWalker) operandKey(n *sitter.Node) string {
 		return ""
 	}
 	name := nodeText(n, w.src)
-	if t, ok := w.localTypes[name]; ok {
+	t, local := w.localTypes[name]
+	if t != "" {
 		return t
 	}
-	if t, ok := w.localExt[name]; ok {
+	if t := w.localExt[name]; t != "" || local {
 		return t
 	}
 	for i := len(w.memberTypes) - 1; i >= 0; i-- {
-		if t, ok := w.memberTypes[i][name]; ok {
+		t, member := w.memberTypes[i][name]
+		if t != "" {
 			return t
 		}
 		if i < len(w.memberExt) {
-			if t, ok := w.memberExt[i][name]; ok {
+			if t := w.memberExt[i][name]; t != "" {
 				return t
 			}
+		}
+		if member {
+			return ""
 		}
 	}
 	return ""

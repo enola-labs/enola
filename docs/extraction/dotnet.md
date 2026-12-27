@@ -1305,16 +1305,22 @@ reason.
   and on a BCL-scale repository emitting them would multiply the symbol count without
   adding a node anyone traverses. Their initializers and accessor bodies are still walked,
   so the call edges inside them survive, attributed to the enclosing type.
-- **A call on an arbitrary receiver draws a BARE edge, never a bound one.** `foo.Handle()`
-  emits `calls -> Handle` — the method name alone — because the receiver's static type is
-  not tracked. It is kept bare even when exactly one type declares that name: jellyfin has
-  a single `Match` method (`FileStackRule.Match`) while four of its five variable-receiver
+- **A call on a receiver of unknown type draws a BARE edge, never a bound one.** Where the
+  source states the type, `foo.Handle()` is an edge to the method, beside the bare name: a
+  field, property, parameter or local of a declared type, a construction
+  (`new Svc().Run()`), a cast, a member of a type or of a typed value
+  (`Holder.Shared.Run()`, `h.Inner.Run()`), what a declared method returns, a conditional
+  or `??` whose sides have one type, and a `foreach` variable over a `List<Svc>`, an array
+  or another collection of one. A lambda parameter, a dictionary's entry or a library
+  method's result has no type here, and the call emits `calls -> Handle`, the method name
+  alone. It is kept bare even when exactly one type declares that name: jellyfin has a
+  single `Match` method (`FileStackRule.Match`) while four of its five variable-receiver
   `.Match(` call sites are `Regex`, so binding on uniqueness would point them into the
   video-stack parser, and a wrong edge feeds `impact_analysis` and `find_path`. Nothing is
-  lost — the dead-code detector matches by short name, and the rescue measures identical
+  lost: the dead-code detector matches by short name, and the rescue measures identical
   either way. A name no type in the repository declares is dropped, so `.ToString()` and
   `.Add()` do not become edges to symbols that do not exist. Same-type calls (`Foo()`,
-  `this.Foo()`) and static calls (`Type.Method()`) still resolve to canonical targets.
+  `this.Foo()`) and static calls (`Type.Method()`) resolve to canonical targets.
 - **Extension methods record their receiver but bind no call site.** A
   `static bool IsOpen(this Order o)` carries `extension_method` and `extends_type=Order`;
   an `order.IsOpen()` call site needs the receiver's static type to bind, so it does not.

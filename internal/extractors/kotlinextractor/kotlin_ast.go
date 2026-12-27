@@ -1,6 +1,7 @@
 package kotlinextractor
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -1062,6 +1063,10 @@ func (w *astWalker) handleFunctionDeclaration(node *sitter.Node) {
 	w.metrics = &kotlinBodyMetrics{}
 	savedLocals, savedLocalExt := w.localTypes, w.localExt
 	w.localTypes, w.localExt = make(map[string]string), make(map[string]string)
+	if savedLocals != nil {
+		// A local function, or a method of a local object, sees the locals around it.
+		w.localTypes, w.localExt = maps.Clone(savedLocals), maps.Clone(savedLocalExt)
+	}
 	savedExt, savedInExt := w.extReceiver, w.inExtension
 	defer func() {
 		w.localTypes, w.extReceiver, w.inExtension = savedLocals, savedExt, savedInExt
@@ -1295,6 +1300,7 @@ func (w *astWalker) handlePropertyDeclaration(node *sitter.Node) {
 		facts.SetDoc(&f, doc)
 	}
 
+	w.noteValueType(&f, node)
 	w.out = append(w.out, f)
 	w.pushOwner(len(w.out) - 1)
 	// Property initializer may contain a constructor call.
@@ -1393,6 +1399,11 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 	if kind == "property_declaration" && w.localTypes != nil {
 		w.bindProperty(w.localTypes, w.localExt, node)
 	}
+	if w.localTypes != nil {
+		if leave := w.enterScope(node, kind); leave != nil { // values.go
+			defer leave()
+		}
+	}
 	w.noteValueRef(node)
 	w.noteOperatorUse(node, kind)
 	if kind == "string_literal" {
@@ -1473,6 +1484,9 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 			if once = kotlinForCollection(node); once != nil {
 				w.walkChild(once)
 			}
+			if w.localTypes != nil {
+				defer w.enterLoop(node, once)()
+			}
 		}
 		w.pushLoop(class)
 		w.loopScopes = append(w.loopScopes, scope)
@@ -1499,9 +1513,11 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 				// A receiver whose type is declared: receivers.go.
 				if isNav && !isCapitalized(name) {
 					if r := kotlinUnprefixed(firstNamedChild(callee)); r != nil {
-						if t := w.receiverType(r); t != "" {
-							w.noteTypedCall(nodeText(r, w.src)+"."+name, t, name)
-						} else {
+						t := w.receiverType(r)
+						w.noteTypedCall(nodeText(r, w.src)+"."+name, t, name)
+						// A name read as a top-level property may be a member another
+						// file declares instead.
+						if t == "" || (strings.HasSuffix(t, valueMark) && kotlinIsIdentifier(r)) {
 							w.noteExtensionMemberCall(r, name)
 							if member := w.untypedMember(r); member != "" {
 								// A member a supertype may declare, in another file:
@@ -1776,6 +1792,9 @@ func (w *astWalker) walkLambdaSubtree(node, lambda *sitter.Node, class kotlinLoo
 		body := node
 		if lit := findChildByKind(node, "lambda_literal"); lit != nil {
 			body = lit
+		}
+		if w.localTypes != nil && kindOf(body) == "lambda_literal" {
+			defer w.enterLambda(body)()
 		}
 		w.pushLoop(class)
 		w.loopScopes = append(w.loopScopes, kotlinLambdaScope(body, w.src, class.repeats()))

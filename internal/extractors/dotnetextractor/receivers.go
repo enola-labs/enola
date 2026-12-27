@@ -64,9 +64,14 @@ func (w *astWalker) collectMemberTypes(decl, body *sitter.Node) map[string]strin
 				continue // not found by its name
 			}
 			name := m.ChildByFieldName("name")
-			if t := w.receiverTypeOf(m.ChildByFieldName("type")); t != "" && name != nil {
+			if name == nil {
+				continue
+			}
+			typ := m.ChildByFieldName("type")
+			if t := w.receiverTypeOf(typ); t != "" {
 				out[nodeText(name, w.src)] = t
 			}
+			w.bindElements(out, nodeText(name, w.src), typ)
 		}
 	}
 	return out
@@ -78,6 +83,11 @@ func (w *astWalker) receiverTypeOf(typeNode *sitter.Node) string {
 	if typeNode == nil || kindOf(typeNode) == "array_type" {
 		return ""
 	}
+	for _, name := range w.typeParams {
+		if textIs(typeNode, w.src, name) {
+			return libraryMark + name // a type parameter names no class called T
+		}
+	}
 	return w.targetForType(typeNode)
 }
 
@@ -87,21 +97,22 @@ func (w *astWalker) bindParameterList(into map[string]string, params *sitter.Nod
 		if kindOf(p) != "parameter" {
 			continue
 		}
-		name := p.ChildByFieldName("name")
-		if name == nil {
+		nameNode := p.ChildByFieldName("name")
+		if nameNode == nil {
 			continue
 		}
-		if t := w.receiverTypeOf(p.ChildByFieldName("type")); t != "" {
-			into[nodeText(name, w.src)] = t
+		name, typ := nodeText(nameNode, w.src), p.ChildByFieldName("type")
+		if t := w.receiverTypeOf(typ); t != "" {
+			into[name] = t
 		} else {
-			delete(into, nodeText(name, w.src))
+			delete(into, name)
 		}
+		w.bindElements(into, name, typ)
 	}
 }
 
-// bindVariableDeclaration records each declarator of `T a = …, b;`. With `var`
-// the one accepted initialiser is a `new T(…)`, which states the type as plainly
-// as a declaration does.
+// bindVariableDeclaration records each declarator of `T a = …, b;`. With `var` the
+// type is the initialiser's, where receiverType reads one.
 func (w *astWalker) bindVariableDeclaration(into map[string]string, vd *sitter.Node) {
 	typeNode := vd.ChildByFieldName("type")
 	declared := w.receiverTypeOf(typeNode)
@@ -111,58 +122,49 @@ func (w *astWalker) bindVariableDeclaration(into map[string]string, vd *sitter.N
 		if kindOf(d) != "variable_declarator" {
 			continue
 		}
-		name := d.ChildByFieldName("name")
-		if name == nil {
-			name = d.NamedChild(0)
+		nameNode := d.ChildByFieldName("name")
+		if nameNode == nil {
+			nameNode = d.NamedChild(0)
 		}
-		if name == nil || kindOf(name) != "identifier" {
+		if nameNode == nil || kindOf(nameNode) != "identifier" {
 			continue
 		}
+		name := nodeText(nameNode, w.src)
 		t := declared
 		if implicit {
 			t = ""
-			if created := findCreation(d); created != nil {
-				t = w.receiverTypeOf(created.ChildByFieldName("type"))
-			} else if v := initializer(d); v != nil {
-				t = w.callResultType(v) // `var e = Factory.Make()` (factoryreturns.go)
+			if v := initializer(d); v != nil {
+				t = w.receiverType(v)
 			}
 		}
+		w.bindElements(into, name, typeNode)
 		if t != "" {
-			into[nodeText(name, w.src)] = t
+			into[name] = t
 		} else {
-			delete(into, nodeText(name, w.src)) // shadows a typed name with an untyped one
+			delete(into, name) // shadows a typed name with an untyped one
 		}
 	}
-}
-
-// findCreation returns the `new T(…)` a declarator is initialised with, when that
-// is the whole initialiser.
-func findCreation(declarator *sitter.Node) *sitter.Node {
-	for i := uint(0); i < declarator.NamedChildCount(); i++ {
-		c := declarator.NamedChild(i)
-		if kindOf(c) == "equals_value_clause" && c.NamedChildCount() == 1 {
-			c = c.NamedChild(0)
-		}
-		if kindOf(c) == "object_creation_expression" {
-			return c
-		}
-	}
-	return nil
 }
 
 // initializer returns the expression a declarator is initialised with.
 // The grammar puts it in an equals_value_clause, or, in the version this extractor
-// is built with, directly after the name.
+// is built with, directly after the name's `=`.
 func initializer(declarator *sitter.Node) *sitter.Node {
-	for i := uint(0); i < declarator.NamedChildCount(); i++ {
-		c := declarator.NamedChild(i)
-		if kindOf(c) == "equals_value_clause" && c.NamedChildCount() == 1 {
+	afterEquals := false
+	for i := uint(0); i < declarator.ChildCount(); i++ {
+		c, ok := declarator.ChildAt(i)
+		if !ok {
+			continue
+		}
+		if afterEquals && c.IsNamed() {
+			found := c // a copy, so c itself stays on the stack
+			return &found
+		}
+		kind := kindOf(&c)
+		if kind == "equals_value_clause" && c.NamedChildCount() == 1 {
 			return c.NamedChild(0)
 		}
-		switch kindOf(c) {
-		case "invocation_expression", "await_expression", "parenthesized_expression":
-			return c
-		}
+		afterEquals = kind == "="
 	}
 	return nil
 }
@@ -182,7 +184,12 @@ func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
 		if left == nil || kindOf(left) != "identifier" {
 			return
 		}
-		if t := w.receiverTypeOf(node.ChildByFieldName("type")); t != "" {
+		typ := node.ChildByFieldName("type")
+		t := w.receiverTypeOf(typ)
+		if typ != nil && kindOf(typ) == "implicit_type" {
+			t = w.collectionElement(node.ChildByFieldName("right"))
+		}
+		if t != "" {
 			w.localTypes[nodeText(left, w.src)] = t
 		} else {
 			delete(w.localTypes, nodeText(left, w.src))
@@ -206,16 +213,32 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 				return t
 			}
 		}
-	case "invocation_expression", "await_expression", "parenthesized_expression":
+	case "invocation_expression", "await_expression":
 		// `Factory.Make().Run()`: what the call returns (factoryreturns.go).
 		return w.callResultType(recv)
 	case "member_access_expression":
-		// `this._repo.Save(x)`
-		if o := recv.ChildByFieldName("expression"); o != nil && isThis(o, w.src) && len(w.memberTypes) > 0 {
-			if n := recv.ChildByFieldName("name"); n != nil {
-				return w.memberTypes[len(w.memberTypes)-1][nodeText(n, w.src)]
-			}
+		o, n := recv.ChildByFieldName("expression"), recv.ChildByFieldName("name")
+		if o == nil || n == nil {
+			return ""
 		}
+		// `this._repo.Save(x)`
+		if isThis(o, w.src) {
+			if len(w.memberTypes) == 0 {
+				return ""
+			}
+			return w.memberTypes[len(w.memberTypes)-1][nodeText(n, w.src)]
+		}
+		// `h.Inner.Run()`, `Holder.Shared.Run()`: a member of a typed receiver or of a
+		// type, marked.
+		owner := w.receiverType(o)
+		if k := kindOf(o); owner == "" && (k == "identifier" || k == "generic_name") && isTypeNameShaped(o, nodeText(o, w.src)) {
+			owner = w.receiverTypeOf(o)
+		}
+		if owner != "" {
+			return owner + memberMark + nodeText(n, w.src)
+		}
+	default:
+		return w.expressionType(recv)
 	}
 	return ""
 }
@@ -223,7 +246,7 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 // isThis reports whether an expression is `this`. The grammar parses it as an
 // anonymous `this` token, where older grammars had a this_expression node.
 func isThis(n *sitter.Node, src []byte) bool {
-	return kindOf(n) == "this_expression" || nodeText(n, src) == "this"
+	return kindOf(n) == "this_expression" || textIs(n, src, "this")
 }
 
 // untypedMember returns the member a receiver names, `this.x` or a bare `x` that is
@@ -320,7 +343,7 @@ func resolveTypedCalls(all []facts.Fact, resolve func(target, fromNS string) (st
 		return ""
 	}
 
-	resolveCallMarks(all, resolve, declaring)
+	resolveCallMarks(all, supers, resolve, declaring)
 
 	// Which declarations make a library I/O call, before any is marked: see
 	// overloadedWithoutIO.

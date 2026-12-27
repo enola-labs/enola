@@ -2,7 +2,6 @@ package dotnetextractor
 
 import (
 	"log"
-	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -494,10 +493,10 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	w.typeStack = append(w.typeStack, name)
 	memberTypes := w.collectMemberTypes(node, body)
 	w.memberTypes = append(w.memberTypes, memberTypes)
-	if len(memberTypes) > 0 {
+	if declared := withoutElements(memberTypes); len(declared) > 0 {
 		// For subtypes in other files, which call through these members
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
-		w.out[idx].SetProp(facts.PropFieldTypes, maps.Clone(memberTypes))
+		w.out[idx].SetProp(facts.PropFieldTypes, declared)
 	}
 	w.methodStack = append(w.methodStack, collectMemberNames(body, w.src))
 	w.interfaceStack = append(w.interfaceStack, kind == facts.SymbolInterface)

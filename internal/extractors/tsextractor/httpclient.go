@@ -251,6 +251,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 	dir := factpath.Dir(relFile)
 	api := tsAPIHint(relFile)
 	fileFactoryHint := factoryHint(src)
+	inMockDir, mocks := testDoublePath(relFile), mswHandlers(src)
 	var bases map[string]string
 	lits := &urlLiterals{src: src}
 	var folds *litfold.Assignments
@@ -313,7 +314,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 		// cover. Tagged rather than dropped: 192 of one monolith's 298 client
 		// route facts are Mirage, and a population nobody counts is the failure
 		// this estate keeps finding.
-		if testDoublePath(relFile) {
+		if inMockDir || (len(mocks) > 0 && mocks[identifierEndingAt(src, off)]) {
 			props["test_double"] = true
 		}
 		if derived != "" {
@@ -991,14 +992,48 @@ func tsAPIHint(relFile string) string {
 
 // testDoublePath reports whether a file declares a mock server rather than a
 // client. Mirage is Ember's convention and lives in a directory named for it;
-// nothing here guesses from file contents.
+// nothing here guesses from file contents. A mock outside such a directory is known by
+// what it calls (see mswHandlers).
 func testDoublePath(relFile string) bool {
 	for _, segment := range strings.Split(filepath.ToSlash(relFile), "/") {
-		if segment == "mirage" || segment == "msw" || segment == "__mocks__" {
+		if segment == "__mocks__" {
 			return true
+		}
+		// A package is named for it too: crates-io-msw.
+		for _, word := range strings.Split(segment, "-") {
+			if word == "mirage" || word == "msw" {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// mswImport matches the names a file takes from Mock Service Worker: an import, a
+// dynamic import or a require.
+var mswImport = regexp.MustCompile(`import\s*\{([^}]*)\}\s*from\s*['"]msw['"]|(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+import|require)\s*\(\s*['"]msw['"]\s*\)`)
+
+// mswHandlers is the local names of the objects MSW declares mock handlers on:
+// `http.get(url, resolver)`, and `rest.get` before version 2. The call answers a
+// request instead of sending one.
+func mswHandlers(src []byte) map[string]bool {
+	if !bytes.Contains(src, []byte("msw")) {
+		return nil
+	}
+	var out map[string]bool
+	for _, m := range mswImport.FindAllSubmatch(src, -1) {
+		for _, spec := range strings.Split(string(m[1])+string(m[2]), ",") {
+			names := strings.Fields(strings.ReplaceAll(spec, ":", " as "))
+			if len(names) == 0 || (names[0] != "http" && names[0] != "rest") {
+				continue
+			}
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[names[len(names)-1]] = true
+		}
+	}
+	return out
 }
 
 // clientFactoryRe matches a client taken from a factory named for its service:
