@@ -40,6 +40,18 @@ The declared type of a property, a parameter or a return follows the same rule: 
 `Provider`, a `Lazy` or a multibound collection hands over what it holds, and a library's
 generic type (`DataStore<Settings>`) hands over both.
 
+## Calls on a typed receiver
+
+A call on a receiver is recorded by its bare member name, and beside it as an edge to the
+method where the receiver's type is plain from the source: a declared type, a construction
+(`Svc().run()`), a cast, a member of a typed value (`h.inner.run()`, `Holder.DEFAULT.run()`,
+an enum entry), a top-level property of the package or an imported one, what a declared
+function returns, `a ?: b` and `if`/`else` when both sides have one type, the variable of a
+`for` over a `List<Svc>` or another collection, `xs[i]` on one, and the parameter of `let`,
+`also` and `use`. A local, a lambda parameter or a member of the same name comes before a
+top-level property, whether or not its type is known. The parameter of any other lambda
+(`xs.forEach { it.run() }`) keeps the bare name only.
+
 ## Classes named by their qualified name
 
 A class a `META-INF` file registers has that file as its caller, as in

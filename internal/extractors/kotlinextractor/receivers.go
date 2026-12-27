@@ -48,6 +48,9 @@ const (
 	// propMemberTypes holds, on a class, the canonical names its constructor
 	// properties' and properties' declared types would have.
 	propMemberTypes = "member_types"
+	// propValueType holds, on a top-level property, the canonical name its type
+	// would have.
+	propValueType = "value_type"
 )
 
 // receiverCall is a bare call inside an extension function: `wait(…)` in
@@ -113,6 +116,9 @@ type typedCall struct {
 	// above looks the method up from the type's supertypes, not the type:
 	// `super.start()` in an override reaches the method it overrides.
 	above bool
+	// scopes are the types in whose scope the call is written, for a receiver read
+	// as a top-level property: a member of that name comes first (values.go).
+	scopes []string
 }
 
 // typeCandidate returns the canonical name a simple type name would have as a
@@ -198,6 +204,10 @@ func firstIdentifierChild(n *sitter.Node) *sitter.Node {
 func (w *astWalker) bindProperty(into, ext map[string]string, prop *sitter.Node) {
 	vd := findChildByKind(prop, "variable_declaration")
 	if vd == nil {
+		// `val (a, b) = pair()`: names of no known type.
+		for _, d := range declaredVariables(prop) {
+			w.bindVariable(into, ext, d, "")
+		}
 		return
 	}
 	name := firstIdentifierChild(vd)
@@ -211,12 +221,10 @@ func (w *astWalker) bindProperty(into, ext map[string]string, prop *sitter.Node)
 	if t == "" && firstTypeChild(vd) == nil {
 		t = w.initializerCallType(prop)
 	}
-	if t != "" {
-		into[nodeText(name, w.src)] = t
-	} else {
-		delete(into, nodeText(name, w.src)) // shadows a typed name with an untyped one
+	if t == "" && firstTypeChild(vd) == nil {
+		t = w.receiverType(initializerOf(prop)) // values.go
 	}
-	w.bindExt(ext, nodeText(name, w.src), vd)
+	w.bindVariable(into, ext, vd, t)
 }
 
 // bindMembers fills the innermost type scope with the declared types of a class's
@@ -234,21 +242,41 @@ func (w *astWalker) bindMembers(class *sitter.Node) {
 					continue
 				}
 				if name := firstIdentifierChild(cp); name != nil {
-					if t := w.declaredType(cp); t != "" {
-						into[nodeText(name, w.src)] = t
-					}
-					w.bindExt(w.memberExt[len(w.memberExt)-1], nodeText(name, w.src), cp)
+					w.bindVariable(into, w.memberExt[len(w.memberExt)-1], cp, w.declaredType(cp))
 				}
 			}
 		}
 	}
 	body := findChildByKind(class, "class_body")
 	if body == nil {
+		body = findChildByKind(class, "enum_class_body")
+	}
+	if body == nil {
 		return
 	}
+	// A companion's properties are named through the class, and come after its own.
 	for i := uint(0); i < body.NamedChildCount(); i++ {
-		if m := body.NamedChild(i); kindOf(m) == "property_declaration" {
+		companion := body.NamedChild(i)
+		if kindOf(companion) != "companion_object" {
+			continue
+		}
+		if cb := findChildByKind(companion, "class_body"); cb != nil {
+			for j := uint(0); j < cb.NamedChildCount(); j++ {
+				if m := cb.NamedChild(j); kindOf(m) == "property_declaration" {
+					w.bindProperty(into, w.memberExt[len(w.memberExt)-1], m)
+				}
+			}
+		}
+	}
+	for i := uint(0); i < body.NamedChildCount(); i++ {
+		switch m := body.NamedChild(i); kindOf(m) {
+		case "property_declaration":
 			w.bindProperty(into, w.memberExt[len(w.memberExt)-1], m)
+		case "enum_entry":
+			// `Mode.FAST.run()`: an entry is of the enum's type.
+			if name := firstIdentifierChild(m); name != nil {
+				into[nodeText(name, w.src)] = w.dir + "." + w.enclosingType()
+			}
 		}
 	}
 }
@@ -265,10 +293,7 @@ func (w *astWalker) bindParameters(fn *sitter.Node) {
 			continue
 		}
 		if name := firstIdentifierChild(p); name != nil {
-			if t := w.declaredType(p); t != "" {
-				w.localTypes[nodeText(name, w.src)] = t
-			}
-			w.bindExt(w.localExt, nodeText(name, w.src), p)
+			w.bindVariable(w.localTypes, w.localExt, p, w.declaredType(p))
 		}
 	}
 }
@@ -297,15 +322,28 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 		if isCapitalized(name) {
 			return w.typeCandidate(name)
 		}
-		return ""
+		// A property of the package, or an imported one (values.go).
+		return w.topLevelValue(name)
 	}
-	// `this.dao.insert(x)`
-	if kindOf(recv) == "navigation_expression" && navReceiverIsThis(recv, w.src) && len(w.memberTypes) > 0 {
-		if member, _ := calleeName(recv, w.src); member != "" {
+	if kindOf(recv) == "navigation_expression" {
+		member, _ := calleeName(recv, w.src)
+		if member == "" || kotlinIsClassLiteral(recv, w.src) || kotlinIsMemberReference(recv, w.src) {
+			return ""
+		}
+		// `this.dao.insert(x)`
+		if navReceiverIsThis(recv, w.src) {
+			if len(w.memberTypes) == 0 {
+				return ""
+			}
 			return w.memberTypes[len(w.memberTypes)-1][member]
 		}
+		// `h.inner.run()`: a member of a typed receiver, marked.
+		if t := w.receiverType(kotlinUnprefixed(firstNamedChild(recv))); t != "" {
+			return t + fieldMark + member
+		}
+		return ""
 	}
-	return ""
+	return w.expressionType(recv)
 }
 
 // noteTypedCall records a call on a receiver of declared type against the
@@ -314,7 +352,11 @@ func (w *astWalker) noteTypedCall(written, typ, method string) {
 	if w.metrics == nil || typ == "" {
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method})
+	c := typedCall{written: written, typ: typ, method: method}
+	if strings.Contains(typ, valueMark) {
+		c.scopes = w.memberScopes()
+	}
+	w.metrics.typedCalls = append(w.metrics.typedCalls, c)
 }
 
 // recordMemberTypes writes the innermost type scope's declared member types onto the
@@ -326,7 +368,12 @@ func (w *astWalker) recordMemberTypes() {
 	}
 	m := make(map[string]string, len(w.memberTypes[len(w.memberTypes)-1]))
 	for k, v := range w.memberTypes[len(w.memberTypes)-1] {
-		m[k] = v
+		if v != "" && !strings.HasSuffix(k, elementMark) {
+			m[k] = v
+		}
+	}
+	if len(m) == 0 {
+		return
 	}
 	w.out[owner].SetProp(propMemberTypes, m)
 	// For subclasses in other files, which call through these members
@@ -388,7 +435,7 @@ func (w *astWalker) noteInvokedValue(name string) {
 		return
 	}
 	for i := len(w.memberTypes) - 1; i >= 0; i-- {
-		if t, ok := w.memberTypes[i][name]; ok {
+		if t := w.memberTypes[i][name]; t != "" {
 			w.noteTypedCall(name, t, "invoke")
 			return
 		}
@@ -500,7 +547,8 @@ func resolveTypedCalls(all []facts.Fact) {
 			all[i].DelProp(propReturnType)
 		}
 	}
-	rt := returnTypes{returns: returns, exists: exists, classes: classes, declaring: declaring}
+	rt := returnTypes{returns: returns, exists: exists, classes: classes, declaring: declaring,
+		members: memberTypes, supers: supers, values: collectValueTypes(all)}
 	// target is the method a call of method on a typ reaches: one the type declares,
 	// or, where method names a property of the type, that property's operator
 	// invoke: `bundle.loadOrders(id)` on a bundle whose loadOrders is a use case.
@@ -525,10 +573,14 @@ func resolveTypedCalls(all []facts.Fact) {
 			continue
 		}
 		f.DelProp(propTypedCalls)
+		rt.file, rt.from = f.File, f.Name
 		rename := make(map[string]string)
 		for _, c := range calls {
 			if c.via != "" {
 				c.typ = memberTypes[c.typ][c.via]
+			}
+			if rt.shadowed(c) {
+				continue
 			}
 			c.typ = rt.typeOf(c.typ)
 			if !exists[c.typ] {
@@ -640,10 +692,13 @@ func resolveSplitPackages(all []facts.Fact, siblings map[string][]string) {
 	split := func(target string) string { return jvmsrc.SplitTarget(target, siblings, exists) }
 	// A marked type (factoryreturns.go) is re-homed by the function it starts from.
 	splitType := func(t string) string {
-		if i := strings.Index(t, callMark); i > 0 {
-			return split(t[:i]) + t[i:]
+		at := len(t)
+		for _, mark := range []string{callMark, fieldMark, valueMark} {
+			if i := strings.Index(t, mark); i > 0 && i < at {
+				at = i
+			}
 		}
-		return split(t)
+		return split(t[:at]) + t[at:]
 	}
 	for i := range all {
 		f := &all[i]
@@ -674,6 +729,9 @@ func resolveSplitPackages(all []facts.Fact, siblings map[string][]string) {
 		}
 		if t, ok := f.PropAny(propReturnType).(string); ok {
 			f.SetProp(propReturnType, split(t))
+		}
+		if t, ok := f.PropAny(propValueType).(string); ok {
+			f.SetProp(propValueType, splitType(t))
 		}
 		if cands, ok := f.PropAny(propCapitalCalls).([]string); ok {
 			for k := range cands {

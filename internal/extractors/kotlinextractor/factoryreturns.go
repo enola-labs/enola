@@ -81,8 +81,7 @@ func (w *astWalker) functionReturnType(fn *sitter.Node, owner string) string {
 
 // callResultType returns the deferred type of what a call yields: a bare call of a
 // function by its canonical name, and a method of a typed receiver, each with
-// callMark after it. A constructor is typed as one (constructedType) and is not
-// handled here.
+// callMark after it.
 func (w *astWalker) callResultType(call *sitter.Node) string {
 	if call == nil || kindOf(call) != "call_expression" {
 		return ""
@@ -94,6 +93,11 @@ func (w *astWalker) callResultType(call *sitter.Node) string {
 	if kotlinIsIdentifier(callee) {
 		name := nodeText(callee, w.src)
 		if isCapitalized(name) {
+			// `Svc().run()`: the class constructed, or what a function of that name
+			// returns.
+			if c := w.typeCandidate(name); c != "" {
+				return c + callMark
+			}
 			return ""
 		}
 		if _, local := w.localTypes[name]; local {
@@ -113,6 +117,9 @@ func (w *astWalker) callResultType(call *sitter.Node) string {
 		return ""
 	}
 	if t := w.receiverType(recv); t != "" {
+		if member == "also" || member == "apply" {
+			return t // both return what they are called on
+		}
 		return t + "." + member + callMark
 	}
 	return ""
@@ -135,6 +142,15 @@ type returnTypes struct {
 	exists    map[string]bool
 	classes   map[string]bool
 	declaring func(typ, method string) string
+	// members are the member types of each type, supers its supertypes, values the
+	// top-level properties of each name, and file the file being resolved (values.go).
+	members map[string]map[string]string
+	supers  map[string][]string
+	values  map[string][]valueType
+	file    string
+	// from is the function being resolved: a type nested around it is in scope there
+	// by its simple name.
+	from string
 }
 
 // typeOf returns a type with its marks resolved: the type a marked call returns,
@@ -144,22 +160,23 @@ func (r returnTypes) typeOf(t string) string {
 }
 
 func (r returnTypes) resolve(t string, depth int) string {
-	if !strings.HasSuffix(t, callMark) {
-		return t
-	}
 	if depth > 8 {
 		return ""
 	}
+	if !strings.HasSuffix(t, callMark) {
+		return r.resolveValue(t, depth)
+	}
 	path := strings.TrimSuffix(t, callMark)
 	var fn string
-	if i := strings.LastIndex(path, callMark+"."); i >= 0 {
-		// `make().session()`: a method of what the call before it returned.
-		if recv := r.resolve(path[:i+len(callMark)], depth+1); recv != "" {
-			fn = r.declaring(recv, path[i+len(callMark)+1:])
+	dot := strings.LastIndexByte(path, '.')
+	if dot > 0 && (strings.HasSuffix(path[:dot], callMark) || strings.ContainsAny(path[:dot], fieldMark+valueMark)) {
+		// `make().session()`, `h.inner.session()`: a method of what comes before it.
+		if recv := r.resolve(path[:dot], depth+1); recv != "" {
+			fn = r.declaring(recv, path[dot+1:])
 		}
 	} else if r.exists[path] {
 		fn = path
-	} else if dot := strings.LastIndexByte(path, '.'); dot > 0 {
+	} else if dot > 0 {
 		fn = r.declaring(path[:dot], path[dot+1:])
 	}
 	if fn == "" {
@@ -169,14 +186,18 @@ func (r returnTypes) resolve(t string, depth int) string {
 	if r.classes[fn] {
 		return fn
 	}
-	ret := r.returns[fn]
-	if ret == "" || r.exists[ret] {
-		return ret
+	return r.inScopeOf(fn, r.returns[fn])
+}
+
+// inScopeOf returns the type a declaration names, as the walker wrote it.
+func (r returnTypes) inScopeOf(decl, typ string) string {
+	if typ == "" || r.exists[typ] {
+		return typ
 	}
 	// `fun newBuilder(): Builder` in OkHttpClient names OkHttpClient.Builder: a
 	// simple name resolves among the types the function is nested in first.
-	simple := ret[strings.LastIndexByte(ret, '.')+1:]
-	for owner := fn; ; {
+	simple := typ[strings.LastIndexByte(typ, '.')+1:]
+	for owner := decl; ; {
 		dot := strings.LastIndexByte(owner, '.')
 		if dot <= 0 {
 			return ""

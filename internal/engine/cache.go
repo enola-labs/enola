@@ -4970,7 +4970,10 @@ import (
 // any directory, and so is a client call under a directory such as crates-io-msw.
 // v993: Java: a call on a construction, a cast, a field of another type (Holder.SVC, h.inner)
 // or an enum constant is an edge to the method.
-const cacheVersion = "v993"
+// v994: Kotlin: a call on a construction, a member chain, a top-level property, an elvis or
+// if/else of one class, a loop variable or a let/also/use parameter is an edge to the
+// method; loop, lambda and catch variables shadow members of the same name.
+const cacheVersion = "v994"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
