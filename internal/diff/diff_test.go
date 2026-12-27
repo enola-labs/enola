@@ -2,6 +2,7 @@ package diff
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -306,7 +307,7 @@ func largeCycleInsight(modules ...string) facts.Insight {
 	return in
 }
 
-// TestCycleMembersReadsMetric pins that cycleMembers prefers the full "members" metric
+// TestCycleMembersReadsMetric pins that CycleMembers prefers the full "members" metric
 // over the evidence, which truncates at 12. A live snapshot writes it as []string, a
 // disk-loaded one as []any, and a cycle small enough for the evidence carries no metric.
 func TestCycleMembersReadsMetric(t *testing.T) {
@@ -320,13 +321,13 @@ func TestCycleMembersReadsMetric(t *testing.T) {
 		{"evidence", cycleInsight("x", "y"), []string{"x", "y"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := cycleMembers(tc.in)
+			got := CycleMembers(tc.in)
 			if len(got) != len(tc.want) {
-				t.Fatalf("cycleMembers = %v, want %v", got, tc.want)
+				t.Fatalf("CycleMembers = %v, want %v", got, tc.want)
 			}
 			for _, w := range tc.want {
 				if _, ok := got[w]; !ok {
-					t.Fatalf("cycleMembers = %v, missing %q", got, w)
+					t.Fatalf("CycleMembers = %v, missing %q", got, w)
 				}
 			}
 		})
@@ -382,6 +383,34 @@ func TestCompute_LargeShrunkCycleIsAltered(t *testing.T) {
 			t.Fatalf("dropping [%d,%d) is a shrink, got changed=%+v new=%+v resolved=%+v",
 				drop.lo, drop.hi, d.FindingsChanged, d.FindingsNew, d.FindingsResolved)
 		}
+	}
+}
+
+// A cycle of more than 12 modules cites the first 12. One that gains a module sorting
+// after them is a new cycle, as it is for a module sorting before them.
+func TestCompute_LargeGrownCycleIsNew(t *testing.T) {
+	ring := make([]string, 0, 13)
+	for i := range 13 {
+		ring = append(ring, fmt.Sprintf("m%02d", i))
+	}
+	for _, gained := range []string{"a", "z"} {
+		grown := append([]string{gained}, ring...)
+		slices.Sort(grown)
+		d := Compute(
+			snap(nil, []facts.Insight{largeCycleInsight(ring...)}),
+			snap([]facts.Fact{mod(gained, gained+"/x.go", "m00")}, []facts.Insight{largeCycleInsight(grown...)}),
+		)
+		if len(d.FindingsNew) != 1 || len(d.FindingsChanged) != 0 {
+			t.Errorf("gaining %s: new=%d changed=%d, want a new cycle", gained, len(d.FindingsNew), len(d.FindingsChanged))
+		}
+		if FindingIdentity(largeCycleInsight(ring...)) == FindingIdentity(largeCycleInsight(grown...)) {
+			t.Errorf("gaining %s: the grown cycle has the identity of the old one", gained)
+		}
+	}
+	// The same members are the same finding.
+	d := Compute(snap(nil, []facts.Insight{largeCycleInsight(ring...)}), snap(nil, []facts.Insight{largeCycleInsight(ring...)}))
+	if len(d.FindingsNew)+len(d.FindingsResolved)+len(d.FindingsChanged) != 0 {
+		t.Errorf("an unchanged cycle moved: %+v", d)
 	}
 }
 

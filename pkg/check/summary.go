@@ -347,26 +347,16 @@ func (v Verdict) worse() ([]plain.Item, int) {
 	}
 	var out []plain.Item
 	for _, in := range v.Failures {
-		it := plainFinding(in)
+		it := v.plainNew(in)
 		if v.Status == StatusRegression || v.Status == StatusPartialRegression {
 			it.Text = "Fails the build. " + it.Text
 		}
 		out = append(out, it)
 	}
-	// A loop that took in more modules is the same finding with a larger
-	// count, so the verdict carries it as altered rather than new. It is worse
-	// all the same, and the one altered finding a reader must not miss.
-	for _, c := range v.grownLoops() {
-		it := plainFinding(c.After)
-		it.Text = fmt.Sprintf("Makes an existing loop bigger: %d modules now depend on each other, up from %d.",
-			loopSize(c.After), loopSize(c.Before))
-		it.Certainty = plain.CertaintyOf(c.After.Confidence)
-		out = append(out, it)
-	}
 	advisories := append([]facts.Insight(nil), v.Advisories...)
 	sort.SliceStable(advisories, func(i, j int) bool { return advisories[i].Confidence > advisories[j].Confidence })
 	for _, in := range advisories {
-		out = append(out, plainFinding(in))
+		out = append(out, v.plainNew(in))
 	}
 	if len(out) == 0 {
 		return []plain.Item{{Text: "Nothing.", Certainty: plain.Certain}}, 0
@@ -386,7 +376,11 @@ func (v Verdict) better() []plain.Item {
 	}
 	counts := map[string]int{}
 	var order []string
+	grown := v.grownLoops()
 	for _, in := range v.Resolved {
+		if in.Source == "cycles" && slices.ContainsFunc(grown, func(g facts.Insight) bool { return within(in, g) }) {
+			continue // still there, inside a larger one
+		}
 		key := in.Source
 		if _, ok := counts[key]; !ok {
 			order = append(order, key)
@@ -401,6 +395,9 @@ func (v Verdict) better() []plain.Item {
 		if in.Source == "cycles" {
 			newLoop = true
 		}
+	}
+	if len(order) == 0 {
+		return []plain.Item{{Text: "Nothing.", Certainty: plain.Certain}}
 	}
 	var out []plain.Item
 	for _, k := range order {
@@ -435,7 +432,7 @@ func (v Verdict) neither() []plain.Item {
 		" being reported because the rule was changed or removed. The code is the same.")
 	add(len(v.Unattributed), plain.Plural(len(v.Unattributed), "rule break", "rule breaks")+
 		" could not be compared: the code they name is not in this snapshot.")
-	if n := len(v.FindingsChanged) - len(v.grownLoops()); n > 0 {
+	if n := len(v.FindingsChanged); n > 0 {
 		add(n, plain.Plural(n, "existing finding", "existing findings")+
 			" moved a little, such as a count going up or down. The full verdict lists them.")
 	}
@@ -447,15 +444,52 @@ func (v Verdict) neither() []plain.Item {
 	return out
 }
 
-// grownLoops are the altered cycle findings whose loop now spans more modules.
-func (v Verdict) grownLoops() []diff.InsightChange {
-	var out []diff.InsightChange
-	for _, c := range v.FindingsChanged {
-		if c.After.Source == "cycles" && loopSize(c.After) > loopSize(c.Before) {
-			out = append(out, c)
+// grownLoops are the new cycle findings that hold every module of one the change
+// cleared. A loop that takes in a module is a new finding, and the old one goes away.
+func (v Verdict) grownLoops() []facts.Insight {
+	var out []facts.Insight
+	for _, list := range [][]facts.Insight{v.Failures, v.Advisories} {
+		for _, in := range list {
+			if in.Source == "cycles" && v.grownFrom(in) > 0 {
+				out = append(out, in)
+			}
 		}
 	}
 	return out
+}
+
+// grownFrom is the size of the largest cleared loop a new loop holds, or 0.
+func (v Verdict) grownFrom(in facts.Insight) int {
+	from := 0
+	for _, old := range v.Resolved {
+		if old.Source == "cycles" && within(old, in) {
+			from = max(from, loopSize(old))
+		}
+	}
+	return from
+}
+
+// within reports whether every module of one loop is in another.
+func within(inner, outer facts.Insight) bool {
+	members, all := diff.CycleMembers(inner), diff.CycleMembers(outer)
+	for m := range members {
+		if _, ok := all[m]; !ok {
+			return false
+		}
+	}
+	return len(members) > 0
+}
+
+// plainNew is plainFinding for a finding of this change, which says of a loop that took
+// in more modules that it grew.
+func (v Verdict) plainNew(in facts.Insight) plain.Item {
+	it := plainFinding(in)
+	if in.Source == "cycles" {
+		if from := v.grownFrom(in); from > 0 {
+			it.Text = fmt.Sprintf("Makes an existing loop bigger: %d modules now depend on each other, up from %d.", loopSize(in), from)
+		}
+	}
+	return it
 }
 
 func (v Verdict) couldNotSee() []plain.Item {
