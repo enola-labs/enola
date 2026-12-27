@@ -93,6 +93,9 @@ notice fix.
   the run, and on Windows a publish waits for a reader of the file it replaces. Cache
   version is v966, so existing caches re-extract.
 
+Thanks to [michal-e2e](https://github.com/michal-e2e) for having `check` and the Stop hook
+reuse the snapshot on disk, a first contribution to enola.
+
 ## v0.5.9 — 2026-12-16
 
 **Swift calls bound through implicit members and witnesses, Kotlin read past its soft keywords, and a project open to contributors**
@@ -123,6 +126,9 @@ notice fix.
 - Contributing: an AI policy, AGENTS.md, a security policy, issue forms, a PR template and
   a `/take` claim workflow.
 - Engine: cache version is v944, so existing caches re-extract.
+
+Thanks to [kanalia7355](https://github.com/kanalia7355) for the `check`, `constraints_for`,
+Laravel route name and Python module attribute fixes, a first contribution to enola.
 
 ## v0.5.8 — 2026-12-13
 
