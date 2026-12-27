@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,13 +35,6 @@ type Edge struct {
 	Kind   string `json:"kind"`
 	Target string `json:"target"`
 	Repo   string `json:"repo,omitempty"`
-
-	// SourceModule and TargetModule are the modules the edge's two ends belong to,
-	// resolved so a cycle's members — module names — can be matched against an edge
-	// whose ends are a dependency name ("src/c -> src/a"), a file, or a symbol. They
-	// are derived, not diffed, so they stay out of the JSON.
-	SourceModule string `json:"-"`
-	TargetModule string `json:"-"`
 }
 
 // FactChange records a fact present in both snapshots whose own attributes
@@ -581,7 +575,7 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 
 	// A cycle that only lost members keeps its identity: pair the smaller new cycle
 	// with the larger resolved one before anything reads either list.
-	reconcileShrunkenCycles(d)
+	reconcileShrunkenCycles(d, curFacts)
 
 	// Derived from the pair rather than read from either snapshot: see lostCallerFindings.
 	d.FindingsNew = append(d.FindingsNew, lostCallerFindings(d, baseline, current)...)
@@ -1306,9 +1300,17 @@ func sortedEvidenceEntities(in facts.Insight) string {
 	return strings.Join(ents, "\x1f")
 }
 
-// cycleMembers names the modules a cycle finding cites. A cycle's evidence is its
-// member modules, so this is the cycle's member set.
+// cycleMembers names the modules a cycle finding cites. A large cycle's evidence lists
+// only a representative sample of its members, so the full list is read from the
+// "members" metric first and the evidence is the fallback.
 func cycleMembers(in facts.Insight) map[string]struct{} {
+	if members := in.MetricStrings("members"); len(members) > 0 {
+		m := make(map[string]struct{}, len(members))
+		for _, n := range members {
+			m[n] = struct{}{}
+		}
+		return m
+	}
 	m := make(map[string]struct{}, len(in.Evidence))
 	for _, ev := range in.Evidence {
 		if ev.Fact != "" {
@@ -1346,14 +1348,16 @@ func isCouplingRel(kind string) bool {
 }
 
 // addedCouplingWithin reports whether the change added a coupling edge between two of
-// the given members. A cycle held together by such an edge is new, not a shrink.
-func addedCouplingWithin(d *SnapshotDiff, members map[string]struct{}) bool {
+// the given members. A cycle held together by such an edge is new, not a shrink. edgeMods
+// maps each added edge to the module each of its ends resolves to.
+func addedCouplingWithin(d *SnapshotDiff, edgeMods map[string][2]string, members map[string]struct{}) bool {
 	for _, e := range d.EdgesAdded {
 		if !isCouplingRel(e.Kind) {
 			continue
 		}
-		if edgeEndInMembers(e.Source, e.SourceModule, members) &&
-			edgeEndInMembers(e.Target, e.TargetModule, members) {
+		m := edgeMods[edgeKey(e)]
+		if edgeEndInMembers(e.Source, m[0], members) &&
+			edgeEndInMembers(e.Target, m[1], members) {
 			return true
 		}
 	}
@@ -1378,7 +1382,7 @@ func edgeEndInMembers(name, module string, members map[string]struct{}) bool {
 // strict superset, so a cycle that only lost members is reported as altered rather than
 // as a new regression plus a resolution. A cycle that gained a member, or one a new edge
 // holds together, stays new.
-func reconcileShrunkenCycles(d *SnapshotDiff) {
+func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 	newCycles := make([]facts.Insight, 0)
 	newRest := make([]facts.Insight, 0, len(d.FindingsNew))
 	for _, in := range d.FindingsNew {
@@ -1400,10 +1404,13 @@ func reconcileShrunkenCycles(d *SnapshotDiff) {
 	if len(newCycles) == 0 || len(resolvedCycles) == 0 {
 		return
 	}
+	// Only a shrunk cycle can pair, so resolve the added edges' modules lazily — every
+	// other diff pays nothing for the module graph.
+	edgeMods := addedEdgeModules(curFacts, d.EdgesAdded)
 	used := make([]bool, len(resolvedCycles))
 	for _, cur := range newCycles {
 		members := cycleMembers(cur)
-		if addedCouplingWithin(d, members) {
+		if addedCouplingWithin(d, edgeMods, members) {
 			newRest = append(newRest, cur)
 			continue
 		}
@@ -1449,13 +1456,42 @@ func snapInsights(s *facts.Snapshot) []facts.Insight {
 // edgeSet returns the deduplicated set of edges across all facts, keyed by edgeKey.
 // A document's links are prose, not coupling, so they are no edge here either (see
 // facts.IsDocument); the document itself still diffs as a fact.
-//
-// Each edge carries the module each of its ends resolves to (see Edge), so the
-// shrink-cycle rule can tell whether an added edge joins two members of a cycle when
-// the ends are named at a finer grain than a module.
 func edgeSet(ff []facts.Fact) map[string]Edge {
+	set := make(map[string]Edge)
+	for _, f := range ff {
+		if facts.IsDocument(f) {
+			continue
+		}
+		for _, r := range f.Relations {
+			e := Edge{Source: f.Name, Kind: r.Kind, Target: r.Target, Repo: f.Repo}
+			set[edgeKey(e)] = e
+		}
+	}
+	return set
+}
+
+// addedEdgeModules resolves the source and target modules of the added edges, keyed by
+// edgeKey. It is called only when both a new and a resolved cycle exist, because only
+// then can the shrink rule fire; every other diff pays nothing for the module graph.
+//
+// The graph comes from the current snapshot's module and dependency facts, whose
+// Relations are cloned before Add — Store.Add rewrites each relation's target in place,
+// and these facts belong to a published snapshot other calls read at the same time.
+func addedEdgeModules(ff []facts.Fact, added []Edge) map[string][2]string {
+	byName := make(map[string]facts.Fact, len(ff))
+	for _, f := range ff {
+		byName[f.Repo+"\x00"+f.Name] = f
+	}
+	var modsDeps []facts.Fact
+	for _, f := range ff {
+		if f.Kind != facts.KindModule && f.Kind != facts.KindDependency {
+			continue
+		}
+		f.Relations = slices.Clone(f.Relations)
+		modsDeps = append(modsDeps, f)
+	}
 	store := facts.NewStore()
-	store.Add(ff...)
+	store.Add(modsDeps...)
 	prod, test := common.ModuleNameSets(store)
 	dirs := common.NewModuleDirs(store)
 	all := make(map[string]bool, len(prod)+len(test))
@@ -1466,25 +1502,13 @@ func edgeSet(ff []facts.Fact) map[string]Edge {
 		all[n] = true
 	}
 
-	set := make(map[string]Edge)
-	for _, f := range ff {
-		if facts.IsDocument(f) {
-			continue
-		}
-		sourceModule := common.ResolveModule(f, prod, test, dirs)
-		for _, r := range f.Relations {
-			e := Edge{
-				Source:       f.Name,
-				Kind:         r.Kind,
-				Target:       r.Target,
-				Repo:         f.Repo,
-				SourceModule: sourceModule,
-				TargetModule: resolveTargetModule(f, sourceModule, r.Kind, r.Target, prod, test, all),
-			}
-			set[edgeKey(e)] = e
-		}
+	m := make(map[string][2]string, len(added))
+	for _, e := range added {
+		f := byName[e.Repo+"\x00"+e.Source]
+		source := common.ResolveModule(f, prod, test, dirs)
+		m[edgeKey(e)] = [2]string{source, resolveTargetModule(f, source, e.Kind, e.Target, prod, test, all)}
 	}
-	return set
+	return m
 }
 
 // resolveTargetModule maps a relation's target to the module it belongs to: an import

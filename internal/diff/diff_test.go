@@ -3,6 +3,7 @@ package diff
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -283,6 +284,133 @@ func TestCompute_ShrunkCycleWithAddedEdgeStaysNew(t *testing.T) {
 	if len(d.FindingsChanged) != 0 {
 		t.Fatalf("a cycle closed by a new edge is not a shrink: changed=%+v", d.FindingsChanged)
 	}
+}
+
+// largeCycleInsight builds a cycle whose evidence lists only the first 12 members,
+// with the full membership carried in the "members" metric, as the cycles explainer
+// writes for a cycle over maxCycleModules modules.
+func largeCycleInsight(modules ...string) facts.Insight {
+	evidence := modules
+	if len(evidence) > 12 {
+		evidence = evidence[:12]
+	}
+	in := facts.Insight{
+		Source:     "cycles",
+		Title:      fmt.Sprintf("Cyclic dependency detected (%d modules)", len(modules)),
+		Confidence: 1.0,
+	}
+	for _, m := range evidence {
+		in.Evidence = append(in.Evidence, facts.Evidence{Fact: m})
+	}
+	in.Metrics = map[string]any{"members": modules}
+	return in
+}
+
+// TestCycleMembersReadsMetric pins that cycleMembers prefers the full "members" metric
+// over the evidence, which truncates at 12. A live snapshot writes it as []string, a
+// disk-loaded one as []any, and a cycle small enough for the evidence carries no metric.
+func TestCycleMembersReadsMetric(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   facts.Insight
+		want []string
+	}{
+		{"live", facts.Insight{Metrics: map[string]any{"members": []string{"a", "b", "c"}}}, []string{"a", "b", "c"}},
+		{"disk", facts.Insight{Metrics: map[string]any{"members": []any{"a", "b", "c"}}}, []string{"a", "b", "c"}},
+		{"evidence", cycleInsight("x", "y"), []string{"x", "y"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cycleMembers(tc.in)
+			if len(got) != len(tc.want) {
+				t.Fatalf("cycleMembers = %v, want %v", got, tc.want)
+			}
+			for _, w := range tc.want {
+				if _, ok := got[w]; !ok {
+					t.Fatalf("cycleMembers = %v, missing %q", got, w)
+				}
+			}
+		})
+	}
+}
+
+// TestCompute_LargeShrunkCycleIsAltered pins that a cycle of more than 12 modules
+// that only lost members is still a shrink, not a new regression plus a resolution.
+// The evidence truncates at 12, so the full membership must come from the metric.
+func TestCompute_LargeShrunkCycleIsAltered(t *testing.T) {
+	names := func(lo, hi int) []string {
+		out := make([]string, 0, hi-lo)
+		for i := lo; i < hi; i++ {
+			out = append(out, fmt.Sprintf("m%02d", i))
+		}
+		return out
+	}
+	// ring imports the next member, the last importing the first.
+	ring := func(members []string) []facts.Fact {
+		out := make([]facts.Fact, 0, len(members))
+		for i, m := range members {
+			out = append(out, mod(m, m+"/x.go", members[(i+1)%len(members)]))
+		}
+		return out
+	}
+	// withChord adds a chord from→to on top of the ring. Dropping the members between
+	// from and to leaves the survivors strongly connected without a new edge, so the
+	// shrink rule sees no added coupling and pairs the two cycles.
+	withChord := func(members []string, from, to string) []facts.Fact {
+		out := ring(members)
+		for i := range out {
+			if out[i].Name == from {
+				out[i].Relations = append(out[i].Relations, facts.Relation{Kind: facts.RelImports, Target: to})
+			}
+		}
+		return out
+	}
+
+	for _, drop := range []struct {
+		lo, hi int
+		chord  [2]string
+	}{
+		{11, 12, [2]string{"m10", "m12"}}, // 14 -> 13
+		{10, 13, [2]string{"m09", "m13"}}, // 14 -> 11
+	} {
+		base := names(0, 14)
+		cur := append(append([]string{}, names(0, drop.lo)...), names(drop.hi, 14)...)
+		d := Compute(
+			snap(withChord(base, drop.chord[0], drop.chord[1]), []facts.Insight{largeCycleInsight(base...)}),
+			snap(ring(cur), []facts.Insight{largeCycleInsight(cur...)}),
+		)
+		if len(d.FindingsChanged) != 1 || len(d.FindingsNew) != 0 || len(d.FindingsResolved) != 0 {
+			t.Fatalf("dropping [%d,%d) is a shrink, got changed=%+v new=%+v resolved=%+v",
+				drop.lo, drop.hi, d.FindingsChanged, d.FindingsNew, d.FindingsResolved)
+		}
+	}
+}
+
+// TestCompute_ConcurrentShrunkCycle pins that concurrent Compute calls on the same
+// snapshots do not race: the shrink rule resolves modules from a store built on a
+// clone of the snapshot's relations, never the published facts.
+func TestCompute_ConcurrentShrunkCycle(t *testing.T) {
+	base := snap(
+		[]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "d", "a"), mod("d", "d.go", "a")},
+		[]facts.Insight{cycleInsight("a", "b", "c", "d")},
+	)
+	cur := snap(
+		[]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "a")},
+		[]facts.Insight{cycleInsight("a", "b", "c")},
+	)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d := Compute(base, cur)
+			if len(d.FindingsChanged) != 1 || len(d.FindingsNew) != 0 || len(d.FindingsResolved) != 0 {
+				t.Errorf("concurrent Compute mangled the shrink: changed=%+v new=%+v resolved=%+v",
+					d.FindingsChanged, d.FindingsNew, d.FindingsResolved)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // TestCompute_RankWindowFindingIsIncidental is the regression guard for the false
