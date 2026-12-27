@@ -59,6 +59,12 @@ func (w *astWalker) collectFieldTypes(body *sitter.Node) map[string]string {
 		return out
 	}
 	w.collectFieldTypesInto(out, make(map[string]bool), body)
+	if kindOf(body) == "enum_body" {
+		// `Color.valueOf(s).getCode()`, `for (var c : Color.values())`: declared by the
+		// compiler.
+		self := w.fqn(w.enclosingType())
+		out["valueOf"+callMark], out["values"+callMark+elementMark] = self, self
+	}
 	return out
 }
 

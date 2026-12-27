@@ -151,7 +151,7 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 			if m := declaring(sym, member); m != "" {
 				return returns[m]
 			}
-			return ""
+			return fieldType(sym, member+callMark) // an enum's valueOf
 		}
 		if ft := fieldType(sym, member); ft != "" {
 			return ft

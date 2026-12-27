@@ -4992,7 +4992,10 @@ import (
 // v1001: Java: a call on a typed receiver in a field initializer, an initializer block or an enum
 // constant body is an edge from the type that declares it. The parameters of an anonymous class
 // method have their written types.
-const cacheVersion = "v1001"
+// v1002: Java: the fields, constructors and methods an enum declares after its constants are symbols,
+// and values() and valueOf() give the enum. A method Jackson calls through an annotation is
+// framework_registered.
+const cacheVersion = "v1002"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

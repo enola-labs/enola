@@ -920,6 +920,12 @@ func (w *astWalker) walkBody(body *sitter.Node, owner int) {
 			w.handleMethod(c)
 		case "field_declaration":
 			w.handleField(c, owner)
+		case "enum_body_declarations":
+			// What an enum declares after its constants, which call its constructor.
+			if findChildByKind(c, "constructor_declaration") != nil {
+				w.relate(owner, facts.RelCalls, w.canonicalName(w.qualify(w.typeStack[len(w.typeStack)-1])))
+			}
+			w.walkBody(c, owner)
 		default:
 			// init blocks, enum constants, etc. — scan for constructor calls.
 			w.walkForCalls(c)
@@ -1096,6 +1102,7 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	springCalledMethod(&w.out[ownerIdx], w.currentRoute(), annotations,
 		w.containerCalled(annotations, kindOf(node) == "constructor_declaration"))
 	w.jmhMethod(ownerIdx, annotations) // jmh.go
+	w.jacksonMethod(ownerIdx, annotations)
 	w.metrics, w.loopDepth = savedMetrics, savedDepth
 	w.scalingDepth, w.repeatDepth = savedScaling, savedRepeat
 	w.selfName, w.selfShort = savedName, savedShort
@@ -1690,6 +1697,10 @@ func collectMethodNames(body *sitter.Node, src []byte) map[string]bool {
 	}
 	for i := uint(0); i < uint(body.ChildCount()); i++ {
 		c := body.Child(i)
+		if kindOf(c) == "enum_body_declarations" {
+			maps.Copy(methods, collectMethodNames(c, src))
+			continue
+		}
 		if kindOf(c) != "method_declaration" {
 			continue
 		}

@@ -13,6 +13,8 @@ Fixture: [`java_sample`](../../internal/engine/testdata/repos/java_sample/)
 | a package directory | one module | `module` |
 | `class` / `interface` / `enum` | a symbol with `fqn` and `abstract` | `symbol` |
 | a method | a symbol with `receiver`, `cyclomatic` | `symbol` |
+| what an `enum` declares after its constants | fields, constructors and methods, as in a class; the constants call the constructor | `symbol` |
+| `@JsonCreator`, `@JsonValue` and the other Jackson method annotations | `framework_registered=true`: Jackson is the caller | props |
 | `@Override` on a method | `override=true` — kept out of the dead-code report, since an override is reached through its supertype | props |
 | `final` on a class or method | `final=true` — the inheritance ban javac enforces; `enola check --fail-on final-inheritance` verdicts any type that derives from it | props |
 | a method that calls itself | `recursive_self=true` | props |
