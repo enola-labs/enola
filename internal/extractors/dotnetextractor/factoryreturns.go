@@ -25,10 +25,16 @@ import (
 // repository as its symbol, prefixed boundMark; a library's as written, prefixed
 // libraryMark, so it is classed by its name and never bound from the caller's
 // namespace.
+//
+// A member of another type is written the same way, with memberMark before its name
+// (`Holder#Shared`, `_connections.Open()#Session`), and read from the declared types of
+// the members of the type or the nearest base that declares it.
 
 const (
 	callMark  = "()"
 	awaitMark = "(await)"
+	// memberMark precedes a field or property a receiver is.
+	memberMark = "#"
 	// boundMark prefixes a receiver type already bound to its symbol, libraryMark
 	// one the repository does not declare.
 	boundMark   = "@"
@@ -113,32 +119,26 @@ func unwrapParens(n *sitter.Node) *sitter.Node {
 	return n
 }
 
-// isMarked reports whether a receiver type is a call's result.
+// isMarked reports whether a receiver type is a call's result or a member.
 func isMarked(t string) bool {
-	return strings.HasSuffix(t, callMark) || strings.HasSuffix(t, awaitMark)
-}
-
-// lastStep splits a marked path at its last call step: `A.Make().Session` is
-// (`A.Make()`, `Session`); ok=false when the path has none.
-func lastStep(path string) (recv, method string, ok bool) {
-	i, j := strings.LastIndex(path, callMark+"."), strings.LastIndex(path, awaitMark+".")
-	switch {
-	case i < 0 && j < 0:
-		return "", "", false
-	case j > i:
-		return path[:j+len(awaitMark)], path[j+len(awaitMark)+1:], true
-	default:
-		return path[:i+len(callMark)], path[i+len(callMark)+1:], true
-	}
+	return strings.HasSuffix(t, callMark) || strings.HasSuffix(t, awaitMark) || strings.Contains(t, memberMark)
 }
 
 // resolveCallMarks replaces each marked receiver type in the walker's notes by
-// the type the method returns, and drops the notes whose type is not known.
-func resolveCallMarks(all []facts.Fact, resolve func(target, fromNS string) (string, bool), declaring func(typ, method string) string) {
+// the type the method returns or the member has, and drops the notes whose type is not known.
+func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func(target, fromNS string) (string, bool), declaring func(typ, method string) string) {
 	type ret struct{ typ, awaited, ns string }
 	returns := make(map[string]ret)
+	type memberSet struct {
+		types map[string]string
+		ns    string
+	}
+	members := make(map[string]memberSet)
 	for i := range all {
 		f := &all[i]
+		if m, ok := f.PropAny(facts.PropFieldTypes).(map[string]string); ok {
+			members[f.Name] = memberSet{m, f.PropString("namespace")}
+		}
 		t, _ := f.PropAny(propReturnType).(string)
 		a, _ := f.PropAny(propAwaitedType).(string)
 		if t == "" && a == "" {
@@ -149,18 +149,36 @@ func resolveCallMarks(all []facts.Fact, resolve func(target, fromNS string) (str
 		f.DelProp(propReturnType)
 		f.DelProp(propAwaitedType)
 	}
+	// memberType is the type of a field or property of sym, its own or the nearest
+	// base's.
+	memberType := func(sym, member string) (written, ns string) {
+		seen := map[string]bool{}
+		for queue := []string{sym}; len(queue) > 0; {
+			t := queue[0]
+			queue = queue[1:]
+			if seen[t] {
+				continue
+			}
+			seen[t] = true
+			if m := members[t]; m.types[member] != "" {
+				return m.types[member], m.ns
+			}
+			queue = append(queue, supers[t]...)
+		}
+		return "", ""
+	}
 	// bind returns a receiver type's symbol, or "".
 	var typeOf func(t, fromNS string, depth int) string
 	bind := func(t, fromNS string, depth int) string {
 		switch {
-		case strings.HasPrefix(t, boundMark):
-			return strings.TrimPrefix(t, boundMark)
-		case strings.HasPrefix(t, libraryMark):
-			return ""
 		case isMarked(t):
 			if r := typeOf(t, fromNS, depth+1); strings.HasPrefix(r, boundMark) {
 				return strings.TrimPrefix(r, boundMark)
 			}
+			return ""
+		case strings.HasPrefix(t, boundMark):
+			return strings.TrimPrefix(t, boundMark)
+		case strings.HasPrefix(t, libraryMark):
 			return ""
 		}
 		sym, ok := resolve(t, fromNS)
@@ -178,14 +196,26 @@ func resolveCallMarks(all []facts.Fact, resolve func(target, fromNS string) (str
 		}
 		awaited := strings.HasSuffix(t, awaitMark)
 		path := strings.TrimSuffix(strings.TrimSuffix(t, awaitMark), callMark)
-		recv, method, ok := lastStep(path)
-		if !ok {
-			dot := strings.LastIndexByte(path, '.')
-			if dot <= 0 {
+		if path == t {
+			at := strings.LastIndex(t, memberMark)
+			owner := bind(t[:at], fromNS, depth)
+			if owner == "" {
 				return ""
 			}
-			recv, method = path[:dot], path[dot+1:]
+			written, ns := memberType(owner, t[at+len(memberMark):])
+			if written == "" {
+				return ""
+			}
+			if sym, ok := resolve(written, ns); ok {
+				return boundMark + sym
+			}
+			return libraryMark + written
 		}
+		dot := strings.LastIndexByte(path, '.')
+		if dot <= 0 {
+			return ""
+		}
+		recv, method := path[:dot], path[dot+1:]
 		owner := bind(recv, fromNS, depth)
 		if owner == "" {
 			return ""

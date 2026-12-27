@@ -4973,7 +4973,10 @@ import (
 // v994: Kotlin: a call on a construction, a member chain, a top-level property, an elvis or
 // if/else of one class, a loop variable or a let/also/use parameter is an edge to the
 // method; loop, lambda and catch variables shadow members of the same name.
-const cacheVersion = "v994"
+// v995: C#: a call on a construction, a cast, a member of a type or of a typed value, a
+// conditional or ?? of one type, or a foreach variable over a typed collection is an edge
+// to the method; the members of every half of a partial type are read.
+const cacheVersion = "v995"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

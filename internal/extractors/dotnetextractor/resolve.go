@@ -238,6 +238,18 @@ func mergeProps(dst, src map[string]any) {
 			if cur, ok := dst[k].(int); !ok || val > cur {
 				dst[k] = val
 			}
+		case map[string]string:
+			// The members each half declares (facts.PropFieldTypes).
+			cur, ok := dst[k].(map[string]string)
+			if !ok {
+				dst[k] = v
+				continue
+			}
+			for name, t := range val {
+				if _, ok := cur[name]; !ok {
+					cur[name] = t
+				}
+			}
 		default:
 			if _, ok := dst[k]; !ok {
 				dst[k] = v
