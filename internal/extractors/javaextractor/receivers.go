@@ -24,12 +24,12 @@ import (
 //
 // The receiver's type is read where it is declared: a field of the enclosing
 // classes, the return type of one of their methods (`getRepo().save(x)`), a
-// parameter, a local with a written type, `var x = new T(…)`, the
-// variable of a for-each, a construction or a cast, and a capitalised name that is
+// parameter, a local with a written type, a `var` set from any of these, the
+// variable of a for-each or a try-with-resources (locals.go), a construction or a cast, and a capitalised name that is
 // not a variable, which is a static call on a type. A call's result, and a `var`
 // initialised from one, is the called method's declared return type, and a field of
 // another type (`Holder.SVC`, `h.inner`) is that field's (factoryreturns.go). A call
-// on a lambda parameter stays unresolved.
+// on a lambda parameter without a written type stays unresolved.
 //
 // The walker cannot tell whether the type is one this repository declares, or
 // which class in its hierarchy declares the method. It records the pair as
@@ -68,7 +68,14 @@ func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[s
 		c := body.NamedChild(i)
 		switch kindOf(c) {
 		case "field_declaration", "constant_declaration":
-			w.bindDeclared(out, c.ChildByFieldName("type"), c)
+			w.bindDeclared(c.ChildByFieldName("type"), c, func(name, typ, elem string) {
+				if typ != "" {
+					out[name] = typ
+				}
+				if elem != "" {
+					out[name+elementMark] = elem
+				}
+			})
 		case "enum_constant":
 			// `Registry.INSTANCE.add(x)`: a constant is of the enum's type.
 			if name := c.ChildByFieldName("name"); name != nil {
@@ -84,21 +91,29 @@ func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[s
 			if name == nil {
 				continue
 			}
-			key := nodeText(name, w.src) + "()"
-			t := w.receiverTypeOf(c.ChildByFieldName("type"))
-			if prev, seen := out[key]; t == "" || ambiguous[key] || (seen && prev != t) {
-				ambiguous[key] = true
-				delete(out, key)
-				continue
-			}
-			out[key] = t
+			typ := c.ChildByFieldName("type")
+			key := nodeText(name, w.src) + callMark
+			noteOverload(out, ambiguous, key, w.receiverTypeOf(typ))
+			noteOverload(out, ambiguous, key+elementMark, w.elementType(typ))
 		}
 	}
 }
 
-// bindDeclared records, for each declarator under decl, the declared type.
-func (w *astWalker) bindDeclared(into map[string]string, typeNode, decl *sitter.Node) {
-	t := w.receiverTypeOf(typeNode)
+// noteOverload records what a method returns, and nothing once two overloads differ.
+func noteOverload(out map[string]string, ambiguous map[string]bool, key, t string) {
+	if prev, seen := out[key]; t == "" || ambiguous[key] || (seen && prev != t) {
+		ambiguous[key] = true
+		delete(out, key)
+		return
+	}
+	out[key] = t
+}
+
+// bindDeclared calls bind with the type of each declarator under decl and the type of
+// its elements, each "" when it is not known.
+func (w *astWalker) bindDeclared(typeNode, decl *sitter.Node, bind func(name, typ, elem string)) {
+	t, elem := w.receiverTypeOf(typeNode), w.elementType(typeNode)
+	isVar := w.isVar(typeNode)
 	for i := uint(0); i < decl.NamedChildCount(); i++ {
 		d := decl.NamedChild(i)
 		if kindOf(d) != "variable_declarator" {
@@ -108,22 +123,15 @@ func (w *astWalker) bindDeclared(into map[string]string, typeNode, decl *sitter.
 		if name == nil || kindOf(name) != "identifier" {
 			continue
 		}
-		dt := t
-		// `var svc = new DeviceService(…)`: the one inference, and it is a statement
-		// of the type as much as a declaration is.
-		if dt == "" && typeNode != nil && nodeText(typeNode, w.src) == "var" {
-			if v := d.ChildByFieldName("value"); v != nil && kindOf(v) == "object_creation_expression" {
-				dt = w.receiverTypeOf(v.ChildByFieldName("type"))
-			} else if v != nil {
-				// `var engine = factory.make()`: what the method returns.
-				dt = w.callResultType(v)
-			}
+		dt, de := t, elem
+		switch {
+		case isVar:
+			// `var svc = new DeviceService(…)`, `var engine = factory.make()`.
+			dt, de = w.receiverType(d.ChildByFieldName("value")), w.elementOf(d.ChildByFieldName("value"))
+		case d.ChildByFieldName("dimensions") != nil: // `Device devices[]`
+			dt, de = "", t
 		}
-		if dt != "" {
-			into[nodeText(name, w.src)] = dt
-		} else {
-			delete(into, nodeText(name, w.src)) // shadows a typed name with an untyped one
-		}
+		bind(nodeText(name, w.src), dt, de)
 	}
 }
 
@@ -136,47 +144,11 @@ func (w *astWalker) receiverTypeOf(typeNode *sitter.Node) string {
 	return w.targetForType(typeNode)
 }
 
-// bindParameters records a method's typed parameters.
-func (w *astWalker) bindParameters(method *sitter.Node) {
-	params := method.ChildByFieldName("parameters")
-	if params == nil {
-		return
-	}
-	for i := uint(0); i < params.NamedChildCount(); i++ {
-		p := params.NamedChild(i)
-		if kindOf(p) != "formal_parameter" {
-			continue
-		}
-		name := p.ChildByFieldName("name")
-		if t := w.receiverTypeOf(p.ChildByFieldName("type")); t != "" && name != nil {
-			w.localTypes[nodeText(name, w.src)] = t
-		}
-	}
-}
-
-// noteDeclaration records the locals a statement declares, as the walk passes it.
-func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
-	if w.localTypes == nil {
-		return
-	}
-	switch kind {
-	case "local_variable_declaration":
-		w.bindDeclared(w.localTypes, node.ChildByFieldName("type"), node)
-	case "enhanced_for_statement":
-		name := node.ChildByFieldName("name")
-		if name == nil {
-			return
-		}
-		if t := w.receiverTypeOf(node.ChildByFieldName("type")); t != "" {
-			w.localTypes[nodeText(name, w.src)] = t
-		} else {
-			delete(w.localTypes, nodeText(name, w.src))
-		}
-	}
-}
-
 // receiverType returns the declared type of a call's receiver, or "".
 func (w *astWalker) receiverType(obj *sitter.Node) string {
+	if obj == nil {
+		return ""
+	}
 	switch kindOf(obj) {
 	case "identifier":
 		name := nodeText(obj, w.src)
@@ -220,6 +192,8 @@ func (w *astWalker) receiverType(obj *sitter.Node) string {
 		if obj.NamedChildCount() == 1 {
 			return w.receiverType(obj.NamedChild(0))
 		}
+	case "ternary_expression":
+		return w.conditionalType(obj)
 	}
 	return ""
 }

@@ -4986,7 +4986,10 @@ import (
 // the calls on it. Outer.Parser written out resolves Outer the same way.
 // v999: Java: a static call on a type whose name is all capitals (URL.valueOf(s)) binds, where the
 // name was taken for a constant.
-const cacheVersion = "v999"
+// v1000: Java: the variable of a try-with-resources has a type, as has a var set from any typed
+// expression, from a conditional or in a for-each over an array or a JDK collection. A local is
+// known only in its block, where it hides a field of its name; a caught exception is typed.
+const cacheVersion = "v1000"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

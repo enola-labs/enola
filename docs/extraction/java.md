@@ -66,13 +66,21 @@ constructor.
 ## Calls on a typed receiver
 
 A call is an edge to the method where the receiver's type is written down: a field, a
-parameter, a local, `var x = new Svc()`, a for-each variable, a type name
+parameter, a local, a for-each or try-with-resources variable, a type name
 (`Svc.parse(x)`), and the declared return type of a call before it
 (`factory.make().run()`). So are a construction (`new Svc().run()`), a cast
 (`((Svc) x).run()`), a field of another type (`Holder.SVC.run()`, `h.inner.run()`) and
 an enum constant (`Registry.INSTANCE.run()`), step by step along a chain and through
 the supertypes that declare the field or method. A field of a library's type is not
 read, and a call on it is no edge.
+
+A `var` has the type of what it is set from: any of the above, a conditional whose
+branches have one type (or are `null`), and, in a for-each, the element of an array or of
+a `List<Svc>`, `Set<Svc>` or other JDK collection of one type argument. The entries of a
+`Map` have no type. A variable is known in the block that declares it, where it hides a
+field of its name. A lambda parameter without a type is not resolved from the method it is
+passed to; it is read as the variable the method last declared by that name, else as the
+field.
 
 A type's simple name is looked up as javac does: among the member types of each enclosing
 type, inherited ones included, then the imports, the file's package and the packages

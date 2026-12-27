@@ -43,17 +43,22 @@ func typeChoice(cands []string, own int) string {
 // ownMark precedes the own-package candidate where it is not the first.
 const ownMark = "!"
 
-// pickType resolves a choice at the head of t against typeIndex and returns t
-// with it replaced. t is returned as is when it starts with no choice.
+// pickType returns t with each choice in it resolved against typeIndex. A receiver's
+// type starts with one; the type of a conditional may hold one per branch.
 func pickType(t string, typeIndex map[string]string) string {
-	if !strings.HasPrefix(t, "{") {
-		return t
+	for at := strings.IndexByte(t, '{'); at >= 0; at = strings.IndexByte(t, '{') {
+		end := strings.IndexByte(t[at:], '}')
+		if end < 0 {
+			return t
+		}
+		t = t[:at] + pickCandidate(t[at+1:at+end], typeIndex) + t[at+end+1:]
 	}
-	end := strings.IndexByte(t, '}')
-	if end < 0 {
-		return t
-	}
-	cands := strings.Split(t[1:end], "|")
+	return t
+}
+
+// pickCandidate returns the first candidate typeIndex declares, else the own-package one.
+func pickCandidate(choice string, typeIndex map[string]string) string {
+	cands := strings.Split(choice, "|")
 	chosen := cands[0]
 	for i, c := range cands {
 		if own, ok := strings.CutPrefix(c, ownMark); ok {
@@ -62,11 +67,10 @@ func pickType(t string, typeIndex map[string]string) string {
 	}
 	for _, c := range cands {
 		if _, ok := typeIndex[c]; ok {
-			chosen = c
-			break
+			return c
 		}
 	}
-	return chosen + t[end+1:]
+	return chosen
 }
 
 // resolveTypeChoices resolves every choice the walker wrote: in the supertype,

@@ -126,6 +126,9 @@ type astWalker struct {
 	// (nil outside a method). See receivers.go.
 	fieldTypes []map[string]string
 	localTypes map[string]string
+	// localUndo restores localTypes at the end of a scope (locals.go).
+	localUndo []localBinding
+	lastTypes map[string]string
 	// fieldNames are the enclosing classes' field and enum constant names,
 	// innermost last; scopeNode is the method whose locals are in scope, and
 	// scopeVars their names, read on first use; typeParams the type parameters in
@@ -526,6 +529,8 @@ func (w *astWalker) walkJavaLambdaSubtree(node, lambda *sitter.Node, class javaL
 		return
 	}
 	if kindOf(node) == "lambda_expression" && node.StartByte() == lambda.StartByte() && node.EndByte() == lambda.EndByte() {
+		defer w.restoreLocals(len(w.localUndo))
+		w.noteDeclaration(node, "lambda_expression")
 		// The callback is a loop of its own: a call in it is made per element, not
 		// once per round of whatever statement loop encloses it.
 		scope := javaLoopScope{amortizes: class.repeats()}
@@ -1032,10 +1037,10 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	w.loopScopes = nil
 	defer func() { w.loopScopes = savedScopes }()
 	w.metrics = &javaBodyMetrics{}
-	savedLocals := w.localTypes
-	w.localTypes = make(map[string]string)
-	defer func() { w.localTypes = savedLocals }()
-	w.bindParameters(node)
+	savedLocals, savedUndo, savedLast := w.localTypes, w.localUndo, w.lastTypes
+	w.localTypes, w.localUndo, w.lastTypes = make(map[string]string), nil, nil
+	defer func() { w.localTypes, w.localUndo, w.lastTypes = savedLocals, savedUndo, savedLast }()
+	w.bindParameters(node.ChildByFieldName("parameters"))
 	w.loopDepth = 0
 	w.scalingDepth = 0
 	w.repeatDepth = 0
@@ -1246,6 +1251,9 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		return
 	}
 	kind := kindOf(node)
+	if isLocalScope(kind) {
+		defer w.restoreLocals(len(w.localUndo))
+	}
 	w.noteDeclaration(node, kind)
 	w.relateLocalType(node, kind)
 
