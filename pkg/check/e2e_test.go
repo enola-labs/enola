@@ -12,6 +12,7 @@ import (
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/explainers/cycles"
 	"github.com/enola-labs/enola/internal/extractors/goextractor"
+	"github.com/enola-labs/enola/internal/extractors/pythonextractor"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/pkg/check"
 )
@@ -306,5 +307,112 @@ func TestGate_ShrunkCycleClosedByNewImportIsARegression(t *testing.T) {
 	}
 	if len(v.FindingsChanged) != 0 {
 		t.Errorf("a cycle closed by a new import is not a shrink, got %d altered findings:\n%s", len(v.FindingsChanged), v.Render())
+	}
+}
+
+// gradeChange pins the before tree as the baseline, applies after (an empty content
+// deletes the file), and grades the change under --fail-on cycles.
+func gradeChange(t *testing.T, before, after map[string]string) check.Verdict {
+	t.Helper()
+	repo := t.TempDir()
+	for p, content := range before {
+		writeFile(t, filepath.Join(repo, p), content)
+	}
+	eng, err := engine.New(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterExtractor(goextractor.New())
+	eng.RegisterExtractor(pythonextractor.New())
+	eng.RegisterExplainer(cycles.New())
+	if _, err := eng.GenerateSnapshot(context.Background(), repo, false); err != nil {
+		t.Fatalf("first snapshot: %v", err)
+	}
+	if err := eng.WriteArtifacts(repo); err != nil {
+		t.Fatalf("write artifacts: %v", err)
+	}
+	if err := eng.SetBaseline(repo); err != nil {
+		t.Fatalf("set baseline: %v", err)
+	}
+	for p, content := range after {
+		if content == "" {
+			if err := os.Remove(filepath.Join(repo, p)); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		writeFile(t, filepath.Join(repo, p), content)
+	}
+	if _, err := eng.GenerateSnapshot(context.Background(), repo, false); err != nil {
+		t.Fatalf("second snapshot: %v", err)
+	}
+	base, err := engine.LoadSnapshotDir(engine.ResolveBaselineDir(eng.OutputDir(repo), "pinned"))
+	if err != nil {
+		t.Fatalf("load baseline: %v", err)
+	}
+	return check.Evaluate(diff.Compute(base, currentOf(eng)), checkPolicyCycles())
+}
+
+// TestGate_PythonCycles grades cycles in a language whose imports name files: the
+// cycle's members are directories (app/a) and the change touches app/a/core.
+func TestGate_PythonCycles(t *testing.T) {
+	const pyproject = "[project]\nname = \"cyc\"\n"
+	importing := func(name string, deps ...string) string {
+		s := ""
+		for _, d := range deps {
+			s += "from app." + d + ".core import " + d + "\n"
+		}
+		return s + "\ndef " + name + "():\n    return 1\n"
+	}
+	tree := func(c, d string) map[string]string {
+		m := map[string]string{"pyproject.toml": pyproject, "app/__init__.py": "\n",
+			"app/a/core.py": importing("a", "b"), "app/b/core.py": importing("b", "c"), "app/c/core.py": c}
+		if d != "" {
+			m["app/d/core.py"] = d
+		}
+		return m
+	}
+	for _, tc := range []struct {
+		name          string
+		before, after map[string]string
+		exit, altered int
+	}{
+		{"an import closes a cycle", tree(importing("c"), ""), map[string]string{"app/c/core.py": importing("c", "a")}, 1, 0},
+		{"a cycle gains a member", tree(importing("c", "a"), importing("d")),
+			map[string]string{"app/c/core.py": importing("c", "d"), "app/d/core.py": importing("d", "a")}, 1, 0},
+		{"a cycle loses a member", tree(importing("c", "a", "d"), importing("d", "a")),
+			map[string]string{"app/c/core.py": importing("c", "a"), "app/d/core.py": ""}, 0, 1},
+		{"a new import closes the smaller cycle", tree(importing("c", "d"), importing("d", "a")),
+			map[string]string{"app/c/core.py": importing("c", "a"), "app/d/core.py": ""}, 1, 0},
+		{"the import runs inside a function", tree(importing("c"), ""),
+			map[string]string{"app/c/core.py": "def c():\n    from app.a.core import a\n    return a()\n"}, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := gradeChange(t, tc.before, tc.after)
+			if v.ExitCode() != tc.exit || len(v.FindingsChanged) != tc.altered {
+				t.Errorf("exit = %d, altered = %d, want %d and %d\n%s", v.ExitCode(), len(v.FindingsChanged), tc.exit, tc.altered, v.Render())
+			}
+			if len(v.Incidental) != 0 {
+				t.Errorf("the change caused what happened to the cycle, got incidental %+v", v.Incidental)
+			}
+		})
+	}
+}
+
+// TestGate_ShrunkCycleWithACallInsideAMemberIsNotARegression: a new call within one
+// remaining module closes no cycle.
+func TestGate_ShrunkCycleWithACallInsideAMemberIsNotARegression(t *testing.T) {
+	v := gradeChange(t, map[string]string{
+		"go.mod":     "module testmod\n\ngo 1.21\n",
+		"pkg/a/a.go": "package a\n\nimport \"testmod/pkg/b\"\n\nfunc F() { b.F() }\n",
+		"pkg/b/b.go": "package b\n\nimport \"testmod/pkg/c\"\n\nfunc F() { c.F() }\n",
+		"pkg/c/c.go": "package c\n\nimport (\n\t\"testmod/pkg/a\"\n\t\"testmod/pkg/d\"\n)\n\nfunc F() { a.F(); d.F() }\n",
+		"pkg/d/d.go": "package d\n\nimport \"testmod/pkg/a\"\n\nfunc F() { a.F() }\n",
+	}, map[string]string{
+		"pkg/c/c.go": "package c\n\nimport \"testmod/pkg/a\"\n\nfunc helper() {}\n\nfunc F() { a.F(); helper() }\n",
+		"pkg/d/d.go": "",
+	})
+	if v.ExitCode() != 0 || len(v.FindingsChanged) != 1 {
+		t.Errorf("exit = %d, altered = %d, want 0 and 1\n%s", v.ExitCode(), len(v.FindingsChanged), v.Render())
 	}
 }
