@@ -13,6 +13,8 @@ func TestSpellsSuperclass(t *testing.T) {
 		{"V1::Base", "Shop::V1::Base", true},
 		{"Base", "Shop::DataBase", false},
 		{"Base", "Shop::Other", false},
+		{"Base", "src/db.Base", true},
+		{"Base", "src/db.DataBase", false},
 		{"", "Base", false},
 	} {
 		if got := SpellsSuperclass(c.written, c.target); got != c.want {

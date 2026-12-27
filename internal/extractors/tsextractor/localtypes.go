@@ -145,26 +145,53 @@ func qualifyTSType(name, dir string, importMap map[string]string, declared map[s
 
 // typeNameCache holds a file's top-level type names, found on first use.
 type typeNameCache struct {
-	names map[string]bool
+	names   map[string]bool
+	classes map[string]bool // the classes among them
 }
 
 func (c *typeNameCache) of(kinds *tsutil.KindTable, n *sitter.Node, src []byte) map[string]bool {
 	if c.names == nil {
-		c.names = fileTypeNames(kinds, n, src)
+		c.names, c.classes = fileTypeNames(kinds, n, src)
 	}
 	return c.names
 }
 
+// writtenClass returns the class a call's receiver spells out, qualified, or "": C for
+// `C.make()` on a class the file declares, and for `new C().run()` on one it declares or
+// imports. An interface is no value, so `C` never reads as one.
+func (s callScope) writtenClass(recv *sitter.Node) string {
+	for kindOf(s.kinds, recv) == "parenthesized_expression" && recv.NamedChildCount() == 1 {
+		recv = recv.NamedChild(0)
+	}
+	name := recv
+	if kindOf(s.kinds, recv) == "new_expression" {
+		name = recv.ChildByFieldName("constructor")
+	}
+	if s.typeNames == nil || name == nil || kindOf(s.kinds, name) != "identifier" {
+		return ""
+	}
+	if _, bound := s.bound.call(name); bound {
+		return ""
+	}
+	declared := s.typeNames.of(s.kinds, recv, s.src)
+	if text := nodeText(name, s.src); recv != name {
+		return qualifyTSType(text, s.dir, s.importMap, declared)
+	} else if s.typeNames.classes[text] {
+		return s.dir + "." + text
+	}
+	return ""
+}
+
 // fileTypeNames returns the classes and interfaces declared at the top level of the
-// file a node belongs to.
-func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) map[string]bool {
+// file a node belongs to, and the classes alone.
+func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) (names, classes map[string]bool) {
 	root := n
 	for root != nil && root.Parent() != nil {
 		root = root.Parent()
 	}
-	out := map[string]bool{}
+	names, classes = map[string]bool{}, map[string]bool{}
 	if root == nil {
-		return out
+		return names, classes
 	}
 	for i := range root.ChildCount() {
 		stmt := root.Child(i)
@@ -176,11 +203,14 @@ func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) map[stri
 		switch kindOf(kinds, stmt) {
 		case "class_declaration", "abstract_class_declaration", "interface_declaration":
 			if name := stmt.ChildByFieldName("name"); name != nil {
-				out[nodeText(name, src)] = true
+				names[nodeText(name, src)] = true
+				if kindOf(kinds, stmt) != "interface_declaration" {
+					classes[nodeText(name, src)] = true
+				}
 			}
 		}
 	}
-	return out
+	return names, classes
 }
 
 // withLocalRoots returns the member roots a body's calls resolve through: the file's,

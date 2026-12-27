@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
@@ -77,4 +78,32 @@ func (c *extractCtx) superBase(kinds *tsutil.KindTable, node *sitter.Node) strin
 		}
 	}
 	return name
+}
+
+// bindBases gives a class an implements relation to the class it extends, once every
+// file is read. The name in the extends clause identifies nothing by itself, so only a
+// base that resolves to a class of the repository gets one.
+func bindBases(all []facts.Fact, barrels map[string]string) {
+	isClass := func(f *facts.Fact) bool {
+		return f.Kind == facts.KindSymbol && f.PropString("symbol_kind") == facts.SymbolClass
+	}
+	classes := map[string]bool{}
+	for i := range all {
+		if isClass(&all[i]) {
+			classes[all[i].Name] = true
+		}
+	}
+	for i := range all {
+		f := &all[i]
+		if !isClass(f) {
+			continue
+		}
+		base := f.PropString(facts.PropSuperBase)
+		if !classes[base] {
+			base = barrels[base]
+		}
+		if classes[base] && base != f.Name && !f.HasRelation(facts.RelImplements, base) {
+			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImplements, Target: base})
+		}
+	}
 }

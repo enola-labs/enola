@@ -3,9 +3,11 @@ package rubyextractor
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/supercalls"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 	ruby "github.com/tree-sitter/tree-sitter-ruby/bindings/go"
@@ -143,16 +145,35 @@ type handlerIndex struct {
 	// folded maps a lower-cased class name to the class declared under it, and to ""
 	// when two classes differ only in casing.
 	folded map[string]string
+	// mixins maps a class or module to the modules mixed into it, as bindMixins named
+	// them. testMixins holds those a test file writes: a spec that reopens a constant to
+	// stub it does not change what production code calls.
+	mixins, testMixins map[string][]supercalls.Mixin
+	// hookMethods holds the class methods defined in an `included do` block, by the name
+	// of the concern: the class that includes it has them.
+	hookMethods map[string]bool
 }
 
 func buildHandlerIndex(allFacts []facts.Fact) *handlerIndex {
-	ix := &handlerIndex{declared: map[string]bool{}, superclass: map[string]string{}, folded: map[string]string{}}
+	ix := &handlerIndex{declared: map[string]bool{}, superclass: map[string]string{}, folded: map[string]string{},
+		mixins: map[string][]supercalls.Mixin{}, testMixins: map[string][]supercalls.Mixin{},
+		hookMethods: map[string]bool{}}
 	for i := range allFacts {
 		f := &allFacts[i]
 		if f.Kind != facts.KindSymbol {
 			continue
 		}
 		ix.declared[f.Name] = true
+		if f.PropBool(propHookMethod) {
+			ix.hookMethods[f.Name] = true
+		}
+		if m := supercalls.Mixins(f); len(m) > 0 {
+			into := ix.mixins
+			if facts.IsTestPath(f.File) {
+				into = ix.testMixins
+			}
+			into[f.Name] = append(into[f.Name], m...)
+		}
 		if sk, _ := f.PropAny("symbol_kind").(string); sk == facts.SymbolClass {
 			key := strings.ToLower(f.Name)
 			if prior, seen := ix.folded[key]; seen && prior != f.Name {
@@ -199,10 +220,13 @@ func (ix *handlerIndex) resolve(target string) string {
 	return ix.member(class, "#", action)
 }
 
-// member returns the method name declares on class or on the nearest ancestor that
-// declares it, as "Class#name" for an instance method (sep "#") or "Class.name" for
-// a singleton one (sep "."), or "".
+// member returns the method `name` reaches on class: as "Class#name" for an instance
+// method (sep "#") or "Class.name" for a singleton one (sep "."), or "". See instance for
+// the first; the second is looked for on the class and its ancestors alone.
 func (ix *handlerIndex) member(class, sep, name string) string {
+	if sep == "#" {
+		return ix.instance(class, name, false)
+	}
 	for range maxAncestors {
 		if ix.declared[class+sep+name] {
 			return class + sep + name
@@ -212,6 +236,99 @@ func (ix *handlerIndex) member(class, sep, name string) string {
 			return ""
 		}
 		class = next
+	}
+	return ""
+}
+
+// instance returns the instance method name runs on an object of class, or "": on the
+// class and then on each ancestor its own, then one of a module mixed into it, the last
+// one first. Ruby runs a prepended module's before the class's own; the class's is named,
+// which that one calls with super, and which no edge would reach otherwise. A module the
+// repository does not declare is stepped over. inTest says the caller is test code.
+func (ix *handlerIndex) instance(class, name string, inTest bool) string {
+	for range maxAncestors {
+		if n := class + "#" + name; ix.declared[n] {
+			return n
+		}
+		for _, kind := range [...]string{supercalls.Prepend, supercalls.Include} {
+			if n := ix.mixedIn(class, kind, name, inTest, map[string]bool{}); n != "" {
+				return n
+			}
+		}
+		next := ix.parentClass(class)
+		if next == "" || next == class {
+			return ""
+		}
+		class = next
+	}
+	return ""
+}
+
+// singleton returns the method `class.name` runs, or "": on the class and then on each
+// ancestor its own singleton method, then the instance method of a module it extends,
+// the last one extended first. A module the repository does not declare is stepped over,
+// as an undeclared mixin of an ancestor is in member. inTest says the caller is test code.
+func (ix *handlerIndex) singleton(class, name string, inTest bool) string {
+	for range maxAncestors {
+		if n := class + "." + name; ix.declared[n] {
+			return n
+		}
+		if n := ix.hookMethod(class, name, map[string]bool{}); n != "" {
+			return n
+		}
+		if n := ix.mixedIn(class, supercalls.Extend, name, inTest, map[string]bool{}); n != "" {
+			return n
+		}
+		next := ix.parentClass(class)
+		if next == "" || next == class {
+			return ""
+		}
+		class = next
+	}
+	return ""
+}
+
+// hookMethod returns the class method name that the `included do` block of a concern
+// typ includes defines.
+func (ix *handlerIndex) hookMethod(typ, name string, seen map[string]bool) string {
+	if len(ix.hookMethods) == 0 {
+		return ""
+	}
+	for _, m := range slices.Backward(ix.mixins[typ]) {
+		if m.Kind == supercalls.Extend || seen[m.Name] {
+			continue
+		}
+		seen[m.Name] = true
+		if n := m.Name + "." + name; ix.hookMethods[n] {
+			return n
+		}
+		if n := ix.hookMethod(m.Name, name, seen); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// mixedIn returns the instance method name of the modules of one kind mixed into a type.
+func (ix *handlerIndex) mixedIn(typ, kind, name string, inTest bool, seen map[string]bool) string {
+	from := ix.mixins[typ]
+	if inTest {
+		from = slices.Concat(from, ix.testMixins[typ])
+	}
+	for _, m := range slices.Backward(from) {
+		if m.Kind != kind || seen[m.Name] {
+			continue
+		}
+		seen[m.Name] = true
+		if n := ix.mixedIn(m.Name, supercalls.Prepend, name, inTest, seen); n != "" {
+			return n
+		}
+		if n := m.Name + "#" + name; ix.declared[n] {
+			return n
+		}
+		if n := ix.mixedIn(m.Name, supercalls.Include, name, inTest, seen); n != "" {
+			return n
+		}
 	}
 	return ""
 }

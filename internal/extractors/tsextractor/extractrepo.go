@@ -362,6 +362,7 @@ func (a *tsAssembly) compose(repoPath string, rc *repoCtx, templates map[string]
 	bindGraphQL(a.facts)
 	a.facts = bindEvents(a.facts, a.eventConsts, a.emitters)
 	resolveMemberTypedCalls(a.facts, rc.barrels)
+	bindBases(a.facts, rc.barrels)
 	supercalls.Bind(a.facts, supercalls.Options{Written: "super.", Resolve: func(_, name string, _ func(string) bool) string {
 		return rc.barrels[name]
 	}})

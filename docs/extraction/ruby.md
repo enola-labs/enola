@@ -135,6 +135,25 @@ end
 - A module written under the same path in a namespace around the caller (`module Pro;
   module Mailer` for `::Mailer`) is taken to be mixed into it when only the module
   declares the method or constant.
+- `Report.build` is the class's own singleton method, then the `build` of a module it
+  extends (the last one extended first; `extend self` counts, and so does the
+  `ClassMethods` of an included module), then the same on each superclass. A module the
+  repository does not declare is stepped over. An `extend` written in a test file answers
+  test code only.
+- A call on self and `Report.new.build` are the class's own `build`, then that of a module
+  mixed into it (prepended ones first, then the last one included), then the same on each
+  superclass. Where a prepended module and the class both declare it, the edge names the
+  class's, which the prepended one reaches with `super`. A Rails route finds its action in
+  the same way. `self.class.build` is a class method,
+  and so is an accessor declared in `class << self`.
+- A concern's `class_methods do` block is the module `ClassMethods` inside the concern, as
+  ActiveSupport makes it, so its methods are `Finders::ClassMethods#build`. The class that
+  includes the concern has them as class methods, and so it has what the `included do`
+  block extends or defines with `def self.`, and what a concern included by that concern
+  hands on. The mixin's dependency fact has `mixin_hook` when the `extend` is in the block.
+
+`f(styles:)` and `{styles:}` are read as `styles: styles`: a call to `styles`, unless it is
+a local variable or a parameter.
 
 ## DSL macros, delegation and dynamic dispatch
 

@@ -180,7 +180,10 @@ type rubyScope struct {
 	// (instance, not `def self.x`) method. For a module this signals a mixin
 	// (meant to be included), which makes the module abstract for package metrics.
 	hasInstanceMethod bool
-	symFactIdx        int // index into w.out of this scope's class/module symbol fact, or -1
+	// inHook is set while the walk is in the `included do` block of a concern, which runs
+	// in the body of the class that includes it.
+	inHook     bool
+	symFactIdx int // index into w.out of this scope's class/module symbol fact, or -1
 }
 
 type rubyWalker struct {
@@ -758,7 +761,7 @@ func (w *rubyWalker) walkStatement(node *sitter.Node) {
 		// This case still descends into a trailing do/brace block to capture nested
 		// DECLARATIONS (def/class/const inside included/class_methods/concerning blocks).
 		if body := blockBody(node); body != nil {
-			w.walkBody(body)
+			w.walkBlockBody(node, body)
 		}
 	case "identifier":
 		// Bare statements: visibility markers and module_function.
@@ -1049,6 +1052,9 @@ func (w *rubyWalker) handleMethod(node *sitter.Node, isClassMethod bool) {
 	if w.inEigenclass() {
 		props[propSingletonBody] = true
 	}
+	if isClassMethod && w.inHook() {
+		props[propHookMethod] = true
+	}
 
 	w.out = append(w.out, facts.Fact{
 		Kind:      facts.KindSymbol,
@@ -1164,6 +1170,20 @@ func isClassHoldingReceiver(recv *sitter.Node, src []byte) bool {
 		}
 	}
 	return false
+}
+
+// omittedValue returns the key of a hash pair written without a value (`styles:`), which
+// Ruby reads as the local or the method of that name. "" for any other pair, and for a
+// constant's name.
+func omittedValue(pair *sitter.Node, src []byte) string {
+	key := pair.ChildByFieldName("key")
+	if key == nil || pair.ChildByFieldName("value") != nil || kindOf(key) != "hash_key_symbol" {
+		return ""
+	}
+	if name := rubyText(key, src); isBareMethodName(name) {
+		return name
+	}
+	return ""
 }
 
 // isVarReceiver reports whether a call receiver node kind is a simple variable
@@ -1382,7 +1402,11 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 		}
 		w.noteTypedCall(node, ownerIdx)
 		if target := w.callTarget(node); target != "" {
-			w.addCall(ownerIdx, seen, target)
+			if w.selfShort != "" && w.onSelfClass(node) {
+				w.out[ownerIdx].AddPropStrings(propClassCalls, target)
+			} else {
+				w.addCall(ownerIdx, seen, target)
+			}
 			if strings.Contains(target, "#") {
 				target = stripLeadingColons(target)
 			}
@@ -1583,6 +1607,13 @@ func (w *rubyWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen, locals 
 			w.recordCallMetrics(name)
 		}
 		return
+	case "pair":
+		// `f(styles:)` is `f(styles: styles)`: the key is read as the value.
+		if name := omittedValue(node, w.src); name != "" && !locals[name] && !rubyNonCalls[name] {
+			w.addCall(ownerIdx, seen, name)
+			w.recordCallMetrics(name)
+			return
+		}
 	case "constant", "scope_resolution":
 		// A bare constant reference in expression position — an argument
 		// (register(MyJob)), array/hash element, case/when or rescue clause,
@@ -1819,6 +1850,10 @@ func (w *rubyWalker) walkTestRefs(node *sitter.Node, add func(string)) {
 		// A bare identifier: an arg-less method call or a local read. Emit unless a
 		// keyword/builtin; matching is conservative so over-emitting is safe.
 		if name := rubyText(node, w.src); name != "" && !rubyNonCalls[name] {
+			add(name)
+		}
+	case "pair":
+		if name := omittedValue(node, w.src); name != "" && !rubyNonCalls[name] {
 			add(name)
 		}
 	case "constant", "scope_resolution":
@@ -2209,10 +2244,8 @@ func (w *rubyWalker) callTarget(node *sitter.Node) string {
 		// (receiver kind "self", method "class"). Emit the OUTER method name, bare.
 		// No args-gate: the receiver is provably the class, so the name is provably
 		// a method (unlike a lowercase-variable attribute read).
-		if innerRecv := recv.ChildByFieldName("receiver"); innerRecv != nil && kindOf(innerRecv) == "self" {
-			if innerMethod := recv.ChildByFieldName("method"); innerMethod != nil && rubyText(innerMethod, w.src) == "class" {
-				return methodName
-			}
+		if w.onSelfClass(node) {
+			return methodName
 		}
 		// Chained call, e.g. Rails.logger.info(x): use the inner call's method
 		// name as a pseudo-receiver when it is a lowercase identifier.
@@ -2222,6 +2255,13 @@ func (w *rubyWalker) callTarget(node *sitter.Node) string {
 		}
 	}
 	return ""
+}
+
+// onSelfClass reports whether a call is made on `self.class`.
+func (w *rubyWalker) onSelfClass(call *sitter.Node) bool {
+	recv := call.ChildByFieldName("receiver")
+	return recv != nil && kindOf(recv) == "call" && kindOf(recv.ChildByFieldName("receiver")) == "self" &&
+		rubyText(recv.ChildByFieldName("method"), w.src) == "class"
 }
 
 // --- assignments (constants and explicit table names) ---
@@ -2446,10 +2486,7 @@ func (w *rubyWalker) handleBodyCall(node *sitter.Node) {
 			EndLine:   endLine(node),
 			Column:    column(node),
 			EndColumn: endColumn(node),
-			Props: map[string]any{
-				"language":   "ruby",
-				"mixin_kind": method,
-			},
+			Props:     mixinProps(method, w.inHook()),
 			Relations: []facts.Relation{{Kind: facts.RelImplements, Target: mixin}},
 		})
 
@@ -2459,21 +2496,29 @@ func (w *rubyWalker) handleBodyCall(node *sitter.Node) {
 		if scope == "" {
 			scope = w.dir
 		}
+		sep := "#"
+		if w.inEigenclass() {
+			sep = "."
+		}
 		for _, attr := range symbolArgs(args, w.src) {
+			props := map[string]any{
+				"symbol_kind": facts.SymbolVariable,
+				"exported":    w.exported(),
+				"language":    "ruby",
+				"attr_kind":   attrKind,
+			}
+			if sep == "." && w.inHook() {
+				props[propHookMethod] = true
+			}
 			w.out = append(w.out, facts.Fact{
 				Kind:      facts.KindSymbol,
-				Name:      scope + "#" + attr,
+				Name:      scope + sep + attr,
 				File:      w.relFile,
 				Line:      line(node),
 				EndLine:   endLine(node),
 				Column:    column(node),
 				EndColumn: endColumn(node),
-				Props: map[string]any{
-					"symbol_kind": facts.SymbolVariable,
-					"exported":    w.exported(),
-					"language":    "ruby",
-					"attr_kind":   attrKind,
-				},
+				Props:     props,
 				Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: w.dir}},
 			})
 		}

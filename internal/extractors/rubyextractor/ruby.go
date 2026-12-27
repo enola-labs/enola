@@ -184,6 +184,7 @@ func (e *RubyExtractor) Extract(ctx context.Context, repoPath string, files []st
 	// The constants every file declares, which the references below are named from.
 	consts := buildConstTable(allFacts)
 	consts.bindSupertypes(allFacts)
+	bindMixins(allFacts, consts)
 
 	// Emit module facts for directories not already covered by packwerk packages.
 	for dir := range modules {
@@ -333,7 +334,7 @@ func (e *RubyExtractor) Extract(ctx context.Context, repoPath string, files []st
 	// Calls on self, on a new instance and on a namespaced constant reach the method
 	// they name only once every class is known.
 	resolveRubyCalls(allFacts, consts)
-	bindSupers(allFacts, consts)
+	bindSupers(allFacts)
 
 	// Resolve constant references (inheritance, mixins, associations, calls),
 	// require_relative paths, and Packwerk dependencies into internal module
