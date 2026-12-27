@@ -1252,6 +1252,10 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 	}
 	kind := kindOf(node)
 	if isLocalScope(kind) {
+		if w.localTypes == nil { // outside a method
+			w.localTypes = make(map[string]string)
+			defer func() { w.localTypes, w.lastTypes = nil, nil }()
+		}
 		defer w.restoreLocals(len(w.localUndo))
 	}
 	w.noteDeclaration(node, kind)

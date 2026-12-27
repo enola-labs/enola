@@ -45,7 +45,8 @@ type typedCall struct {
 	typ     string // the receiver type's fully-qualified name
 	method  string
 	// ref marks a method reference (`repo::save`, methodrefs.go): an edge when the
-	// repository declares the method, and nothing read from a library's member.
+	// repository declares the method, and nothing read from a library's member. So is
+	// a call made outside a method (noteCall).
 	ref bool
 	// above looks the method up from the type's supertypes, not the type: `super::m`.
 	above bool
@@ -235,10 +236,26 @@ func (w *astWalker) untypedField(obj *sitter.Node) string {
 // noteTypedCall records a call on a receiver of declared type against the method
 // being walked.
 func (w *astWalker) noteTypedCall(written, typ, method string) {
-	if w.metrics == nil || typ == "" {
+	if typ != "" {
+		w.noteCall(typedCall{written: written, typ: typ, method: method})
+	}
+}
+
+// noteCall records a call against the method being walked, or, in a field initializer,
+// an initializer block or an enum constant's body, against the type that declares it.
+// The type gets the edge alone: it is not what reaches a library's I/O.
+func (w *astWalker) noteCall(c typedCall) {
+	if w.metrics != nil {
+		w.metrics.typedCalls = append(w.metrics.typedCalls, c)
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method})
+	owner := w.currentOwner()
+	if owner == noOwner {
+		return
+	}
+	c.ref = true
+	calls, _ := w.out[owner].PropAny(propTypedCalls).([]typedCall)
+	w.out[owner].SetProp(propTypedCalls, append(calls, c))
 }
 
 // resolveTypedCalls turns the walker's notes into calls edges, for the receivers

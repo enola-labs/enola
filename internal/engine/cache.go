@@ -4989,7 +4989,10 @@ import (
 // v1000: Java: the variable of a try-with-resources has a type, as has a var set from any typed
 // expression, from a conditional or in a for-each over an array or a JDK collection. A local is
 // known only in its block, where it hides a field of its name; a caught exception is typed.
-const cacheVersion = "v1000"
+// v1001: Java: a call on a typed receiver in a field initializer, an initializer block or an enum
+// constant body is an edge from the type that declares it. The parameters of an anonymous class
+// method have their written types.
+const cacheVersion = "v1001"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

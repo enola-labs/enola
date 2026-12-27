@@ -30,7 +30,8 @@ type localBinding struct {
 func isLocalScope(kind string) bool {
 	switch kind {
 	case "block", "constructor_body", "for_statement", "enhanced_for_statement", "try_with_resources_statement",
-		"lambda_expression", "catch_clause", "switch_block_statement_group":
+		"lambda_expression", "catch_clause", "switch_block_statement_group",
+		"method_declaration": // of an anonymous class or an enum constant's body
 		return true
 	}
 	return false
@@ -154,7 +155,7 @@ func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
 			}
 		}
 		w.bindLocal(nodeText(name, w.src), t, elem)
-	case "lambda_expression":
+	case "lambda_expression", "method_declaration":
 		w.bindParameters(node.ChildByFieldName("parameters"))
 	case "catch_formal_parameter":
 		if name := node.ChildByFieldName("name"); name != nil {

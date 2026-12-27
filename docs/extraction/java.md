@@ -87,6 +87,10 @@ type, inherited ones included, then the imports, the file's package and the pack
 imported on demand. `new Parser()` inside `Outer` is `Outer.Parser` when `Outer` declares
 one, and a class `Parser` of the package only when it does not.
 
+A call in a field initializer, an initializer block or an enum constant's body belongs to
+the type that declares it. It is an edge to a method of the repository, and never makes
+the type itself an I/O caller.
+
 ## Method references, a call written as a value
 
 `.msgPackProcessor(this::processMsgs)`, `devices.forEach(store::save)` and

@@ -91,3 +91,36 @@ public class Use {
 		}
 	}
 }
+
+// Report 581: calls no method makes, and the parameters of an anonymous class's methods.
+func TestJavaCallOutsideAMethodIsAnEdgeFromItsType(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/app/Svc.java": `package app;
+public class Svc { public Svc() {} public int a() { return 1; } public int b() { return 1; } public int c() { return 1; } public int d() { return 1; } public int e() { return 1; } }
+`,
+		"src/app/Use.java": `package app;
+import java.nio.file.*;
+public class Use {
+  private final int first = new Svc().a();
+  private static final Runnable R = new Runnable() { public void run() { new Svc().b(); } };
+  static { Svc s = new Svc(); s.c(); }
+  private final Runnable ref = new Svc()::d;
+  private static final byte[] BYTES = Files.readAllBytes(Path.of("x"));
+  void anon() { new Handler() { public void handle(Svc u) { u.e(); } }; }
+  interface Handler { void handle(Svc u); }
+}
+`,
+	})
+	use := javaSym(t, ff, "src/app.Use")
+	got := javaCallTargets(use)
+	slices.Sort(got)
+	if want := []string{"src/app.Svc.a", "src/app.Svc.b", "src/app.Svc.c", "src/app.Svc.d"}; !slices.Equal(got, want) {
+		t.Errorf("Use calls %v, want %v", got, want)
+	}
+	if javaIO(use) {
+		t.Error("a class is not what reads the file its initializer reads")
+	}
+	if anon := javaCallTargets(javaSym(t, ff, "Use.anon")); !slices.Contains(anon, "src/app.Svc.e") {
+		t.Errorf("anon calls %v", anon)
+	}
+}

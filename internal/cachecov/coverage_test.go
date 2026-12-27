@@ -81,6 +81,7 @@ var versionCoverage = map[int][]string{
 	998:  {"TestNestedTypeByItsSimpleName"},
 	999:  {"TestJavaStaticCallOnATypeNamedInCapitalsIsAnEdge"},
 	1000: {"TestJavaVariableOfALoopAResourceOrAConditionalHasAType"},
+	1001: {"TestJavaCallOutsideAMethodIsAnEdgeFromItsType"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984:  {"TestPySuperTypeSelfCallsListed"},
 	847:  {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
