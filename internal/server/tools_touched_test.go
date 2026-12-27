@@ -113,6 +113,9 @@ func TestTouchedToolTakesARepositoryLabel(t *testing.T) {
 	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &listed); err != nil {
 		t.Fatal(err)
 	}
+	if len(listed.CommitList) != 2 {
+		t.Fatalf("commit_list has %d entries, want 2: %s", len(listed.CommitList), res.Content[0].(*mcp.TextContent).Text)
+	}
 	// restock is a function and so sits in the ranking, which already carries its id and
 	// file: commit_list repeats it as a bare name, not a full object.
 	var hasRestock bool
@@ -122,7 +125,7 @@ func TestTouchedToolTakesARepositoryLabel(t *testing.T) {
 			hasRestock = true
 		}
 	}
-	if len(listed.CommitList) != 2 || listed.CommitList[0].Subject != "fix: 2" || !hasRestock {
+	if listed.CommitList[0].Subject != "fix: 2" || !hasRestock {
 		t.Errorf("commit_list, newest first with the functions each changed: %+v", listed.CommitList)
 	}
 	if res := s.call(t, "touched", map[string]any{"repo": "warehouse"}); !res.IsError {
