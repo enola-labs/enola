@@ -4953,9 +4953,11 @@ import (
 // v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
 // v981: Swift: super.m() calls the method the superclass has, not whichever m the project declares.
 // v982: TypeScript: super.m() calls the method the parent class has.
-// v983: Python: super(type(self), self) and super(self.__class__, self) bind through the
+// v983: TypeScript: a lowercase verb call with an absolute URL (axios.get("https://host/x"))
+// is a client route marked external with its host, as fetch with the same URL is.
+// v984: Python: super(type(self), self) and super(self.__class__, self) bind through the
 // MRO as super(Cls, self) naming the method's own class does.
-const cacheVersion = "v983"
+const cacheVersion = "v984"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

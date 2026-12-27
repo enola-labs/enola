@@ -98,6 +98,13 @@ var verbNamedCall = regexp.MustCompile("\\.(GET|POST|PUT|DELETE|PATCH)\\s*(?:<[^
 // resolves the base-URL half formerly recorded as GAP-TS-06.
 var lowerVerbCall = regexp.MustCompile("\\.(get|post|put|delete|patch)\\s*(?:<[^()]*>)?\\s*\\(\\s*(?:\"(/[^\"]*)\"|'(/[^']*)'|`(/[^`]*)`)")
 
+// lowerVerbAbsoluteCall is lowerVerbCall for an absolute http(s) URL:
+// axios.get("https://api.example.com/v1/x"). The "/"-rooted rule keeps out
+// map.get("key") and headers.get("content-type"); an "http://" or "https://"
+// literal is no such key, so it is admitted on its scheme instead. tsClientURL
+// then splits the host and marks the route external, as it does for fetch.
+var lowerVerbAbsoluteCall = regexp.MustCompile("\\.(get|post|put|delete|patch)\\s*(?:<[^()]*>)?\\s*\\(\\s*(?:\"(https?://[^\"]*)\"|'(https?://[^']*)'|`(https?://[^`]*)`)")
+
 // urlProperty matches a `url:` object property whose value is a string/template
 // literal — the options-object client idiom, e.g.
 //
@@ -422,6 +429,24 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 			continue
 		}
 		add(raw, method, verbFramework(recv), m[0], "")
+	}
+
+	// Pass 2b' — lowercase verb calls with an absolute URL. The host is the
+	// evidence, so the receiver needs none; a server receiver still registers
+	// rather than calls. axios ignores an instance's baseURL for an absolute
+	// URL, so an instance call is read as written, with no instance_base.
+	for _, m := range lowerVerbAbsoluteCall.FindAllSubmatchIndex(src, -1) {
+		recv := identifierEndingAt(src, m[0])
+		if isServer(recv) {
+			continue
+		}
+		method := strings.ToUpper(string(src[m[2]:m[3]]))
+		raw, _ := lits.at(m, 2, 3, 4)
+		framework := verbFramework(recv)
+		if _, ok := instanceReceiver(src, m[0], instances); ok {
+			framework = "axios"
+		}
+		add(raw, method, framework, m[0], "")
 	}
 
 	// Pass 2c — lowercase verb calls whose argument is an interpolation-headed
