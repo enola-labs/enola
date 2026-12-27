@@ -30,6 +30,9 @@ type Request struct {
 // Report is the traversal, plus how the target was resolved when not by exact name.
 type Report struct {
 	Resolution *resolve.NameResolution `json:"resolution,omitempty"`
+	// Revision is the recorded revision the report is about, nil when it is about
+	// the current graph.
+	Revision *Revision `json:"revision,omitempty"`
 	// Seeds names what was walked back from when the target stands for several
 	// nodes: the symbols a source file declares, the constants nested under a
 	// namespace, or the symbols declared beneath a directory. SeedKind says which.
@@ -57,6 +60,23 @@ type Report struct {
 	// repository is counted in CrossRepoImpact.
 	Callers []endpoint.Caller `json:"callers,omitempty"`
 	facts.ImpactResult
+}
+
+// Revision names a recorded revision.
+type Revision struct {
+	ID     string `json:"id"`
+	Commit string `json:"commit,omitempty"`
+	At     string `json:"at"`
+}
+
+// RevisionOf is the Revision recorded as id at the time at; git is nil outside a
+// git repository.
+func RevisionOf(id, at string, git *facts.GitInfo) *Revision {
+	r := &Revision{ID: id, At: at}
+	if git != nil {
+		r.Commit = git.Commit
+	}
+	return r
 }
 
 // ModuleDependent is a module that depends on the target and how many hops away.
