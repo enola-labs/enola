@@ -7,6 +7,54 @@ The full per-release change lists — every Added, Changed and Fixed line — ar
 [enola.tech/changelog](https://enola.tech/changelog). This file is the same history at
 the resolution a reader of the repository needs.
 
+## v0.5.11 — 2026-12-27
+
+**Which functions read and write a table, calls to a parent's method bound to the method that runs, and impact answered at an older revision**
+
+- Storage: functions carry `reads_tables` and `writes_tables`, so "what writes to this
+  table?" has an answer. SQL written as a whole statement in a Python string is read,
+  including through concatenation, f-strings and constants of the same module or class.
+  In Go a table is recorded under its own name with its `schema` beside it, and CTEs,
+  table functions, system catalogs and prose are no longer tables.
+- Node contracts: the topics and tables a Python `contract.yaml` declares are in the graph,
+  linked to the contract, and to its handler where the contract says which one. `find_path`
+  and a forward `traverse` continue from a publisher through any topic or queue to its
+  subscribers.
+- Parent calls: PHP `parent::m()`, Ruby `super`, Swift `super.m()` and TypeScript
+  `super.m()` go to the nearest ancestor that declares the method, no longer to the
+  caller's own. When that ancestor is outside the repository there is no edge, and the
+  name is kept in `unresolved_super`, so the override is not reported as dead. Python
+  `super(type(self), self)` binds too.
+- Calls on a value whose type the source states: `new Svc().run()`, a cast or a member of
+  another type binds in Java, Kotlin and C#. Ruby finds methods through extended, included
+  and prepended modules and concerns. TypeScript binds `C.m()` and `new C().m()` in the
+  same file, and a class links to the class it extends. A Python call on a module-level
+  instance binds through a relative import and through inheritance.
+- Routes and clients: SvelteKit `+server` endpoints are routes, one per verb, and an
+  Express `.all('/path')` matches any method. Java Retrofit interfaces give client routes
+  as Kotlin ones do. An axios or Retrofit base URL on another host marks the call
+  external, an axios instance keeps its base through re-exports and request helpers, and
+  `axios.get("https://...")` is an external route. Swift verbs written as strings are
+  read, and Mock Service Worker handlers are tagged as test doubles.
+- Check: a new Python import cycle fails `--fail-on cycles`, where it used to be filed as
+  incidental, and a cycle that only lost a member is altered, not a new regression.
+- CLI and MCP: `enola impact --at` and `impact_analysis` with `at` answer for a recorded
+  revision, `enola flows --offset` pages past the first 500 matches, and `touched` with
+  `commits=true` gives each symbol its id and file. A `cluster.yaml` with no repositories
+  is refused instead of indexing the working directory.
+- Serve and history: `enola serve` clears the stale notice when it reuses a current graph
+  and keeps notices out of JSON answers. Concurrent `history push`es to one shared store
+  on Windows wait for each other.
+- Engine: cache version is v996, so existing caches re-extract.
+
+Thanks to four first-time contributors to enola:
+[lidabin52-lgtm](https://github.com/lidabin52-lgtm) for the cluster, cycle, `touched` and
+Windows history fixes, [Austin Owens](https://github.com/AustinOwens) for
+`flows --offset`, [Y-Harsha-Vardhan](https://github.com/Y-Harsha-Vardhan) for the axios
+fixes, and [tibikkk](https://github.com/tibikkk) for `impact --at` and the Python `super`
+fix. Thanks also to [Vasilije](https://github.com/Vasilije1990) for the `enola serve`
+notice fix.
+
 ## v0.5.10 — 2026-12-22
 
 **Python calls bound through the shapes real code uses, API prefixes read from code, and a route that loses its last caller graded as a regression**
@@ -45,6 +93,9 @@ the resolution a reader of the repository needs.
   the run, and on Windows a publish waits for a reader of the file it replaces. Cache
   version is v966, so existing caches re-extract.
 
+Thanks to [michal-e2e](https://github.com/michal-e2e) for having `check` and the Stop hook
+reuse the snapshot on disk, a first contribution to enola.
+
 ## v0.5.9 — 2026-12-16
 
 **Swift calls bound through implicit members and witnesses, Kotlin read past its soft keywords, and a project open to contributors**
@@ -75,6 +126,9 @@ the resolution a reader of the repository needs.
 - Contributing: an AI policy, AGENTS.md, a security policy, issue forms, a PR template and
   a `/take` claim workflow.
 - Engine: cache version is v944, so existing caches re-extract.
+
+Thanks to [kanalia7355](https://github.com/kanalia7355) for the `check`, `constraints_for`,
+Laravel route name and Python module attribute fixes, a first contribution to enola.
 
 ## v0.5.8 — 2026-12-13
 
