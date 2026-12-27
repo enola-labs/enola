@@ -401,3 +401,44 @@ export const s = () => shadowed.get("/s");
 	}
 	wantClientRoutes(t, ff, "src/shadow.ts", "GET /s")
 }
+
+// A request helper over an instance sends its caller's path to the base a direct call
+// on the instance would: the host of an absolute base, and a base read from an
+// imported constant (#868).
+func TestAxiosInstanceBase_HelperGetsTheWholeBase(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"package.json": `{"name":"web","dependencies":{"axios":"1.0.0"}}`,
+		"src/config.ts": `export const API_BASE = "/api/v2";
+`,
+		"src/stripe.ts": `import axios from "axios";
+const stripe = axios.create({ baseURL: "https://api.stripe.com/v1" });
+const request = (path: string) => stripe.get(path);
+export const listCustomers = () => request("/customers");
+export const listCharges = () => stripe.get("/charges");
+`,
+		"src/orders.ts": `import axios from "axios";
+import { API_BASE } from "./config";
+const api = axios.create({ baseURL: API_BASE });
+const request = (path: string) => api.get(path);
+export const listOrders = () => request("/orders");
+export const listInvoices = () => api.get("/invoices");
+`,
+	})
+	wantClientRoutes(t, ff, "src/orders.ts", "GET /api/v2/invoices", "GET /api/v2/orders")
+	wantClientRoutes(t, ff, "src/stripe.ts", "GET /v1/charges", "GET /v1/customers")
+	for _, c := range []struct{ file, route, host, base string }{
+		{"src/orders.ts", "GET /api/v2/orders", "", "/api/v2"},
+		{"src/orders.ts", "GET /api/v2/invoices", "", "/api/v2"},
+		{"src/stripe.ts", "GET /v1/customers", "api.stripe.com", "/v1"},
+		{"src/stripe.ts", "GET /v1/charges", "api.stripe.com", "/v1"},
+	} {
+		f := clientRouteProps(t, ff, c.file, c.route)
+		ext, _ := f.PropAny("external").(bool)
+		if ext != (c.host != "") || f.PropString("host") != c.host {
+			t.Errorf("%s %s: external=%v host=%q, want host %q", c.file, c.route, f.PropAny("external"), f.PropString("host"), c.host)
+		}
+		if got := f.PropString("instance_base"); got != c.base {
+			t.Errorf("%s %s: instance_base=%q, want %q", c.file, c.route, got, c.base)
+		}
+	}
+}
