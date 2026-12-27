@@ -4955,7 +4955,9 @@ import (
 // v982: TypeScript: super.m() calls the method the parent class has.
 // v983: TypeScript: a lowercase verb call with an absolute URL (axios.get("https://host/x"))
 // is a client route marked external with its host, as fetch with the same URL is.
-const cacheVersion = "v983"
+// v984: Python: super(type(self), self) and super(self.__class__, self) bind through the
+// MRO as super(Cls, self) naming the method's own class does.
+const cacheVersion = "v984"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
