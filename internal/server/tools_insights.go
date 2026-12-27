@@ -497,15 +497,23 @@ type coverageReportArgs struct {
 // focus. It lets the live tools surface what the explainers already found instead
 // of recomputing it. Returns nil when no snapshot or no matching insights.
 func (s *Server) insightsFor(focus string) []facts.Insight {
-	if s.eng == nil || focus == "" {
+	if s.eng == nil {
 		return nil
 	}
 	snap := s.eng.Snapshot()
-	if snap == nil || len(snap.Insights) == 0 {
+	if snap == nil {
+		return nil
+	}
+	return insightsAbout(snap.Insights, focus)
+}
+
+// insightsAbout is insightsFor over a given set of insights.
+func insightsAbout(insights []facts.Insight, focus string) []facts.Insight {
+	if focus == "" {
 		return nil
 	}
 	var out []facts.Insight
-	for _, in := range snap.Insights {
+	for _, in := range insights {
 		if strings.Contains(in.Title, focus) || strings.Contains(in.Description, focus) {
 			out = append(out, in)
 			continue

@@ -16,7 +16,6 @@ import (
 
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/impact"
-	"github.com/enola-labs/enola/internal/resolve"
 	"github.com/enola-labs/enola/pkg/check"
 )
 
@@ -118,9 +117,10 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		return usageError
 	}
 	say("%s", tgt.configNote)
-	var resolver resolve.Resolver
+	var recorded *facts.Snapshot
+	var revision *impact.Revision
 	if *at != "" {
-		snap, err := r.recordedRevision("impact", repoArg, *at, say)
+		snap, e, err := r.recordedRevision("impact", repoArg, *at, say)
 		if err != nil {
 			say("%v", err)
 			if *asJSON {
@@ -128,7 +128,7 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 			}
 			return usageError
 		}
-		resolver = tgt.engine.ResolverFor(snap)
+		recorded, revision = snap, impact.RevisionOf(e.ID, e.At, e.Git)
 	} else {
 		if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
 			say("%v", err)
@@ -137,7 +137,10 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 			}
 			return usageError
 		}
-		resolver = tgt.engine.Resolver()
+	}
+	resolver := tgt.engine.Resolver()
+	if recorded != nil {
+		resolver = tgt.engine.ResolverFor(recorded)
 	}
 
 	// Callers of the endpoints reached come from the cross-repo linker's own matching,
@@ -166,6 +169,8 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		}
 		return usageError
 	}
+
+	report.Revision = revision
 
 	var out strings.Builder
 	switch {

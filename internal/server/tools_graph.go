@@ -366,12 +366,14 @@ func (s *Server) registerImpactAnalysisTool() {
 			return errorResult(fmt.Sprintf("invalid linking vocabulary: %v", err)), nil, nil
 		}
 		store := s.eng.Store()
-		resolver, note := s.resolver(store), ""
+		resolver := s.resolver(store)
+		var recorded *recordedView
 		if args.At != "" {
-			if resolver, note, err = s.recordedResolver(args.At); err != nil {
+			view, err := s.recordedView(args.At)
+			if err != nil {
 				return errorResult(err.Error()), nil, nil
 			}
-			store = resolver.Store
+			recorded, resolver, store = &view, view.resolver, view.resolver.Store
 		}
 		report, err := impact.Analyze(resolver, impact.Request{
 			Target:         args.Target,
@@ -388,12 +390,22 @@ func (s *Server) registerImpactAnalysisTool() {
 		case err != nil:
 			return errorResult(err.Error()), nil, nil
 		}
+		// A recorded revision answers with its own insights: the loaded graph's are about
+		// other code.
+		var note string
+		var insights []facts.Insight
+		if recorded != nil {
+			report.Revision, note = recorded.revision, recorded.note
+			insights = insightsAbout(recorded.insights, report.Target)
+		} else {
+			insights = s.insightsFor(report.Target)
+		}
 		mode := resolveOutputMode(args.OutputMode, modeSummary)
 		if wantsFullOutput(mode) {
 			return jsonResultCapped(report, args.MaxTokens)
 		}
 		if wantsSummary(mode) {
-			return textResult(capTokens(note+s.renderImpactSummary(report), args.MaxTokens, false)), nil, nil
+			return textResult(capTokens(note+s.renderImpactSummary(report, insights), args.MaxTokens, false)), nil, nil
 		}
 		return textResult(capTokens(note+renderImpactCompact(report), args.MaxTokens, false)), nil, nil
 	})
@@ -1073,7 +1085,7 @@ func (s *Server) renderTraverseSummary(store *facts.Store, resp traverseResponse
 // renderImpactSummary renders an impact analysis as an aggregated summary:
 // total dependents, breakdown by kind and depth, hotspot modules, cross-repo
 // reach, and any architectural insights touching the target — no per-node list.
-func (s *Server) renderImpactSummary(resp impactResponse) string {
+func (s *Server) renderImpactSummary(resp impactResponse, insights []facts.Insight) string {
 	var sb strings.Builder
 	r := resp.ImpactResult
 	fmt.Fprintf(&sb, "# Impact summary: %s\n\n", r.Target)
@@ -1199,7 +1211,7 @@ func (s *Server) renderImpactSummary(resp impactResponse) string {
 		sb.WriteString("\n")
 	}
 
-	writeInsightList(&sb, "Architectural insights touching this target", s.insightsFor(r.Target))
+	writeInsightList(&sb, "Architectural insights touching this target", insights)
 
 	sb.WriteString("_Use output_mode=compact for the per-depth dependent list, output_mode=full for the raw graph._\n")
 	return sb.String()

@@ -102,7 +102,7 @@ func TestRenderImpactSummary(t *testing.T) {
 		Stats:           facts.TraversalStats{MaxDepthReached: 2},
 	}}
 
-	out := srv.renderImpactSummary(resp)
+	out := srv.renderImpactSummary(resp, nil)
 	for _, want := range []string{
 		"# Impact summary: pkg.Core",
 		"**42** total transitive dependents",
@@ -191,7 +191,7 @@ func TestSummariesKeyAModuleNodeByItself(t *testing.T) {
 		Target: "start", TotalDependents: 3, Summary: "3 total dependents",
 		ByDepth: map[int][]facts.TraversalNode{1: nodes[:1], 2: nodes[1:]},
 		Stats:   facts.TraversalStats{MaxDepthReached: 2},
-	}})
+	}}, nil)
 
 	if !strings.Contains(traverse, "3 nodes across 2 modules") {
 		t.Errorf("traverse summary must count internal/a and internal/b as two modules; got:\n%s", traverse)

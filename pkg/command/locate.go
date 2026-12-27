@@ -197,7 +197,7 @@ func (r *Runner) locateFacts(ctx context.Context, repoArg, at, factsPath string,
 		return snap.Facts, nil, nil
 	}
 	if at != "" {
-		snap, err := r.recordedRevision("locate", repoArg, at, say)
+		snap, _, err := r.recordedRevision("locate", repoArg, at, say)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -234,28 +234,29 @@ func (r *Runner) locateFacts(ctx context.Context, repoArg, at, factsPath string,
 
 // recordedRevision is the snapshot at selects in repoArg's recorded history, for the
 // commands that take --at. It reads the history and writes nothing.
-func (r *Runner) recordedRevision(cmd, repoArg, at string, say func(string, ...any)) (*facts.Snapshot, error) {
+func (r *Runner) recordedRevision(cmd, repoArg, at string, say func(string, ...any)) (*facts.Snapshot, history.Entry, error) {
+	var none history.Entry
 	repoPath, root, _ := r.historyRootOf(cmd, repoArg)
 	entries, err := history.ReadRecorded(root)
 	if err != nil {
 		if errors.Is(err, history.ErrNoHistory) {
-			return nil, fmt.Errorf("--at needs a recorded history, and %s has none", repoPath)
+			return nil, none, fmt.Errorf("--at needs a recorded history, and %s has none", repoPath)
 		}
 		if errors.Is(err, history.ErrEmptied) {
-			return nil, fmt.Errorf("--at needs a recorded revision, and %s has none left: %w", repoPath, err)
+			return nil, none, fmt.Errorf("--at needs a recorded revision, and %s has none left: %w", repoPath, err)
 		}
-		return nil, err
+		return nil, none, err
 	}
 	e, err := history.Resolve(history.SortedByTime(entries), at)
 	if err != nil {
-		return nil, err
+		return nil, none, err
 	}
 	snap, err := history.Load(root, e)
 	if err != nil {
-		return nil, fmt.Errorf("revision %s: %w", e.Short(), err)
+		return nil, none, fmt.Errorf("revision %s: %w", e.Short(), err)
 	}
 	say("answering against revision %s (%s)", e.Short(), shortDate(e.At))
-	return snap, nil
+	return snap, e, nil
 }
 
 // splitLocationsAndRepo separates the locations from an optional trailing repository or

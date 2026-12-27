@@ -375,6 +375,9 @@ func TestImpact_AtAnswersARecordedRevision(t *testing.T) {
 	if doc := decodeImpact(t, stdout); doc.TotalDependents != 2 {
 		t.Fatalf("total_dependents = %d, want 2:\n%s", doc.TotalDependents, stdout)
 	}
+	if !strings.Contains(stdout, `"revision"`) {
+		t.Errorf("the JSON must say which revision answered:\n%s", stdout)
+	}
 	if !strings.Contains(stderr, "answering against revision") {
 		t.Errorf("stderr must say which revision answered:\n%s", stderr)
 	}

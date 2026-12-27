@@ -12,6 +12,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/enola-labs/enola/internal/config"
+	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/impact"
 	"github.com/enola-labs/enola/internal/resolve"
 	"github.com/enola-labs/enola/internal/workspace"
 	"github.com/enola-labs/enola/pkg/history"
@@ -199,23 +201,36 @@ func (s *Server) readHistory(repoPath string) (entries []history.Entry, root, no
 	return history.SortedByTime(entries), root, note, nil
 }
 
-// recordedResolver resolves names against the recorded revision at selects, whose graph
-// is built for this call; the loaded graph stays. note says which revision answered.
-func (s *Server) recordedResolver(at string) (r resolve.Resolver, note string, err error) {
+// recordedView is a recorded revision as impact_analysis reads it: a graph built for
+// this call, the insights recorded with it, and which revision it is.
+type recordedView struct {
+	resolver resolve.Resolver
+	insights []facts.Insight
+	revision *impact.Revision
+	note     string
+}
+
+// recordedView reads the recorded revision at selects. The loaded graph stays.
+func (s *Server) recordedView(at string) (recordedView, error) {
+	var none recordedView
 	entries, root, note, err := s.readHistory("")
 	if err != nil {
-		return r, "", err
+		return none, err
 	}
 	e, err := history.Resolve(entries, at)
 	if err != nil {
-		return r, "", err
+		return none, err
 	}
 	snap, err := history.Load(root, e)
 	if err != nil {
-		return r, "", fmt.Errorf("revision %s: %w", e.Short(), err)
+		return none, fmt.Errorf("revision %s: %w", e.Short(), err)
 	}
-	r = resolve.Resolver{Store: s.eng.GraphOf(snap.Facts), RepoPaths: s.eng.RepoPaths(), RepoPath: snap.Meta.RepoPath}
-	return r, fmt.Sprintf("%sAnswering against revision %s (%s).\n\n", note, e.Short(), e.At), nil
+	return recordedView{
+		resolver: resolve.Resolver{Store: s.eng.GraphOf(snap.Facts), RepoPaths: s.eng.RepoPaths(), RepoPath: snap.Meta.RepoPath},
+		insights: snap.Insights,
+		revision: impact.RevisionOf(e.ID, e.At, e.Git),
+		note:     fmt.Sprintf("%sAnswering against revision %s (%s).\n\n", note, e.Short(), e.At),
+	}, nil
 }
 
 // clusterMembers returns the repositories path stands for when it is a folder of
