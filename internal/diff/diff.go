@@ -910,6 +910,9 @@ func findingHasStructuralCause(in facts.Insight, touched map[string]struct{}) bo
 	if in.Source == intentExplainerName {
 		return true
 	}
+	if in.Source == "cycles" {
+		return cycleTouched(cycleMembers(in), touched)
+	}
 	for _, ev := range in.Evidence {
 		for _, e := range []string{ev.Fact, ev.Symbol, ev.File} {
 			if e == "" {
@@ -1320,6 +1323,44 @@ func cycleMembers(in facts.Insight) map[string]struct{} {
 	return m
 }
 
+// cycleTouched reports whether the change touched something inside a member of a cycle.
+//
+// A member is a module, and what a change touches is often named below it: Python
+// imports app/a/core, and the cycle's member is app/a. So each touched name is walked
+// up its path as the module graph walks an import target, which finds the member at
+// the far end of any import that closed the cycle.
+func cycleTouched(members, touched map[string]struct{}) bool {
+	bare := make(map[string]struct{}, len(members))
+	for m := range members {
+		_, name := facts.SplitScoped(m)
+		bare[name] = struct{}{}
+	}
+	for t := range touched {
+		// A dependency is named "source -> target".
+		source, target, _ := strings.Cut(t, " -> ")
+		if withinAny(source, bare) || withinAny(target, bare) {
+			return true
+		}
+	}
+	return false
+}
+
+// withinAny reports whether name is one of the modules, or something under one: a file
+// or module below it (app/a/core), or a symbol of it (app/a.Run).
+func withinAny(name string, modules map[string]struct{}) bool {
+	if _, ok := modules[name]; ok {
+		return true
+	}
+	for i := len(name) - 1; i > 0; i-- {
+		if name[i] == '/' || name[i] == '.' {
+			if _, ok := modules[name[:i]]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // strictSuperset reports whether super holds every member of sub and at least one
 // more — the shape of a cycle that only lost members.
 func strictSuperset(super, sub map[string]struct{}) bool {
@@ -1334,46 +1375,16 @@ func strictSuperset(super, sub map[string]struct{}) bool {
 	return true
 }
 
-// isCouplingRel reports whether a relation kind records coupling (a dependency), not
-// structure or a reference-only or data-only relation. It mirrors the kind filter
-// facts.isArchitecturalEdge applies to coupling edges.
-func isCouplingRel(kind string) bool {
-	switch kind {
-	case facts.RelDeclares, facts.RelHasMethod, facts.RelNames, facts.RelExercises,
-		facts.RelPublishes, facts.RelSubscribes, facts.RelInstantiates,
-		facts.RelImplementedBy, facts.RelRequests:
-		return false
-	}
-	return true
-}
-
-// addedCouplingWithin reports whether the change added a coupling edge between two of
-// the given members. A cycle held together by such an edge is new, not a shrink. edgeMods
-// maps each added edge to the module each of its ends resolves to.
-func addedCouplingWithin(d *SnapshotDiff, edgeMods map[string][2]string, members map[string]struct{}) bool {
-	for _, e := range d.EdgesAdded {
-		if !isCouplingRel(e.Kind) {
-			continue
-		}
-		m := edgeMods[edgeKey(e)]
-		if edgeEndInMembers(e.Source, m[0], members) &&
-			edgeEndInMembers(e.Target, m[1], members) {
+// addedImportBetween reports whether the change added an import from one of the given
+// members to another. A cycle such an import holds together is new, not a shrink. An
+// import inside one member closes nothing.
+func addedImportBetween(imports [][2]string, members map[string]struct{}) bool {
+	for _, imp := range imports {
+		_, from := members[imp[0]]
+		_, to := members[imp[1]]
+		if from && to && imp[0] != imp[1] {
 			return true
 		}
-	}
-	return false
-}
-
-// edgeEndInMembers reports whether one end of an edge belongs to the member set: by
-// its resolved module first, then by its raw name — a hand-built unit-level edge is
-// named by module, while a real edge is named by a dependency, file or symbol.
-func edgeEndInMembers(name, module string, members map[string]struct{}) bool {
-	if _, ok := members[module]; ok {
-		return true
-	}
-	if module != name {
-		_, ok := members[name]
-		return ok
 	}
 	return false
 }
@@ -1406,11 +1417,11 @@ func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 	}
 	// Only a shrunk cycle can pair, so resolve the added edges' modules lazily — every
 	// other diff pays nothing for the module graph.
-	edgeMods := addedEdgeModules(curFacts, d.EdgesAdded)
+	imports := addedImports(curFacts, d.EdgesAdded)
 	used := make([]bool, len(resolvedCycles))
 	for _, cur := range newCycles {
 		members := cycleMembers(cur)
-		if addedCouplingWithin(d, edgeMods, members) {
+		if addedImportBetween(imports, members) {
 			newRest = append(newRest, cur)
 			continue
 		}
@@ -1470,17 +1481,24 @@ func edgeSet(ff []facts.Fact) map[string]Edge {
 	return set
 }
 
-// addedEdgeModules resolves the source and target modules of the added edges, keyed by
-// edgeKey. It is called only when both a new and a resolved cycle exist, because only
-// then can the shrink rule fire; every other diff pays nothing for the module graph.
+// addedImports is the module at each end of every import the change added, for the
+// imports the cycles explainer builds its graph from: a call, a type-only import or one
+// inside a function closes no cycle. It is called only when both a new and a resolved
+// cycle exist, because only then can the shrink rule fire; every other diff pays nothing
+// for the module graph.
 //
 // The graph comes from the current snapshot's module and dependency facts, whose
 // Relations are cloned before Add — Store.Add rewrites each relation's target in place,
 // and these facts belong to a published snapshot other calls read at the same time.
-func addedEdgeModules(ff []facts.Fact, added []Edge) map[string][2]string {
-	byName := make(map[string]facts.Fact, len(ff))
-	for _, f := range ff {
-		byName[f.Repo+"\x00"+f.Name] = f
+func addedImports(ff []facts.Fact, added []Edge) [][2]string {
+	addedKeys := make(map[string]bool, len(added))
+	for _, e := range added {
+		if e.Kind == facts.RelImports {
+			addedKeys[edgeKey(e)] = true
+		}
+	}
+	if len(addedKeys) == 0 {
+		return nil
 	}
 	var modsDeps []facts.Fact
 	for _, f := range ff {
@@ -1494,37 +1512,29 @@ func addedEdgeModules(ff []facts.Fact, added []Edge) map[string][2]string {
 	store.Add(modsDeps...)
 	prod, test := common.ModuleNameSets(store)
 	dirs := common.NewModuleDirs(store)
-	all := make(map[string]bool, len(prod)+len(test))
-	for n := range prod {
-		all[n] = true
-	}
-	for n := range test {
-		all[n] = true
-	}
+	keys := common.NewModuleKeys(store)
 
-	m := make(map[string][2]string, len(added))
-	for _, e := range added {
-		f := byName[e.Repo+"\x00"+e.Source]
-		source := common.ResolveModule(f, prod, test, dirs)
-		m[edgeKey(e)] = [2]string{source, resolveTargetModule(f, source, e.Kind, e.Target, prod, test, all)}
+	var out [][2]string
+	for _, f := range modsDeps {
+		if !common.LoadsAtImport(f) {
+			continue
+		}
+		source := ""
+		for _, r := range f.Relations {
+			if r.Kind != facts.RelImports || !addedKeys[edgeKey(Edge{Source: f.Name, Kind: r.Kind, Target: r.Target, Repo: f.Repo})] {
+				continue
+			}
+			if source == "" {
+				source = common.ResolveModule(f, prod, test, dirs)
+				if f.Kind == facts.KindModule {
+					source = f.Name
+				}
+			}
+			target := common.ImportTargetModule(f, source, r.Target, prod, test)
+			out = append(out, [2]string{keys.Key(f.Repo, source), keys.Key(f.Repo, target)})
+		}
 	}
-	return m
-}
-
-// resolveTargetModule maps a relation's target to the module it belongs to: an import
-// names a module or a path within one (possibly relative to the source), and every
-// other relation names a module, a symbol within one, or a file within one.
-func resolveTargetModule(f facts.Fact, sourceModule, kind, target string, prod, test map[string]bool, all map[string]bool) string {
-	if kind == facts.RelImports {
-		return common.ImportTargetModule(f, sourceModule, target, prod, test)
-	}
-	if prod[target] || test[target] {
-		return target
-	}
-	if m := common.SymbolModuleIn(target, all); m != "" && (prod[m] || test[m]) {
-		return m
-	}
-	return common.FileDir(target)
+	return out
 }
 
 // propsChanged reports whether two facts sharing an identity differ in their

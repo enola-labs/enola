@@ -1126,3 +1126,18 @@ func TestFocused_KeepsAlteredFindingsAboutTheArea(t *testing.T) {
 		}
 	}
 }
+
+// TestClassifyFindings_CycleTouchedBelowItsMembers: the history summary counts a cycle as
+// new when the change touched something inside a member, and not when it touched only a
+// module whose name starts like one.
+func TestClassifyFindings_CycleTouchedBelowItsMembers(t *testing.T) {
+	cur := []facts.Insight{cycleInsight("app/a", "app/b")}
+	for touched, want := range map[string]int{
+		"app/a": 1, "app/a/core": 1, "app/b/core.run": 1, "x -> app/a/core": 1, "app/b/core -> y": 1,
+		"app/abc/core": 0, "app": 0, "lib/app/a": 0,
+	} {
+		if got := ClassifyFindings(nil, cur, map[string]struct{}{touched: {}}).New; got != want {
+			t.Errorf("touched %q: new = %d, want %d", touched, got, want)
+		}
+	}
+}

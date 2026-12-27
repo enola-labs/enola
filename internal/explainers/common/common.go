@@ -7,6 +7,7 @@ package common
 import (
 	"math"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -429,6 +430,20 @@ func IsTestModule(m facts.Fact) bool {
 // DeferredImports, passed to BuildModuleGraphExcluding, drops the imports that do
 // not run at load time. It is not a coupling kind: no fact carries it.
 const DeferredImports = "deferred-imports"
+
+// notLoadOrder are the couplings the cycles explainer leaves out of its graph, each
+// for the reason given there.
+var notLoadOrder = []string{facts.CouplingAssociation, facts.CouplingReference,
+	facts.CouplingSymbolRollup, facts.CouplingAsset, facts.CouplingTypeOnly, DeferredImports}
+
+// NotLoadOrder is what to pass to BuildModuleGraphExcluding for the graph cycles reads.
+func NotLoadOrder() []string { return slices.Clone(notLoadOrder) }
+
+// LoadsAtImport reports whether a dependency's imports are edges of the graph cycles
+// reads: they run when the importing file loads.
+func LoadsAtImport(dep facts.Fact) bool {
+	return !dep.PropBool("deferred") && !slices.Contains(notLoadOrder, dep.PropString(facts.PropCouplingKind))
+}
 
 // BuildModuleGraphExcluding is BuildModuleGraph with the ability to drop synthetic
 // coupling edges by their Props["coupling_kind"] (see facts.Coupling* constants).
