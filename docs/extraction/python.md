@@ -372,6 +372,14 @@ resolve, only the contract is linked. It is what the contract declares, not what
 was seen to do. A table named like a top-level package is listed without the relation, which
 would name the package.
 
+`identity_io.db_tables` is read the same way. `access` is one or more of `read`, `write`,
+`insert`, `update` and `delete` joined by underscores (`read_insert`): `read` is a read, the
+rest are writes, and a value with any other word gives no direction. A contract's
+`state_io.table` is one table it both reads and writes: the framework loads and saves the
+row, so no SQL names it. A table named by several of these sections is one table. A name
+written `${env.VAR:default}` is the default, with the variable in the `name_env` prop, since
+a deployment can override it; a variable with no default names no table.
+
 A SQL statement written in a string gives a `storage` fact per table and operation in the
 file: `table` for `CREATE` and `ALTER`, `table_reference` for the rest, named after the
 table alone, with `operation` and `schema` as props. The string has to be a statement from

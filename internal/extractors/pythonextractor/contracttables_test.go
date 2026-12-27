@@ -52,6 +52,7 @@ func TestContractTablesLinkTheContractAndItsOnlyHandler(t *testing.T) {
 		two    = one + "    - {operation: b, handler: {name: HandlerB, module: shop.h}}\n"
 		gone   = "handler_routing:\n  handlers:\n    - {operation: a, handler: {name: HandlerGone, module: shop.h}}\n"
 		tables = "db_io:\n  db_tables:\n    - {name: orders, schema: public, database_ref: app, access: write}\n    - {name: users, schema: public, access: read}\n    - {name: stock, access: read_write}\n"
+		state  = "state_io: {database: app, table: carts, key: id}\n"
 	)
 	const contract = "c.yaml r=stock,users w=orders,stock -> orders,stock,users"
 	const handler = "src/shop/h.HandlerA r=stock,users w=orders,stock -> orders,stock,users"
@@ -70,6 +71,17 @@ func TestContractTablesLinkTheContractAndItsOnlyHandler(t *testing.T) {
 		{"a computed name", head + "db_io:\n  db_tables:\n    - {name: \"{prefix}_orders\", access: read}\n", nil},
 		{"tables anywhere else are no declaration", head + "inputs:\n  db_tables:\n    - {name: orders, access: read}\n", nil},
 		{"not a node contract", one + tables, nil},
+		{"an insert is a write", head + "db_io:\n  db_tables:\n    - {name: orders, access: read_insert}\n    - {name: users, access: read_write_delete}\n", []string{"c.yaml r=orders,users w=orders,users -> orders,users"}},
+		{"an access with an unknown word: used, in no list", head + "db_io:\n  db_tables:\n    - {name: orders, access: read_lock}\n", []string{"c.yaml r= w= -> orders"}},
+		{"identity tables", head + one + "identity_io:\n  db_tables:\n    - {name: orders, access: read_update}\n    - {name: users, access: read}\n", []string{"c.yaml r=orders,users w=orders -> orders,users", "src/shop/h.HandlerA r=orders,users w=orders -> orders,users"}},
+		{"saved state, one handler", head + one + state, []string{"c.yaml r=carts w=carts -> carts", "src/shop/h.HandlerA r=carts w=carts -> carts"}},
+		{"saved state, two handlers: the contract alone", head + two + state, []string{"c.yaml r=carts w=carts -> carts"}},
+		{"one table in two sections", head + "db_io:\n  db_tables:\n    - {name: carts, access: read}\n" + state, []string{"c.yaml r=carts w=carts -> carts"}},
+		{"a state table with an overridable name", head + "state_io: {table: \"${env.CART_TABLE:carts}\"}\n", []string{"c.yaml r=carts w=carts -> carts"}},
+		{"a state table only the deployment names", head + "state_io: {table: \"${env.CART_TABLE}\"}\n", nil},
+		{"a state section with no table", head + "state_io: {database: app}\n", nil},
+		{"a state table anywhere else", head + "inputs:\n  state_io: {table: carts}\n", nil},
+		{"a table in a description", head + "description: Rows live in carts.\n", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -103,6 +115,27 @@ func TestContractTableFactStatesTheDeclaration(t *testing.T) {
 		return
 	}
 	t.Fatal("no table fact")
+}
+
+// Sections naming one table make one fact, with the access they allow together and the
+// variable that can rename it.
+func TestContractTableDeclaredTwiceIsOneFact(t *testing.T) {
+	ff := contractTopicFacts(t, map[string]string{
+		"pyproject.toml": "[project]\nname = \"shop\"\n", "src/shop/__init__.py": "",
+		"c.yaml": "name: n\nnode_type: effect\nidentity_io:\n  db_tables:\n    - {name: orders, schema: public, access: read_insert}\n" +
+			"state_io:\n  database: ${env.STATE_DB:app}\n  table: orders\n",
+		"d.yaml": "name: m\nnode_type: effect\nstate_io:\n  table: ${env.CART_TABLE:carts}\n",
+	})
+	var got []string
+	for _, f := range ff {
+		if f.Kind == facts.KindStorage {
+			got = append(got, strings.Join([]string{f.File, f.Name, f.PropString("schema"), f.PropString("database"), f.PropString("access"), f.PropString("name_env")}, "|"))
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"c.yaml|orders|public|app|read_write|", "d.yaml|carts|||read_write|CART_TABLE"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 // A top-level package named like a table is the same node in the graph: the relation
