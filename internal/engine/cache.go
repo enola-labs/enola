@@ -4966,7 +4966,9 @@ import (
 // v990: Ruby: a call on self or on a new object finds the instance methods of included and
 // prepended modules, and self.class.m is a class method.
 // v991: Ruby: an accessor in class << self is the class's own (C.x, not C#x).
-const cacheVersion = "v991"
+// v992: TypeScript: a handler declared on the http or rest object of msw is a test double in
+// any directory, and so is a client call under a directory such as crates-io-msw.
+const cacheVersion = "v992"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

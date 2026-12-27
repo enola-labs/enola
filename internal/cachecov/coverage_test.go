@@ -72,6 +72,7 @@ var versionCoverage = map[int][]string{
 	989: {"TestExtends_IsARelationToTheBase"},
 	990: {"TestIncludedModule_AnswersInstanceMethodCalls", "TestRoute_ServedByAnActionOfAnIncludedConcern"},
 	991: {"TestEigenclassAccessor_IsTheClassesOwn"},
+	992: {"TestMSWHandler_IsATestDouble", "TestTestDoublePath"},
 	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984: {"TestPySuperTypeSelfCallsListed"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
