@@ -61,6 +61,52 @@ def free():
 	}
 }
 
+// super(type(self), self) and super(self.__class__, self) name the method's own class
+// as super(Cls, self) does. Another object's type, type(cls) in a classmethod (the
+// metaclass) and a local named type list nothing.
+func TestPySuperTypeSelfCallsListed(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"app/__init__.py": "",
+		"app/base.py": `class Base:
+    def save(self):
+        return 1
+
+
+class Repo(Base):
+    def typed(self):
+        return super(type(self), self).save()
+
+    def classed(self):
+        return super(self.__class__, self).save()
+
+    def other(self, o):
+        return super(type(o), self).save()
+
+    def mixed(self, o):
+        return super(type(self), o).save()
+
+    def shadow(self, type):
+        return super(type(self), self).save()
+
+    @classmethod
+    def meta(cls):
+        return super(type(cls), cls).save()
+`,
+	})
+	for name, want := range map[string][]string{
+		"app/base.Repo.typed":   {"save"},
+		"app/base.Repo.classed": {"save"},
+		"app/base.Repo.other":   nil,
+		"app/base.Repo.mixed":   nil,
+		"app/base.Repo.shadow":  nil,
+		"app/base.Repo.meta":    nil,
+	} {
+		if got := pySym(t, ff, name).PropStrings(facts.PropSuperCalls); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s %s = %v, want %v", name, facts.PropSuperCalls, got, want)
+		}
+	}
+}
+
 // A class with several bases records them in declared order, resolved as its
 // implements relations are, for the super() lookup; one with a single base does not.
 func TestPyBaseOrderRecorded(t *testing.T) {

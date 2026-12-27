@@ -96,7 +96,8 @@ module-level definition. A method body does not see its class's scope, so `refre
 inside `TokenView.refresh` is the imported or module `refresh`, never the method itself;
 the method is reached as `self.refresh()` or `cls.refresh()`. In the class body, outside
 any method, a bare name is the class's own member.
-`super().save()` in a method, or `super(Cls, self).save()` naming the method's own class,
+`super().save()` in a method, or `super(Cls, self).save()` naming the method's own class
+(`super(type(self), self)` and `super(self.__class__, self)` are read as naming it),
 calls the first class after it in its method resolution order (C3, as Python orders
 bases, in the order the class statement writes them) that declares `save`, found by the
 inherited-calls binder across files. A base outside the repository, or one whose import

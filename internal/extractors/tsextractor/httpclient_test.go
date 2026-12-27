@@ -864,3 +864,58 @@ export const cached = (id: string) => cache.get(` + "`user/${id}/profile`" + `)
 		t.Errorf("client calls = %v, want [POST /orders/v1/carts/{}/items]", got)
 	}
 }
+
+// TestExtractHTTPClientFacts_LowercaseVerbAbsoluteURL pins #869: a lowercase
+// verb call with an absolute http(s) URL is a request to that host, as fetch with
+// the same URL is, so it is a route marked external with the host. The "/"-rooted
+// rule still keeps collection keys out, and a server receiver still registers.
+func TestExtractHTTPClientFacts_LowercaseVerbAbsoluteURL(t *testing.T) {
+	ff := extractTSRepo(t, map[string]string{
+		"package.json": `{"name":"web","dependencies":{"axios":"1.0.0"}}`,
+		"src/pay.ts": `import axios from "axios";
+export const customers = () => axios.get("https://api.stripe.com/v1/customers");
+export const refund = () => axios.post("https://api.stripe.com/v1/refunds", {});
+export const charges = () => fetch("https://api.stripe.com/v1/charges");
+export const local = () => axios.get("/api/orders");
+export const tpl = (id: string) => axios.get(` + "`https://api.stripe.com/v1/customers/${id}`" + `);
+export const root = () => client.delete('http://localhost:9000');
+export const host = (h: string) => axios.get(` + "`https://${h}/v1/customers`" + `);
+// export const old = () => axios.get("https://api.stripe.com/v1/old");
+export const keys = () => [map.get("https"), headers.get("http-equiv"), cache.delete("https:")];
+`,
+		"src/server.ts": `import express from "express";
+const app = express();
+app.get("/health", (req, res) => res.send("ok"));
+`,
+	})
+	for _, c := range []struct {
+		route string
+		line  int
+		host  string
+	}{
+		{"GET /v1/customers", 2, "api.stripe.com"},
+		{"POST /v1/refunds", 3, "api.stripe.com"},
+		{"GET /v1/charges", 4, "api.stripe.com"},
+		{"GET /v1/customers/{}", 6, "api.stripe.com"},
+		{"DELETE /", 7, "localhost:9000"},
+	} {
+		f := clientRouteProps(t, ff, "src/pay.ts", c.route)
+		if ext, _ := f.PropAny("external").(bool); !ext || f.PropString("host") != c.host {
+			t.Errorf("%s: external=%v host=%q, want external host %q", c.route, f.PropAny("external"), f.PropString("host"), c.host)
+		}
+		if f.Line != c.line {
+			t.Errorf("%s: line %d, want %d", c.route, f.Line, c.line)
+		}
+	}
+	if f := clientRouteProps(t, ff, "src/pay.ts", "GET /v1/customers"); f.PropString("framework") != "axios" {
+		t.Errorf("axios.get framework = %q, want axios", f.PropString("framework"))
+	}
+	if f := clientRouteProps(t, ff, "src/pay.ts", "GET /api/orders"); f.PropAny("external") != nil {
+		t.Errorf("a relative call must not be marked external: %v", f.Props)
+	}
+	// Exactly the six above: no route for the interpolated host, the commented-out
+	// call or the collection keys.
+	if got := clientRoutesIn(ff, "src/pay.ts"); len(got) != 6 {
+		t.Errorf("want 6 client routes in src/pay.ts, got %d: %q", len(got), got)
+	}
+}

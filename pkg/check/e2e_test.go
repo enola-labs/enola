@@ -191,3 +191,120 @@ func TestGate_PreExistingCycleIsNotARegression(t *testing.T) {
 			v.Status, check.StatusClean, v.Render())
 	}
 }
+
+// TestGate_ShrunkCycleIsNotARegression is the end-to-end form of the diff rule pinned in
+// TestCompute_ShrunkCycleIsAltered: a change that only deletes a module from a cycle must
+// not fail `--fail-on cycles`, because the cycle is the same finding, smaller.
+func TestGate_ShrunkCycleIsNotARegression(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, filepath.Join(repo, "go.mod"), "module testmod\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(repo, "pkg", "a", "a.go"), "package a\n\nimport \"testmod/pkg/b\"\n\nfunc A() { b.B() }\n")
+	writeFile(t, filepath.Join(repo, "pkg", "b", "b.go"), "package b\n\nimport \"testmod/pkg/c\"\n\nfunc B() { c.C() }\n")
+	writeFile(t, filepath.Join(repo, "pkg", "c", "c.go"), "package c\n\nimport (\n\t\"testmod/pkg/a\"\n\t\"testmod/pkg/d\"\n)\n\nfunc C() { a.A(); d.D() }\n")
+	writeFile(t, filepath.Join(repo, "pkg", "d", "d.go"), "package d\n\nimport \"testmod/pkg/a\"\n\nfunc D() { a.A() }\n")
+
+	eng, err := engine.New(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterExtractor(goextractor.New())
+	eng.RegisterExplainer(cycles.New())
+	ctx := context.Background()
+
+	if _, err := eng.GenerateSnapshot(ctx, repo, false); err != nil {
+		t.Fatalf("first snapshot: %v", err)
+	}
+	if err := eng.WriteArtifacts(repo); err != nil {
+		t.Fatalf("write artifacts: %v", err)
+	}
+	if err := eng.SetBaseline(repo); err != nil {
+		t.Fatalf("set baseline: %v", err)
+	}
+
+	// Delete d and drop c's import of it; the surviving a, b, c still form a cycle.
+	if err := os.Remove(filepath.Join(repo, "pkg", "d", "d.go")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repo, "pkg", "c", "c.go"), "package c\n\nimport \"testmod/pkg/a\"\n\nfunc C() { a.A() }\n")
+
+	if _, err := eng.GenerateSnapshot(ctx, repo, false); err != nil {
+		t.Fatalf("second snapshot: %v", err)
+	}
+
+	base, err := engine.LoadSnapshotDir(engine.ResolveBaselineDir(eng.OutputDir(repo), "pinned"))
+	if err != nil {
+		t.Fatalf("load baseline: %v", err)
+	}
+
+	v := check.Evaluate(diff.Compute(base, currentOf(eng)), checkPolicyCycles())
+
+	if v.Status == check.StatusRegression {
+		t.Errorf("a shrunken cycle must not fail the gate:\n%s", v.Render())
+	}
+	if v.ExitCode() != 0 {
+		t.Errorf("exit = %d, want 0\n%s", v.ExitCode(), v.Render())
+	}
+	if len(v.FindingsChanged) != 1 || v.FindingsChanged[0].After.Source != "cycles" {
+		t.Errorf("the cycle must be reported as altered, got %d altered findings:\n%s", len(v.FindingsChanged), v.Render())
+	}
+}
+
+// TestGate_ShrunkCycleClosedByNewImportIsARegression is the end-to-end form of the
+// guard pinned in TestCompute_ShrunkCycleWithAddedEdgeStaysNew, on a REAL snapshot: the
+// added edge's source is a dependency name ("src/c -> src/a"), not a bare module name,
+// so the guard must resolve both ends to their modules before deciding. A cycle the
+// change closes with a new import is a new regression, not a shrink.
+func TestGate_ShrunkCycleClosedByNewImportIsARegression(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, filepath.Join(repo, "go.mod"), "module testmod\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(repo, "pkg", "a", "a.go"), "package a\n\nimport \"testmod/pkg/b\"\n\nfunc A() { b.B() }\n")
+	writeFile(t, filepath.Join(repo, "pkg", "b", "b.go"), "package b\n\nimport \"testmod/pkg/c\"\n\nfunc B() { c.C() }\n")
+	writeFile(t, filepath.Join(repo, "pkg", "c", "c.go"), "package c\n\nimport \"testmod/pkg/d\"\n\nfunc C() { d.D() }\n")
+	writeFile(t, filepath.Join(repo, "pkg", "d", "d.go"), "package d\n\nimport \"testmod/pkg/a\"\n\nfunc D() { a.A() }\n")
+
+	eng, err := engine.New(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.RegisterExtractor(goextractor.New())
+	eng.RegisterExplainer(cycles.New())
+	ctx := context.Background()
+
+	if _, err := eng.GenerateSnapshot(ctx, repo, false); err != nil {
+		t.Fatalf("first snapshot: %v", err)
+	}
+	if err := eng.WriteArtifacts(repo); err != nil {
+		t.Fatalf("write artifacts: %v", err)
+	}
+	if err := eng.SetBaseline(repo); err != nil {
+		t.Fatalf("set baseline: %v", err)
+	}
+
+	// Delete d and re-aim c at a: the surviving a, b, c form a cycle only because of
+	// the NEW c→a import, so this is a new regression, not a shrunken old one.
+	if err := os.Remove(filepath.Join(repo, "pkg", "d", "d.go")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(repo, "pkg", "c", "c.go"), "package c\n\nimport \"testmod/pkg/a\"\n\nfunc C() { a.A() }\n")
+
+	if _, err := eng.GenerateSnapshot(ctx, repo, false); err != nil {
+		t.Fatalf("second snapshot: %v", err)
+	}
+
+	base, err := engine.LoadSnapshotDir(engine.ResolveBaselineDir(eng.OutputDir(repo), "pinned"))
+	if err != nil {
+		t.Fatalf("load baseline: %v", err)
+	}
+
+	v := check.Evaluate(diff.Compute(base, currentOf(eng)), checkPolicyCycles())
+
+	if v.Status != check.StatusRegression {
+		t.Errorf("a cycle closed by a new import must fail the gate, status = %q\n%s", v.Status, v.Render())
+	}
+	if v.ExitCode() == 0 {
+		t.Errorf("exit = 0, want non-zero\n%s", v.Render())
+	}
+	if len(v.FindingsChanged) != 0 {
+		t.Errorf("a cycle closed by a new import is not a shrink, got %d altered findings:\n%s", len(v.FindingsChanged), v.Render())
+	}
+}

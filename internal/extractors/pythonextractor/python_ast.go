@@ -3241,7 +3241,8 @@ func (w *pyWalker) emitCallEdge(fn *sitter.Node) {
 }
 
 // superReceiver says whether obj is `super()` in a method, or `super(Cls, self)`
-// naming the method's own class: the receiver of a call to the next class in the MRO.
+// naming the method's own class (also as `type(self)` or `self.__class__`): the receiver
+// of a call to the next class in the MRO.
 // In the class body, or a nested def that binds self anew, it is not.
 func (w *pyWalker) superReceiver(obj *sitter.Node) bool {
 	if kindOf(obj) != "call" || len(w.typeStack) == 0 || w.selfRebound > 0 || w.inClassBody() {
@@ -3257,11 +3258,21 @@ func (w *pyWalker) superReceiver(obj *sitter.Node) bool {
 		return true
 	case 2:
 		cls, inst := args.NamedChild(0), args.NamedChild(1)
-		if kindOf(cls) != "identifier" || kindOf(inst) != "identifier" {
+		if kindOf(inst) != "identifier" {
 			return false
 		}
 		self := pyText(inst, w.src)
-		return pyText(cls, w.src) == w.typeStack[len(w.typeStack)-1] && (self == "self" || self == "cls")
+		if kindOf(cls) == "identifier" {
+			return pyText(cls, w.src) == w.typeStack[len(w.typeStack)-1] && (self == "self" || self == "cls")
+		}
+		// The instance's class is read as the method's own, though in a subclass that
+		// inherits the method it is the subclass.
+		switch pyText(cls, w.src) {
+		case "self.__class__":
+			return self == "self"
+		case "type(self)":
+			return self == "self" && !w.localBound["type"]
+		}
 	}
 	return false
 }
