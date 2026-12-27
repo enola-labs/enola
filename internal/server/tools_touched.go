@@ -31,7 +31,11 @@ type touchedCommit struct {
 	Date    string   `json:"date"`
 	Subject string   `json:"subject"`
 	Files   []string `json:"files,omitempty"`
-	Symbols []string `json:"symbols,omitempty"`
+	// Symbols lists what the commit changed, in order. A callable the ranking already
+	// carries is its bare name; anything without a ranking row — a variable or constant,
+	// or a function from a commit the ranking left out — is the full object, so a client
+	// still has an id and file to follow up on it.
+	Symbols []any `json:"symbols,omitempty"`
 	// FilesIgnored counts its files the ignore settings left out, which show no symbols.
 	FilesIgnored int `json:"files_ignored,omitempty"`
 }
@@ -39,6 +43,13 @@ type touchedCommit struct {
 // touchedNote travels with the ranking because it can change who comes first, and a session
 // comparing against its own count would otherwise not know why they differ.
 const touchedNote = "A nested function with no row of its own counts for the enclosing one."
+
+// touchedRanked says whether a symbol kind is one the ranking counts: a function, method or
+// getter. Non-callable symbols never get a ranking row, so a commit that changed one must
+// carry its full object in commit_list for a client to have an id and file to follow up on.
+func touchedRanked(kind string) bool {
+	return kind == facts.SymbolFunc || kind == facts.SymbolMethod || kind == facts.SymbolGetter
+}
 
 // registerTouchedTool registers touched, the question of which code a run of commits
 // changed. It reads git history and needs no snapshot of it.
@@ -127,7 +138,11 @@ func (s *Server) registerTouchedTool() {
 				c := res.Commits[i]
 				row := touchedCommit{SHA: c.SHA, Date: c.Date, Subject: c.Subject, Files: c.Files, FilesIgnored: c.FilesIgnored}
 				for _, sym := range c.Symbols {
-					row.Symbols = append(row.Symbols, sym.Name)
+					if c.Ranked && touchedRanked(sym.SymbolKind) {
+						row.Symbols = append(row.Symbols, sym.Name)
+					} else {
+						row.Symbols = append(row.Symbols, sym)
+					}
 				}
 				list = append(list, row)
 			}
