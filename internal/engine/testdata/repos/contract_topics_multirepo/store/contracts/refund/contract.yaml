@@ -1,0 +1,19 @@
+name: refund
+node_type: orchestrator
+description: Keeps its state in refund_state. The table old_refunds is gone.
+handler_routing:
+  handlers:
+    - operation: decide
+      handler:
+        name: HandlerRefundDecide
+        module: shop.refund
+state_io:
+  database: app
+  table: ${env.SHOP_REFUND_TABLE:refund_state}
+  key: refund_id
+identity_io:
+  db_tables:
+    - name: customers
+      schema: public
+      database_ref: app
+      access: read_insert

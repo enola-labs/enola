@@ -1,5 +1,5 @@
 {
-  "cache_version": "v996",
+  "cache_version": "v997",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -14,8 +14,8 @@
       "facts": "ccbf79257f0eb43148ce73c1ab5740136b24c11785331b1fa5ee14a98059f5b7"
     },
     "contract_topics_multirepo": {
-      "input": "52b70fe72d3d91f03a83f9a503f489c485c2a5dd66e37f7cef42b838f342f7f4",
-      "facts": "fe2d3e719cd3a36a679957bf4013c188d9c2fe8e2a903c0f8eeee68e43681fac"
+      "input": "40c6b13b982d1a4cb461458000889e90a77701ac44d349284c825e561c87c2b0",
+      "facts": "c34a69f550479cd26df827a5c9e72ea2a69e7afb226df49b1a4d0e5bfca9e49d"
     },
     "cpp_sample": {
       "input": "370357241d989ca75576ea433648a0c43092313e6d5e93b5ea434dd48a76df99",

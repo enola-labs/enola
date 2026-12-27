@@ -4978,7 +4978,10 @@ import (
 // v996: C#: a call on a construction, a cast, a member of a type or of a typed value, a
 // conditional or ?? of one type, or a foreach variable over a typed collection is an edge
 // to the method; the members of every half of a partial type are read.
-const cacheVersion = "v996"
+// v997: Python: a node contract's state_io.table is a table it reads and writes, and its
+// identity_io.db_tables are read as db_io.db_tables are. An access may name insert, update
+// and delete, and a name written ${env.VAR:default} is the default.
+const cacheVersion = "v997"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
