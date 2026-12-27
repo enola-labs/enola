@@ -431,16 +431,20 @@
   },
   {
     "name": "impact_analysis",
-    "description": "Blast radius of changing a node: everything that transitively depends on it, grouped by hop depth, and the HTTP endpoints it affects. include_forward=true adds what the target itself depends on. When knowledge pages declare anchors (enola_intent), it also lists the pages anchored to the target's file: the decisions governing the code you are about to change. Output grows fast: start with output_mode=summary and keep max_depth and max_nodes bounded. The summary counts all dependents by depth, kind, type, repo and area.",
+    "description": "Blast radius of changing a node: everything that transitively depends on it, grouped by hop depth, and the HTTP endpoints it affects. include_forward=true adds what the target itself depends on. When knowledge pages declare anchors (enola_intent), it also lists the pages anchored to the target's file: the decisions governing the code you are about to change. Output grows fast: start with output_mode=summary and keep max_depth and max_nodes bounded.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "at": {
+          "description": "Answer against this recorded revision (commit, snapshot id, HEAD~N, ref).",
+          "type": "string"
+        },
         "include_forward": {
-          "description": "Also show what the target depends on, i.e. what could break it. Default false.",
+          "description": "Also show what the target depends on. Default false.",
           "type": "boolean"
         },
         "max_depth": {
-          "description": "Hops of impact (1-10). Default 3. It bounds the symbol walk only: a package target lists every package that imports it, at any depth.",
+          "description": "Hops of impact (1-10). Default 3. Bounds the symbol walk only: a package target lists every importer, at any depth.",
           "type": "integer"
         },
         "max_nodes": {

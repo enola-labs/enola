@@ -243,6 +243,12 @@ func (e *Engine) Resolver() resolve.Resolver {
 	return r
 }
 
+// ResolverFor is Resolver over a recorded revision, whose graph is built for this
+// call and not published.
+func (e *Engine) ResolverFor(snap *facts.Snapshot) resolve.Resolver {
+	return resolve.Resolver{Store: e.eng.GraphOf(snap.Facts), RepoPaths: e.eng.RepoPaths(), RepoPath: snap.Meta.RepoPath}
+}
+
 // GenerateCluster is engine.Engine.GenerateCluster: repoPaths indexed as one linked
 // graph, published once. A failure names the repository it happened in.
 func (e *Engine) GenerateCluster(ctx context.Context, repoPaths []string, appendFirst bool) ([]*facts.Snapshot, error) {

@@ -357,8 +357,7 @@ func (s *Server) registerImpactAnalysisTool() {
 		Description: "Blast radius of changing a node: everything that transitively depends on it, grouped by hop depth, and the HTTP endpoints it affects. " +
 			"include_forward=true adds what the target itself depends on. " +
 			"When knowledge pages declare anchors (enola_intent), it also lists the pages anchored to the target's file: the decisions governing the code you are about to change. " +
-			"Output grows fast: start with output_mode=summary and keep max_depth and max_nodes bounded. " +
-			"The summary counts all dependents by depth, kind, type, repo and area.",
+			"Output grows fast: start with output_mode=summary and keep max_depth and max_nodes bounded.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args impactAnalysisArgs) (*mcp.CallToolResult, any, error) {
 		// Callers of the endpoints reached come from the cross-repo linker's own
 		// matching, as endpoint_impact's do.
@@ -367,7 +366,16 @@ func (s *Server) registerImpactAnalysisTool() {
 			return errorResult(fmt.Sprintf("invalid linking vocabulary: %v", err)), nil, nil
 		}
 		store := s.eng.Store()
-		report, err := impact.Analyze(s.resolver(store), impact.Request{
+		resolver := s.resolver(store)
+		var recorded *recordedView
+		if args.At != "" {
+			view, err := s.recordedView(args.At)
+			if err != nil {
+				return errorResult(err.Error()), nil, nil
+			}
+			recorded, resolver, store = &view, view.resolver, view.resolver.Store
+		}
+		report, err := impact.Analyze(resolver, impact.Request{
 			Target:         args.Target,
 			MaxDepth:       args.MaxDepth,
 			MaxNodes:       args.MaxNodes,
@@ -382,14 +390,24 @@ func (s *Server) registerImpactAnalysisTool() {
 		case err != nil:
 			return errorResult(err.Error()), nil, nil
 		}
+		// A recorded revision answers with its own insights: the loaded graph's are about
+		// other code.
+		var note string
+		var insights []facts.Insight
+		if recorded != nil {
+			report.Revision, note = recorded.revision, recorded.note
+			insights = insightsAbout(recorded.insights, report.Target)
+		} else {
+			insights = s.insightsFor(report.Target)
+		}
 		mode := resolveOutputMode(args.OutputMode, modeSummary)
 		if wantsFullOutput(mode) {
 			return jsonResultCapped(report, args.MaxTokens)
 		}
 		if wantsSummary(mode) {
-			return textResult(capTokens(s.renderImpactSummary(report), args.MaxTokens, false)), nil, nil
+			return textResult(capTokens(note+s.renderImpactSummary(report, insights), args.MaxTokens, false)), nil, nil
 		}
-		return textResult(capTokens(renderImpactCompact(report), args.MaxTokens, false)), nil, nil
+		return textResult(capTokens(note+renderImpactCompact(report), args.MaxTokens, false)), nil, nil
 	})
 }
 
@@ -544,11 +562,12 @@ type endpointImpactArgs struct {
 
 type impactAnalysisArgs struct {
 	Target         string `json:"target" jsonschema:"The node being changed, substring match. Disambiguate with repo:, kind:, file: prefixes."`
-	MaxDepth       int    `json:"max_depth,omitempty" jsonschema:"Hops of impact (1-10). Default 3. It bounds the symbol walk only: a package target lists every package that imports it, at any depth."`
+	MaxDepth       int    `json:"max_depth,omitempty" jsonschema:"Hops of impact (1-10). Default 3. Bounds the symbol walk only: a package target lists every importer, at any depth."`
 	MaxNodes       int    `json:"max_nodes,omitempty" jsonschema:"Maximum impacted nodes (1-500). Default 200."`
-	IncludeForward bool   `json:"include_forward,omitempty" jsonschema:"Also show what the target depends on, i.e. what could break it. Default false."`
+	IncludeForward bool   `json:"include_forward,omitempty" jsonschema:"Also show what the target depends on. Default false."`
 	OutputMode     string `json:"output_mode,omitempty" jsonschema:"'summary' (DEFAULT, exact dependent count, breakdown by kind and depth, hotspot modules, cross-repo reach, cycle and layer insights touching the target), 'compact' (dependents by depth), or 'full' (raw JSON graph; can be VERY large). Escalate only when you need specific nodes."`
 	MaxTokens      int    `json:"max_tokens,omitempty" jsonschema:"Approximate token cap on the output. Default: none."`
+	At             string `json:"at,omitempty" jsonschema:"Answer against this recorded revision (commit, snapshot id, HEAD~N, ref)."`
 }
 
 // compactPerDepthCap bounds how many nodes are listed per depth bucket in the
@@ -1066,7 +1085,7 @@ func (s *Server) renderTraverseSummary(store *facts.Store, resp traverseResponse
 // renderImpactSummary renders an impact analysis as an aggregated summary:
 // total dependents, breakdown by kind and depth, hotspot modules, cross-repo
 // reach, and any architectural insights touching the target — no per-node list.
-func (s *Server) renderImpactSummary(resp impactResponse) string {
+func (s *Server) renderImpactSummary(resp impactResponse, insights []facts.Insight) string {
 	var sb strings.Builder
 	r := resp.ImpactResult
 	fmt.Fprintf(&sb, "# Impact summary: %s\n\n", r.Target)
@@ -1192,7 +1211,7 @@ func (s *Server) renderImpactSummary(resp impactResponse) string {
 		sb.WriteString("\n")
 	}
 
-	writeInsightList(&sb, "Architectural insights touching this target", s.insightsFor(r.Target))
+	writeInsightList(&sb, "Architectural insights touching this target", insights)
 
 	sb.WriteString("_Use output_mode=compact for the per-depth dependent list, output_mode=full for the raw graph._\n")
 	return sb.String()

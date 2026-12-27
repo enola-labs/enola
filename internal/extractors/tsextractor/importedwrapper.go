@@ -186,7 +186,7 @@ func (ix *requestHelperIndex) addFile(rel string, src []byte) {
 		return localWrapper{}, false
 	}
 	for _, p := range pending {
-		if w, ok := wrapperThrough(kinds, p.node, src, module, inner); ok {
+		if w, ok := wrapperThrough(kinds, p.node, src, module, inner, nil); ok {
 			exportedFuncs[p.name] = w
 		}
 	}
@@ -320,7 +320,7 @@ func importedWrapperFacts(kinds *tsutil.KindTable, root *sitter.Node, ctx *extra
 			if kindOf(kinds, m) != "method_definition" || mn == nil {
 				continue
 			}
-			if w, ok := wrapperThrough(kinds, m, ctx.src, module, inner); ok {
+			if w, ok := wrapperThrough(kinds, m, ctx.src, module, inner, ctx.axiosInstances); ok {
 				if own[class.StartByte()] == nil {
 					own[class.StartByte()] = map[string]localWrapper{}
 				}
@@ -514,7 +514,7 @@ func classHelpers(kinds *tsutil.KindTable, body *sitter.Node, src []byte, module
 			if _, done := methods[name]; done {
 				continue
 			}
-			if w, ok := wrapperThrough(kinds, m, src, module, inner); ok && takesPath(w) {
+			if w, ok := wrapperThrough(kinds, m, src, module, inner, nil); ok && takesPath(w) {
 				methods[name] = w
 				changed = true
 			}

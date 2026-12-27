@@ -242,6 +242,29 @@ func (e *Engine) SetSnapshot(snap *facts.Snapshot) {
 	e.current.Store(&snapshotBundle{store: b.store, snapshot: snap, repoPaths: b.repoPaths, intent: b.intent})
 }
 
+// buildRestored turns facts read back from disk into a graph: the index binders, then
+// the edges.
+func (e *Engine) buildRestored(work *facts.Store) {
+	for _, b := range e.binders.All() {
+		if ib, ok := b.(plugin.IndexBinder); ok {
+			if err := ib.Bind(context.Background(), work); err != nil {
+				clilog.Warnf("[engine] restore: rebuilding the %s index failed: %v", ib.Name(), err)
+			}
+		}
+	}
+	work.BuildGraph()
+}
+
+// GraphOf builds the graph of recorded facts the way a restore does, without publishing
+// it: the loaded graph stays as it is.
+func (e *Engine) GraphOf(ff []facts.Fact) *facts.Store {
+	work := facts.NewStore()
+	work.Add(ff...)
+	e.buildRestored(work)
+	work.Freeze()
+	return work
+}
+
 // RestoreFromDir rebuilds and publishes the snapshot bundle from a persisted
 // snapshot directory (facts.jsonl plus, when present, insights.json and
 // snapshot.meta.json) WITHOUT re-running any extractor. It is the restart-restore
@@ -341,14 +364,7 @@ func (e *Engine) RestoreFromDir(dir string, repoPaths map[string]string, singleR
 	// Indexes a binder derives beside the facts are not in facts.jsonl; rebuild them
 	// before the graph reads them, or a restored graph would lose the cross-repo
 	// edges they resolve. Only index binders run: they change no fact.
-	for _, b := range e.binders.All() {
-		if ib, ok := b.(plugin.IndexBinder); ok {
-			if err := ib.Bind(context.Background(), work); err != nil {
-				clilog.Warnf("[engine] restore: rebuilding the %s index failed: %v", ib.Name(), err)
-			}
-		}
-	}
-	work.BuildGraph()
+	e.buildRestored(work)
 	if docsFile != nil {
 		if err := readDocTexts(work, docsFile); err != nil {
 			return fmt.Errorf("reading %s: %w", filepath.Join(dir, docsArtifact), err)

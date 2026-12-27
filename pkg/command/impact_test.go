@@ -335,3 +335,57 @@ func TestImpact_JSONWhenTheGraphCannotBeLoaded(t *testing.T) {
 		t.Errorf("stdout must be a JSON document with the error; got %v\n%s\nstderr: %s", err, out.String(), errOut.String())
 	}
 }
+
+// --at answers from a recorded revision: a symbol removed since still has the
+// dependents it had then.
+func TestImpact_AtAnswersARecordedRevision(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repo := impactRepo(t)
+	record := func() {
+		t.Helper()
+		restore := chdir(t, t.TempDir())
+		defer restore()
+		tgt := testRunner().resolveTarget(repo)
+		if _, err := tgt.engine.GenerateSnapshot(context.Background(), tgt.repoPaths[0], false); err != nil {
+			t.Fatal(err)
+		}
+		if err := tgt.engine.WriteArtifacts(tgt.repoPaths[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, stderr, code := runImpactIn(t, repo, "--at", "HEAD", "pkg/a.Alpha"); code != 2 || !strings.Contains(stderr, "--at needs a recorded history") {
+		t.Fatalf("no history: exit %d, stderr:\n%s", code, stderr)
+	}
+	record()
+	for path, body := range map[string]string{"pkg/a/a.go": "package a\n\nfunc Gamma() {}\n", "pkg/b/b.go": "package b\n\nfunc Beta() {}\n"} {
+		if err := os.WriteFile(filepath.Join(repo, path), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record()
+
+	if _, stderr, code := runImpactIn(t, repo, "pkg/a.Alpha"); code != 2 {
+		t.Fatalf("the working tree no longer has Alpha: exit %d, stderr:\n%s", code, stderr)
+	}
+	stdout, stderr, code := runImpactIn(t, repo, "--json", "--at", "HEAD~1", "pkg/a.Alpha")
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr:\n%s", code, stderr)
+	}
+	if doc := decodeImpact(t, stdout); doc.TotalDependents != 2 {
+		t.Fatalf("total_dependents = %d, want 2:\n%s", doc.TotalDependents, stdout)
+	}
+	if !strings.Contains(stdout, `"revision"`) {
+		t.Errorf("the JSON must say which revision answered:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "answering against revision") {
+		t.Errorf("stderr must say which revision answered:\n%s", stderr)
+	}
+}
+
+func TestImpact_AtTakesNoStoredSnapshot(t *testing.T) {
+	_, stderr, code := runImpactIn(t, impactRepo(t), "--at", "HEAD", "--facts", t.TempDir(), "Alpha")
+	if code != 2 || !strings.Contains(stderr, "it takes no --at") {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+	}
+}

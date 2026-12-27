@@ -4966,17 +4966,19 @@ import (
 // v990: Ruby: a call on self or on a new object finds the instance methods of included and
 // prepended modules, and self.class.m is a class method.
 // v991: Ruby: an accessor in class << self is the class's own (C.x, not C#x).
-// v992: TypeScript: a handler declared on the http or rest object of msw is a test double in
+// v992: TypeScript: a request helper over an axios instance gets the base a direct call
+// does: the host of an absolute base, and a base read from an imported constant.
+// v993: TypeScript: a handler declared on the http or rest object of msw is a test double in
 // any directory, and so is a client call under a directory such as crates-io-msw.
-// v993: Java: a call on a construction, a cast, a field of another type (Holder.SVC, h.inner)
+// v994: Java: a call on a construction, a cast, a field of another type (Holder.SVC, h.inner)
 // or an enum constant is an edge to the method.
-// v994: Kotlin: a call on a construction, a member chain, a top-level property, an elvis or
+// v995: Kotlin: a call on a construction, a member chain, a top-level property, an elvis or
 // if/else of one class, a loop variable or a let/also/use parameter is an edge to the
 // method; loop, lambda and catch variables shadow members of the same name.
-// v995: C#: a call on a construction, a cast, a member of a type or of a typed value, a
+// v996: C#: a call on a construction, a cast, a member of a type or of a typed value, a
 // conditional or ?? of one type, or a foreach variable over a typed collection is an edge
 // to the method; the members of every half of a partial type are read.
-const cacheVersion = "v995"
+const cacheVersion = "v996"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

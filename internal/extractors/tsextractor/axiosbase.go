@@ -553,27 +553,32 @@ func joinInstanceBase(base, path string) string {
 	return base + "/" + strings.TrimLeft(path, "/")
 }
 
-// callInstanceBase is the base path of the axios instance a call is made on, when the
+// callInstanceBase is the base of the axios instance a call is made on, when the
 // file binds the receiver once to `axios.create({ baseURL: … })` with a readable base
 // and never sets it at run time; "" otherwise, and for a base that names only a host.
-func callInstanceBase(kinds *tsutil.KindTable, call *sitter.Node, src []byte, module map[string]*sitter.Node) string {
+//
+// instances is the file's table of instances with a base (axiosInstanceBases), the one
+// a direct call on an instance is read through: with it a helper gets the same base,
+// its host and a base read from an imported constant included. Without it the base is
+// read off the instance's own axios.create in this file.
+func callInstanceBase(kinds *tsutil.KindTable, call *sitter.Node, src []byte, module map[string]*sitter.Node, instances map[string]axiosBase) (axiosBase, bool) {
 	fn := calleeOf(kinds, call)
 	if fn == nil || kindOf(kinds, fn) != "member_expression" {
-		return ""
+		return axiosBase{}, false
 	}
 	obj := fn.ChildByFieldName("object")
 	if obj == nil || kindOf(kinds, obj) != "identifier" {
-		return ""
+		return axiosBase{}, false
 	}
 	name := nodeText(obj, src)
 	if baseURLAssignment.Match(src) || runtimeBaseFor(src, name) {
-		return ""
+		return axiosBase{}, false
+	}
+	if base, ok := instances[name]; ok {
+		return base, base.path != "" || base.host != ""
 	}
 	base, ok := axiosCreateBase(kinds, module[name], src, pathResolver{kinds: kinds, src: src, locals: module})
-	if !ok {
-		return ""
-	}
-	return base.path
+	return base, ok && (base.path != "" || base.host != "")
 }
 
 // ownsASegment reports a request path that names something besides an instance's base:

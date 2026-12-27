@@ -2039,7 +2039,7 @@ func TestRenderImpact_RollupNotesAndPackages(t *testing.T) {
 		}},
 	} {
 		for mode, out := range map[string]string{
-			"summary": srv.renderImpactSummary(tc.resp),
+			"summary": srv.renderImpactSummary(tc.resp, nil),
 			"compact": renderImpactCompact(tc.resp),
 		} {
 			for _, want := range tc.want {

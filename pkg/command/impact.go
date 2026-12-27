@@ -41,6 +41,7 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		maxNodes       = fs.Int("max-nodes", 200, "cap on the nodes listed (1-500); the total reported stays exact")
 		includeForward = fs.Bool("include-forward", false, "also report what the target itself depends on")
 		factsPath      = fs.String("facts", "", factsFlagHelp)
+		at             = fs.String("at", "", "answer against this recorded revision instead of the working tree (a snapshot id, git commit, HEAD~N, @<seq> or ref)")
 	)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr,
@@ -57,7 +58,8 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 				"the best of them, and the report says which.\n\n"+
 				"Use endpoint when what you have is a URL; use this when you have a symbol.\n\n"+
 				"By default it answers against the working tree, taking a snapshot when the one\n"+
-				"on disk is stale. --facts answers from a stored snapshot, with no working tree.\n\n"+
+				"on disk is stale. --at answers against a recorded revision ('"+r.name()+" log --backfill'\n"+
+				"records past commits), and --facts from a stored snapshot.\n\n"+
 				"Exit codes:\n"+
 				"  0  the report was produced\n"+
 				"  2  the command could not run, or nothing was traversed because the target\n"+
@@ -102,6 +104,10 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 	if len(rest) > 1 {
 		repoArg = rest[1]
 	}
+	if *at != "" && *factsPath != "" {
+		say("--facts names the snapshot to answer from; it takes no --at")
+		return usageError
+	}
 
 	tgt, factsDir, ok := r.readOnlyTarget(*factsPath, repoArg, say)
 	if !ok {
@@ -111,12 +117,30 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		return usageError
 	}
 	say("%s", tgt.configNote)
-	if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
-		say("%v", err)
-		if *asJSON {
-			writeImpactJSONError(stdout, query, err)
+	var recorded *facts.Snapshot
+	var revision *impact.Revision
+	if *at != "" {
+		snap, e, err := r.recordedRevision("impact", repoArg, *at, say)
+		if err != nil {
+			say("%v", err)
+			if *asJSON {
+				writeImpactJSONError(stdout, query, err)
+			}
+			return usageError
 		}
-		return usageError
+		recorded, revision = snap, impact.RevisionOf(e.ID, e.At, e.Git)
+	} else {
+		if err := r.loadGraph(ctx, tgt, factsDir, say); err != nil {
+			say("%v", err)
+			if *asJSON {
+				writeImpactJSONError(stdout, query, err)
+			}
+			return usageError
+		}
+	}
+	resolver := tgt.engine.Resolver()
+	if recorded != nil {
+		resolver = tgt.engine.ResolverFor(recorded)
 	}
 
 	// Callers of the endpoints reached come from the cross-repo linker's own matching,
@@ -129,12 +153,12 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		}
 		return usageError
 	}
-	report, err := impact.Analyze(tgt.engine.Resolver(), impact.Request{
+	report, err := impact.Analyze(resolver, impact.Request{
 		Target:         query,
 		MaxDepth:       *maxDepth,
 		MaxNodes:       *maxNodes,
 		IncludeForward: *includeForward,
-		FindCallers:    httpsignal.StoreCallerFinder(tgt.engine.Store(), linkVocab),
+		FindCallers:    httpsignal.StoreCallerFinder(resolver.Store, linkVocab),
 	})
 	if err != nil {
 		say("%v", err)
@@ -145,6 +169,8 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		}
 		return usageError
 	}
+
+	report.Revision = revision
 
 	var out strings.Builder
 	switch {

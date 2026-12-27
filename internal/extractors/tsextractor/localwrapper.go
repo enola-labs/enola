@@ -44,6 +44,9 @@ type localWrapper struct {
 	// based is how many leading bytes of prefix are an axios instance's base rather than
 	// text the helper wrote: the base is no segment of the request's own (axiosbase.go).
 	based int
+	// host is the host of an absolute instance base the prefix's base came from: every
+	// request of the helper goes to it, as a direct call on the instance does.
+	host string
 }
 
 // localWrapperFacts emits a client route for every call in this file to a request
@@ -52,7 +55,7 @@ type localWrapper struct {
 // request in a helper that does not use the argument (a token refresh) is not among them.
 func localWrapperFacts(kinds *tsutil.KindTable, root *sitter.Node, ctx *extractCtx) ([]facts.Fact, [][2]int) {
 	module := singleAssignedLocals(kinds, root, ctx.src)
-	wrappers := localRequestWrappers(kinds, root, ctx.src, module)
+	wrappers := localRequestWrappers(kinds, root, ctx.src, module, ctx.axiosInstances)
 	if len(wrappers) == 0 {
 		return nil, nil
 	}
@@ -141,6 +144,13 @@ func wrapperCallFact(kinds *tsutil.KindTable, call *sitter.Node, ctx *extractCtx
 	if testDoublePath(ctx.relFile) {
 		props["test_double"] = true
 	}
+	if w.based > 0 {
+		props["instance_base"] = w.prefix[:w.based]
+	}
+	if w.host != "" {
+		props["external"] = true
+		props["host"] = w.host
+	}
 	return facts.Fact{
 		Kind:      facts.KindRoute,
 		Name:      path,
@@ -180,13 +190,13 @@ func dropWrapperBodyRequests(ff []facts.Fact, relFile string, spans [][2]int) []
 //
 // module holds the file's single-assigned bindings, so a base the file binds to an
 // absolute URL is recognised as a third party's address rather than dropped.
-func localRequestWrappers(kinds *tsutil.KindTable, root *sitter.Node, src []byte, module map[string]*sitter.Node) map[string]localWrapper {
+func localRequestWrappers(kinds *tsutil.KindTable, root *sitter.Node, src []byte, module map[string]*sitter.Node, instances map[string]axiosBase) map[string]localWrapper {
 	out := map[string]localWrapper{}
 	consider := func(name string, fn *sitter.Node) {
 		if name == "" || name == "fetch" || name == "makeRequest" || fn == nil {
 			return
 		}
-		if w, ok := wrapperOf(kinds, fn, src, module); ok {
+		if w, ok := wrapperThrough(kinds, fn, src, module, nil, instances); ok {
 			out[name] = w
 		}
 	}
@@ -227,7 +237,7 @@ func localRequestWrappers(kinds *tsutil.KindTable, root *sitter.Node, src []byte
 // in the body must give the same prefix; a request whose URL does not involve the
 // parameter is an ordinary request and is left to the other passes.
 func wrapperOf(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module map[string]*sitter.Node) (localWrapper, bool) {
-	return wrapperThrough(kinds, fn, src, module, nil)
+	return wrapperThrough(kinds, fn, src, module, nil, nil)
 }
 
 // innerHelper reports that a call is to another request helper, and which.
@@ -235,8 +245,9 @@ type innerHelper func(call *sitter.Node) (localWrapper, bool)
 
 // wrapperThrough is wrapperOf for a function that may make its request through
 // another helper rather than fetch or axios itself: then its prefix is the inner
-// helper's followed by its own.
-func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module map[string]*sitter.Node, inner innerHelper) (localWrapper, bool) {
+// helper's followed by its own. instances is the file's axios instance table, nil where
+// none is at hand (callInstanceBase).
+func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module map[string]*sitter.Node, inner innerHelper, instances map[string]axiosBase) (localWrapper, bool) {
 	param := firstParameter(kinds, fn, src)
 	body := fn.ChildByFieldName("body")
 	if param == "" || body == nil {
@@ -247,13 +258,13 @@ func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module
 	agree := true
 	walkCalls(kinds, body, func(call *sitter.Node) {
 		framework, through, method := requestLibrary(kinds, call, src, module), "", ""
-		based := 0
+		based, host := 0, ""
 		args := callArguments(kinds, call)
 		if framework != "" {
 			method = requestVerb(kinds, call, args, src)
 		} else if inner != nil {
 			if w, ok := inner(call); ok {
-				framework, through, method, based = w.framework, w.prefix, w.method, w.based
+				framework, through, method, based, host = w.framework, w.prefix, w.method, w.based, w.host
 				if len(args) > 1 {
 					if v := objectVerb(kinds, args[1], src, "method"); v != "" {
 						method = v
@@ -273,15 +284,15 @@ func wrapperThrough(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, module
 			return
 		}
 		full := through + *prefix
-		if base := callInstanceBase(kinds, call, src, module); base != "" && through == "" && !isAbsoluteURL(*prefix) {
-			full, based = base, len(base)
+		if base, ok := callInstanceBase(kinds, call, src, module, instances); ok && through == "" && !isAbsoluteURL(*prefix) {
+			full, based, host = base.path, len(base.path), base.host
 			if *prefix != "" {
-				full = joinInstanceBase(base, *prefix)
+				full = joinInstanceBase(base.path, *prefix)
 			}
 		}
 		if found == nil {
-			found = &localWrapper{prefix: full, framework: framework, method: method, based: based}
-		} else if found.prefix != full || found.based != based {
+			found = &localWrapper{prefix: full, framework: framework, method: method, based: based, host: host}
+		} else if found.prefix != full || found.based != based || found.host != host {
 			agree = false
 		} else if found.method != method {
 			found.method = "" // its requests differ: the caller's options decide
