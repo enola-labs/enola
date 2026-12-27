@@ -247,10 +247,13 @@ type extractCtx struct {
 	returnTypes map[string]string
 	imports     emberImportBindings // the file's import table, read for the module a superclass identifier came from
 	ioBindings  map[string]bool     // local names bound to imports from a network module (I/O sinks)
-	knownFiles  map[string]bool     // repo-relative (slash) paths of all indexed TS/JS files
-	files       *tsFileIndex        // the same files by stem, for a specifier no tsconfig maps
-	helpers     *requestHelperIndex // the repository's exported request helpers
-	aliases     map[string]tsAlias  // this directory's tsconfig path aliases, for resolving an import written as a bare specifier
+	// axiosInstances are the file's axios instances with a base (axiosInstanceBases),
+	// read for a request helper over one as for a direct call.
+	axiosInstances map[string]axiosBase
+	knownFiles     map[string]bool     // repo-relative (slash) paths of all indexed TS/JS files
+	files          *tsFileIndex        // the same files by stem, for a specifier no tsconfig maps
+	helpers        *requestHelperIndex // the repository's exported request helpers
+	aliases        map[string]tsAlias  // this directory's tsconfig path aliases, for resolving an import written as a bare specifier
 }
 
 func (e *TSExtractor) extractFile(src []byte, relFile string, rc *repoCtx, aliases map[string]tsAlias) tsFileResult {
@@ -307,6 +310,7 @@ func (e *TSExtractor) extractFile(src []byte, relFile string, rc *repoCtx, alias
 	result = append(result, e.extractImports(kinds, root, src, relFile, aliases, rc.svelteKitFile(relFile), rc.files)...)
 
 	ctx := newFileCtx(kinds, root, src, relFile, isTSX, rc, aliases)
+	ctx.axiosInstances = instances
 	result = append(result, e.fileDeclarations(kinds, root, ctx)...)
 
 	// Whole-file reference pass (JSX component rendering, imported-identifier values
