@@ -28,6 +28,8 @@ var collectionTypes = map[string]bool{
 	"FrozenSet": true, "Queue": true, "Stack": true, "LinkedList": true, "IQueryable": true,
 	"ConcurrentBag": true, "ConcurrentQueue": true, "ConcurrentStack": true, "ImmutableArray": true,
 	"ImmutableList": true, "ImmutableHashSet": true, "IImmutableList": true, "Span": true, "ReadOnlySpan": true,
+	// No collection: what a factory makes is its type argument too (callResultType).
+	"IDbContextFactory": true, "PooledDbContextFactory": true,
 }
 
 // expressionType is receiverType for an expression that states its type or is made of
@@ -42,6 +44,8 @@ func (w *astWalker) expressionType(n *sitter.Node) string {
 		return w.receiverTypeOf(n.ChildByFieldName("right"))
 	case "parenthesized_expression":
 		return w.receiverType(n.NamedChild(0))
+	case "query_expression":
+		return w.queryExpressionType(n)
 	case "postfix_unary_expression":
 		// `h!.Run()`
 		if bytes.HasSuffix(nodeBytes(n, w.src), []byte("!")) {

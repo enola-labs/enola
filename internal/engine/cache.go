@@ -4995,7 +4995,10 @@ import (
 // v1002: Java: the fields, constructors and methods an enum declares after its constants are symbols,
 // and values() and valueOf() give the enum. A method Jackson calls through an annotation is
 // framework_registered.
-const cacheVersion = "v1002"
+// v1003: C#: a query is I/O where its chain ends, through LINQ operators, a var, a query expression, the
+// repository's own query extensions and an IDbContextFactory's context, and a query member in the
+// lambda of another query or in an expression tree is not.
+const cacheVersion = "v1003"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

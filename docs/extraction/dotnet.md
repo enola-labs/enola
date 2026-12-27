@@ -1176,6 +1176,23 @@ A member that calls a network, file or database primitive — `HttpClient`'s ver
 `performs_io`. That is what lets a per-iteration call to a wrapper read as an N+1 rather
 than as ordinary work.
 
+An Entity Framework query runs where its chain ends, not where it is composed:
+
+```csharp
+_items.Where(i => i.Id > 0).First();                 // I/O, at First
+_items.Where(i => !_links.Any(l => l.Id == i.Id));   // none: Any is part of the query
+_list.Where(i => _links.Any(l => l.Id == i.Id));     // I/O, once per element of the List
+```
+
+The query type is followed through LINQ and EF operators, a `var`, a query expression
+(`from i in _items …`), the repository's own `this IQueryable<T>` extensions that return a
+query, and a context made by an `IDbContextFactory<T>`. A lambda that is an
+`Expression<…>` (returned, or held in a variable) runs nothing either. In `io_calls` a
+chain is named without its arguments: `_items.Where(...).First`.
+
+*Limits:* a field declared in another file of a `partial` class has no type in this one,
+so a `var` set from it has none; a `foreach` over a query, which runs it, is not marked.
+
 `&&`, `||` and `??` each add a decision point. `?.` does not, matching the other
 extractors' treatment of optional chaining.
 

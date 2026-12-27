@@ -167,9 +167,15 @@ type astWalker struct {
 	// current member's parameters and locals (nil outside one). See receivers.go.
 	memberTypes []map[string]string
 	localTypes  map[string]string
-	selfName    string
-	selfShort   string
-	selfParams  int
+	// openCalls are the invocations being walked, innermost last, and insideQueries
+	// the calls whose lambdas are (querychain.go).
+	openCalls     []openCall
+	insideQueries []lambdaCall
+	// treeValue says that a lambda which is no argument is an expression tree.
+	treeValue  bool
+	selfName   string
+	selfShort  string
+	selfParams int
 }
 
 // bodyMetrics accumulates per-member complexity signals during the single body
@@ -1159,6 +1165,9 @@ func (w *astWalker) walkBodyWithMetrics(node *sitter.Node, idx int, shortName st
 	savedLocals := w.localTypes
 	w.localTypes = make(map[string]string)
 	defer func() { w.localTypes = savedLocals }()
+	savedCalls, savedQueries, savedTree := w.openCalls, w.insideQueries, w.treeValue
+	w.openCalls, w.insideQueries, w.treeValue = nil, nil, w.givesTree(node)
+	defer func() { w.openCalls, w.insideQueries, w.treeValue = savedCalls, savedQueries, savedTree }()
 	if params := findChildByKind(node, "parameter_list"); params != nil {
 		w.bindParameterList(w.localTypes, params)
 	}
@@ -1257,7 +1266,9 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		defer func() { w.loopScopes = savedScopes }()
 		w.loopDepth, w.scalingDepth, w.repeatDepth = 0, 0, 0
 		w.noteTypeNames(node.ChildByFieldName("type"))
+		savedQueries := w.enterLambda(node.StartByte())
 		w.walkChildren(node)
+		w.insideQueries = savedQueries
 		w.loopDepth, w.scalingDepth, w.repeatDepth = saved, savedScaling, savedRepeat
 		return
 	}
@@ -1287,7 +1298,23 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		// `typeof(T)` and `default(T)` name a type without constructing or calling
 		// it; a bare `default` literal has no type child and names nothing.
 		w.noteTypeNames(node.ChildByFieldName("type"))
-	case "variable_declaration", "parameter", "parameter_list", "declaration_expression",
+	case "variable_declaration":
+		typ := node.ChildByFieldName("type")
+		w.noteTypeNames(typ)
+		saved := w.treeValue
+		w.treeValue = w.isTreeType(typ)
+		w.walkChildren(node)
+		w.treeValue = saved
+		return
+	case "assignment_expression":
+		if right := node.ChildByFieldName("right"); right != nil && kindOf(right) == "lambda_expression" {
+			saved := w.treeValue
+			w.treeValue = csSimpleTypeName(w.receiverType(node.ChildByFieldName("left"))) == treeType
+			w.walkChildren(node)
+			w.treeValue = saved
+			return
+		}
+	case "parameter", "parameter_list", "declaration_expression",
 		"declaration_pattern", "recursive_pattern", "type_pattern", "cast_expression",
 		"catch_declaration", "array_creation_expression", "stackalloc_expression",
 		"sizeof_expression", "from_clause", "join_clause", "event_declaration",
@@ -1312,7 +1339,10 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 	case "local_function_statement":
 		saved := w.pushTypeParams(node)
 		w.noteTypeNames(node.ChildByFieldName("type"))
+		savedTree := w.treeValue
+		w.treeValue = w.givesTree(node)
 		w.walkChildren(node)
+		w.treeValue = savedTree
 		w.typeParams = w.typeParams[:saved]
 		return
 	case "class_declaration":
@@ -1395,7 +1425,11 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 				}
 			}
 		}
+	case "query_expression":
+		w.walkQueryExpression(node)
+		return
 	case "invocation_expression":
+		w.openCall(node)
 		w.noteNameof(node)
 		w.handleInvocation(node)
 		// A container registration is the only place a DI-wired implementation is
@@ -1434,13 +1468,19 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 				w.enterLoop(class)
 				w.loopScopes = append(w.loopScopes, scope)
 				if b := lam.ChildByFieldName("body"); b != nil {
+					savedQueries := w.enterLambda(lam.StartByte())
 					w.walkForCalls(b)
+					w.insideQueries = savedQueries
 				}
 				w.loopScopes = w.loopScopes[:len(w.loopScopes)-1]
 				w.exitLoop(class)
+				w.closeCall()
 				return
 			}
 		}
+		w.walkChildren(node)
+		w.closeCall()
+		return
 	}
 
 	w.walkChildren(node)
@@ -1590,7 +1630,11 @@ func (w *astWalker) handleInvocation(node *sitter.Node) {
 			// implementation: the interface member and the class method serving it.
 			w.addEdge(facts.RelCalls, name)
 			w.recordInLoop(recv, name)
-			w.noteTypedCall(recv+"."+name, declared, name)
+			written := recv + "." + name
+			if w.loopDepth == 0 || cheapMethods[name] {
+				written = w.chainText(recvNode) + "." + name // no in-loop list has it
+			}
+			w.noteTypedCall(written, declared, name)
 			if member := w.untypedMember(recvNode); declared == "" && member != "" {
 				// A member a base type may declare, in another file: the
 				// inherited-calls binder reads its type there (facts.PropMemberCalls).
