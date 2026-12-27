@@ -16,7 +16,9 @@
 // includer's own namespace, then each enclosing namespace outward, then at
 // the top level. A mixin whose constant names no module fact on that walk
 // derives nothing and is counted, never guessed; a nested module's members
-// belong to the nested module, not to whoever included its parent.
+// belong to the nested module, not to whoever included its parent. The one
+// exception is what a concern hands on: the members of its ClassMethods, and of a
+// module its `included do` block extends, are class methods of the includer.
 package mixinowner
 
 import (
@@ -35,6 +37,10 @@ const MembersProp = facts.PropMixinMembers
 
 const mixinKindProp = "mixin_kind"
 
+// classMethods is the module ActiveSupport::Concern extends an including class with,
+// written out or made of a `class_methods do` block.
+const classMethods = "::ClassMethods"
+
 type Binder struct{}
 
 func New() *Binder { return &Binder{} }
@@ -48,6 +54,27 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	members := membersByModule(store, modules)
 
 	projected := map[string]map[string]string{}
+	project := func(includer, module, kind string) {
+		for _, member := range members[module] {
+			if projected[includer] == nil {
+				projected[includer] = map[string]string{}
+			}
+			if _, already := projected[includer][member]; !already {
+				projected[includer][member] = kind
+			}
+		}
+	}
+	// hooked maps a concern to the modules its `included do` block extends a class with.
+	hooked := map[string][]string{}
+	for _, dep := range store.ByKind(facts.KindDependency) {
+		if !dep.PropBool(facts.PropMixinHook) {
+			continue
+		}
+		concern, module := splitMixin(dep.Name)
+		if m := resolveMixin(dep, concern, module, modules); m != "" {
+			hooked[concern] = append(hooked[concern], m)
+		}
+	}
 	var unresolved, mixins int
 	for _, dep := range store.ByKind(facts.KindDependency) {
 		kind := dep.PropString(mixinKindProp)
@@ -64,13 +91,16 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			unresolved++
 			continue
 		}
-		for _, member := range members[module] {
-			if projected[includer] == nil {
-				projected[includer] = map[string]string{}
-			}
-			if _, already := projected[includer][member]; !already {
-				projected[includer][member] = kind
-			}
+		if dep.PropBool(facts.PropMixinHook) {
+			continue
+		}
+		project(includer, module, kind)
+		if kind != "include" {
+			continue
+		}
+		project(includer, module+classMethods, "extend")
+		for _, m := range hooked[module] {
+			project(includer, m, "extend")
 		}
 	}
 	if len(projected) == 0 {

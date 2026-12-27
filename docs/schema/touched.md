@@ -25,6 +25,11 @@ The result of `enola touched --json`. Consumers must accept unknown fields.
 | `outside` | int | optional | Changed lines no symbol holds, in files with symbols |
 | `files_ignored` | int | optional | How many of `files` the ignore settings left out, so they show no symbols |
 
+In the `touched` MCP tool's `commit_list`, functions and methods are listed by name only, and
+every other symbol is a full object. To find a function's id and file, look the function up in
+`ranking`. `ranking` returns only the top 30 by default, so if the function is not there, call the
+tool again with a larger `top`.
+
 ## Ranked callable
 
 A function, method or getter, one row per file and name. When git sees a file renamed anywhere in

@@ -50,7 +50,7 @@ Fixtures: [`ts_sample`](../../internal/engine/testdata/repos/ts_sample/) ·
 | `constructor(…)` | a symbol like any other member | `symbol` |
 | `@Input()` on a class member | the member's `decorators` prop | `symbol` |
 | `get total()` | a symbol, not a skipped accessor | `symbol` |
-| `class A extends B` | an `extends` prop naming the base and the module it came from | `symbol` |
+| `class A extends B` | the `superclass` and `superclass_module` props, and an `implements` edge when `B` is a class of the repository | `symbol` |
 | `exports.name = function` (CommonJS) | a declared symbol | `symbol` |
 | `this.x = …` inside a method | the method's `assigns_fields` prop | `symbol` |
 | any function or method | `takes_parameters`, whether it declares one at all | `symbol` |
@@ -82,6 +82,12 @@ Some locals stand for a symbol and keep their edge:
 Any other name taken off an object (`({ onSave }) => onSave()`) is recorded on the
 `file_ref` as `<file>.onSave`. It names no symbol, and `find_orphans` matches it by its
 last part, so a member used only that way is not reported as dead.
+
+## Calls on a class the call names
+
+`Cfg.apply()` calls the static method of a class, imported or declared in the same file,
+and `new Svc().run()` the method of the class it constructs. A parameter or local of the
+class's name hides it, and an interface of that name is no receiver.
 
 ## Calls to the parent's method
 

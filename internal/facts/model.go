@@ -277,20 +277,24 @@ func IsDocument(f Fact) bool {
 
 // SpellsSuperclass reports whether a superclass prop, which is the source's spelling,
 // stands for the class an implements relation names: the same name, or the name with
-// the namespaces a relative spelling leaves out.
+// the namespaces (Ruby) or the module (TypeScript) the spelling leaves out.
 func SpellsSuperclass(written, target string) bool {
 	written = strings.TrimPrefix(written, "::")
 	if written == "" {
 		return false
 	}
 	head, ok := strings.CutSuffix(strings.TrimPrefix(target, "::"), written)
-	return ok && (head == "" || strings.HasSuffix(head, "::"))
+	return ok && (head == "" || strings.HasSuffix(head, "::") || strings.HasSuffix(head, "."))
 }
 
 // PropMixinMembers is the prop on a Ruby includer naming each member it gained
 // from a mixin (a has_method edge to the mixin's own node) and the mixin kind
 // that brought it, so a reader can tell a declared member from a projected one.
 const PropMixinMembers = "mixin_members"
+
+// PropMixinHook is the prop on a Ruby mixin written in the `included do` block of a
+// concern: it extends the class that includes the concern, not the concern.
+const PropMixinHook = "mixin_hook"
 
 // PropInheritedCalls is the prop on a caller listing each call it made through a
 // subtype to a member the subtype inherits, spelled as the extractor wrote it

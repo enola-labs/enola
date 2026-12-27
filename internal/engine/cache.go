@@ -4953,7 +4953,20 @@ import (
 // v980: Ruby: super calls the method the ancestors declare, mixins included, not the class's own.
 // v981: Swift: super.m() calls the method the superclass has, not whichever m the project declares.
 // v982: TypeScript: super.m() calls the method the parent class has.
-const cacheVersion = "v982"
+// v983: TypeScript: a lowercase verb call with an absolute URL (axios.get("https://host/x"))
+// is a client route marked external with its host, as fetch with the same URL is.
+// v984: Python: super(type(self), self) and super(self.__class__, self) bind through the
+// MRO as super(Cls, self) naming the method's own class does.
+// v985: Ruby: Const.m finds m in the modules the class extends.
+// v986: Ruby: a concern's class_methods, and what its included block defines or extends,
+// are class methods of the class that includes it.
+// v987: Ruby: f(styles:) calls styles.
+// v988: TypeScript: C.m() on a class of the same file and new C().m() call the method.
+// v989: TypeScript: a class has an implements relation to the class it extends.
+// v990: Ruby: a call on self or on a new object finds the instance methods of included and
+// prepended modules, and self.class.m is a class method.
+// v991: Ruby: an accessor in class << self is the class's own (C.x, not C#x).
+const cacheVersion = "v991"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

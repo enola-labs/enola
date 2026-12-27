@@ -146,6 +146,7 @@ type class struct {
 	component  string
 	superclass string
 	mixins     map[string]bool
+	extended   map[string]bool // methods of other modules that extend made class methods here
 	names      map[string]bool
 	includers  []*class
 	classes    map[string]*class
@@ -433,7 +434,7 @@ func bindRepo(in *repoFacts) *repoRoots {
 			// left the class unbound, and a callback the other part declares unseen.
 			c := classes[f.Name]
 			if c == nil {
-				c = &class{name: f.Name, mixins: map[string]bool{}, names: map[string]bool{}, classes: classes}
+				c = &class{name: f.Name, mixins: map[string]bool{}, extended: map[string]bool{}, names: map[string]bool{}, classes: classes}
 				classes[f.Name] = c
 			}
 			if c.component == "" {
@@ -441,6 +442,13 @@ func bindRepo(in *repoFacts) *repoRoots {
 			}
 			if c.superclass == "" {
 				c.superclass = f.PropString("superclass")
+			}
+			// The mixin-owner binder, which runs before this one, wrote these.
+			mixed, _ := f.PropAny(facts.PropMixinMembers).(map[string]any)
+			for member, kind := range mixed {
+				if kind == "extend" {
+					c.extended[member] = true
+				}
 			}
 			for _, r := range f.Relations {
 				if r.Kind == facts.RelNames {
@@ -677,7 +685,7 @@ func rootRegistryContracts(symbols map[string]facts.Fact, classes map[string]*cl
 			members[owner] = map[string]bool{}
 		}
 		members[owner][member] = true
-		if !singleton || !registersCaller(owner, f) {
+		if !singleton || !registersCaller(owner, f, classes) {
 			continue
 		}
 		switch {
@@ -746,18 +754,43 @@ func enrolledFor(c *class, member string, mixinContracts, inheritContracts map[s
 // constant: it calls a method whose receiver is a constant other than the
 // hook's own module (`Registry.register(base)`). A call on a lower-case
 // receiver (`base.extend(ClassMethods)`) configures the class instead and
-// registers nothing.
-func registersCaller(owner string, f facts.Fact) bool {
+// registers nothing. The method may come from a module the constant extends
+// (`Validations.register` is Registry#register), which names no constant itself:
+// it counts when a constant the hook calls has it as a class method.
+func registersCaller(owner string, f facts.Fact, classes map[string]*class) bool {
 	for _, r := range f.Relations {
 		if r.Kind != facts.RelCalls {
 			continue
 		}
 		receiver, _, singleton := splitMember(r.Target)
+		if receiver != "" && !singleton && extendsACalledConstant(owner, r.Target, f, classes) {
+			return true
+		}
 		if !singleton || receiver == "" || receiver == owner {
 			continue
 		}
 		if first := strings.TrimPrefix(receiver, "::"); first != "" && first[0] >= 'A' && first[0] <= 'Z' {
 			return true
+		}
+	}
+	return false
+}
+
+// extendsACalledConstant reports whether method is a class method, through extend, of a
+// constant other than owner that the hook f calls.
+func extendsACalledConstant(owner, method string, f facts.Fact, classes map[string]*class) bool {
+	for _, r := range f.Relations {
+		if r.Kind != facts.RelCalls || r.Target == owner {
+			continue
+		}
+		c := classes[r.Target]
+		if c == nil {
+			continue
+		}
+		for _, a := range c.ancestry() {
+			if a.extended[method] {
+				return true
+			}
 		}
 	}
 	return false

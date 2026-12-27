@@ -424,11 +424,12 @@ func resolveTypedCalls(allFacts []facts.Fact, ix *handlerIndex) {
 			if class == "" {
 				continue
 			}
-			fn := ix.instanceMethod(class, typed[at+1:], ix.consts.scopeOf(f))
+			inTest := facts.IsTestPath(f.File)
+			fn := ix.instanceMethod(class, typed[at+1:], ix.consts.scopeOf(f), inTest)
 			if fn == "" {
 				continue
 			}
-			if own := class + "#" + typed[at+1:]; fn != own && fn == ix.member(class, "#", typed[at+1:]) {
+			if own := class + "#" + typed[at+1:]; fn != own && fn == ix.instance(class, typed[at+1:], inTest) {
 				// Inherited: keep the class it was called on (PropInheritedCalls).
 				f.AddInheritedCalls(own)
 			}

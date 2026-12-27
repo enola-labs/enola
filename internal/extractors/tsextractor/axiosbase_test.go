@@ -162,8 +162,9 @@ export const c = () => shared.get("/c");
 }
 
 // Only an instance with a baseURL changes anything: plain axios, an instance created
-// without one, a receiver reached through another object, and a call to an absolute
-// URL are read exactly as before.
+// without one and a receiver reached through another object are read exactly as
+// before. A call to an absolute URL goes where it says, since axios uses the base only
+// for a relative URL: an external route to that host, with no instance_base (#869).
 func TestAxiosInstanceBase_OtherCallsUnchanged(t *testing.T) {
 	ff := extractTSRepo(t, map[string]string{
 		"src/api.ts": `import axios from "axios";
@@ -175,7 +176,10 @@ export const c = (store: any) => store.http.get("/through-store");
 export const d = () => http.get("https://other.example.com/x");
 `,
 	})
-	wantClientRoutes(t, ff, "src/api.ts", "GET /plain", "GET /nobase", "GET /through-store")
+	wantClientRoutes(t, ff, "src/api.ts", "GET /plain", "GET /nobase", "GET /through-store", "GET /x")
+	if f := clientRouteProps(t, ff, "src/api.ts", "GET /x"); f.PropString("host") != "other.example.com" || f.PropString("instance_base") != "" {
+		t.Errorf("absolute call URL: host=%q instance_base=%q, want other.example.com and none", f.PropString("host"), f.PropString("instance_base"))
+	}
 	for _, f := range ff {
 		if f.Kind == facts.KindRoute && strings.Contains(f.Name, "other.example.com") {
 			t.Errorf("absolute call URL produced %q", f.Name)
