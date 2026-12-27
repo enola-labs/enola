@@ -1,7 +1,6 @@
 package dotnetextractor
 
 import (
-	"slices"
 	"sort"
 	"strings"
 
@@ -84,8 +83,10 @@ func (w *astWalker) receiverTypeOf(typeNode *sitter.Node) string {
 	if typeNode == nil || kindOf(typeNode) == "array_type" {
 		return ""
 	}
-	if name := nodeText(typeNode, w.src); slices.Contains(w.typeParams, name) {
-		return libraryMark + name // a type parameter names no class called T
+	for _, name := range w.typeParams {
+		if textIs(typeNode, w.src, name) {
+			return libraryMark + name // a type parameter names no class called T
+		}
 	}
 	return w.targetForType(typeNode)
 }
@@ -96,16 +97,17 @@ func (w *astWalker) bindParameterList(into map[string]string, params *sitter.Nod
 		if kindOf(p) != "parameter" {
 			continue
 		}
-		name := p.ChildByFieldName("name")
-		if name == nil {
+		nameNode := p.ChildByFieldName("name")
+		if nameNode == nil {
 			continue
 		}
-		if t := w.receiverTypeOf(p.ChildByFieldName("type")); t != "" {
-			into[nodeText(name, w.src)] = t
+		name, typ := nodeText(nameNode, w.src), p.ChildByFieldName("type")
+		if t := w.receiverTypeOf(typ); t != "" {
+			into[name] = t
 		} else {
-			delete(into, nodeText(name, w.src))
+			delete(into, name)
 		}
-		w.bindElements(into, nodeText(name, w.src), p.ChildByFieldName("type"))
+		w.bindElements(into, name, typ)
 	}
 }
 
@@ -120,13 +122,14 @@ func (w *astWalker) bindVariableDeclaration(into map[string]string, vd *sitter.N
 		if kindOf(d) != "variable_declarator" {
 			continue
 		}
-		name := d.ChildByFieldName("name")
-		if name == nil {
-			name = d.NamedChild(0)
+		nameNode := d.ChildByFieldName("name")
+		if nameNode == nil {
+			nameNode = d.NamedChild(0)
 		}
-		if name == nil || kindOf(name) != "identifier" {
+		if nameNode == nil || kindOf(nameNode) != "identifier" {
 			continue
 		}
+		name := nodeText(nameNode, w.src)
 		t := declared
 		if implicit {
 			t = ""
@@ -134,11 +137,11 @@ func (w *astWalker) bindVariableDeclaration(into map[string]string, vd *sitter.N
 				t = w.receiverType(v)
 			}
 		}
-		w.bindElements(into, nodeText(name, w.src), typeNode)
+		w.bindElements(into, name, typeNode)
 		if t != "" {
-			into[nodeText(name, w.src)] = t
+			into[name] = t
 		} else {
-			delete(into, nodeText(name, w.src)) // shadows a typed name with an untyped one
+			delete(into, name) // shadows a typed name with an untyped one
 		}
 	}
 }
@@ -147,14 +150,21 @@ func (w *astWalker) bindVariableDeclaration(into map[string]string, vd *sitter.N
 // The grammar puts it in an equals_value_clause, or, in the version this extractor
 // is built with, directly after the name's `=`.
 func initializer(declarator *sitter.Node) *sitter.Node {
-	for i := uint(1); i < declarator.ChildCount(); i++ {
-		c := declarator.Child(i)
-		if kindOf(c) == "equals_value_clause" && c.NamedChildCount() == 1 {
+	afterEquals := false
+	for i := uint(0); i < declarator.ChildCount(); i++ {
+		c, ok := declarator.ChildAt(i)
+		if !ok {
+			continue
+		}
+		if afterEquals && c.IsNamed() {
+			found := c // a copy, so c itself stays on the stack
+			return &found
+		}
+		kind := kindOf(&c)
+		if kind == "equals_value_clause" && c.NamedChildCount() == 1 {
 			return c.NamedChild(0)
 		}
-		if kindOf(declarator.Child(i-1)) == "=" && c.IsNamed() {
-			return c
-		}
+		afterEquals = kind == "="
 	}
 	return nil
 }
@@ -221,7 +231,7 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 		// `h.Inner.Run()`, `Holder.Shared.Run()`: a member of a typed receiver or of a
 		// type, marked.
 		owner := w.receiverType(o)
-		if owner == "" && isTypeNameShaped(o, nodeText(o, w.src)) {
+		if k := kindOf(o); owner == "" && (k == "identifier" || k == "generic_name") && isTypeNameShaped(o, nodeText(o, w.src)) {
 			owner = w.receiverTypeOf(o)
 		}
 		if owner != "" {
@@ -236,7 +246,7 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 // isThis reports whether an expression is `this`. The grammar parses it as an
 // anonymous `this` token, where older grammars had a this_expression node.
 func isThis(n *sitter.Node, src []byte) bool {
-	return kindOf(n) == "this_expression" || nodeText(n, src) == "this"
+	return kindOf(n) == "this_expression" || textIs(n, src, "this")
 }
 
 // untypedMember returns the member a receiver names, `this.x` or a bare `x` that is

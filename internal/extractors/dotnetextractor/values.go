@@ -1,6 +1,7 @@
 package dotnetextractor
 
 import (
+	"bytes"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -43,13 +44,13 @@ func (w *astWalker) expressionType(n *sitter.Node) string {
 		return w.receiverType(n.NamedChild(0))
 	case "postfix_unary_expression":
 		// `h!.Run()`
-		if strings.HasSuffix(nodeText(n, w.src), "!") {
+		if bytes.HasSuffix(nodeBytes(n, w.src), []byte("!")) {
 			return w.receiverType(n.NamedChild(0))
 		}
 	case "conditional_expression":
 		return w.commonType(n.ChildByFieldName("consequence"), n.ChildByFieldName("alternative"))
 	case "binary_expression":
-		if op := n.ChildByFieldName("operator"); op != nil && nodeText(op, w.src) == "??" {
+		if op := n.ChildByFieldName("operator"); op != nil && textIs(op, w.src, "??") {
 			return w.commonType(n.ChildByFieldName("left"), n.ChildByFieldName("right"))
 		}
 	}
@@ -74,7 +75,7 @@ func (w *astWalker) commonType(a, b *sitter.Node) string {
 }
 
 func yieldsNothing(n *sitter.Node, src []byte) bool {
-	return kindOf(n) == "throw_expression" || nodeText(n, src) == "null" || nodeText(n, src) == "default"
+	return kindOf(n) == "throw_expression" || textIs(n, src, "null") || textIs(n, src, "default")
 }
 
 // bindElements records the type of the elements of a name of a collection type.
@@ -98,8 +99,10 @@ func (w *astWalker) elementType(typeNode *sitter.Node) string {
 	case "array_type":
 		return w.receiverTypeOf(typeNode.ChildByFieldName("type"))
 	case "generic_name":
-		id, args := findChildByKind(typeNode, "identifier"), findChildByKind(typeNode, "type_argument_list")
-		if id != nil && args != nil && args.NamedChildCount() == 1 && collectionTypes[nodeText(id, w.src)] {
+		if id, ok := typeNode.NamedChildAt(0); !ok || !collectionTypes[string(nodeBytes(&id, w.src))] {
+			return ""
+		}
+		if args := findChildByKind(typeNode, "type_argument_list"); args != nil && args.NamedChildCount() == 1 {
 			return w.receiverTypeOf(args.NamedChild(0))
 		}
 	}

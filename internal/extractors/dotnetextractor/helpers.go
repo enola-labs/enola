@@ -12,6 +12,19 @@ import (
 
 func nodeText(node *sitter.Node, src []byte) string { return tsutil.Text(node, src) }
 
+// textIs is nodeText(node, src) == s without the copy.
+func textIs(node *sitter.Node, src []byte, s string) bool {
+	return string(nodeBytes(node, src)) == s
+}
+
+// nodeBytes is a node's text in place, for a comparison or a map lookup.
+func nodeBytes(node *sitter.Node, src []byte) []byte {
+	if node == nil {
+		return nil
+	}
+	return src[node.StartByte():node.EndByte()]
+}
+
 func (w *astWalker) nameText(node *sitter.Node) string { return nodeText(node, w.src) }
 
 func findChildByKind(node *sitter.Node, kind string) *sitter.Node {

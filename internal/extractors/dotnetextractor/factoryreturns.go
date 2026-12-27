@@ -152,6 +152,9 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 	// memberType is the type of a field or property of sym, its own or the nearest
 	// base's.
 	memberType := func(sym, member string) (written, ns string) {
+		if m := members[sym]; m.types[member] != "" {
+			return m.types[member], m.ns
+		}
 		seen := map[string]bool{}
 		for queue := []string{sym}; len(queue) > 0; {
 			t := queue[0]
