@@ -188,8 +188,9 @@ func (w *astWalker) receiverType(obj *sitter.Node) string {
 				return t
 			}
 		}
-		// `Devices.parse(x)`: a static call names its type.
-		if r := []rune(name); len(r) > 0 && unicode.IsUpper(r[0]) && !isScreamingSnake(name) {
+		// `Devices.parse(x)`, `URL.valueOf(s)`: a static call names its type. A constant
+		// of the enclosing types was found above, and an inherited one names no type.
+		if r := []rune(name); len(r) > 0 && unicode.IsUpper(r[0]) {
 			return w.fqnForSimple(name)
 		}
 	case "method_invocation":

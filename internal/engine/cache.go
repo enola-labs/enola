@@ -4984,7 +4984,9 @@ import (
 // v998: Java: a simple type name inside a type is first a member type of the enclosing types,
 // their inherited ones included, so new Parser() in Outer instantiates Outer.Parser and binds
 // the calls on it. Outer.Parser written out resolves Outer the same way.
-const cacheVersion = "v998"
+// v999: Java: a static call on a type whose name is all capitals (URL.valueOf(s)) binds, where the
+// name was taken for a constant.
+const cacheVersion = "v999"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
