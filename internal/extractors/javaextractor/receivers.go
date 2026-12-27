@@ -25,10 +25,11 @@ import (
 // The receiver's type is read where it is declared: a field of the enclosing
 // classes, the return type of one of their methods (`getRepo().save(x)`), a
 // parameter, a local with a written type, `var x = new T(…)`, the
-// variable of a for-each, and a capitalised name that is not a variable, which is
-// a static call on a type. A call's result, and a `var` initialised from one, is
-// the called method's declared return type (factoryreturns.go). A call on a lambda
-// parameter stays unresolved.
+// variable of a for-each, a construction or a cast, and a capitalised name that is
+// not a variable, which is a static call on a type. A call's result, and a `var`
+// initialised from one, is the called method's declared return type, and a field of
+// another type (`Holder.SVC`, `h.inner`) is that field's (factoryreturns.go). A call
+// on a lambda parameter stays unresolved.
 //
 // The walker cannot tell whether the type is one this repository declares, or
 // which class in its hierarchy declares the method. It records the pair as
@@ -56,12 +57,25 @@ func (w *astWalker) collectFieldTypes(body *sitter.Node) map[string]string {
 	if body == nil {
 		return out
 	}
-	ambiguous := make(map[string]bool)
+	w.collectFieldTypesInto(out, make(map[string]bool), body)
+	return out
+}
+
+// collectFieldTypesInto is collectFieldTypes for one body, and for the declarations an
+// enum writes after its constants. ambiguous holds the methods left without a type.
+func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[string]bool, body *sitter.Node) {
 	for i := uint(0); i < body.NamedChildCount(); i++ {
 		c := body.NamedChild(i)
 		switch kindOf(c) {
-		case "field_declaration":
+		case "field_declaration", "constant_declaration":
 			w.bindDeclared(out, c.ChildByFieldName("type"), c)
+		case "enum_constant":
+			// `Registry.INSTANCE.add(x)`: a constant is of the enum's type.
+			if name := c.ChildByFieldName("name"); name != nil {
+				out[nodeText(name, w.src)] = w.fqn(w.enclosingType())
+			}
+		case "enum_body_declarations":
+			w.collectFieldTypesInto(out, ambiguous, c)
 		case "method_declaration":
 			// What a method of the class returns, under `name()`: the type of
 			// `getJdbcTemplate().execute(…)`'s receiver. Overloads that return
@@ -80,7 +94,6 @@ func (w *astWalker) collectFieldTypes(body *sitter.Node) map[string]string {
 			out[key] = t
 		}
 	}
-	return out
 }
 
 // bindDeclared records, for each declarator under decl, the declared type.
@@ -184,11 +197,27 @@ func (w *astWalker) receiverType(obj *sitter.Node) string {
 		// type, and `factory.make().save(x)`: any other's, marked (factoryreturns.go).
 		return w.callResultType(obj)
 	case "field_access":
-		// `this.repo.save(x)`
-		if o := obj.ChildByFieldName("object"); o != nil && kindOf(o) == "this" && len(w.fieldTypes) > 0 {
-			if f := obj.ChildByFieldName("field"); f != nil {
-				return w.fieldTypes[len(w.fieldTypes)-1][nodeText(f, w.src)]
+		o, f := obj.ChildByFieldName("object"), obj.ChildByFieldName("field")
+		if o == nil || f == nil {
+			return ""
+		}
+		if kindOf(o) == "this" {
+			// `this.repo.save(x)`
+			if len(w.fieldTypes) == 0 {
+				return ""
 			}
+			return w.fieldTypes[len(w.fieldTypes)-1][nodeText(f, w.src)]
+		}
+		// `Holder.SVC.run()`, `h.inner.run()`: a field of a typed receiver, marked.
+		if recv := w.receiverType(o); recv != "" {
+			return recv + fieldMark + nodeText(f, w.src)
+		}
+	case "object_creation_expression", "cast_expression":
+		// `new Svc().run()`, `((Svc) x).run()`
+		return w.receiverTypeOf(obj.ChildByFieldName("type"))
+	case "parenthesized_expression":
+		if obj.NamedChildCount() == 1 {
+			return w.receiverType(obj.NamedChild(0))
 		}
 	}
 	return ""
@@ -311,7 +340,7 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string, packageDir
 		return ""
 	}
 
-	resolveCallMarks(all, typeIndex, declaring)
+	resolveCallMarks(all, typeIndex, supers, declaring)
 	liftIOTypes(all, supers, ioType)
 
 	// Which declarations make a library I/O call, before any is marked: see

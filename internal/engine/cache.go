@@ -4968,7 +4968,9 @@ import (
 // v991: Ruby: an accessor in class << self is the class's own (C.x, not C#x).
 // v992: TypeScript: a handler declared on the http or rest object of msw is a test double in
 // any directory, and so is a client call under a directory such as crates-io-msw.
-const cacheVersion = "v992"
+// v993: Java: a call on a construction, a cast, a field of another type (Holder.SVC, h.inner)
+// or an enum constant is an edge to the method.
+const cacheVersion = "v993"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

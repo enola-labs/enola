@@ -63,6 +63,17 @@ unreferenced function. Lombok-generated members are recognised for the same reas
 otherwise every `@Builder` and `@RequiredArgsConstructor` class looks like it has no
 constructor.
 
+## Calls on a typed receiver
+
+A call is an edge to the method where the receiver's type is written down: a field, a
+parameter, a local, `var x = new Svc()`, a for-each variable, a type name
+(`Svc.parse(x)`), and the declared return type of a call before it
+(`factory.make().run()`). So are a construction (`new Svc().run()`), a cast
+(`((Svc) x).run()`), a field of another type (`Holder.SVC.run()`, `h.inner.run()`) and
+an enum constant (`Registry.INSTANCE.run()`), step by step along a chain and through
+the supertypes that declare the field or method. A field of a library's type is not
+read, and a call on it is no edge.
+
 ## Method references, a call written as a value
 
 `.msgPackProcessor(this::processMsgs)`, `devices.forEach(store::save)` and

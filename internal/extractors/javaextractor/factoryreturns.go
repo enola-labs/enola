@@ -22,10 +22,16 @@ import (
 // returns (propReturnType). resolveTypedCalls reads the mark as that type before
 // it reads any typed call, so a declared library type is classed as it is for a
 // local written with that type.
+//
+// A field of another type is written the same way with fieldMark before its name
+// (`com.acme.Holder#SVC`), and read from the field types of the type or the nearest
+// supertype that declares it.
 
 const (
 	// callMark follows a method whose result a receiver is.
 	callMark = "()"
+	// fieldMark precedes a field a receiver is.
+	fieldMark = "#"
 	// propReturnType holds, on a method, its return type's fully-qualified name.
 	// It does not leave the extractor.
 	propReturnType = "return_type_fqn"
@@ -63,39 +69,71 @@ func (w *astWalker) callResultType(inv *sitter.Node) string {
 }
 
 // resolveCallMarks replaces each marked receiver type in the walker's notes by the
-// type the marked method returns, and drops the notes whose type is not known.
-func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, declaring func(typ, method string) string) {
+// type the marked method returns or the marked field has, and drops the notes whose type is not known.
+func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[string][]string, declaring func(typ, method string) string) {
 	returns := make(map[string]string)
+	fields := make(map[string]map[string]string)
 	for i := range all {
+		if m, ok := all[i].PropAny(facts.PropFieldTypes).(map[string]string); ok {
+			fields[all[i].Name] = m
+		}
 		if t, ok := all[i].PropAny(propReturnType).(string); ok {
 			returns[all[i].Name] = t
 			all[i].DelProp(propReturnType)
 		}
 	}
+	// fieldType is the type of a field of sym, its own or the nearest supertype's.
+	fieldType := func(sym, field string) string {
+		seen := map[string]bool{}
+		for queue := []string{sym}; len(queue) > 0; {
+			t := queue[0]
+			queue = queue[1:]
+			if seen[t] {
+				continue
+			}
+			seen[t] = true
+			if ft := fields[t][field]; ft != "" {
+				return ft
+			}
+			queue = append(queue, supers[t]...)
+		}
+		return ""
+	}
 	var typeOf func(t string, depth int) string
 	typeOf = func(t string, depth int) string {
-		if !strings.HasSuffix(t, callMark) {
-			return t
-		}
 		if depth > 8 {
 			return ""
 		}
-		path := strings.TrimSuffix(t, callMark)
-		var recv, method string
-		if i := strings.LastIndex(path, callMark+"."); i >= 0 {
-			recv, method = typeOf(path[:i+len(callMark)], depth+1), path[i+len(callMark)+1:]
-		} else if dot := strings.LastIndexByte(path, '.'); dot > 0 {
-			recv, method = path[:dot], path[dot+1:]
+		path, isCall := strings.CutSuffix(t, callMark)
+		sep := "."
+		if !isCall {
+			sep = fieldMark
 		}
+		at := strings.LastIndex(path, sep)
+		if at <= 0 {
+			if isCall {
+				return ""
+			}
+			return t // a written type
+		}
+		recv, member := typeOf(path[:at], depth+1), path[at+1:]
 		sym, ok := typeIndex[recv]
 		if !ok {
-			return "" // a library's method: what it returns is not read
+			return "" // a library's member: what it holds or returns is not read
 		}
-		m := declaring(sym, method)
-		if m == "" {
+		if isCall {
+			if m := declaring(sym, member); m != "" {
+				return returns[m]
+			}
 			return ""
 		}
-		return returns[m]
+		if ft := fieldType(sym, member); ft != "" {
+			return ft
+		}
+		if nested := recv + "." + member; typeIndex[nested] != "" {
+			return nested // `Outer.Inner.parse(x)`: a type, not a field
+		}
+		return ""
 	}
 	for i := range all {
 		calls, ok := all[i].PropAny(propTypedCalls).([]typedCall)
