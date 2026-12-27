@@ -78,6 +78,7 @@ var versionCoverage = map[int][]string{
 	995: {"TestKotlinCallOnAValueOfPlainTypeIsAnEdge"},
 	996: {"TestCSharpCallOnAValueOfPlainTypeIsAnEdge"},
 	997: {"TestContractTablesLinkTheContractAndItsOnlyHandler", "TestContractTableDeclaredTwiceIsOneFact", "TestGolden"},
+	998: {"TestNestedTypeByItsSimpleName"},
 	971: {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984: {"TestPySuperTypeSelfCallsListed"},
 	847: {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},

@@ -74,6 +74,11 @@ an enum constant (`Registry.INSTANCE.run()`), step by step along a chain and thr
 the supertypes that declare the field or method. A field of a library's type is not
 read, and a call on it is no edge.
 
+A type's simple name is looked up as javac does: among the member types of each enclosing
+type, inherited ones included, then the imports, the file's package and the packages
+imported on demand. `new Parser()` inside `Outer` is `Outer.Parser` when `Outer` declares
+one, and a class `Parser` of the package only when it does not.
+
 ## Method references, a call written as a value
 
 `.msgPackProcessor(this::processMsgs)`, `devices.forEach(store::save)` and

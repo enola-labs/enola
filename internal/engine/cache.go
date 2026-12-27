@@ -4981,7 +4981,10 @@ import (
 // v997: Python: a node contract's state_io.table is a table it reads and writes, and its
 // identity_io.db_tables are read as db_io.db_tables are. An access may name insert, update
 // and delete, and a name written ${env.VAR:default} is the default.
-const cacheVersion = "v997"
+// v998: Java: a simple type name inside a type is first a member type of the enclosing types,
+// their inherited ones included, so new Parser() in Outer instantiates Outer.Parser and binds
+// the calls on it. Outer.Parser written out resolves Outer the same way.
+const cacheVersion = "v998"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

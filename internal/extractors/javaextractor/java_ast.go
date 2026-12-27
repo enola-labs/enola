@@ -3,6 +3,7 @@ package javaextractor
 import (
 	"maps"
 	"strings"
+	"unicode"
 
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/extractors/retrofit"
@@ -48,6 +49,8 @@ func extractFileAST(src []byte, relFile string) []facts.Fact {
 	}
 	root := tree.RootNode()
 	w.pkg = w.findPackage(root)
+	w.fileTypes = make(map[string]bool)
+	w.noteFileTypes(root, "")
 	w.walkProgram(root)
 	w.dropOwnStaticImports()
 	return w.out
@@ -82,6 +85,9 @@ type astWalker struct {
 	// parallel and holds the method-name set of each enclosing type, used to
 	// resolve same-class bare calls.
 	typeStack []string
+	// fileTypes and typeNames resolve a type's simple name (nestedtypes.go).
+	fileTypes map[string]bool
+	typeNames map[string]string
 	// superStack is parallel to typeStack: the supertypes each enclosing type
 	// declares, as written and without type arguments. Their member types are in
 	// scope by simple name.
@@ -837,6 +843,9 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 
 	// Enter the type scope.
 	body := classBody(node)
+	w.noteFileType(w.qualify(name)) // a class a method body declares
+	savedNames := w.typeNames
+	w.typeNames = nil
 	w.typeStack = append(w.typeStack, name)
 	w.superStack = append(w.superStack, w.supertypeNamesAsWritten(node))
 	fieldTypes := w.collectFieldTypes(body)
@@ -879,6 +888,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	w.fieldNames = w.fieldNames[:len(w.fieldNames)-1]
 	w.typeParams = w.typeParams[:savedTypeParams]
 	w.typeStack = w.typeStack[:len(w.typeStack)-1]
+	w.typeNames = savedNames
 	w.superStack = w.superStack[:len(w.superStack)-1]
 	w.methodStack = w.methodStack[:len(w.methodStack)-1]
 	w.popOwner()
@@ -1500,12 +1510,17 @@ func (w *astWalker) targetForType(typeNode *sitter.Node) string {
 	if isPrimitiveType(full) {
 		return ""
 	}
-	simple := full
-	if i := strings.LastIndex(full, "."); i >= 0 {
-		// Already qualified in source — use as written.
+	if head, rest, dotted := strings.Cut(full, "."); dotted {
+		// `Outer.Inner`: a type reached through a type, whose own name is resolved.
+		if r := []rune(head); len(r) > 0 && unicode.IsUpper(r[0]) {
+			if t := w.fqnForSimple(head); t != "" {
+				return t + "." + rest
+			}
+		}
+		// Already qualified in source: use as written.
 		return full
 	}
-	return w.fqnForSimple(simple)
+	return w.fqnForSimple(full)
 }
 
 // supertypeTargets returns canonicalization targets (FQNs) for a type's superclass
