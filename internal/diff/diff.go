@@ -17,10 +17,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/enola-labs/enola/internal/explainers/common"
 	"github.com/enola-labs/enola/internal/explainers/constraints"
 	"github.com/enola-labs/enola/internal/facts"
 )
@@ -570,6 +572,10 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 			}
 		}
 	}
+
+	// A cycle that only lost members keeps its identity: pair the smaller new cycle
+	// with the larger resolved one before anything reads either list.
+	reconcileShrunkenCycles(d, curFacts)
 
 	// Derived from the pair rather than read from either snapshot: see lostCallerFindings.
 	d.FindingsNew = append(d.FindingsNew, lostCallerFindings(d, baseline, current)...)
@@ -1294,6 +1300,143 @@ func sortedEvidenceEntities(in facts.Insight) string {
 	return strings.Join(ents, "\x1f")
 }
 
+// cycleMembers names the modules a cycle finding cites. A large cycle's evidence lists
+// only a representative sample of its members, so the full list is read from the
+// "members" metric first and the evidence is the fallback.
+func cycleMembers(in facts.Insight) map[string]struct{} {
+	if members := in.MetricStrings("members"); len(members) > 0 {
+		m := make(map[string]struct{}, len(members))
+		for _, n := range members {
+			m[n] = struct{}{}
+		}
+		return m
+	}
+	m := make(map[string]struct{}, len(in.Evidence))
+	for _, ev := range in.Evidence {
+		if ev.Fact != "" {
+			m[ev.Fact] = struct{}{}
+		}
+	}
+	return m
+}
+
+// strictSuperset reports whether super holds every member of sub and at least one
+// more — the shape of a cycle that only lost members.
+func strictSuperset(super, sub map[string]struct{}) bool {
+	if len(super) <= len(sub) {
+		return false
+	}
+	for k := range sub {
+		if _, ok := super[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// isCouplingRel reports whether a relation kind records coupling (a dependency), not
+// structure or a reference-only or data-only relation. It mirrors the kind filter
+// facts.isArchitecturalEdge applies to coupling edges.
+func isCouplingRel(kind string) bool {
+	switch kind {
+	case facts.RelDeclares, facts.RelHasMethod, facts.RelNames, facts.RelExercises,
+		facts.RelPublishes, facts.RelSubscribes, facts.RelInstantiates,
+		facts.RelImplementedBy, facts.RelRequests:
+		return false
+	}
+	return true
+}
+
+// addedCouplingWithin reports whether the change added a coupling edge between two of
+// the given members. A cycle held together by such an edge is new, not a shrink. edgeMods
+// maps each added edge to the module each of its ends resolves to.
+func addedCouplingWithin(d *SnapshotDiff, edgeMods map[string][2]string, members map[string]struct{}) bool {
+	for _, e := range d.EdgesAdded {
+		if !isCouplingRel(e.Kind) {
+			continue
+		}
+		m := edgeMods[edgeKey(e)]
+		if edgeEndInMembers(e.Source, m[0], members) &&
+			edgeEndInMembers(e.Target, m[1], members) {
+			return true
+		}
+	}
+	return false
+}
+
+// edgeEndInMembers reports whether one end of an edge belongs to the member set: by
+// its resolved module first, then by its raw name — a hand-built unit-level edge is
+// named by module, while a real edge is named by a dependency, file or symbol.
+func edgeEndInMembers(name, module string, members map[string]struct{}) bool {
+	if _, ok := members[module]; ok {
+		return true
+	}
+	if module != name {
+		_, ok := members[name]
+		return ok
+	}
+	return false
+}
+
+// reconcileShrunkenCycles pairs a new cycle with a resolved cycle whose members are a
+// strict superset, so a cycle that only lost members is reported as altered rather than
+// as a new regression plus a resolution. A cycle that gained a member, or one a new edge
+// holds together, stays new.
+func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
+	newCycles := make([]facts.Insight, 0)
+	newRest := make([]facts.Insight, 0, len(d.FindingsNew))
+	for _, in := range d.FindingsNew {
+		if in.Source == "cycles" {
+			newCycles = append(newCycles, in)
+		} else {
+			newRest = append(newRest, in)
+		}
+	}
+	resolvedCycles := make([]facts.Insight, 0)
+	resolvedRest := make([]facts.Insight, 0, len(d.FindingsResolved))
+	for _, in := range d.FindingsResolved {
+		if in.Source == "cycles" {
+			resolvedCycles = append(resolvedCycles, in)
+		} else {
+			resolvedRest = append(resolvedRest, in)
+		}
+	}
+	if len(newCycles) == 0 || len(resolvedCycles) == 0 {
+		return
+	}
+	// Only a shrunk cycle can pair, so resolve the added edges' modules lazily — every
+	// other diff pays nothing for the module graph.
+	edgeMods := addedEdgeModules(curFacts, d.EdgesAdded)
+	used := make([]bool, len(resolvedCycles))
+	for _, cur := range newCycles {
+		members := cycleMembers(cur)
+		if addedCouplingWithin(d, edgeMods, members) {
+			newRest = append(newRest, cur)
+			continue
+		}
+		paired := false
+		for j, base := range resolvedCycles {
+			if used[j] || !strictSuperset(cycleMembers(base), members) {
+				continue
+			}
+			used[j] = true
+			d.FindingsChanged = append(d.FindingsChanged, InsightChange{Before: base, After: cur})
+			paired = true
+			break
+		}
+		if !paired {
+			newRest = append(newRest, cur)
+		}
+	}
+	for j, base := range resolvedCycles {
+		if !used[j] {
+			resolvedRest = append(resolvedRest, base)
+		}
+	}
+	d.FindingsNew = newRest
+	d.FindingsResolved = resolvedRest
+}
+
 // --- helpers ---
 
 func snapFacts(s *facts.Snapshot) []facts.Fact {
@@ -1325,6 +1468,63 @@ func edgeSet(ff []facts.Fact) map[string]Edge {
 		}
 	}
 	return set
+}
+
+// addedEdgeModules resolves the source and target modules of the added edges, keyed by
+// edgeKey. It is called only when both a new and a resolved cycle exist, because only
+// then can the shrink rule fire; every other diff pays nothing for the module graph.
+//
+// The graph comes from the current snapshot's module and dependency facts, whose
+// Relations are cloned before Add — Store.Add rewrites each relation's target in place,
+// and these facts belong to a published snapshot other calls read at the same time.
+func addedEdgeModules(ff []facts.Fact, added []Edge) map[string][2]string {
+	byName := make(map[string]facts.Fact, len(ff))
+	for _, f := range ff {
+		byName[f.Repo+"\x00"+f.Name] = f
+	}
+	var modsDeps []facts.Fact
+	for _, f := range ff {
+		if f.Kind != facts.KindModule && f.Kind != facts.KindDependency {
+			continue
+		}
+		f.Relations = slices.Clone(f.Relations)
+		modsDeps = append(modsDeps, f)
+	}
+	store := facts.NewStore()
+	store.Add(modsDeps...)
+	prod, test := common.ModuleNameSets(store)
+	dirs := common.NewModuleDirs(store)
+	all := make(map[string]bool, len(prod)+len(test))
+	for n := range prod {
+		all[n] = true
+	}
+	for n := range test {
+		all[n] = true
+	}
+
+	m := make(map[string][2]string, len(added))
+	for _, e := range added {
+		f := byName[e.Repo+"\x00"+e.Source]
+		source := common.ResolveModule(f, prod, test, dirs)
+		m[edgeKey(e)] = [2]string{source, resolveTargetModule(f, source, e.Kind, e.Target, prod, test, all)}
+	}
+	return m
+}
+
+// resolveTargetModule maps a relation's target to the module it belongs to: an import
+// names a module or a path within one (possibly relative to the source), and every
+// other relation names a module, a symbol within one, or a file within one.
+func resolveTargetModule(f facts.Fact, sourceModule, kind, target string, prod, test map[string]bool, all map[string]bool) string {
+	if kind == facts.RelImports {
+		return common.ImportTargetModule(f, sourceModule, target, prod, test)
+	}
+	if prod[target] || test[target] {
+		return target
+	}
+	if m := common.SymbolModuleIn(target, all); m != "" && (prod[m] || test[m]) {
+		return m
+	}
+	return common.FileDir(target)
 }
 
 // propsChanged reports whether two facts sharing an identity differ in their
