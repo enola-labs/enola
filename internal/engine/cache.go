@@ -5000,7 +5000,9 @@ import (
 // lambda of another query or in an expression tree is not.
 // v1004: C#: a member that another file's half of a partial class declares, or a base class, has its type
 // in every half, and a chain of any length keeps its type.
-const cacheVersion = "v1004"
+// v1005: Java: what a map gives (get, values(), an entry's getValue) has the type of its values, and a call chain
+// of any length keeps its type.
+const cacheVersion = "v1005"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -78,8 +78,10 @@ read, and a call on it is no edge.
 
 A `var` has the type of what it is set from: any of the above, a conditional whose
 branches have one type (or are `null`), and, in a for-each, the element of an array or of
-a `List<Svc>`, `Set<Svc>` or other JDK collection of one type argument. The entries of a
-`Map` have no type. A variable is known in the block that declares it, where it hides a
+a `List<Svc>`, `Set<Svc>` or other JDK collection of one type argument. What a JDK map
+gives has the type of its values: `m.get(id)` and `m.computeIfAbsent(…)`, an element of
+`m.values()`, and `e.getValue()` on an entry of `m.entrySet()` or a written
+`Map.Entry<K, Svc>`. A variable is known in the block that declares it, where it hides a
 field of its name. A lambda parameter without a type is not resolved from the method it is
 passed to; it is read as the variable the method last declared by that name, else as the
 field.

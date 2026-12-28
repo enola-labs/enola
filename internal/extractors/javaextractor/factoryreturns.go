@@ -34,6 +34,9 @@ const (
 	fieldMark = "#"
 	// elementMark follows a collection an element of which a receiver is.
 	elementMark = "[]"
+	// valueMark follows a map, or an entry of one, a value of which a receiver is
+	// (mapvalues.go).
+	valueMark = "[v]"
 	// propReturnType holds, on a method, its return type's fully-qualified name.
 	// It does not leave the extractor.
 	propReturnType = "return_type_fqn"
@@ -64,8 +67,14 @@ func (w *astWalker) callResultType(inv *sitter.Node) string {
 	if kindOf(obj) == "super" {
 		return ""
 	}
+	method := nodeText(name, w.src)
+	if mapValueMethods[method] {
+		if v := w.mapValue(obj); v != "" {
+			return v
+		}
+	}
 	if recv := w.receiverType(obj); recv != "" {
-		return recv + "." + nodeText(name, w.src) + callMark
+		return recv + "." + method + callMark
 	}
 	return ""
 }
@@ -101,21 +110,34 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 		}
 		return ""
 	}
-	var typeOf func(t string, depth int) string
-	typeOf = func(t string, depth int) string {
-		if depth > 8 {
-			return ""
+	var typeOf, follow func(t string) string
+	// A step may ask for its receiver twice, and a builder's chain is long.
+	known := make(map[string]string)
+	typeOf = func(t string) string {
+		if !strings.ContainsAny(t, "()[]"+fieldMark) {
+			return t // a written type
 		}
+		r, ok := known[t]
+		if !ok {
+			r = follow(t)
+			known[t] = r
+		}
+		return r
+	}
+	// follow reads the last step of a marked type. What it asks of typeOf is shorter, or
+	// the written type of a declaration.
+	follow = func(t string) string {
 		if a, b, ok := cutConditional(t); ok {
 			// `x ? local() : remote()`: a type only when both branches give it.
-			if a = typeOf(a, depth+1); a != "" && a == typeOf(b, depth+1) {
+			if a = typeOf(a); a != "" && a == typeOf(b) {
 				return a
 			}
 			return ""
 		}
-		if path, ok := strings.CutSuffix(t, elementMark); ok {
-			// The elements of a field or of what a method returns, under the key the
-			// declaring type records them by.
+		if path, mark := cutHolder(t); mark != "" {
+			// What a field or what a method returns holds, under the key the declaring
+			// type records it by.
+			whole := path
 			key, sep := "", fieldMark
 			if p, isCall := strings.CutSuffix(path, callMark); isCall {
 				path, key, sep = p, callMark, "."
@@ -124,11 +146,14 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 			if at <= 0 {
 				return ""
 			}
-			sym, ok := typeIndex[typeOf(path[:at], depth+1)]
+			sym, ok := typeIndex[typeOf(path[:at])]
 			if !ok {
+				if recv, isValues := strings.CutSuffix(whole, ".values"+callMark); isValues && mark == elementMark {
+					return typeOf(recv + valueMark) // `h.links.values()`
+				}
 				return ""
 			}
-			return typeOf(fieldType(sym, path[at+len(sep):]+key+elementMark), depth+1)
+			return typeOf(fieldType(sym, path[at+len(sep):]+key+mark))
 		}
 		path, isCall := strings.CutSuffix(t, callMark)
 		sep := "."
@@ -142,9 +167,12 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 			}
 			return t // a written type
 		}
-		recv, member := typeOf(path[:at], depth+1), path[at+1:]
+		recv, member := typeOf(path[:at]), path[at+1:]
 		sym, ok := typeIndex[recv]
 		if !ok {
+			if isCall && mapValueMethods[member] {
+				return typeOf(path[:at] + valueMark) // `h.links.get(id)`
+			}
 			return "" // a library's member: what it holds or returns is not read
 		}
 		if isCall {
@@ -168,7 +196,7 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 		}
 		kept := calls[:0]
 		for _, c := range calls {
-			if c.typ = typeOf(c.typ, 0); c.typ != "" {
+			if c.typ = typeOf(c.typ); c.typ != "" {
 				kept = append(kept, c)
 			}
 		}

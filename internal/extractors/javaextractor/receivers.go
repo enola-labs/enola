@@ -75,12 +75,11 @@ func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[s
 		c := body.NamedChild(i)
 		switch kindOf(c) {
 		case "field_declaration", "constant_declaration":
-			w.bindDeclared(c.ChildByFieldName("type"), c, func(name, typ, elem string) {
-				if typ != "" {
-					out[name] = typ
-				}
-				if elem != "" {
-					out[name+elementMark] = elem
+			w.bindDeclared(c.ChildByFieldName("type"), c, func(name, typ string, held holding) {
+				for key, t := range map[string]string{name: typ, name + elementMark: held.elem, name + valueMark: held.value} {
+					if t != "" {
+						out[key] = t
+					}
 				}
 			})
 		case "enum_constant":
@@ -102,6 +101,7 @@ func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[s
 			key := nodeText(name, w.src) + callMark
 			noteOverload(out, ambiguous, key, w.receiverTypeOf(typ))
 			noteOverload(out, ambiguous, key+elementMark, w.elementType(typ))
+			noteOverload(out, ambiguous, key+valueMark, w.valueType(typ))
 		}
 	}
 }
@@ -116,10 +116,10 @@ func noteOverload(out map[string]string, ambiguous map[string]bool, key, t strin
 	out[key] = t
 }
 
-// bindDeclared calls bind with the type of each declarator under decl and the type of
-// its elements, each "" when it is not known.
-func (w *astWalker) bindDeclared(typeNode, decl *sitter.Node, bind func(name, typ, elem string)) {
-	t, elem := w.receiverTypeOf(typeNode), w.elementType(typeNode)
+// bindDeclared calls bind with the type of each declarator under decl and what it
+// holds, "" when it is not known.
+func (w *astWalker) bindDeclared(typeNode, decl *sitter.Node, bind func(name, typ string, held holding)) {
+	t, held := w.receiverTypeOf(typeNode), w.holdingType(typeNode)
 	isVar := w.isVar(typeNode)
 	for i := uint(0); i < decl.NamedChildCount(); i++ {
 		d := decl.NamedChild(i)
@@ -130,15 +130,16 @@ func (w *astWalker) bindDeclared(typeNode, decl *sitter.Node, bind func(name, ty
 		if name == nil || kindOf(name) != "identifier" {
 			continue
 		}
-		dt, de := t, elem
+		dt, dh := t, held
 		switch {
 		case isVar:
 			// `var svc = new DeviceService(…)`, `var engine = factory.make()`.
-			dt, de = w.receiverType(d.ChildByFieldName("value")), w.elementOf(d.ChildByFieldName("value"))
+			value := d.ChildByFieldName("value")
+			dt, dh = w.receiverType(value), holding{w.heldOf(value, elementMark), w.heldOf(value, valueMark)}
 		case d.ChildByFieldName("dimensions") != nil: // `Device devices[]`
-			dt, de = "", t
+			dt, dh = "", holding{elem: t}
 		}
-		bind(nodeText(name, w.src), dt, de)
+		bind(nodeText(name, w.src), dt, dh)
 	}
 }
 

@@ -18,7 +18,7 @@ import (
 //
 // A collection's elements are recorded beside it, under its name with elementMark, and
 // `h.getLinks()[]` names the elements of another type's field or method as
-// factoryreturns.go names their type.
+// factoryreturns.go names their type. A map's values are recorded so with valueMark.
 
 // localBinding is what a name held before a declaration.
 type localBinding struct {
@@ -42,10 +42,16 @@ func (w *astWalker) isVar(typeNode *sitter.Node) bool {
 	return typeNode != nil && string(w.src[typeNode.StartByte():typeNode.EndByte()]) == "var"
 }
 
-func (w *astWalker) bindLocal(name, typ, elem string) {
+func (w *astWalker) bindLocal(name, typ string, held holding) {
 	w.setLocal(name, typ)
-	if _, had := w.localTypes[name+elementMark]; had || elem != "" || w.holdsElements(name) {
-		w.setLocal(name+elementMark, elem)
+	w.setHeld(name+elementMark, held.elem)
+	w.setHeld(name+valueMark, held.value)
+}
+
+// setHeld binds what a variable holds, or hides what another of its name does.
+func (w *astWalker) setHeld(key, typ string) {
+	if _, had := w.localTypes[key]; had || typ != "" || w.enclosingField(key) != "" {
+		w.setLocal(key, typ)
 	}
 }
 
@@ -55,7 +61,7 @@ func (w *astWalker) bindLocal(name, typ, elem string) {
 // else of the field, `links.forEach(link -> link.close())` after `for (Link link : …)`.
 func (w *astWalker) bindUntyped(name string) {
 	if t, ok := w.lastTypes[name]; ok {
-		w.bindLocal(name, t, "")
+		w.bindLocal(name, t, holding{})
 	}
 }
 
@@ -83,17 +89,6 @@ func (w *astWalker) restoreLocals(mark int) {
 	w.localUndo = w.localUndo[:mark]
 }
 
-// holdsElements reports whether a field of the enclosing types with known elements
-// has the name.
-func (w *astWalker) holdsElements(name string) bool {
-	for _, fields := range w.fieldTypes {
-		if _, ok := fields[name+elementMark]; ok {
-			return true
-		}
-	}
-	return false
-}
-
 // bindParameters binds a parameter list: a method's, a constructor's or a lambda's.
 func (w *astWalker) bindParameters(params *sitter.Node) {
 	if params == nil {
@@ -111,7 +106,7 @@ func (w *astWalker) bindParameters(params *sitter.Node) {
 		case "formal_parameter":
 			if name := p.ChildByFieldName("name"); name != nil {
 				typ := p.ChildByFieldName("type")
-				w.bindLocal(nodeText(name, w.src), w.receiverTypeOf(typ), w.elementType(typ))
+				w.bindLocal(nodeText(name, w.src), w.receiverTypeOf(typ), w.holdingType(typ))
 			}
 		case "spread_parameter": // `Link... links`
 			var typ, name *sitter.Node
@@ -125,7 +120,7 @@ func (w *astWalker) bindParameters(params *sitter.Node) {
 				}
 			}
 			if name != nil {
-				w.bindLocal(nodeText(name, w.src), "", w.receiverTypeOf(typ))
+				w.bindLocal(nodeText(name, w.src), "", holding{elem: w.receiverTypeOf(typ)})
 			}
 		}
 	}
@@ -146,15 +141,15 @@ func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
 		if name == nil || typ == nil {
 			return
 		}
-		t, elem := w.receiverTypeOf(typ), w.elementType(typ)
+		t, held := w.receiverTypeOf(typ), w.holdingType(typ)
 		if w.isVar(typ) {
 			if value := node.ChildByFieldName("value"); kind == "resource" {
 				t = w.receiverType(value)
 			} else {
-				t = w.elementOf(value)
+				t, held.value = w.heldOf(value, elementMark), w.entryValue(value)
 			}
 		}
-		w.bindLocal(nodeText(name, w.src), t, elem)
+		w.bindLocal(nodeText(name, w.src), t, held)
 	case "lambda_expression", "method_declaration":
 		w.bindParameters(node.ChildByFieldName("parameters"))
 	case "catch_formal_parameter":
@@ -163,7 +158,7 @@ func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
 			if types := findChildByKind(node, "catch_type"); types != nil && types.NamedChildCount() == 1 {
 				t = w.receiverTypeOf(types.NamedChild(0))
 			}
-			w.bindLocal(nodeText(name, w.src), t, "")
+			w.bindLocal(nodeText(name, w.src), t, holding{})
 		}
 	}
 }
@@ -198,26 +193,31 @@ func (w *astWalker) elementType(typeNode *sitter.Node) string {
 		if q := w.importMap[base]; !iterableTypes[base] || (q != "" && !strings.HasPrefix(q, "java.util.")) {
 			return ""
 		}
-		args := findChildByKind(typeNode, "type_arguments")
-		if args == nil || args.NamedChildCount() != 1 {
-			return ""
-		}
-		arg := args.NamedChild(0)
-		if kindOf(arg) == "wildcard" {
-			// `? extends Link` holds Links; `? super Link` holds anything above.
-			if findChildByKind(arg, "super") != nil || arg.NamedChildCount() == 0 {
-				return ""
-			}
-			arg = lastNamedChild(arg)
-		}
-		return w.receiverTypeOf(arg)
+		return w.lastArgument(typeNode, 1)
 	}
 	return ""
 }
 
-// elementOf returns the type of the elements of a collection an expression names, as
-// receiverType returns the type of the expression itself.
-func (w *astWalker) elementOf(expr *sitter.Node) string {
+// lastArgument returns the last of a generic type's type arguments, which are to be n.
+func (w *astWalker) lastArgument(typeNode *sitter.Node, n uint) string {
+	args := findChildByKind(typeNode, "type_arguments")
+	if args == nil || args.NamedChildCount() != n {
+		return ""
+	}
+	arg := args.NamedChild(n - 1)
+	if kindOf(arg) == "wildcard" {
+		// `? extends Link` holds Links; `? super Link` holds anything above.
+		if findChildByKind(arg, "super") != nil || arg.NamedChildCount() == 0 {
+			return ""
+		}
+		arg = lastNamedChild(arg)
+	}
+	return w.receiverTypeOf(arg)
+}
+
+// heldOf returns the type of what a collection or map an expression names holds, by
+// mark, as receiverType returns the type of the expression itself.
+func (w *astWalker) heldOf(expr *sitter.Node, mark string) string {
 	if expr == nil {
 		return ""
 	}
@@ -225,19 +225,19 @@ func (w *astWalker) elementOf(expr *sitter.Node) string {
 	case "identifier":
 		name := nodeText(expr, w.src)
 		if _, local := w.localTypes[name]; local {
-			return w.localTypes[name+elementMark]
+			return w.localTypes[name+mark]
 		}
-		return w.enclosingField(name + elementMark)
+		return w.enclosingField(name + mark)
 	case "field_access":
 		o, f := expr.ChildByFieldName("object"), expr.ChildByFieldName("field")
 		if o == nil || f == nil {
 			return ""
 		}
 		if kindOf(o) == "this" {
-			return w.enclosingField(nodeText(f, w.src) + elementMark)
+			return w.enclosingField(nodeText(f, w.src) + mark)
 		}
 		if recv := w.receiverType(o); recv != "" {
-			return recv + fieldMark + nodeText(f, w.src) + elementMark
+			return recv + fieldMark + nodeText(f, w.src) + mark
 		}
 	case "method_invocation":
 		o, name := expr.ChildByFieldName("object"), expr.ChildByFieldName("name")
@@ -245,20 +245,25 @@ func (w *astWalker) elementOf(expr *sitter.Node) string {
 			return ""
 		}
 		if o == nil || kindOf(o) == "this" {
-			return w.enclosingField(nodeText(name, w.src) + callMark + elementMark)
+			return w.enclosingField(nodeText(name, w.src) + callMark + mark)
+		}
+		if mark == elementMark && nodeText(name, w.src) == "values" {
+			if v := w.mapValue(o); v != "" {
+				return v
+			}
 		}
 		if recv := w.receiverType(o); recv != "" {
-			return recv + "." + nodeText(name, w.src) + callMark + elementMark
+			return recv + "." + nodeText(name, w.src) + callMark + mark
 		}
 	case "object_creation_expression", "cast_expression":
-		return w.elementType(expr.ChildByFieldName("type"))
+		return w.heldType(expr.ChildByFieldName("type"), mark)
 	case "array_creation_expression":
-		if d := findChildByKind(expr, "dimensions"); d != nil && strings.Count(nodeText(d, w.src), "[") == 1 && findChildByKind(expr, "dimensions_expr") == nil {
+		if d := findChildByKind(expr, "dimensions"); mark == elementMark && d != nil && strings.Count(nodeText(d, w.src), "[") == 1 && findChildByKind(expr, "dimensions_expr") == nil {
 			return w.receiverTypeOf(expr.ChildByFieldName("type"))
 		}
 	case "parenthesized_expression":
 		if expr.NamedChildCount() == 1 {
-			return w.elementOf(expr.NamedChild(0))
+			return w.heldOf(expr.NamedChild(0), mark)
 		}
 	}
 	return ""

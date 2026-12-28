@@ -85,6 +85,7 @@ var versionCoverage = map[int][]string{
 	1002: {"TestEnumMembersAreSymbols"},
 	1003: {"TestQueryRunsAtTheEndOfItsChain"},
 	1004: {"TestMembersOfAnotherHalfHaveTheirTypes"},
+	1005: {"TestMapValuesHaveTheirType"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984:  {"TestPySuperTypeSelfCallsListed"},
 	847:  {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},
