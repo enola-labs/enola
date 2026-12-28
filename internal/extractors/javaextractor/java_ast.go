@@ -1410,8 +1410,9 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		w.handleInvocation(node)
 		// A Stream/Collection iterator with a lambda (items.forEach(x -> …)) is a
 		// loop: its lambda body runs per element, but the receiver/other args once.
+		// An Rx operator on a chain of one value runs its lambda once (reactive.go).
 		if w.metrics != nil {
-			if lambda := javaStreamLambda(node, w.src); lambda != nil {
+			if lambda := javaStreamLambda(node, w.src); lambda != nil && !w.oneValueReactiveCall(node) {
 				// A `List.of(a, b).forEach(...)` over a literal receiver iterates a fixed
 				// count — it raises loop_depth but not the scaling depth. The depth bump
 				// happens at the lambda body inside walkJavaLambdaSubtree; here we only
