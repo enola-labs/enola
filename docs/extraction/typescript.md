@@ -99,6 +99,22 @@ parameter or local of known type, and `!` and parentheses change nothing. At mos
 members are followed. The first member without a known type (a union, an inline object, a
 type of another package) ends it, and the call gets no edge.
 
+## Values an expression builds
+
+A local or a field has the class of what it is set to, also when the value is written as:
+
+| You write | Its class |
+|---|---|
+| `(new Svc())` | `Svc` |
+| `x ? new Svc() : new Svc()`, `x ? new Svc() : null` | `Svc`; none when the sides differ |
+| `s ?? new Svc()`, `s \|\| new Svc()` | `Svc` when `s` is a parameter or local of that type |
+| `for (const a of [new Svc(), new Svc()])` | `Svc`; none when the elements differ |
+| `new Alias()` with `const Alias = Svc` at the top of the file | `Svc`; a `let` gives none |
+
+A field without a written type or initial value has the class its constructor assigns
+(`this.s = s ?? new Svc()`), as long as every other assignment to it in the class gives the
+same one or null.
+
 ## Calls to the parent's method
 
 `super.save()` calls the `save` of the nearest parent class that declares it, never the

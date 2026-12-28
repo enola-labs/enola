@@ -5004,7 +5004,9 @@ import (
 // of any length keeps its type.
 // v1006: TypeScript calls through several members (this.h.inner.run(), h.inner.run())
 // follow each member's type across files and base classes.
-const cacheVersion = "v1006"
+// v1007: TypeScript values built in parentheses, a conditional, a fallback, an array literal's loop or through a
+// constant that renames a class have its type, and so has a field the constructor sets.
+const cacheVersion = "v1007"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

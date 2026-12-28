@@ -27,12 +27,8 @@ func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, di
 	out := map[string]string{}
 	conflict := map[string]bool{}
 	declared := names.of(kinds, body, src)
-	set := func(name, typ string) {
-		if name == "" || typ == "" || conflict[name] {
-			return
-		}
-		q := qualifyTSType(typ, dir, importMap, declared)
-		if q == "" {
+	setType := func(name, q string) {
+		if name == "" || q == "" || conflict[name] {
 			return
 		}
 		if prior, ok := out[name]; ok && prior != q {
@@ -42,6 +38,9 @@ func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, di
 		}
 		out[name] = q
 	}
+	set := func(name, typ string) { setType(name, qualifyTSType(typ, dir, importMap, declared)) }
+	values := &valueTyper{kinds: kinds, src: src, dir: dir, importMap: importMap, names: names, declared: declared,
+		roots: roots, methods: methodReturns, locals: out}
 	if fn != nil {
 		if params := fn.ChildByFieldName("parameters"); params != nil {
 			for i := range params.NamedChildCount() {
@@ -64,43 +63,18 @@ func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, di
 			if name != nil && kindOf(kinds, name) == "identifier" {
 				typ := declaredTypeName(kinds, n, src)
 				if typ == "" {
-					if v := n.ChildByFieldName("value"); v != nil {
-						if kindOf(kinds, v) == "await_expression" {
-							v = v.NamedChild(0)
-						}
-						if v != nil && kindOf(kinds, v) == "new_expression" {
-							if ctor := v.ChildByFieldName("constructor"); ctor != nil && kindOf(kinds, ctor) == "identifier" {
-								typ = nodeText(ctor, src)
-							}
-						}
-						// `const engine = await getEngine()`: what a function of another
-						// file, or a method, returns, deferred (factoryreturns.go).
-						if typ == "" {
-							if t := factoryResultType(kinds, n.ChildByFieldName("value"), src, dir, importMap, withLocalRoots(roots, out), declared); t != "" {
-								local := nodeText(name, src)
-								if prior, seen := out[local]; seen && prior != t {
-									delete(out, local)
-									conflict[local] = true
-								} else if !conflict[local] {
-									out[local] = t
-								}
-							}
-						}
-						// `const host = this.getHost(id)`: the method's return type,
-						// already qualified.
-						if m := thisMethodCall(kinds, v, src); m != "" {
-							if q, ok := methodReturns[m]; ok {
-								if prior, seen := out[nodeText(name, src)]; seen && prior != q {
-									delete(out, nodeText(name, src))
-									conflict[nodeText(name, src)] = true
-								} else if !conflict[nodeText(name, src)] {
-									out[nodeText(name, src)] = q
-								}
-							}
-						}
-					}
+					// What the value builds, or a function of another file or a method
+					// returns (`const engine = await getEngine()`), already qualified.
+					setType(nodeText(name, src), values.typeOf(n.ChildByFieldName("value")))
 				}
 				set(nodeText(name, src), typ)
+			}
+		}
+		if kindOf(kinds, n) == "for_in_statement" {
+			// `for (const a of [new Svc(), new Svc()])`
+			left, op := n.ChildByFieldName("left"), n.ChildByFieldName("operator")
+			if left != nil && op != nil && kindOf(kinds, left) == "identifier" && nodeText(op, src) == "of" {
+				setType(nodeText(left, src), values.elementType(n.ChildByFieldName("right")))
 			}
 		}
 		for i := range n.ChildCount() {
@@ -146,12 +120,13 @@ func qualifyTSType(name, dir string, importMap map[string]string, declared map[s
 // typeNameCache holds a file's top-level type names, found on first use.
 type typeNameCache struct {
 	names   map[string]bool
-	classes map[string]bool // the classes among them
+	classes map[string]bool   // the classes among them
+	aliases map[string]string // `const Alias = Svc`: Alias -> Svc
 }
 
 func (c *typeNameCache) of(kinds *tsutil.KindTable, n *sitter.Node, src []byte) map[string]bool {
 	if c.names == nil {
-		c.names, c.classes = fileTypeNames(kinds, n, src)
+		c.names, c.classes, c.aliases = fileTypeNames(kinds, n, src)
 	}
 	return c.names
 }
@@ -175,7 +150,7 @@ func (s callScope) writtenClass(recv *sitter.Node) string {
 	}
 	declared := s.typeNames.of(s.kinds, recv, s.src)
 	if text := nodeText(name, s.src); recv != name {
-		return qualifyTSType(text, s.dir, s.importMap, declared)
+		return qualifyTSType(s.typeNames.class(text), s.dir, s.importMap, declared)
 	} else if s.typeNames.classes[text] {
 		return s.dir + "." + text
 	}
@@ -183,15 +158,15 @@ func (s callScope) writtenClass(recv *sitter.Node) string {
 }
 
 // fileTypeNames returns the classes and interfaces declared at the top level of the
-// file a node belongs to, and the classes alone.
-func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) (names, classes map[string]bool) {
+// file a node belongs to, the classes alone, and the constants that rename a class.
+func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) (names, classes map[string]bool, aliases map[string]string) {
 	root := n
 	for root != nil && root.Parent() != nil {
 		root = root.Parent()
 	}
-	names, classes = map[string]bool{}, map[string]bool{}
+	names, classes, aliases = map[string]bool{}, map[string]bool{}, map[string]string{}
 	if root == nil {
-		return names, classes
+		return names, classes, aliases
 	}
 	for i := range root.ChildCount() {
 		stmt := root.Child(i)
@@ -201,6 +176,17 @@ func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) (names, 
 			}
 		}
 		switch kindOf(kinds, stmt) {
+		case "lexical_declaration":
+			if k := stmt.ChildByFieldName("kind"); k == nil || nodeText(k, src) != "const" {
+				continue
+			}
+			for j := range stmt.NamedChildCount() {
+				d := stmt.NamedChild(j)
+				name, value := d.ChildByFieldName("name"), d.ChildByFieldName("value")
+				if name != nil && value != nil && kindOf(kinds, name) == "identifier" && kindOf(kinds, value) == "identifier" {
+					aliases[nodeText(name, src)] = nodeText(value, src)
+				}
+			}
 		case "class_declaration", "abstract_class_declaration", "interface_declaration":
 			if name := stmt.ChildByFieldName("name"); name != nil {
 				names[nodeText(name, src)] = true
@@ -210,7 +196,7 @@ func fileTypeNames(kinds *tsutil.KindTable, n *sitter.Node, src []byte) (names, 
 			}
 		}
 	}
-	return names, classes
+	return names, classes, aliases
 }
 
 // withLocalRoots returns the member roots a body's calls resolve through: the file's,

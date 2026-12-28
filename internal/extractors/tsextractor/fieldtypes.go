@@ -1,6 +1,8 @@
 package tsextractor
 
 import (
+	"strings"
+
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
@@ -15,17 +17,20 @@ import (
 // A field's type is read from:
 //   - a constructor parameter property (`private readonly x: T`, `readonly x: T`);
 //   - a type annotation on the field (`private x: T`, `x!: T<U>` is T);
-//   - an initializer that constructs or injects it (`x = new T()`, `x = inject(T)`).
+//   - an initializer that constructs or injects it (`x = new T()`, `x = inject(T)`), or
+//     builds it in one of the ways valuetypes.go reads;
+//   - what the constructor assigns to a field without either (assignedFieldTypes).
 //
 // The type name is qualified the way a bare call to it would be: through the file's
 // imports ("<dir>.T" or "<package>.T"), else as declared in the class's own
 // directory. Only a plain or generic type name qualifies; a union, an array, a
 // primitive or an inline object type names no class, and the field is left out.
-func classFieldTypes(kinds *tsutil.KindTable, classBody *sitter.Node, src []byte, dir string, importMap map[string]string) map[string]string {
+func classFieldTypes(kinds *tsutil.KindTable, classBody *sitter.Node, src []byte, dir string, importMap map[string]string, names *typeNameCache) map[string]string {
 	if classBody == nil {
 		return nil
 	}
 	out := map[string]string{}
+	values := &valueTyper{kinds: kinds, src: src, dir: dir, importMap: importMap, names: names, declared: names.of(kinds, classBody, src)}
 	qualify := func(typeName string) string {
 		if q, ok := importMap[typeName]; ok {
 			return q
@@ -43,7 +48,9 @@ func classFieldTypes(kinds *tsutil.KindTable, classBody *sitter.Node, src []byte
 			if t := annotatedTypeName(kinds, findChildByKind(kinds, member, "type_annotation"), src); t != "" {
 				out[nodeText(name, src)] = qualify(t)
 			} else if t := initializerTypeName(kinds, member, src); t != "" {
-				out[nodeText(name, src)] = qualify(t)
+				out[nodeText(name, src)] = qualify(names.class(t))
+			} else if t := values.typeOf(member.ChildByFieldName("value")); t != "" && !strings.Contains(t, memberSep) {
+				out[nodeText(name, src)] = t
 			}
 		case "method_definition":
 			n := member.ChildByFieldName("name")
@@ -67,6 +74,7 @@ func classFieldTypes(kinds *tsutil.KindTable, classBody *sitter.Node, src []byte
 			}
 		}
 	}
+	assignedFieldTypes(kinds, classBody, values, out)
 	return out
 }
 
