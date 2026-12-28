@@ -87,6 +87,26 @@ var javaToOneOps = map[string]bool{
 // chain is not a Flowable, whose flatMap takes a Publisher.
 var javaRxJavaOneTypes = map[string]bool{"Observable": true, "Single": true, "Maybe": true, "Completable": true}
 
+// manyMark follows a local whose initializer emits per element
+// (`Observable<String> each = Observable.fromIterable(xs);`), in localTypes beside it,
+// so a chain on the local is judged as the same chain written inline (#897).
+const manyMark = "<many>"
+
+// markPerElementLocals records the locals of a declaration whose initializer holds a
+// per-element call. bindLocal has already cleared the mark of each name it binds.
+func (w *astWalker) markPerElementLocals(decl *sitter.Node) {
+	for i := uint(0); i < decl.NamedChildCount(); i++ {
+		d := decl.NamedChild(i)
+		if kindOf(d) != "variable_declarator" {
+			continue
+		}
+		name, value := d.ChildByFieldName("name"), d.ChildByFieldName("value")
+		if name != nil && kindOf(name) == "identifier" && value != nil && w.hasPerElementCall(value) {
+			w.setLocal(nodeText(name, w.src)+manyMark, "many")
+		}
+	}
+}
+
 type reactiveKind int
 
 const (
@@ -158,6 +178,11 @@ func (w *astWalker) oneValueReactiveCall(call *sitter.Node) bool {
 	if w.hasPerElementCall(recv) {
 		return false
 	}
+	// A flatMap whose lambda returns a Flowable is a Flowable's: an Observable's,
+	// a Single's and a Maybe's flatMap cannot take one (#897).
+	if rxjava && w.lambdaReturnsFlowable(call) {
+		return false
+	}
 	one := false
 	var names []string
 	for n := recv; n != nil; {
@@ -181,7 +206,7 @@ func (w *astWalker) oneValueReactiveCall(call *sitter.Node) bool {
 			n = n.ChildByFieldName("object")
 			continue
 		case "identifier":
-			if javaStreamRoots[nodeText(n, w.src)] {
+			if javaStreamRoots[nodeText(n, w.src)] || w.localTypes[nodeText(n, w.src)+manyMark] != "" {
 				return false
 			}
 		}
@@ -313,13 +338,67 @@ func javaAnyIn(names []string, set map[string]bool) bool {
 // (flatMap(c -> Observable.just(c))). A Flowable's flatMap could not take it, and a
 // Stream's needs a Stream, so the chain is an RxJava chain other than a Flowable.
 func (w *astWalker) lambdaReturnsRxJavaOne(call *sitter.Node) bool {
+	for _, r := range w.lambdaReturned(call) {
+		for kindOf(r) == "method_invocation" {
+			o := r.ChildByFieldName("object")
+			if o != nil && kindOf(o) == "identifier" {
+				if javaRxJavaOneTypes[nodeText(o, w.src)] {
+					return true
+				}
+				break
+			}
+			r = o
+		}
+	}
+	return false
+}
+
+// lambdaReturnsFlowable reports whether call is a flatMap whose lambda returns a
+// Flowable: a call ending in toFlowable(), or a chain made by a static Flowable call
+// that does not turn it into something else (Flowable.just(x).toObservable()).
+func (w *astWalker) lambdaReturnsFlowable(call *sitter.Node) bool {
+	if nn := call.ChildByFieldName("name"); nn == nil || nodeText(nn, w.src) != "flatMap" {
+		return false
+	}
+	for _, r := range w.lambdaReturned(call) {
+		if kindOf(r) != "method_invocation" {
+			continue
+		}
+		if nn := r.ChildByFieldName("name"); nn != nil && nodeText(nn, w.src) == "toFlowable" {
+			return true
+		}
+		converted := false
+		for n := r; kindOf(n) == "method_invocation"; {
+			if nn := n.ChildByFieldName("name"); nn != nil {
+				name := nodeText(nn, w.src)
+				if javaToOneOps[name] || strings.HasPrefix(name, "to") {
+					converted = true
+				}
+			}
+			o := n.ChildByFieldName("object")
+			if o != nil && kindOf(o) == "identifier" {
+				if nodeText(o, w.src) == "Flowable" && !converted {
+					return true
+				}
+				break
+			}
+			n = o
+		}
+	}
+	return false
+}
+
+// lambdaReturned returns the expressions the lambda of call returns: its body, or
+// what each return statement of its block returns (not those of nested lambdas or
+// anonymous classes).
+func (w *astWalker) lambdaReturned(call *sitter.Node) []*sitter.Node {
 	lambda := javaStreamLambda(call, w.src)
 	if lambda == nil {
-		return false
+		return nil
 	}
 	body := lambda.ChildByFieldName("body")
 	if body == nil {
-		return false
+		return nil
 	}
 	var returned []*sitter.Node
 	if kindOf(body) == "block" {
@@ -342,17 +421,5 @@ func (w *astWalker) lambdaReturnsRxJavaOne(call *sitter.Node) bool {
 	} else {
 		returned = append(returned, body)
 	}
-	for _, r := range returned {
-		for kindOf(r) == "method_invocation" {
-			o := r.ChildByFieldName("object")
-			if o != nil && kindOf(o) == "identifier" {
-				if javaRxJavaOneTypes[nodeText(o, w.src)] {
-					return true
-				}
-				break
-			}
-			r = o
-		}
-	}
-	return false
+	return returned
 }
