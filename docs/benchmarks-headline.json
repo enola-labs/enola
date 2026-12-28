@@ -4,31 +4,31 @@
     {
       "id": "reproducibility",
       "question": "Does the same commit produce the same graph?",
-      "figure": "124/124",
+      "figure": "128/128",
       "label": "public repositories produced byte-identical graphs across a cold run and two warm ones",
       "anchor": "1-reproducibility",
       "evidence": [
-        "124 of 124 repositories in this sweep produced a byte-identical"
+        "128 of 128 repositories in this sweep produced a byte-identical"
       ]
     },
     {
       "id": "isolation",
       "question": "When something regresses, is exactly that reported?",
       "figure": "20/20",
-      "label": "injected cycles caught, with none of 3,463 pre-existing findings repeated as new",
+      "label": "injected cycles caught, with none of 3,689 pre-existing findings repeated as new",
       "anchor": "2-delta-precision--the-ratchet",
       "evidence": [
         "all twenty repositories, 20 of 20",
-        "**3,463 pre-existing"
+        "**3,689 pre-existing"
       ]
     },
     {
       "id": "isolation-worst",
-      "figure": "337",
+      "figure": "428",
       "label": "pre-existing findings in one benchmark repository, and the injected cycle was the only one reported",
       "anchor": "2-delta-precision--the-ratchet",
       "evidence": [
-        "up to 337 in a single one"
+        "up to 428 in a single one"
       ]
     },
     {
@@ -44,11 +44,11 @@
     {
       "id": "scale",
       "question": "Does it finish on a real repository?",
-      "figure": "2,079,856",
-      "label": "facts from the Linux kernel, the largest of 124 repositories indexed",
+      "figure": "2,327,970",
+      "label": "facts from the Linux kernel, the largest of 128 repositories indexed",
       "anchor": "4-scale",
       "evidence": [
-        "**2,079,856 facts**"
+        "**2,327,970 facts**"
       ]
     },
     {
