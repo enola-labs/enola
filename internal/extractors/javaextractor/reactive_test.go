@@ -6,9 +6,9 @@ import (
 	"github.com/enola-labs/enola/internal/facts"
 )
 
-// #895: an RxJava operator on a chain that carries one value runs its lambda once,
-// so it is not a loop. The same operator on a Stream, or on an Rx chain that starts
-// from a collection, runs per element and stays one.
+// #895: a reactive operator on a chain of one value runs its lambda once, so it is
+// not a loop. The same operator on a Stream, a Flux, a Flowable, an Observable from a
+// collection, or a chain whose type is not known, runs per element and stays one.
 
 const reactiveClient = `package com.ex;
 import io.reactivex.Single;
@@ -29,12 +29,31 @@ func scalingLoopCalls(t *testing.T, ff []facts.Fact, name string) []string {
 	return jStrSlice(f, "calls_in_scaling_loop")
 }
 
+func assertNoLoop(t *testing.T, ff []facts.Fact, class string, methods ...string) {
+	t.Helper()
+	for _, m := range methods {
+		if got := scalingLoopCalls(t, ff, class+"."+m); len(got) != 0 {
+			t.Errorf("%s.%s calls_in_scaling_loop = %v, want none: the chain carries one value", class, m, got)
+		}
+	}
+}
+
+func assertLoop(t *testing.T, ff []facts.Fact, class string, methods ...string) {
+	t.Helper()
+	for _, m := range methods {
+		if got := scalingLoopCalls(t, ff, class+"."+m); len(got) == 0 {
+			t.Errorf("%s.%s calls_in_scaling_loop is empty, want the per-element call", class, m)
+		}
+	}
+}
+
 func TestReactiveChainOfOneValueIsNotALoop(t *testing.T) {
 	ff := extractAll(t, map[string]string{
 		"src/main/java/com/ex/UserClient.java": reactiveClient,
 		"src/main/java/com/ex/JavaRepo.java": `package com.ex;
 import io.reactivex.Observable;
 import io.reactivex.Single;
+import io.reactivex.schedulers.Schedulers;
 import java.util.List;
 public class JavaRepo {
     private final UserClient client;
@@ -44,6 +63,13 @@ public class JavaRepo {
     }
     public Single<Object> mapped() {
         return client.login().map(login -> client.profile(login)).filter(p -> p != null).toSingle();
+    }
+    public String blocking() {
+        return client.login().flatMap(login -> client.profile(login)).subscribeOn(Schedulers.io()).blockingGet();
+    }
+    public Single<String> fromLocal() {
+        Single<String> login = client.login();
+        return login.flatMap(l -> client.profile(l));
     }
     public Observable<String> perElementFlatMap(List<String> logins) {
         return Observable.fromIterable(logins).flatMap(login -> client.profile(login).toObservable());
@@ -57,19 +83,105 @@ public class JavaRepo {
 }
 `,
 	})
-	for _, name := range []string{"src/main/java/com/ex.JavaRepo.once", "src/main/java/com/ex.JavaRepo.mapped"} {
-		if got := scalingLoopCalls(t, ff, name); len(got) != 0 {
-			t.Errorf("%s calls_in_scaling_loop = %v, want none: the chain carries one value", name, got)
-		}
-	}
-	for _, name := range []string{"src/main/java/com/ex.JavaRepo.perElementFlatMap", "src/main/java/com/ex.JavaRepo.perElementAfterFilter", "src/main/java/com/ex.JavaRepo.flattened"} {
-		if got := scalingLoopCalls(t, ff, name); len(got) == 0 {
-			t.Errorf("%s calls_in_scaling_loop is empty, want the per-element call", name)
-		}
-	}
+	assertNoLoop(t, ff, "src/main/java/com/ex.JavaRepo", "once", "mapped", "blocking", "fromLocal")
+	assertLoop(t, ff, "src/main/java/com/ex.JavaRepo", "perElementFlatMap", "perElementAfterFilter", "flattened")
 }
 
-// GUARD: a Stream is a loop also in a file that uses RxJava.
+// The cases from the review of #896: real loops that judging by a visible source
+// alone lost.
+func TestReactiveChainOfManyValuesStaysALoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/UserClient.java": reactiveClient,
+		"src/main/java/com/ex/ManyRepo.java": `package com.ex;
+import io.reactivex.Flowable;
+import io.reactivex.Observable;
+import java.util.List;
+public class ManyRepo {
+    private final UserClient client;
+    private final Flowable<String> logins;
+    public ManyRepo(UserClient client, Flowable<String> logins) { this.client = client; this.logins = logins; }
+    public Flowable<String> fromParameter(Flowable<String> users) {
+        return users.flatMap(u -> client.profile(u).toFlowable());
+    }
+    public Flowable<String> fromField() {
+        return logins.flatMap(u -> client.profile(u).toFlowable());
+    }
+    public Flowable<String> fromLocal(List<String> names) {
+        Flowable<String> users = Flowable.fromIterable(names);
+        return users.flatMap(u -> client.profile(u).toFlowable());
+    }
+    public Flowable<String> fromMethod() {
+        return all().flatMap(u -> client.profile(u).toFlowable());
+    }
+    private Flowable<String> all() { return logins; }
+    public Observable<String> fromAnEarlierLambda(Observable<List<String>> pages) {
+        return client.login().toObservable()
+            .flatMap(login -> Observable.fromIterable(List.of(login, login)))
+            .flatMap(item -> client.profile(item).toObservable());
+    }
+    public Observable<String> fromAHelpersArgument(List<String> data) {
+        return RxHelper.getObservable(Observable.fromIterable(data)).flatMap(d -> client.profile(d).toObservable());
+    }
+    public void unknownType() {
+        client.login().flatMap(login -> client.profile(login));
+    }
+}
+`,
+	})
+	assertLoop(t, ff, "src/main/java/com/ex.ManyRepo",
+		"fromParameter", "fromField", "fromLocal", "fromMethod", "fromAnEarlierLambda", "fromAHelpersArgument", "unknownType")
+}
+
+// Reactor: a Flux, and a chain whose type is not known, stay loops. Only a known Mono
+// is one value.
+func TestReactorFluxStaysALoopAndMonoIsNot(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/Template.java": `package com.ex;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+public interface Template {
+    Flux<String> scan(String pattern);
+    Mono<String> findOne(String key);
+    Mono<Object> fetch(String key);
+}
+`,
+		"src/main/java/com/ex/RouteRepo.java": `package com.ex;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+public class RouteRepo {
+    private final Template template;
+    private final Flux<String> keys;
+    public RouteRepo(Template template, Flux<String> keys) { this.template = template; this.keys = keys; }
+    public Flux<Object> fromParameter(Flux<String> users) {
+        return users.flatMap(u -> template.fetch(u));
+    }
+    public Flux<Object> fromField() {
+        return keys.flatMap(k -> template.fetch(k));
+    }
+    public Flux<Object> unknownType() {
+        return template.scan("routes").flatMap(key -> template.fetch(key));
+    }
+    public Object unknownAndUnused() {
+        template.scan("routes").flatMap(key -> template.fetch(key));
+        return null;
+    }
+    public Mono<Object> mono(Mono<String> id) {
+        return id.flatMap(i -> template.fetch(i));
+    }
+    public Mono<Object> returnedAsMono() {
+        return template.findOne("route").flatMap(r -> template.fetch(r));
+    }
+}
+`,
+	})
+	assertLoop(t, ff, "src/main/java/com/ex.RouteRepo", "fromParameter", "fromField", "unknownAndUnused")
+	assertNoLoop(t, ff, "src/main/java/com/ex.RouteRepo", "mono", "returnedAsMono")
+	// unknownType returns a Flux, so it stays a loop for that reason too.
+	assertLoop(t, ff, "src/main/java/com/ex.RouteRepo", "unknownType")
+}
+
+// GUARD: a Stream is a loop also in a file that uses RxJava, including one from a
+// method of another file or held in a var.
 func TestStreamInAReactiveFileIsStillALoop(t *testing.T) {
 	ff := extractAll(t, map[string]string{
 		"src/main/java/com/ex/UserClient.java": reactiveClient,
@@ -77,18 +189,20 @@ func TestStreamInAReactiveFileIsStillALoop(t *testing.T) {
 import io.reactivex.Single;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 public class StreamRepo {
     private final UserClient client;
-    public StreamRepo(UserClient client) { this.client = client; }
+    private final Names helper;
+    public StreamRepo(UserClient client, Names helper) { this.client = client; this.helper = helper; }
     public Single<String> once() {
         return client.login().flatMap(login -> client.profile(login));
     }
     public List<Object> mapped(List<String> logins) {
-        return logins.stream().map(l -> client.profile(l)).collect(java.util.stream.Collectors.toList());
+        return logins.stream().map(l -> client.profile(l)).collect(Collectors.toList());
     }
     public List<Object> flatMapped(List<String> logins) {
-        return logins.stream().flatMap(l -> Stream.of(client.profile(l))).collect(java.util.stream.Collectors.toList());
+        return logins.stream().flatMap(l -> Stream.of(client.profile(l))).collect(Collectors.toList());
     }
     public long ofArray(String[] logins) {
         return Arrays.stream(logins).map(l -> client.profile(l)).count();
@@ -96,17 +210,22 @@ public class StreamRepo {
     public long fromVariable(Stream<String> logins) {
         return logins.map(l -> client.profile(l)).count();
     }
+    public List<Object> fromAnotherFile() {
+        return helper.names().map(n -> client.profile(n)).collect(Collectors.toList());
+    }
+    public Object[] fromAVar() {
+        var names = helper.names();
+        return names.map(n -> client.profile(n)).toArray();
+    }
+    public Stream<Object> returnedAsStream() {
+        return helper.names().map(n -> client.profile(n));
+    }
 }
 `,
 	})
-	if got := scalingLoopCalls(t, ff, "src/main/java/com/ex.StreamRepo.once"); len(got) != 0 {
-		t.Errorf("StreamRepo.once calls_in_scaling_loop = %v, want none", got)
-	}
-	for _, m := range []string{"mapped", "flatMapped", "ofArray", "fromVariable"} {
-		if got := scalingLoopCalls(t, ff, "src/main/java/com/ex.StreamRepo."+m); len(got) == 0 {
-			t.Errorf("StreamRepo.%s calls_in_scaling_loop is empty, want the per-element call", m)
-		}
-	}
+	assertNoLoop(t, ff, "src/main/java/com/ex.StreamRepo", "once")
+	assertLoop(t, ff, "src/main/java/com/ex.StreamRepo",
+		"mapped", "flatMapped", "ofArray", "fromVariable", "fromAnotherFile", "fromAVar", "returnedAsStream")
 }
 
 // GUARD: without an RxJava or Reactor import, flatMap is a Stream's and stays a loop.
@@ -122,7 +241,41 @@ public class PlainRepo {
 }
 `,
 	})
-	if got := scalingLoopCalls(t, ff, "src/main/java/com/ex.PlainRepo.run"); len(got) == 0 {
-		t.Errorf("PlainRepo.run calls_in_scaling_loop is empty, want client.lookup")
-	}
+	assertLoop(t, ff, "src/main/java/com/ex.PlainRepo", "run")
+}
+
+// A chain whose type is not known in the file is one value when it says so itself:
+// a call earlier in it that makes one value of many, or, with RxJava, a flatMap lambda
+// that returns an Observable, Single or Maybe, which a Flowable's flatMap cannot take.
+func TestReactiveChainThatSaysItCarriesOneValue(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/UserClient.java": reactiveClient,
+		"src/main/java/com/ex/Presenter.java": `package com.ex;
+import io.reactivex.Flowable;
+import io.reactivex.Observable;
+public class Presenter {
+    private final UserClient client;
+    private final Api api;
+    public Presenter(UserClient client, Api api) { this.client = client; this.api = api; }
+    public void afterSingle() {
+        use(api.delete("x").single().flatMap(n -> client.profile("x")));
+    }
+    public void lambdaReturnsObservable() {
+        use(api.commit("x").flatMap(c -> {
+            client.profile(c);
+            return Observable.just(c);
+        }));
+    }
+    public void lambdaReturnsFlowable() {
+        use(api.items().flatMap(i -> {
+            client.profile(i);
+            return Flowable.just(i);
+        }));
+    }
+    private void use(Object o) {}
+}
+`,
+	})
+	assertNoLoop(t, ff, "src/main/java/com/ex.Presenter", "afterSingle", "lambdaReturnsObservable")
+	assertLoop(t, ff, "src/main/java/com/ex.Presenter", "lambdaReturnsFlowable")
 }
