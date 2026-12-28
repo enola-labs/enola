@@ -1322,11 +1322,12 @@ Measured without enola's own repository, in three steps:
 
 On a corpus that stands still, bytes allocated rise 7.7% to v890 for 2.9% more facts, and
 3.3% from v899 to v1010 for nearly none: following a receiver's type through more files
-costs work without adding facts. The cold wall reads 8.5% higher over that last step. The
-sweeps are sixteen days apart and were not run as an A/B, so that figure is stated and not
-claimed as a slowdown. One stretch of it was measured as an A/B: five repositories a busy
-sweep had shown as slower ran in turn on v1003 and on this build's last changes, and
-matched within a few percent.
+costs work without adding facts. The sweeps are sixteen days apart, so their cold walls do not
+measure that last step. An A/B does: v899 and v1010 in turn on the same copy of 127
+repositories, on an idle machine. v1010 takes 3.2% longer (783 s to 808 s of engine time) and
+allocates 3.4% more. The increase is not even. The five large Python repositories take 15 to
+23% longer, gmsh 35%, pixelfed 15%, llama.cpp 10% and kubernetes 9%, while most of the rest are
+within 2%.
 
 Memory ceilings are met: linux peaks at 9,141 MiB against 9,700 and makes 286.0 cold
 allocations per fact against 300, dotnet/runtime 2,568 against 2,700 and 320.5 against 326.
