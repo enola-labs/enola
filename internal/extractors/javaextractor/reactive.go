@@ -55,6 +55,9 @@ var javaCollapsingOps = map[string]bool{
 	"single": true, "singleOrError": true, "first": true, "firstOrError": true,
 	"last": true, "lastOrError": true, "elementAt": true, "elementAtOrError": true,
 	"all": true, "any": true, "contains": true, "next": true, "then": true,
+	"singleOrEmpty": true, "ignoreElements": true, "thenReturn": true, "thenEmpty": true,
+	"hasElements": true, "hasElement": true, "collectSortedList": true, "collectMultimap": true,
+	"firstElement": true, "lastElement": true, "flatMapCompletable": true, "as": true,
 }
 
 // javaRxJavaOnlyOps are RxJava operators a Stream does not have. In a file that uses

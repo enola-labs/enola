@@ -567,6 +567,31 @@ func (w *astWalker) walkJavaLambdaSubtree(node, lambda *sitter.Node, class javaL
 	}
 }
 
+// walkJavaLambdaOnce descends to the lambda of a reactive operator on a chain of one
+// value and walks its body at the current depth: it runs as often as the chain does,
+// not once per element, and not as a deferred callback outside the enclosing loops
+// (the generic lambda_expression branch of walkForCalls would reset the depths).
+func (w *astWalker) walkJavaLambdaOnce(node, lambda *sitter.Node) {
+	if node == nil {
+		return
+	}
+	if kindOf(node) == "lambda_expression" && node.StartByte() == lambda.StartByte() && node.EndByte() == lambda.EndByte() {
+		defer w.restoreLocals(len(w.localUndo))
+		w.noteDeclaration(node, "lambda_expression")
+		for i := uint(0); i < uint(node.ChildCount()); i++ {
+			w.walkForCalls(node.Child(i))
+		}
+		return
+	}
+	for i := uint(0); i < uint(node.ChildCount()); i++ {
+		if c := node.Child(i); javaByteContains(c, lambda) {
+			w.walkJavaLambdaOnce(c, lambda)
+		} else {
+			w.walkForCalls(c)
+		}
+	}
+}
+
 type routeScope struct {
 	isController  bool
 	isFeignClient bool
@@ -1410,9 +1435,20 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		w.handleInvocation(node)
 		// A Stream/Collection iterator with a lambda (items.forEach(x -> …)) is a
 		// loop: its lambda body runs per element, but the receiver/other args once.
-		// An Rx operator on a chain of one value runs its lambda once (reactive.go).
+		// An Rx operator on a chain of one value runs its lambda once each time the
+		// chain runs (reactive.go): it is walked at the current depth, so a call in it
+		// inside an enclosing loop is still made per element of that loop.
 		if w.metrics != nil {
-			if lambda := javaStreamLambda(node, w.src); lambda != nil && !w.oneValueReactiveCall(node) {
+			if lambda := javaStreamLambda(node, w.src); lambda != nil && w.oneValueReactiveCall(node) {
+				for i := uint(0); i < uint(node.ChildCount()); i++ {
+					if c := node.Child(i); javaByteContains(c, lambda) {
+						w.walkJavaLambdaOnce(c, lambda)
+					} else {
+						w.walkForCalls(c)
+					}
+				}
+				return
+			} else if lambda != nil {
 				// A `List.of(a, b).forEach(...)` over a literal receiver iterates a fixed
 				// count — it raises loop_depth but not the scaling depth. The depth bump
 				// happens at the lambda body inside walkJavaLambdaSubtree; here we only

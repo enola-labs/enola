@@ -279,3 +279,118 @@ public class Presenter {
 	assertNoLoop(t, ff, "src/main/java/com/ex.Presenter", "afterSingle", "lambdaReturnsObservable")
 	assertLoop(t, ff, "src/main/java/com/ex.Presenter", "lambdaReturnsFlowable")
 }
+
+// Review of #896: a call on a chain of one value runs once each time the chain does,
+// so inside a real loop (a for, or a Flux's flatMap) it is still made per element.
+func TestOneValueChainInsideALoopIsStillInTheLoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/Client.java": `package com.ex;
+import reactor.core.publisher.Mono;
+public interface Client {
+    Mono<String> login();
+    Mono<String> profile(String login);
+}
+`,
+		"src/main/java/com/ex/Users.java": `package com.ex;
+import java.util.List;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+public class Users {
+    private final Client client;
+    public Users(Client client) { this.client = client; }
+    public void inAFor(List<String> users) {
+        for (String u : users) {
+            Mono<String> m = client.login();
+            m.flatMap(x -> client.profile(x)).subscribe();
+        }
+    }
+    public Flux<String> inAFluxFlatMap(Flux<String> users) {
+        return users.flatMap(u -> {
+            Mono<String> m = client.login();
+            return m.flatMap(x -> client.profile(x));
+        });
+    }
+    public Mono<String> once() {
+        Mono<String> m = client.login();
+        return m.flatMap(x -> client.profile(x));
+    }
+}
+`,
+	})
+	const class = "src/main/java/com/ex.Users"
+	for _, m := range []string{"inAFor", "inAFluxFlatMap"} {
+		got := scalingLoopCalls(t, ff, class+"."+m)
+		found := false
+		for _, c := range got {
+			if c == "src/main/java/com/ex.Client.profile" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s.%s calls_in_scaling_loop = %v, want Client.profile: it runs per user", class, m, got)
+		}
+	}
+	assertNoLoop(t, ff, class, "once")
+}
+
+// Review of #896: an operator that makes one value of many, after the call, means a
+// one-value type at the end of the chain says nothing about the chain before it.
+func TestOneValueReturnAfterACollapsingOperatorIsALoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/Routes.java": `package com.ex;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+public interface Routes {
+    Flux<String> all();
+    Mono<Boolean> verify(String route);
+}
+`,
+		"src/main/java/com/ex/Gateway.java": `package com.ex;
+import java.util.List;
+import reactor.core.publisher.Mono;
+public class Gateway {
+    private final Routes routes;
+    public Gateway(Routes routes) { this.routes = routes; }
+    public Mono<String> singleOrEmpty() {
+        return routes.all().filter(r -> routes.verify(r) != null).singleOrEmpty();
+    }
+    public Mono<String> thenReturn() {
+        return routes.all().flatMap(r -> routes.verify(r)).thenReturn("ok");
+    }
+    public Mono<Boolean> hasElements() {
+        return routes.all().filter(r -> routes.verify(r) != null).hasElements();
+    }
+    public Mono<List<String>> collectSortedList() {
+        return routes.all().filter(r -> routes.verify(r) != null).collectSortedList();
+    }
+    public Mono<Void> thenEmpty() {
+        return routes.all().flatMap(r -> routes.verify(r)).thenEmpty(Mono.empty());
+    }
+}
+`,
+		"src/main/java/com/ex/Lookup.java": `package com.ex;
+import io.reactivex.Maybe;
+import io.reactivex.Observable;
+public interface Lookup {
+    Observable<String> names();
+    Maybe<String> verify(String name);
+}
+`,
+		"src/main/java/com/ex/RxGateway.java": `package com.ex;
+import io.reactivex.Maybe;
+public class RxGateway {
+    private final Lookup lookup;
+    public RxGateway(Lookup lookup) { this.lookup = lookup; }
+    public Maybe<String> firstElement() {
+        return lookup.names().filter(n -> lookup.verify(n) != null).firstElement();
+    }
+    public Maybe<String> lastElement() {
+        return lookup.names().filter(n -> lookup.verify(n) != null).lastElement();
+    }
+}
+`,
+	})
+	assertLoop(t, ff, "src/main/java/com/ex.Gateway",
+		"singleOrEmpty", "thenReturn", "hasElements", "collectSortedList", "thenEmpty")
+	assertLoop(t, ff, "src/main/java/com/ex.RxGateway", "firstElement", "lastElement")
+}
