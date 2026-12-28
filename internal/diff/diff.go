@@ -16,6 +16,7 @@ package diff
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -911,7 +912,7 @@ func findingHasStructuralCause(in facts.Insight, touched map[string]struct{}) bo
 		return true
 	}
 	if in.Source == "cycles" {
-		return cycleTouched(cycleMembers(in), touched)
+		return cycleTouched(CycleMembers(in), touched)
 	}
 	for _, ev := range in.Evidence {
 		for _, e := range []string{ev.Fact, ev.Symbol, ev.File} {
@@ -1277,12 +1278,13 @@ func evidenceJSON(ev []facts.Evidence) string {
 // This is what stops whole-codebase "summary" findings (e.g. the layers pattern,
 // whose evidence enumerates every module) from churning resolve+introduce on any
 // edit. Cycles are the exception: their title carries only a member count, so two
-// distinct cycles would collide — they are keyed on their sorted member modules
-// (the evidence), which is also what makes a cycle stay identified as long as its
-// membership holds.
+// distinct cycles would collide — they are keyed on their sorted member modules,
+// which is also what makes a cycle stay identified as long as its membership holds.
+// Every member counts, not the first 12 a large cycle cites: a cycle that gains one is
+// a new finding whatever the module is called.
 func findingKey(in facts.Insight) string {
 	if in.Source == "cycles" {
-		return in.Source + "\x00" + sortedEvidenceEntities(in)
+		return in.Source + "\x00" + strings.Join(slices.Sorted(maps.Keys(CycleMembers(in))), "\x1f")
 	}
 	if isLostCaller(in) {
 		return lostCallerKey(in)
@@ -1303,10 +1305,10 @@ func sortedEvidenceEntities(in facts.Insight) string {
 	return strings.Join(ents, "\x1f")
 }
 
-// cycleMembers names the modules a cycle finding cites. A large cycle's evidence lists
+// CycleMembers names the modules a cycle finding cites. A large cycle's evidence lists
 // only a representative sample of its members, so the full list is read from the
 // "members" metric first and the evidence is the fallback.
-func cycleMembers(in facts.Insight) map[string]struct{} {
+func CycleMembers(in facts.Insight) map[string]struct{} {
 	if members := in.MetricStrings("members"); len(members) > 0 {
 		m := make(map[string]struct{}, len(members))
 		for _, n := range members {
@@ -1420,14 +1422,14 @@ func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 	imports := addedImports(curFacts, d.EdgesAdded)
 	used := make([]bool, len(resolvedCycles))
 	for _, cur := range newCycles {
-		members := cycleMembers(cur)
+		members := CycleMembers(cur)
 		if addedImportBetween(imports, members) {
 			newRest = append(newRest, cur)
 			continue
 		}
 		paired := false
 		for j, base := range resolvedCycles {
-			if used[j] || !strictSuperset(cycleMembers(base), members) {
+			if used[j] || !strictSuperset(CycleMembers(base), members) {
 				continue
 			}
 			used[j] = true

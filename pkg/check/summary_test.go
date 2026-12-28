@@ -374,18 +374,30 @@ func TestSummary_DeclinedGradesNothingAnywhere(t *testing.T) {
 	}
 }
 
+// A loop that took in a module is worse, and the smaller one it replaces did not get
+// better.
 func TestSummary_AGrownLoopIsWorse(t *testing.T) {
-	v := Verdict{Status: StatusClean, FindingsChanged: []diff.InsightChange{
-		{Before: cycle("5"), After: cycle("8")},
-		{Before: cycle("6"), After: cycle("4")},
-		{Before: deadCode("a", 0.8), After: deadCode("a", 0.9)},
-	}}
-	s := v.Summarize()
-	if len(s.Worse) != 1 || s.Worse[0].Text != "Makes an existing loop bigger: 8 modules now depend on each other, up from 5." {
-		t.Errorf("worse: %+v", s.Worse)
-	}
-	if !containsText(s.Neither, "2 existing findings moved a little") {
-		t.Errorf("the other altered findings are counted, not graded: %+v", s.Neither)
+	three, four := withMembers(cycle("3"), "a", "b", "c"), withMembers(cycle("4"), "a", "b", "c", "d")
+	other := withMembers(cycle("2"), "x", "y")
+	grows := "Makes an existing loop bigger: 4 modules now depend on each other, up from 3."
+	for name, tc := range map[string]struct {
+		v             Verdict
+		worse, better string
+	}{
+		"fails the build": {Verdict{Status: StatusRegression, Failures: []facts.Insight{four}, Resolved: []facts.Insight{three}},
+			"Fails the build. " + grows, "Nothing."},
+		"reported": {Verdict{Status: StatusClean, Advisories: []facts.Insight{four}, Resolved: []facts.Insight{three}},
+			grows, "Nothing."},
+		"another loop is gone too": {Verdict{Status: StatusClean, Advisories: []facts.Insight{four}, Resolved: []facts.Insight{three, other}},
+			grows, "Clears 1 dependency loop."},
+	} {
+		s := tc.v.Summarize()
+		if len(s.Worse) != 1 || s.Worse[0].Text != tc.worse {
+			t.Errorf("%s: worse %+v", name, s.Worse)
+		}
+		if len(s.Better) != 1 || s.Better[0].Text != tc.better {
+			t.Errorf("%s: better %+v", name, s.Better)
+		}
 	}
 }
 
@@ -466,10 +478,10 @@ func TestPlainFinding_CycleSizeReadsMembersMetric(t *testing.T) {
 }
 
 func TestSummary_AGrownLoopReadsMembersMetric(t *testing.T) {
-	v := Verdict{Status: StatusClean, FindingsChanged: []diff.InsightChange{
-		// The titles say it shrank; the members say it grew.
-		{Before: withMembers(cycle("9"), "a", "b"), After: withMembers(cycle("3"), "a", "b", "c")},
-	}}
+	// The titles say it shrank; the members say it grew.
+	v := Verdict{Status: StatusClean,
+		Advisories: []facts.Insight{withMembers(cycle("3"), "a", "b", "c")},
+		Resolved:   []facts.Insight{withMembers(cycle("9"), "a", "b")}}
 	s := v.Summarize()
 	if len(s.Worse) != 1 || s.Worse[0].Text != "Makes an existing loop bigger: 3 modules now depend on each other, up from 2." {
 		t.Errorf("worse: %+v", s.Worse)
