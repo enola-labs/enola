@@ -4,12 +4,11 @@ This page carries three kinds of evidence: a field measurement from real coding-
 sessions, an A/B of the same agent with and without enola on code it has never seen, and
 a repeatable fixed-corpus benchmark of enola's structural verdicts.
 
-The fixed corpus is 124 public open-source repositories, measured with one binary by
-scripts you can re-run. Its figures are from one `bench-all.sh` run on 2026-11-29, at
-extractor version v776, on enola at `454e0d71`. They move when the extractors do, so they
-describe that build and not a released version. Section 7 is from `2ab0d7d4`, the same
-extractors with one graph fix, which leaves every fact and finding alone. The cluster tables in section 4, the
-Kubernetes before-and-after and section 6 are from the version or run they name.
+The fixed corpus is 128 public open-source repositories, measured with one binary by scripts
+you can re-run. Its figures are from one `bench-all.sh` run on 2026-12-28, at extractor
+version v1010, on enola at `fb970b67`. They move when the extractors do, so they describe
+that build and not a released version. The cluster tables in section 4, the Kubernetes
+before-and-after, the Metal links and section 6 are from the version or run they name.
 Where a number is unflattering it is still here.
 
 ## Real-session usage
@@ -216,13 +215,13 @@ would have been.
 
 ## The corpus
 
-124 repositories, 476,243 source files parsed of 825,062 seen, 9,319,931 facts
-carrying 31 distinct language tags (Ansible, Avro, C, C++, C#, Dart, dbt, F#, Go, HCL, Helm,
-Java, Kotlin, Kubernetes, Markdown, Metal, PHP, Python, Razor, Ruby, Rust, Scala, SQL,
+128 repositories, 538,897 source files parsed of 902,768 seen, 10,697,167 facts carrying 32
+distinct language tags (Ansible, Avro, C, C++, C#, Dart, dbt, F#, Go, HCL, Helm, Java,
+Kotlin, Kubernetes, Markdown, Metal, PHP, Python, Razor, Rego, Ruby, Rust, Scala, SQL,
 Stimulus, Swift, TypeScript, VB.NET, XAML, gRPC, OpenAPI, and enola's own intent pages).
 Public open-source only: every row is a repository you can clone and re-run.
 
-**124 of 124 reproduce** — identical `snapshot_id` and identical
+**128 of 128 reproduce** — identical `snapshot_id` and identical
 `facts.jsonl` hash across a cold run and two warm ones, i.e. across cache states.
 
 **And 81 of 81 reproduce across separate sweeps**, measured when 0.4.0 was validated:
@@ -233,11 +232,31 @@ whose memory and page cache had moved on. One caveat stated rather than hidden �
 `snapshot_id` covers the fact stream, not the receipt's `file_hashes` list, so this
 result says nothing about that field's stability.
 
-This is one sweep, not a sum of several, so every measured number in sections 1 to 5
-comes from the same run of the same binary, pinned as the v776 baseline on 2026-11-29. The
+This is one sweep, not a sum of several, so every measured number in sections 1 to 5 comes
+from the same run of the same binary, pinned as the v1010 baseline on 2026-12-28. The
 ratchet, Laravel and cross-repo tables and section 7 come from the `bench-all.sh` run that
-sweep belongs to, section 7 with the fix it names. A passage that names an earlier version
-describes that version.
+sweep belongs to. A passage that names an earlier version describes that version.
+
+**From v776 to v1010 the corpus moved to its current upstream heads, and that is most of
+the growth.** Facts rise from 9,319,931 to 10,697,167. Three separate things add up to it,
+and a sweep pinned at each step tells them apart. Leaving out enola's own repository, which
+moves with every version:
+
+- **The extractors, on an unchanged corpus: +272,863 facts** (v776 to v890, 123
+  repositories, all but cognee and cognee-rs at the same commit). C and C++ are most of it:
+  the kernel alone gains 200,621, from references in files outside any function (v786) and
+  from its headers and includes (v874).
+- **The corpus itself: +1,048,835 facts.** Every repository was pulled to its upstream head
+  at v899. gitlab brings 159,755 of them, gauzy 134,047 and thingsboard 73,011. The step
+  holds eight extractor versions as well (v892 to v899), so a small part of it is theirs.
+- **Four repositories joined: 43,400 facts.** komga and spring-petclinic-kotlin, Kotlin on
+  Spring, at v826; FastHub and retrofit, Java clients of an HTTP API, on 2026-12-28.
+
+The extractor versions after the refresh, v900 to v1010, add 9,195 facts on the same 123
+repositories, 1,978 of them in cognee, whose commit moved. Most of what they do is not a new
+fact but an edge between two that were there: a call that reaches the method it names, where
+it used to end at a name. Only bitnami-charts and argocd-example-apps keep the `facts.jsonl`
+they had at v776.
 
 **From v650 to v776 eleven repositories joined, and test code left the graph.** The totals
 hide both, because they nearly cancel: 9,318,822 facts then, 9,319,931 now.
@@ -312,177 +331,180 @@ The one Laravel repository it had, cachet, is since 3.x an application shell who
 controllers and models live in a vendored package, so nothing in the corpus could show
 whether a Laravel route reaches a model. See [the Laravel rows](#php--laravel).
 
-**TypeScript is the largest language after C**: 1,866,172 facts against C's
-2,102,589 (almost all of it the Linux kernel). It was 1,925,296 at v650, and test code
-leaving is the fall. The .NET family is 1,146,035 facts tagged C#, VB.NET, F#, Razor/Blazor
-or XAML, and C# alone 977,327. Dart is 827,884, C++ 404,580 (169,005 of it
-from the repositories that joined since v650) and Go 386,146 (211,781). Every figure in this paragraph counts
-facts by **language tag**, not by repository: a per-language section below totals
-everything its repositories contain, which is a larger and different number.
+**TypeScript has nearly caught up with C**: 2,297,465 facts against 2,334,401 (almost all of
+C is the Linux kernel). The .NET family is 1,202,693 facts tagged C#, VB.NET, F#,
+Razor/Blazor or XAML, and C# alone 1,030,066. Dart is 854,902, Ruby 677,911, C++ 455,689 and
+Go 415,804. Every figure in this paragraph counts facts by **language tag**, not by
+repository: a per-language section below totals everything its repositories contain, which
+is a larger and different number.
 See [the .NET rows](#net) below.
 
 | Repository | Language | Files parsed | Facts | Cold | Warm |
 |---|---|---|---|---|---|
-| linux | c | 54,073 | 2,079,856 | 162.8s | 43.8s |
-| runtime | csharp | 23,056 | 559,071 | 38.4s | 23.2s |
-| gitlab | ruby | 55,930 | 554,566 | 44.1s | 24.3s |
-| dart-sdk | dart | 17,099 | 485,613 | 24.8s | 10.3s |
-| vscode | typescript | 10,780 | 403,954 | 26.2s | 11.9s |
-| roslyn | csharp | 17,511 | 377,526 | 17.2s | 10.7s |
-| rust | rust | 8,135 | 254,097 | 14.6s | 8.1s |
-| kubernetes | go | 10,026 | 226,681 | 12.7s | 5.8s |
-| grafana | go | 11,321 | 216,328 | 15.6s | 6.1s |
-| flutter | dart | 7,596 | 210,365 | 13.9s | 6.0s |
-| spark | scala | 5,403 | 168,897 | 10.1s | 6.8s |
-| discourse | ruby | 12,953 | 143,054 | 10.9s | 5.7s |
-| shopware | php | 14,670 | 142,954 | 8.1s | 5.0s |
-| duckdb | cpp | 4,621 | 141,990 | 11.5s | 3.4s |
-| thingsboard | java | 5,718 | 136,513 | 6.0s | 3.2s |
-| flutter-packages | dart | 3,422 | 128,985 | 8.4s | 4.0s |
-| gauzy | angular | 8,742 | 127,506 | 7.7s | 3.7s |
-| openproject | ruby | 11,285 | 110,508 | 9.3s | 5.4s |
-| medusa | typescript | 9,956 | 108,205 | 16.5s | 7.3s |
-| airflow | python | 13,686 | 96,317 | 11.2s | 7.0s |
-| supabase | typescript | 7,408 | 90,309 | 11.2s | 3.2s |
-| ente | dart | 3,741 | 86,517 | 5.6s | 2.2s |
-| bitwarden-clients | typescript | 5,075 | 83,638 | 5.0s | 2.4s |
-| pekko | scala | 1,793 | 77,805 | 2.8s | 2.0s |
-| spartacus | angular | 7,015 | 75,728 | 5.1s | 2.9s |
-| nextcloud-server | php | 4,943 | 74,841 | 4.6s | 2.1s |
-| deno | rust | 1,839 | 74,101 | 6.2s | 2.7s |
-| superset | python | 4,328 | 70,613 | 5.8s | 3.2s |
-| fsharp | fsharp | 1,916 | 69,768 | 2.2s | 1.4s |
-| llama.cpp | cpp | 2,685 | 67,102 | 6.3s | 1.7s |
-| angular | angular | 4,377 | 66,801 | 5.0s | 2.6s |
-| avalonia | xaml | 3,881 | 64,960 | 3.0s | 1.5s |
+| linux | c | 61,112 | 2,327,970 | 197.0s | 53.5s |
+| gitlab | ruby | 67,725 | 718,609 | 61.1s | 32.7s |
+| runtime | csharp | 23,496 | 582,071 | 49.2s | 27.5s |
+| dart-sdk | dart | 17,598 | 513,543 | 28.2s | 11.6s |
+| vscode | typescript | 11,843 | 452,216 | 30.4s | 14.7s |
+| roslyn | csharp | 18,081 | 388,983 | 18.4s | 11.7s |
+| rust | rust | 8,447 | 268,517 | 20.2s | 8.5s |
+| gauzy | angular | 14,025 | 262,603 | 17.2s | 8.4s |
+| grafana | go | 12,851 | 253,741 | 19.6s | 8.0s |
+| kubernetes | go | 10,038 | 227,468 | 13.8s | 6.1s |
+| flutter | dart | 7,389 | 217,633 | 15.0s | 6.2s |
+| thingsboard | java | 8,383 | 210,155 | 9.3s | 5.1s |
+| spark | scala | 5,722 | 185,459 | 12.0s | 7.0s |
+| discourse | ruby | 15,391 | 184,386 | 15.6s | 7.9s |
+| shopware | php | 17,787 | 178,364 | 11.9s | 7.3s |
+| flutter-packages | dart | 4,136 | 154,127 | 11.1s | 5.4s |
+| duckdb | cpp | 4,864 | 151,004 | 14.7s | 4.5s |
+| openproject | ruby | 13,638 | 137,882 | 13.4s | 7.5s |
+| ente | dart | 5,180 | 123,869 | 8.3s | 3.2s |
+| medusa | typescript | 10,356 | 120,855 | 19.5s | 9.4s |
+| airflow | python | 14,355 | 115,261 | 15.2s | 5.6s |
+| bitwarden-clients | typescript | 6,250 | 108,618 | 7.2s | 3.9s |
+| supabase | typescript | 8,333 | 107,305 | 12.2s | 4.2s |
+| superset | python | 4,934 | 87,928 | 8.8s | 3.2s |
+| nextcloud-server | php | 5,330 | 83,498 | 5.3s | 2.7s |
+| pekko | scala | 1,831 | 79,458 | 3.0s | 2.2s |
+| spartacus | angular | 7,035 | 79,119 | 5.4s | 3.1s |
+| angular | angular | 5,389 | 78,912 | 6.3s | 3.3s |
+| orchardcore | razor | 9,373 | 78,703 | 9.5s | 3.5s |
+| llama.cpp | cpp | 2,925 | 75,860 | 8.0s | 2.3s |
+| deno | rust | 1,848 | 74,391 | 6.7s | 3.0s |
+| dbt-core | rust | 2,908 | 73,194 | 5.1s | 2.4s |
+| fsharp | fsharp | 2,006 | 71,692 | 2.7s | 1.8s |
+| nhost | typescript | 5,564 | 70,128 | 6.6s | 2.9s |
+| avalonia | xaml | 4,157 | 68,626 | 3.3s | 1.8s |
 | bitnami-charts | helm | 3,842 | 63,711 | 2.6s | 2.3s |
-| orchardcore | razor | 7,357 | 61,663 | 6.9s | 2.2s |
-| nhost | typescript | 4,622 | 59,121 | 5.7s | 2.3s |
-| appflowy | dart | 2,415 | 58,223 | 2.7s | 1.4s |
-| lila | scala | 2,344 | 56,224 | 3.2s | 1.7s |
-| dubbo | java | 2,702 | 56,016 | 2.2s | 1.7s |
-| cal.com | typescript | 4,924 | 55,722 | 4.9s | 1.8s |
-| dbt-core | rust | 1,465 | 47,712 | 2.3s | 1.2s |
-| gitea | go | 5,539 | 45,373 | 3.2s | 1.6s |
-| gmsh | cpp | 1,796 | 44,921 | 2.6s | 1.0s |
-| powershell | csharp | 1,302 | 43,093 | 2.6s | 1.2s |
-| peertube | angular | 2,489 | 42,775 | 15.1s | 13.6s |
-| cognee | python | 2,894 | 42,701 | 5.2s | 3.2s |
-| bitwarden-server | csharp | 3,707 | 42,280 | 2.3s | 1.4s |
-| mudblazor | razor | 3,186 | 38,902 | 1.8s | 0.9s |
-| chatwoot | ruby | 3,655 | 38,849 | 2.7s | 1.5s |
-| immich | dart | 2,125 | 38,270 | 2.4s | 1.0s |
-| rails | ruby | 2,659 | 38,043 | 2.3s | 1.5s |
-| directus | vue | 2,824 | 37,204 | 2.4s | 1.2s |
-| taiga-ui | angular | 2,918 | 35,598 | 2.0s | 1.1s |
-| flutterfire | dart | 1,184 | 33,635 | 2.3s | 1.1s |
-| ios-oss | swift | 1,603 | 33,603 | 6.5s | 1.8s |
-| angular-components | angular | 2,262 | 33,042 | 2.0s | 1.1s |
-| mastodon | ruby | 3,436 | 32,375 | 2.7s | 1.3s |
-| saleor | python | 2,501 | 30,936 | 2.7s | 1.8s |
-| mcp | csharp | 2,294 | 28,194 | 1.7s | 1.0s |
-| jellyfin | csharp | 1,892 | 27,634 | 1.1s | 0.7s |
-| wordpress | php | 2,048 | 26,205 | 2.8s | 1.2s |
-| flarum | php | 2,482 | 25,841 | 1.3s | 0.8s |
-| firefly-iii | php | 1,869 | 25,148 | 1.5s | 0.6s |
-| cognee-rs | rust | 988 | 24,597 | 1.6s | 0.8s |
-| zio | scala | 1,137 | 22,966 | 1.2s | 0.7s |
-| spotube | dart | 456 | 21,879 | 0.8s | 0.5s |
-| koel | php | 1,794 | 20,991 | 1.1s | 0.6s |
-| drift | dart | 912 | 20,889 | 1.3s | 0.6s |
-| mall | java | 620 | 20,532 | 0.6s | 0.4s |
-| enola | go | 1,009 | 20,350 | 10.6s | 1.0s |
-| pekko-http | scala | 894 | 19,419 | 0.8s | 0.6s |
-| pixelfed | php | 1,660 | 18,290 | 5.0s | 0.8s |
-| files | xaml | 1,286 | 17,419 | 0.9s | 0.5s |
-| django | python | 770 | 17,375 | 3.5s | 2.4s |
-| fastlane | ruby | 1,061 | 15,734 | 1.8s | 0.7s |
-| bookstack | php | 1,252 | 14,027 | 1.2s | 0.5s |
-| monica | php | 1,187 | 13,838 | 1.4s | 0.4s |
-| solidus | ruby | 2,036 | 13,098 | 1.1s | 0.7s |
-| openwhisk | scala | 427 | 12,987 | 0.7s | 0.4s |
-| http4s | scala | 474 | 12,906 | 0.6s | 0.4s |
-| excalidraw | typescript | 1,228 | 12,311 | 1.7s | 0.6s |
-| vite | typescript | 1,316 | 12,070 | 2.0s | 0.6s |
-| ngrx | angular | 1,078 | 11,683 | 0.9s | 0.5s |
-| crates-io | rust | 797 | 11,443 | 0.7s | 0.4s |
-| tokio | rust | 520 | 11,425 | 0.5s | 0.3s |
-| dashboard | angular | 688 | 10,700 | 1.0s | 0.4s |
-| localsend | dart | 416 | 9,704 | 0.6s | 0.3s |
-| okhttp | kotlin | 443 | 7,998 | 0.6s | 0.4s |
-| satin | swift | 570 | 7,810 | 0.8s | 0.2s |
-| rubygems.org | ruby | 1,212 | 6,973 | 0.6s | 0.3s |
-| gitbucket | scala | 238 | 5,772 | 0.4s | 0.2s |
-| csharp-sdk | csharp | 519 | 5,507 | 0.4s | 0.3s |
-| nextcloud-collectives | php | 369 | 5,407 | 0.4s | 0.2s |
-| prometheus-helm-charts | helm | 825 | 5,318 | 0.6s | 0.4s |
-| kotlinconf-app | kotlin | 273 | 5,031 | 0.3s | 0.2s |
-| isowords | swift | 301 | 4,983 | 0.5s | 0.2s |
-| tailwindcss | typescript | 300 | 4,931 | 0.8s | 0.3s |
-| getdp | cpp | 184 | 4,787 | 0.7s | 0.2s |
-| nowinandroid | kotlin | 299 | 3,937 | 0.4s | 0.3s |
-| microservices-demo | k8s | 204 | 3,893 | 0.3s | 0.1s |
-| kubeflow | k8s | 1,093 | 3,671 | 1.1s | 1.0s |
-| eshop | csharp | 585 | 3,633 | 0.3s | 0.2s |
-| elk | vue | 397 | 3,619 | 0.3s | 0.1s |
-| vapor | swift | 228 | 3,162 | 0.4s | 0.2s |
-| lobsters | ruby | 541 | 2,944 | 0.4s | 0.2s |
-| ngx-admin | angular | 254 | 2,782 | 0.3s | 0.1s |
-| alamofire | swift | 68 | 2,622 | 0.4s | 0.2s |
-| activeadmin | ruby | 295 | 2,435 | 0.2s | 0.1s |
-| grape | ruby | 201 | 2,427 | 0.2s | 0.2s |
+| dubbo | java | 2,878 | 60,888 | 2.5s | 1.9s |
+| appflowy | dart | 2,426 | 58,366 | 2.8s | 1.4s |
+| lila | scala | 2,380 | 58,082 | 3.6s | 2.0s |
+| monica | php | 5,029 | 56,866 | 3.0s | 1.8s |
+| cal.com | typescript | 4,927 | 56,217 | 5.1s | 2.0s |
+| gmsh | cpp | 1,886 | 55,132 | 4.9s | 1.5s |
+| chatwoot | ruby | 4,779 | 52,806 | 4.0s | 2.4s |
+| bitwarden-server | csharp | 4,615 | 52,221 | 3.1s | 2.0s |
+| peertube | angular | 2,697 | 47,063 | 15.0s | 13.6s |
+| cognee | python | 3,004 | 46,890 | 6.0s | 1.9s |
+| powershell | csharp | 1,305 | 43,364 | 2.6s | 1.4s |
+| gitea | go | 2,381 | 43,162 | 2.9s | 1.3s |
+| mudblazor | razor | 3,385 | 42,074 | 2.1s | 1.0s |
+| immich | dart | 2,222 | 41,851 | 2.7s | 1.1s |
+| rails | ruby | 2,704 | 40,468 | 2.6s | 1.6s |
+| mcp | csharp | 3,372 | 39,955 | 2.8s | 1.7s |
+| flarum | php | 3,305 | 39,272 | 2.4s | 1.4s |
+| directus | vue | 2,951 | 39,153 | 2.5s | 1.3s |
+| taiga-ui | angular | 3,054 | 38,646 | 2.3s | 1.3s |
+| flutterfire | dart | 1,265 | 37,528 | 3.0s | 1.3s |
+| angular-components | angular | 2,286 | 33,639 | 2.1s | 1.2s |
+| mastodon | ruby | 3,539 | 33,095 | 2.9s | 1.5s |
+| ios-oss | swift | 1,578 | 32,878 | 7.1s | 1.7s |
+| saleor | python | 2,602 | 32,764 | 3.4s | 1.0s |
+| jellyfin | csharp | 1,934 | 28,745 | 1.2s | 0.8s |
+| wordpress | php | 2,183 | 28,176 | 3.2s | 1.6s |
+| cognee-rs | rust | 1,013 | 25,959 | 3.8s | 1.3s |
+| zio | scala | 1,382 | 25,840 | 1.5s | 0.9s |
+| firefly-iii | php | 1,887 | 25,745 | 1.5s | 0.6s |
+| enola | go | 1,167 | 23,293 | 11.1s | 1.1s |
+| koel | php | 1,927 | 23,084 | 1.2s | 0.7s |
+| drift | dart | 952 | 21,629 | 1.4s | 0.7s |
+| komga | kotlin | 1,369 | 20,949 | 1.2s | 0.6s |
+| pekko-http | scala | 918 | 20,691 | 0.9s | 0.7s |
+| mall | java | 620 | 20,541 | 0.6s | 0.5s |
+| files | xaml | 1,391 | 19,882 | 1.1s | 0.6s |
+| pixelfed | php | 1,708 | 19,100 | 5.3s | 0.6s |
+| fasthub | java | 736 | 18,965 | 0.7s | 0.4s |
+| django | python | 792 | 18,171 | 4.2s | 1.2s |
+| fastlane | ruby | 1,101 | 16,741 | 2.1s | 0.7s |
+| spotube | dart | 626 | 15,600 | 0.8s | 0.5s |
+| solidus | ruby | 2,335 | 14,730 | 1.5s | 0.8s |
+| bookstack | php | 1,265 | 14,230 | 1.3s | 0.6s |
+| excalidraw | typescript | 1,322 | 14,161 | 2.0s | 0.7s |
+| http4s | scala | 481 | 13,231 | 0.6s | 0.4s |
+| openwhisk | scala | 428 | 12,991 | 0.7s | 0.5s |
+| vite | typescript | 1,441 | 12,861 | 2.2s | 0.8s |
+| crates-io | rust | 852 | 12,374 | 0.9s | 0.5s |
+| tokio | rust | 523 | 11,830 | 0.6s | 0.3s |
+| ngrx | angular | 1,079 | 11,801 | 0.9s | 0.5s |
+| dashboard | angular | 688 | 10,707 | 1.0s | 0.4s |
+| localsend | dart | 433 | 10,528 | 0.7s | 0.3s |
+| satin | swift | 592 | 8,123 | 0.9s | 0.3s |
+| okhttp | kotlin | 445 | 8,055 | 0.6s | 0.4s |
+| rubygems.org | ruby | 1,303 | 7,688 | 0.7s | 0.4s |
+| csharp-sdk | csharp | 567 | 6,108 | 0.5s | 0.3s |
+| gitbucket | scala | 242 | 5,985 | 0.4s | 0.3s |
+| nextcloud-collectives | php | 395 | 5,960 | 0.5s | 0.3s |
+| getdp | cpp | 194 | 5,520 | 0.8s | 0.2s |
+| prometheus-helm-charts | helm | 826 | 5,396 | 0.6s | 0.5s |
+| tailwindcss | typescript | 306 | 5,151 | 0.8s | 0.3s |
+| kotlinconf-app | kotlin | 279 | 5,074 | 0.4s | 0.2s |
+| isowords | swift | 301 | 4,932 | 0.5s | 0.2s |
+| nowinandroid | kotlin | 300 | 3,951 | 0.4s | 0.3s |
+| eshop | csharp | 610 | 3,936 | 0.4s | 0.3s |
+| microservices-demo | k8s | 204 | 3,902 | 0.3s | 0.2s |
+| kubeflow | k8s | 1,099 | 3,725 | 1.2s | 0.9s |
+| elk | vue | 402 | 3,691 | 0.3s | 0.2s |
+| vapor | swift | 239 | 3,360 | 0.4s | 0.2s |
+| grape | ruby | 249 | 3,335 | 0.3s | 0.2s |
+| lobsters | ruby | 587 | 3,248 | 0.5s | 0.2s |
+| retrofit | java | 228 | 3,203 | 0.8s | 0.3s |
+| ngx-admin | angular | 255 | 2,816 | 0.3s | 0.2s |
+| activeadmin | ruby | 298 | 2,664 | 0.3s | 0.2s |
+| alamofire | swift | 66 | 2,623 | 0.5s | 0.2s |
+| podinfo | k8s | 216 | 2,609 | 0.3s | 0.2s |
+| nextcloud-contacts | php | 199 | 2,436 | 0.4s | 0.2s |
 | trading | scala | 144 | 2,166 | 0.2s | 0.1s |
-| ng-alain | angular | 138 | 1,868 | 0.2s | 0.1s |
-| cypress-realworld-app | typescript | 134 | 1,864 | 0.2s | 0.1s |
-| nextcloud-contacts | php | 158 | 1,737 | 0.3s | 0.1s |
-| devise | ruby | 177 | 1,393 | 0.1s | 0.1s |
-| podinfo | k8s | 164 | 1,329 | 0.2s | 0.1s |
+| ng-alain | angular | 143 | 1,922 | 0.2s | 0.1s |
+| cypress-realworld-app | typescript | 136 | 1,881 | 0.2s | 0.1s |
+| devise | ruby | 177 | 1,393 | 0.2s | 0.1s |
 | gin | go | 67 | 1,266 | 0.1s | 0.1s |
-| giraffe | fsharp | 48 | 1,241 | 0.1s | 0.1s |
-| gpuimage3 | swift | 224 | 1,108 | 0.2s | 0.1s |
-| inferno | swift | 76 | 377 | 0.1s | 0.1s |
+| giraffe | fsharp | 48 | 1,253 | 0.1s | 0.1s |
+| gpuimage3 | swift | 225 | 1,196 | 0.2s | 0.1s |
+| inferno | swift | 76 | 377 | 0.2s | 0.1s |
 | grpc-web-example | grpc | 15 | 356 | 0.1s | 0.1s |
-| sveltekit-realworld | svelte | 45 | 237 | 0.1s | 0.1s |
-| cachet | php | 30 | 171 | 0.1s | 0.1s |
+| spring-petclinic-kotlin | kotlin | 26 | 283 | 0.1s | 0.1s |
+| sveltekit-realworld | svelte | 45 | 240 | 0.1s | 0.1s |
+| cachet | php | 30 | 184 | 0.1s | 0.1s |
 | argocd-example-apps | k8s | 78 | 168 | 0.1s | 0.1s |
-| orocrm | php | 10 | 128 | 0.1s | 0.1s |
-| vite-tailwind-graphql | vue | 10 | 64 | 0.1s | 0.1s |
+| orocrm | php | 10 | 132 | 0.1s | 0.1s |
+| vite-tailwind-graphql | vue | 10 | 65 | 0.1s | 0.1s |
 
 ### Ruby / Rails
 
-Thirteen repositories, 95,441 files parsed, 962,399 facts of which **559,565 are Ruby**.
+Thirteen repositories, 113,826 files parsed, 1,217,045 facts of which **677,589 are Ruby**.
 All thirteen reproduce.
 
 | Repository | Files parsed | Facts | Ruby facts | rails routes | grape routes |
 |---|---:|---:|---:|---:|---:|
-| gitlab | 55,930 | 554,566 | 309,047 | 2,360 | 1,554 |
-| discourse | 12,953 | 143,054 | 69,965 | 1,552 | 0 |
-| openproject | 11,285 | 110,508 | 75,167 | 1,687 | 389 |
-| mastodon | 3,436 | 32,375 | 17,376 | 790 | 0 |
-| rails | 2,659 | 38,043 | 33,801 | 32 | 0 |
-| chatwoot | 3,655 | 38,849 | 14,400 | 690 | 0 |
-| solidus | 2,036 | 13,098 | 11,765 | 690 | 0 |
-| rubygems.org | 1,212 | 6,973 | 6,364 | 239 | 0 |
-| lobsters | 541 | 2,944 | 2,781 | 246 | 0 |
-| grape | 201 | 2,427 | 1,934 | 0 | 5 |
-| fastlane | 1,061 | 15,734 | 13,694 | 0 | 0 |
+| gitlab | 67,725 | 718,609 | 375,106 | 2,401 | 1,729 |
+| discourse | 15,391 | 184,386 | 87,794 | 1,854 | 0 |
+| openproject | 13,638 | 137,882 | 93,500 | 2,175 | 426 |
+| chatwoot | 4,779 | 52,806 | 23,296 | 826 | 0 |
+| rails | 2,704 | 40,468 | 36,092 | 24 | 0 |
+| mastodon | 3,539 | 33,095 | 18,009 | 820 | 0 |
+| fastlane | 1,101 | 16,741 | 14,629 | 0 | 0 |
+| solidus | 2,335 | 14,730 | 13,139 | 694 | 0 |
+| rubygems.org | 1,303 | 7,688 | 7,064 | 250 | 0 |
+| grape | 249 | 3,335 | 2,607 | 0 | 70 |
+| lobsters | 587 | 3,248 | 3,020 | 243 | 0 |
+| activeadmin | 298 | 2,664 | 2,020 | 0 | 0 |
 | devise | 177 | 1,393 | 1,313 | 0 | 0 |
-| activeadmin | 295 | 2,435 | 1,958 | 0 | 0 |
 
-**The four zero rows are the result, not a gap.** `fastlane` is scale Ruby with no Rails
+**The rows without routes are the result, not a gap.** `fastlane` is scale Ruby with no Rails
 at all — the control for whether a Rails change breaks plain Ruby. `devise` and
 `activeadmin` are engines whose only `routes.rb` files sit under `lib/` and *define*
-routing DSL rather than declaring routes. `grape` yields 5 routes from 1,596 verb sites
+routing DSL rather than declaring routes. `grape` yields 70 routes from 2,210 verb sites
 for the same reason: `lib/grape/**` implements the DSL, and the specs that exercise it
 are excluded as tests. A library defines a DSL and does not use one, so validating a
 route extractor against the library that implements it measures the wrong thing — the
 lesson the Scala corpus learned, applied here from the start. gitlab and openproject are
-what grade the extractor; `rails`' own 23 routes come from `activestorage` and
+what grade the extractor; `rails`' own route files are in `activestorage` and
 `actionmailbox`, the two gems that ship a real route file.
 
 #### What the nine new repositories exposed
 
-The corpus was four repositories until this run, and all four shared one shape — a single
+The corpus was four Ruby repositories until these joined, and all four shared one shape — a single
 application with a single root `config/routes.rb`. Three defects hid behind that, and a
 fourth hid behind the assumption that a route file contains only route DSL:
 
@@ -523,22 +545,22 @@ every gap above was in extraction logic.
 
 ### Dart / Flutter
 
-Ten repositories, 39,366 files, 1,094,080 facts of which **827,462 are Dart**. All ten
-reproduce, and **all ten parse with zero errors**, measured for parse coverage before the
-extractor was written.
+Ten repositories, 42,227 files, 1,194,674 facts of which **854,480 are Dart**. All ten
+reproduce, and **all ten parsed with zero errors** when parse coverage was measured, before
+the extractor was written.
 
 | Repository | Files parsed | Facts | Dart facts | Cold | Warm |
 |---|---|---|---|---|---|
-| dart-sdk | 17,099 | 485,613 | 423,130 | 24.8s | 10.3s |
-| flutter | 7,596 | 210,365 | 146,557 | 13.9s | 6.0s |
-| flutter-packages | 3,422 | 128,985 | 97,654 | 8.4s | 4.0s |
-| ente | 3,741 | 86,517 | 43,020 | 5.6s | 2.2s |
-| appflowy | 2,415 | 58,223 | 42,755 | 2.7s | 1.4s |
-| immich | 2,125 | 38,270 | 13,226 | 2.4s | 1.0s |
-| flutterfire | 1,184 | 33,635 | 14,161 | 2.3s | 1.1s |
-| spotube | 456 | 21,879 | 21,116 | 0.8s | 0.5s |
-| drift | 912 | 20,889 | 19,096 | 1.3s | 0.6s |
-| localsend | 416 | 9,704 | 6,747 | 0.6s | 0.3s |
+| dart-sdk | 17,598 | 513,543 | 441,747 | 28.2s | 11.6s |
+| flutter | 7,389 | 217,633 | 150,385 | 15.0s | 6.2s |
+| flutter-packages | 4,136 | 154,127 | 112,045 | 11.1s | 5.4s |
+| ente | 5,180 | 123,869 | 52,540 | 8.3s | 3.2s |
+| appflowy | 2,426 | 58,366 | 42,755 | 2.8s | 1.4s |
+| immich | 2,222 | 41,851 | 13,358 | 2.7s | 1.1s |
+| flutterfire | 1,265 | 37,528 | 14,728 | 3.0s | 1.3s |
+| drift | 952 | 21,629 | 19,649 | 1.4s | 0.7s |
+| spotube | 626 | 15,600 | 0 | 0.8s | 0.5s |
+| localsend | 433 | 10,528 | 7,273 | 0.7s | 0.3s |
 
 dart-sdk is the outlier on cold time and not because of its Dart: it carries 1,138
 C/C++ sources and a large `runtime/` tree, so the C/C++ extractor does substantial work
@@ -546,42 +568,43 @@ on it too. Its warm run is 2.4x faster than cold.
 
 Two rows are cross-repo clusters rather than single applications. **immich** pairs a
 Flutter client with a TypeScript server and **ente** pairs one with a Go server; split
-into their halves, ente's client resolves 167 of 169 outbound call sites against its
+into their halves, ente's client resolves 115 of 116 outbound call sites against its
 own backend (see [Cross-repo resolution](#3-cross-repo-resolution-misses-included)).
 
-**drift and spotube are almost pure Dart** (19,096 of 20,889 facts;
-21,116 of 21,879), which makes them the rows where a Dart extraction regression
-shows up undiluted.
+**drift is almost pure Dart** (19,649 of 21,629 facts), which makes it the row where a Dart
+extraction regression shows up undiluted. spotube was the other such row, at 21,116 of
+21,879, until the refresh: its current commit is a rewrite in Kotlin on Compose
+Multiplatform, so its Dart column reads 0 and it adds 15,167 Kotlin facts instead.
 
 ### .NET
 
-Fourteen repositories, 68,540 files, 1,340,891 facts, everything those repositories
-contain, markdown and configuration included. Counted by language tag over the whole corpus
-instead, C#, VB.NET, F#, Razor and XAML together carry 1,146,035; the corpus section above
-ranks the languages on that basis. All fourteen reproduce.
+Fourteen repositories, 74,340 files, 1,427,613 facts, everything those repositories contain,
+markdown and configuration included. Counted by language tag over the whole corpus instead,
+C#, VB.NET, F#, Razor and XAML together carry 1,202,693; the corpus section above ranks the
+languages on that basis. All fourteen reproduce.
 
 | Repository | Files parsed | Facts | Cold | Warm |
 |---|---|---|---|---|
-| runtime | 23,056 | 559,071 | 38.4s | 23.2s |
-| roslyn | 17,511 | 377,526 | 17.2s | 10.7s |
-| fsharp | 1,916 | 69,768 | 2.2s | 1.4s |
-| avalonia | 3,881 | 64,960 | 3.0s | 1.5s |
-| orchardcore | 7,357 | 61,663 | 6.9s | 2.2s |
-| powershell | 1,302 | 43,093 | 2.6s | 1.2s |
-| bitwarden-server | 3,707 | 42,280 | 2.3s | 1.4s |
-| mudblazor | 3,186 | 38,902 | 1.8s | 0.9s |
-| mcp | 2,294 | 28,194 | 1.7s | 1.0s |
-| jellyfin | 1,892 | 27,634 | 1.1s | 0.7s |
-| files | 1,286 | 17,419 | 0.9s | 0.5s |
-| csharp-sdk | 519 | 5,507 | 0.4s | 0.3s |
-| eshop | 585 | 3,633 | 0.3s | 0.2s |
-| giraffe | 48 | 1,241 | 0.1s | 0.1s |
+| runtime | 23,496 | 582,071 | 49.2s | 27.5s |
+| roslyn | 18,081 | 388,983 | 18.4s | 11.7s |
+| orchardcore | 9,373 | 78,703 | 9.5s | 3.5s |
+| fsharp | 2,006 | 71,692 | 2.7s | 1.8s |
+| avalonia | 4,157 | 68,626 | 3.3s | 1.8s |
+| bitwarden-server | 4,615 | 52,221 | 3.1s | 2.0s |
+| powershell | 1,305 | 43,364 | 2.6s | 1.4s |
+| mudblazor | 3,385 | 42,074 | 2.1s | 1.0s |
+| mcp | 3,372 | 39,955 | 2.8s | 1.7s |
+| jellyfin | 1,934 | 28,745 | 1.2s | 0.8s |
+| files | 1,391 | 19,882 | 1.1s | 0.6s |
+| csharp-sdk | 567 | 6,108 | 0.5s | 0.3s |
+| eshop | 610 | 3,936 | 0.4s | 0.3s |
+| giraffe | 48 | 1,253 | 0.1s | 0.1s |
 
 The corpus is deliberately split so each mechanism has a control:
 
 | Repo | What it is the control for |
 |---|---|
-| jellyfin | ASP.NET Core **attribute** routing — 420 routes |
+| jellyfin | ASP.NET Core **attribute** routing — 431 routes |
 | eShop | **minimal APIs** with `MapGroup` prefixes, EF Core, .NET Aspire |
 | OrchardCore | **conventional** MVC routing, Razor Pages — 94% of its controllers carry no `[Route]` |
 | roslyn | **VB.NET at scale** — its VB compiler is the largest VB codebase in the open |
@@ -590,7 +613,7 @@ The corpus is deliberately split so each mechanism has a control:
 | Avalonia, Files | **XAML** — Avalonia at scale, Files as a real WinUI 3 MVVM app |
 | bitwarden-server | EF Core + Dapper; the backend half of the cross-repo cluster |
 | runtime, PowerShell, mcp, csharp-sdk | scale, `partial`-heavy code, a 148-project monorepo, a library serving no HTTP |
-| lila | Play `conf/routes` — one file declaring 923 endpoints, with four included sub-routers |
+| lila | Play `conf/routes` — one file declaring 935 endpoints, with four included sub-routers |
 | openwhisk, pekko-http | a Pekko HTTP **application** against the library that defines the DSL |
 | trading, http4s | the same pairing for http4s, and an effect-heavy Scala 3 codebase |
 | spark, pekko | Scala **beside Java** in one tree — 1,355 and 582 `.java` in the same packages |
@@ -602,21 +625,21 @@ than an unsupported language, because nothing in the output says so.
 
 ### Angular
 
-Ten repositories, 29,961 files parsed, 408,483 facts. All ten reproduce; the largest
-peaks at 405 MiB.
+Ten repositories, 36,651 files parsed, 567,228 facts. All ten reproduce; the largest
+peaks at 919 MiB.
 
 | Repository | Files parsed | Facts | Cold | Warm |
 |---|---|---|---|---|
-| gauzy | 8,742 | 127,506 | 7.7s | 3.7s |
-| spartacus | 7,015 | 75,728 | 5.1s | 2.9s |
-| angular | 4,377 | 66,801 | 5.0s | 2.6s |
-| peertube | 2,489 | 42,775 | 15.1s | 13.6s |
-| taiga-ui | 2,918 | 35,598 | 2.0s | 1.1s |
-| angular-components | 2,262 | 33,042 | 2.0s | 1.1s |
-| ngrx | 1,078 | 11,683 | 0.9s | 0.5s |
-| dashboard | 688 | 10,700 | 1.0s | 0.4s |
-| ngx-admin | 254 | 2,782 | 0.3s | 0.1s |
-| ng-alain | 138 | 1,868 | 0.2s | 0.1s |
+| gauzy | 14,025 | 262,603 | 17.2s | 8.4s |
+| spartacus | 7,035 | 79,119 | 5.4s | 3.1s |
+| angular | 5,389 | 78,912 | 6.3s | 3.3s |
+| peertube | 2,697 | 47,063 | 15.0s | 13.6s |
+| taiga-ui | 3,054 | 38,646 | 2.3s | 1.3s |
+| angular-components | 2,286 | 33,639 | 2.1s | 1.2s |
+| ngrx | 1,079 | 11,801 | 0.9s | 0.5s |
+| dashboard | 688 | 10,707 | 1.0s | 0.4s |
+| ngx-admin | 255 | 2,816 | 0.3s | 0.2s |
+| ng-alain | 143 | 1,922 | 0.2s | 0.1s |
 
 The corpus is split so that each mechanism has a control, the same way the .NET one is:
 
@@ -632,8 +655,8 @@ The corpus is split so that each mechanism has a control, the same way the .NET 
 
 **peertube read 33.0s cold against a 1.8s warm** when this section was written, and it
 was not the Angular work: the same repository took 29.6s cold before any of it, and the
-cost was its OpenAPI specification plus a 2,825-file TypeScript tree. It reads 15.1s cold
-and 13.6s warm at v776.
+cost was its OpenAPI specification plus a 2,825-file TypeScript tree. It reads 15.0s cold
+and 13.6s warm at v1010.
 
 **Two rows correctly report almost nothing.** spartacus produces no routes at all —
 its only `RouterModule.forRoot` calls live in `.spec.ts` files, and its routing is
@@ -644,24 +667,26 @@ than folded into a total.
 
 ### PHP / Laravel
 
-Five repositories, of which four were new when this section was written: 6,102 files
-parsed and 74,004 facts across the four, 1,533 Laravel routes. All five reproduce, and the
-largest peaks at 80 MiB. A sixth Laravel application, pixelfed, joined at v703 with 955
-routes; the harness behind this table does not cover it.
+Five repositories, of which four were new when this section was written: 10,108 files parsed
+and 119,925 facts across the four, 2,297 Laravel routes. All five reproduce, and the largest
+peaks at 183 MiB. A sixth Laravel application, pixelfed, joined at v703 and has 962 routes
+now; the harness behind this table does not cover it.
 
 | Repository | Files parsed | Facts | laravel routes | with a handler | bound to a method | models | relations | endpoint reaches a model |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| firefly-iii | 1,869 | 25,148 | 640 | 640 | 633 | 51 | 191 | 176 of 200 |
-| bookstack | 1,252 | 14,027 | 340 | 340 | 339 | 35 | 54 | 162 of 200 |
-| monica | 1,187 | 13,838 | 334 | 333 | 325 | 67 | 206 | 185 of 200 |
-| koel | 1,794 | 20,991 | 219 | 211 | 173 | 25 | 36 | 190 of 200 |
-| cachet | 30 | 171 | 0 | 0 | 0 | 0 | 0 | 0 of 0 |
+| monica | 5,029 | 56,866 | 1,086 | 1,074 | 1,074 | 103 | 378 | 184 of 200 |
+| firefly-iii | 1,887 | 25,745 | 645 | 645 | 635 | 51 | 193 | 174 of 200 |
+| bookstack | 1,265 | 14,230 | 347 | 347 | 347 | 36 | 57 | 163 of 200 |
+| koel | 1,927 | 23,084 | 219 | 211 | 181 | 26 | 36 | 190 of 200 |
+| cachet | 30 | 184 | 0 | 0 | 0 | 0 | 0 | 0 of 0 |
 
 `bound to a method` counts the routes carrying a `handled_by` edge to a method the
 repository declares. The last column is `enola endpoint` asked about a sample of each
 application's routes, one route per query: it counts the ones whose chain runs from the
-route through its handler to at least one Eloquent model: 713 of the 800 sampled, against
-594 at v511. The other 87 stop at the handler's dependencies. None stops at the controller.
+route through its handler to at least one Eloquent model: 711 of the 800 sampled, against
+713 at v776 on the commits of that day and 594 at v511. The other 89 stop at the handler's
+dependencies. None stops at the controller. monica grew from 334 routes to 1,086 between the
+two commits, so its row is a different application from the one v776 read.
 
 **cachet's zero row is the control.** Since 3.x it is an application shell: its
 controllers, models and routes live in a package under `vendor/`, which is not indexed.
@@ -694,7 +719,7 @@ it passed. On the first run over real applications:
   actions regardless, every parameter was `{id}`, and koel's nested
   `albums.songs` was stored as the path `/api/albums.songs`.
 
-**Why firefly-iii stops short on 24 of 200.** Some of its controllers receive their
+**Why firefly-iii stops short on 26 of 200.** Some of its controllers receive their
 repositories from the container inside a middleware closure
 (`$this->repository = app(BudgetRepositoryInterface::class)`), and act on route-bound
 models they only pass along. Neither states a type a call can be resolved through, so
@@ -713,7 +738,7 @@ extractors, not one of their facts came from a manifest, a kustomization or a ch
 bitnami/charts' 32,928 facts were all Markdown headings from chart READMEs.
 `bench-k8s.sh` counts every surface from source without enola's code (PyYAML, and a
 regex scan for templates) and fails on any difference. At v582, which the table records,
-there was none, and at v776 there is still none:
+there was none, and at v1010 there is still none, with four of the seven on newer commits:
 
 | Repository | Facts before → after | Objects | Kustomizations | Charts | Named templates | Template resources | Values | Index time |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -767,7 +792,7 @@ reads `.enable`. podinfo's frontend HPA targets the `backend` Deployment.
 
 ### Metal
 
-Four repositories joined for Metal at v776. A Metal function is loaded by its name in a
+Four repositories joined for Metal at v776, and the table is from that version. A Metal function is loaded by its name in a
 string, so nothing calls it, and the links from the Swift code that loads it are what
 `impact` needs to leave the shader.
 
@@ -795,14 +820,14 @@ receipt's `snapshot_id` and the SHA-256 of `facts.jsonl` were compared across al
 three. Running cold then warm is the point: it tests that a cached run and a
 from-scratch run agree, not merely that the same code path repeats itself.
 
-> **124 of 124 repositories in this sweep produced a byte-identical `snapshot_id` and a
-> byte-identical `facts.jsonl` across all three runs: 372 runs, 9,319,931 facts,
-> zero drift.** `insights.json` is byte-stable on all 124 as well.
+> **128 of 128 repositories in this sweep produced a byte-identical `snapshot_id` and a
+> byte-identical `facts.jsonl` across all three runs: 384 runs, 10,697,167 facts,
+> zero drift.** `insights.json` is byte-stable on all 128 as well.
 
-That was not the first run's result. The sweep before it, the same day, found satin's warm
+That has not always been the first result. A sweep on 2026-11-29 found satin's warm
 runs differing from its cold one: a binder renamed the C calls inside a Swift loop only in
 facts as extracted, and skipped facts read back from the cache. Nothing in the corpus had
-exercised it until satin joined. It is fixed, with a test, and this sweep is the re-run.
+exercised it until satin joined. It is fixed, with a test.
 
 grafana left the unstable list at v474: of two equally short paths from a loop to a query,
 the `query-loops` explainer named whichever a map iteration reached first, and ente and
@@ -868,26 +893,26 @@ either way — the delta itself, and the fact that it is exactly one finding.
 
 | Repository | Language | Pre-existing findings | No change | Benign addition | Injected cycle | Reverted |
 |---|---|---|---|---|---|---|
-| gauzy | TypeScript | 337 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| chatwoot | Ruby | 324 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
-| solidus | Ruby | 308 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
-| cognee | Python | 259 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| gitea | Go | 258 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| superset | Python | 247 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| drift | Dart | 204 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| crates-io | Rust | 191 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| jellyfin | C# | 189 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| cognee | Python | 428 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| gauzy | TypeScript | 422 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| chatwoot | Ruby | 348 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| solidus | Ruby | 303 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| gitea | Go | 260 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| superset | Python | 253 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| drift | Dart | 206 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| jellyfin | C# | 174 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
 | enola | Go | 174 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
 | excalidraw | TypeScript | 170 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| lobsters | Ruby | 159 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
-| localsend | Dart | 153 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| eshop | C# | 135 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
-| gitbucket | Scala | 133 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
-| elk | TypeScript | 130 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| nowinandroid | Kotlin | 58 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| lobsters | Ruby | 161 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| localsend | Dart | 155 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| crates-io | Rust | 148 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| eshop | C# | 137 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| gitbucket | Scala | 132 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| elk | TypeScript | 128 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| nowinandroid | Kotlin | 56 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
 | ngx-admin | TypeScript | 26 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
-| cachet | PHP | 4 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
-| sveltekit-realworld | TypeScript | 4 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
+| cachet | PHP | 5 | PASS · +0 facts | PASS · +3 facts | **FAIL · 1 regression** | PASS · +0 |
+| sveltekit-realworld | TypeScript | 3 | PASS · +0 facts | PASS · +2 facts | **FAIL · 1 regression** | PASS · +0 |
 
 Read the columns as four separate claims, all of which hold on all twenty repositories, 20 of 20:
 
@@ -895,8 +920,8 @@ Read the columns as four separate claims, all of which hold on all twenty reposi
   That's what makes a PASS or FAIL on a real change something you can rely on.
 - **Benign addition → PASS**, with the delta naming exactly the 2–3 facts added.
   A new leaf module isn't a structural regression, so there's nothing to report.
-- **Injected cycle → FAIL, exactly 1 regression** — out of **3,463 pre-existing
-  findings across these repositories**, up to 337 in a single one. None of them was
+- **Injected cycle → FAIL, exactly 1 regression** — out of **3,689 pre-existing
+  findings across these repositories**, up to 428 in a single one. None of them was
   repeated. The ratchet holds.
 - **Reverted → PASS again**, +0 facts. The verdict is a function of the tree, not
   of history.
@@ -914,33 +939,33 @@ which is exactly the property that makes the no-change column worth reading.
 
 ### What is eligible to fail at all
 
-Across the corpus enola produced **23,913 findings**. Broken down:
+Across the corpus enola produced **24,807 findings**. Broken down:
 
 | Explainer | Findings | Class |
 |---|---|---|
-| performance | 4,768 | heuristic |
-| dead-code | 4,754 | candidate |
-| god-class | 2,561 | statistical outlier |
-| hotspots | 2,005 | statistical outlier |
-| **cycles** | **1,673** | **structural fact + heuristic, see below** |
-| complexity-outliers | 1,529 | statistical outlier |
-| exported-surface | 1,500 | candidate |
-| package-metrics | 1,412 | exact metric, judged by a threshold |
-| layers | 1,120 | heuristic |
-| dead-methods | 831 | candidate |
-| dependency-depth | 705 | statistical outlier |
-| query-loops | 460 | heuristic |
-| domain | 431 | heuristic |
-| import-closure | 99 | measured cost |
+| performance | 4,926 | heuristic |
+| dead-code | 4,573 | candidate |
+| god-class | 2,595 | statistical outlier |
+| hotspots | 2,090 | statistical outlier |
+| **cycles** | **1,906** | **structural fact + heuristic, see below** |
+| complexity-outliers | 1,592 | statistical outlier |
+| exported-surface | 1,552 | candidate |
+| package-metrics | 1,485 | exact metric, judged by a threshold |
+| layers | 1,426 | heuristic |
+| dead-methods | 847 | candidate |
+| dependency-depth | 711 | statistical outlier |
+| query-loops | 473 | heuristic |
+| domain | 466 | heuristic |
+| import-closure | 97 | measured cost |
 | entry-points | 30 | candidate |
-| unused-routes | 22 | candidate |
+| unused-routes | 26 | candidate |
 | vendored-candidates | 8 | candidate |
 | intent | 3 | declared-intent verdict |
-| final-inheritance | 2 | structural fact |
+| final-inheritance | 1 | structural fact |
 
 **Most of it comes from `dead-code`, `performance` and `package-metrics`,** which ask
-about the whole repository. They became defaults at v268 and produce 10,934 of the
-23,913. None of them reaches the `1.00` floor: a candidate, an estimate
+about the whole repository. They became defaults at v268 and produce 10,984 of the
+24,807. None of them reaches the `1.00` floor: a candidate, an estimate
 and a threshold over an exact metric are all opinions about the code, however exact
 the numbers under them.
 
@@ -957,7 +982,7 @@ Two smaller corrections travelled with it. hotspots scores fan-in × fan-out, an
 *out of* the type, so a large class read as a pinch point for being large: one
 449-line importer whose body is 102 one-line delegations and exactly one call out
 ranked in a monolith's top 20 as "it calls out to 104 others". And `dead-methods`
-arrived at v224 as the largest row, 2,847 entries; it is 831 here. Every entry is a
+arrived at v224 as the largest row, 2,847 entries; it is 847 here. Every entry is a
 candidate, never a verdict, scoped to surfaces whose callers the graph can see.
 
 **None of these fail anything by default** — `enola check` names no explainer unless
@@ -972,17 +997,19 @@ autoloaded codebase (Rails, say), where constants resolve lazily and there is no
 load-order defect to break. Both carry `source: cycles`, so counting the explainer
 overstates what `--fail-on=cycles` would do.
 
-Counting the corpus by confidence rather than by explainer: **1,898 of the 23,913
+Counting the corpus by confidence rather than by explainer: **2,298 of the 24,807
 findings sit at the `certain` level**, the only one that reaches the `1.00` floor.
-So **7.9% could fail a build even with every explainer named**, and the other 92.1%
+So **9.3% could fail a build even with every explainer named**, and the other 90.7%
 are reported and let you through however you configure it.
 
-That share was 3.16% at v197, 14.3% at v217, 10.8% at v224, and has stayed between
-7.9% and 8.6% since v264. It moves in both directions for the same reason: it is a denominator. Capping
+That share was 3.16% at v197, 14.3% at v217, 10.8% at v224, stayed between
+7.9% and 8.6% from v264 to v776, and is 9.3% here. It moves in both directions for the same reason: it is a denominator. Capping
 hotspots removed 23,194 findings that could never have failed anything, which raised
 it; `dead-methods`, then `dead-code`, `performance` and `package-metrics` added
 candidates and estimates, which lowered it. The count that can fail has moved far less, from 1,301 at
-v224 to 1,898 here. The ratio is the design: the confidence floor keeps an estimate
+v224 to 1,898 at v776 and 2,298 here. The last rise is the repositories' own: the corpus
+refresh brought gauzy 84 more, nearly all cycles, and gitlab 78, and cognee's current
+commit has 167 more, all layer findings. The ratio is the design: the confidence floor keeps an estimate
 from breaking a build even when someone asks it to, and the empty default keeps enola
 from asking on your behalf.
 
@@ -1022,7 +1049,7 @@ identity; an edge matched by comparing URL strings is a resemblance. See
 ### On a real public cluster
 
 Nextcloud server plus two first-party apps, indexed into one graph
-(74,841 + 1,737 + 5,407 facts):
+(83,498 + 2,436 + 5,960 facts):
 
 ```
   service      classification  detected  resolved  unresolved
@@ -1076,17 +1103,19 @@ to one system.
 
 ```
   service   classification  detected  resolved  unresolved
-  mobile    connected           169       167           0
-  server    coverage_gap          4         0           4
+  mobile    connected           116       115           0
+  server    coverage_gap          5         0           5
 ```
 
-Before, this read `coverage_gap: 168 detected / 0 resolved / 167 unresolved` — and the
+The refresh moved ente to a newer commit, whose client makes fewer calls: at v776 this read
+169 detected and 167 resolved. Before gin was supported it read `coverage_gap: 168 detected / 0 resolved / 167 unresolved` — and the
 missing side was **not** the Dart one. ente's server is written with **gin**, which the
 Go extractor did not read, so the client's 168 call sites had nothing to match against.
 Adding gin recovers 359 server routes (one per registration outside test files, exactly)
-and 112 of the client's 117 distinct paths match one exactly.
+and, at the commit it was measured on, 112 of the client's 117 distinct paths matched one
+exactly.
 
-`server` reads `coverage_gap` because it makes four outbound calls of its own and none
+`server` reads `coverage_gap` because it makes five outbound calls of its own and none
 resolves to a loaded repository: enola cannot place them, and says so.
 
 ### On the example a reader can run
@@ -1114,26 +1143,29 @@ so the demonstration proves its own limit in the same run.
 
 | | |
 |---|---|
-| Largest repository indexed | **Linux kernel**: 54,073 files, **2,079,856 facts**, 162.8s cold / 43.8s warm |
-| Largest .NET | dotnet/runtime: 23,056 files, 559,071 facts, 38.4s / 23.2s |
-| Largest Ruby | GitLab: 55,930 files, 554,566 facts, 44.1s / 24.3s |
-| Largest TypeScript | VS Code: 10,780 files, 403,954 facts, 26.2s / 11.9s |
-| Largest Rust | rust-lang/rust: 8,135 files, 254,097 facts, 14.6s / 8.1s |
-| Largest Go | Kubernetes: 10,026 files, 226,681 facts, 12.7s / 5.8s |
-| Largest Scala | Spark: 5,403 files, 168,897 facts, 10.1s / 6.8s |
-| Largest C++ | DuckDB: 4,621 files, 141,990 facts, 11.5s / 3.4s |
-| Largest Swift | ios-oss: 1,603 files, 33,603 facts, 6.5s / 1.8s |
-| Throughput | 1,900 to 36,000 facts/sec cold, depending on language |
-| Parse errors, all 124 repositories | **32 files read only in part**, all Ruby (openproject 19, devise 9, fastlane 2, grape 2): tree-sitter error nodes the Ruby extractor counts and names since v413, rather than reading around them silently |
-| Memory | peak heap per run is recorded by the sweep (`--memstats`) alongside time and hashes. The Linux kernel is the high-water mark at **7,736 MiB**; only six others exceed 1 GiB (dotnet/runtime 2,193, GitLab 2,160, dart-sdk 1,851, Kubernetes 1,544, roslyn 1,463, VS Code 1,411). No repository required tuning on this machine |
+| Largest repository indexed | **Linux kernel**: 61,112 files, **2,327,970 facts**, 197.0s cold / 53.5s warm |
+| Largest Ruby | GitLab: 67,725 files, 718,609 facts, 61.1s / 32.7s |
+| Largest .NET | dotnet/runtime: 23,496 files, 582,071 facts, 49.2s / 27.5s |
+| Largest Dart | dart-sdk: 17,598 files, 513,543 facts, 28.2s / 11.6s |
+| Largest TypeScript | VS Code: 11,843 files, 452,216 facts, 30.4s / 14.7s |
+| Largest Rust | rust-lang/rust: 8,447 files, 268,517 facts, 20.2s / 8.5s |
+| Largest Go | Grafana: 12,851 files, 253,741 facts, 19.6s / 8.0s |
+| Largest Java | ThingsBoard: 8,383 files, 210,155 facts, 9.3s / 5.1s |
+| Largest Scala | Spark: 5,722 files, 185,459 facts, 12.0s / 7.0s |
+| Largest C++ | DuckDB: 4,864 files, 151,004 facts, 14.7s / 4.5s |
+| Largest Swift | ios-oss: 1,578 files, 32,878 facts, 7.1s / 1.7s |
+| Largest Kotlin | komga: 1,369 files, 20,949 facts, 1.2s / 0.6s |
+| Throughput | 2,100 to 34,000 facts/sec cold, depending on language |
+| Parse errors, all 128 repositories | **53 files read only in part** (openproject 25, devise 9, flutter-packages 6, spotube 5, grape 2, okhttp 2, discourse 1, rubygems.org 1, ente 1, kotlinconf-app 1): tree-sitter error nodes the Ruby and Kotlin extractors count and name rather than reading around them silently |
+| Memory | peak heap per run is recorded by the sweep (`--memstats`) alongside time and hashes. The Linux kernel is the high-water mark at **9,141 MiB**; only seven others exceed 1 GiB (GitLab 2,951, dotnet/runtime 2,568, dart-sdk 2,142, VS Code 1,710, Kubernetes 1,535, roslyn 1,477, Grafana 1,075). No repository required tuning on this machine |
 
-Times here are the engine's own `duration` for the snapshot. Warm runs are 1.1× to 10.9×
-faster than cold (median 1.9×, over the 93 repositories whose cold run exceeds 0.5s;
+Times here are the engine's own `duration` for the snapshot. Warm runs are 1.1× to 10.1×
+faster than cold (median 2.0×, over the 99 repositories whose cold run exceeds 0.5s;
 below that the timing is noise), from the per-file content-hash cache in
 `snapshot.meta.json`. The process also writes its artifacts and records the
 architecture-history revision after `duration` stops. A rerun whose `facts.jsonl` is
 unchanged no longer streams the previous one to count a zero delta, so grafana's warm
-run takes 6.9s of wall time against 6.1s of `duration`. These numbers establish that the graph the other four
+run takes 9.1s of wall time against 8.0s of `duration`. These numbers establish that the graph the other four
 sections rely on can actually be built on real code. enola isn't benchmarked on
 speed as a competitive claim.
 
@@ -1271,12 +1303,35 @@ against 604.1s and warm 292.2s against 291.9s. Cold bytes allocated rise from 49
 523,139 MiB (+4.7%) and allocations from 2,837M to 2,923M (+3.1%), although those
 repositories carry 5.6% fewer facts. The two sweeps were eleven days apart and were not run
 as an A/B, so the wall figures are not claimed as a slowdown, and the allocation figures
-are. Memory ceilings are met: linux 7,736 MiB peak against 8,800 and 259.0 cold allocations
+are. Memory ceilings were met at v776: linux 7,736 MiB peak against 8,800 and 259.0 cold allocations
 per fact against 275, dotnet/runtime 2,193 against 2,600 and 283.9 against 305. One serving
 ceiling was crossed in this run: restoring GitLab peaked at 1,065 MiB against 1,050. Three
 alternating pairs read 1,011, 1,022 and 1,020 MiB at v770 and 1,047, 1,022 and 1,022 at
 v776, and building GitLab's graph allocates the same on both, so it is recorded as GC
 pacing rather than as a cost of this build.
+
+**From v776 to v1010 the cost follows the corpus, and the extractors add a few percent.**
+Measured without enola's own repository, in three steps:
+
+| | repositories | facts | cold | warm | allocated, cold | allocations, cold |
+|---|---:|---:|---:|---:|---:|---:|
+| v776 | 123 | 9,299,581 | 676.1s | 305.8s | 551,092 MiB | 3,137M |
+| v890, same commits | 123 | 9,572,444 | 682.2s | 298.3s | 593,678 MiB | 3,352M |
+| v899, corpus refreshed | 125 | 10,642,509 | 776.5s | 348.3s | 671,334 MiB | 3,832M |
+| v1010, same commits | 125 | 10,651,706 | 842.5s | 370.0s | 693,381 MiB | 3,918M |
+
+On a corpus that stands still, bytes allocated rise 7.7% to v890 for 2.9% more facts, and
+3.3% from v899 to v1010 for nearly none: following a receiver's type through more files
+costs work without adding facts. The cold wall reads 8.5% higher over that last step. The
+sweeps are sixteen days apart and were not run as an A/B, so that figure is stated and not
+claimed as a slowdown. One stretch of it was measured as an A/B: five repositories a busy
+sweep had shown as slower ran in turn on v1003 and on this build's last changes, and
+matched within a few percent.
+
+Memory ceilings are met: linux peaks at 9,141 MiB against 9,700 and makes 286.0 cold
+allocations per fact against 300, dotnet/runtime 2,568 against 2,700 and 320.5 against 326.
+Both rose since v776 (7,736 and 259.0; 2,193 and 283.9), and the ceilings were raised with
+them. Every serving ceiling is met.
 
 **What a server holds: a second memory round, and a benchmark for serving.** `enola
 serve` keeps graphs in memory for as long as it runs, so the figures that matter there
@@ -1441,28 +1496,35 @@ hour, so bench-all does not include it; `bench-cluster-scale.sh` grades its own 
 
 ## 5. What the extractors see
 
-Across the corpus enola extracted **47,587 routes** (35,301 server, 12,286 client) and
+Across the corpus enola extracted **62,759 routes** (47,877 server, 14,882 client) and
 recognised **59 distinct frameworks** without configuration:
 
 ```
-rails 8286 · openapi 7176 · wordpress 4681 · laravel 2488 · http-client 2382
-graphql 2302 · angular 2170 · grape 1948 · chi 1837 · nestjs 1574 · aspnetcore 1193
-fetch 1030 · nextjs 988 · play 923 · graphql-ruby 845 · spring 817
-request-options 803 · express 651 · symfony 550 · fastapi 466 · nextcloud 426
-gin 422 · react-router 401 · resttemplate 397 · grpc 373 · scalatra 350 · flask 327
-axios 268 · dart 173 · net/http 168 · go_router 156 · sveltekit 142 · vue 132
-auto_route 100 · utoipa 66 · nuxt 55 · axum 54 · blazor 48 · openapi-fetch 47
-navigator 43 · net-http 39 · client-seam 37 · httpclient 36 · requests 30
-pekko-http 29 · faraday 25 · django 21 · http4s 21 · graphql-sdl 18 · gorilla/mux 14
-file-get-contents 12 · httpx 11 · hono 10 · urlsession 6 · retrofit 5 · aiohttp 3
-guzzle 2 · graphql-code-first 2 · razorpages 2
+openapi 12775 · rails 9287 · wordpress 4787 · nestjs 3301 · laravel 3259
+http-client 3039 · graphql 2846 · angular 2817 · grape 2225
+graphql-code-first 2118 · chi 1924 · spring 1458 · aspnetcore 1241 · fetch 1085
+graphql-ruby 983 · play 935 · request-options 920 · nextjs 759 · resttemplate 699
+express 662 · symfony 592 · fastapi 505 · nextcloud 465 · gin 449 · grpc 430
+axios 402 · react-router 398 · flask 395 · scalatra 352 · retrofit 181 · vue 177
+sveltekit 167 · go_router 156 · net/http 153 · dart 124 · utoipa 66 · auto_route 61
+nuxt 59 · openapi-fetch 50 · blazor 50 · client-seam 46 · net-http 41 · navigator 41
+requests 39 · httpclient 39 · pekko-http 29 · faraday 27 · gorilla/mux 23
+django 21 · http4s 21 · graphql-sdl 18 · file-get-contents 12 · httpx 11 · hono 10
+urlsession 9 · axum 6 · aiohttp 3 · guzzle 3 · razorpages 2
 ```
 
-**`axios` reads 268 against 2,646 at v511, and the calls did not leave.** Since v523 a
-verb-named call is labelled axios only in a file that uses axios; any other client is
-`http-client`, which is 2,382.
+**The refresh brought 14,526 of the new routes.** medusa's OpenAPI documents are most of
+`openapi 12775` (10,261 operations against 4,792). gauzy is nearly all of
+`graphql-code-first 2118` and the rise in `nestjs`; its current commit serves a GraphQL API
+beside its REST one. `nextjs` falls to 759, on the repositories' own commits. `retrofit 181`
+is FastHub and retrofit, and 252 of `spring 1458` are komga's.
 
-**`react-router 401` and `graphql-ruby 845` are the routes added between v481 and v511.** React
+**`axios` reads 402 against 2,646 at v511, and the calls did not leave.** Since v523 a
+verb-named call is labelled axios only in a file that uses axios; any other client is
+`http-client`, which is 3,039.
+
+**`react-router` and `graphql-ruby` were added between v481 and v511**, as 401 and 845 routes;
+they are 398 and 983 now. React
 Router pages, whether JSX `<Route>` elements of v5 and v6 or route objects given to
 `createBrowserRouter`, are page routes now, handled by the component they render: medusa
 239, airflow 63, mastodon 50, nhost 37 and three smaller ones. graphql-ruby reads
@@ -1470,29 +1532,30 @@ Router pages, whether JSX `<Route>` elements of v5 and v6 or route objects given
 application's own `app/` and `pages/` (supabase -20), and `fastapi` rose by 5 on cognee's
 own commit.
 
-**`openapi 7176` against 1,998 at v465 is the new corpus, not a new reader.** medusa
-publishes its whole API as OpenAPI specifications (4,792 operations), nhost 250 and
-directus 136. The same seven repositories account for the rise in `fetch`, `express`,
+**The step from 1,998 `openapi` routes at v465 to 7,176 at v776 was the new corpus, not a new
+reader.** medusa publishes its whole API as OpenAPI specifications (4,792 operations then),
+nhost 250 and directus 136. The same seven repositories account for the rise in `fetch`, `express`,
 `nextjs`, `axios` and `gin`, and `graphql-sdl 18` is the schema fields of nhost and
 cypress-realworld-app. Outside them the counts moved by 34: a server route mounted at `/`
 used to be dropped as an empty path, and peertube's Express server gains 29 of them.
 The 23 routes added since v474 are all cognee's, from its own commit: `fetch` +12,
 `fastapi` +6, `httpx` +4 and `nextjs` +1.
 
-**`laravel 2488` is five applications.** Four joined at v465 with 1,533 routes, and pixelfed
-brought 955 at v703. The four joined the corpus for that run, and the reader that first met them found no routes in one and almost no handlers
+**`laravel 3259` is five applications.** Four joined at v465 with 1,533 routes and have
+2,297 now, and pixelfed joined at v703. The reader that first met the four found no routes
+in one and almost no handlers
 in another: see [the Laravel rows](#php--laravel) for what that turned up.
 
-**`angular 2170` is the seventh-largest framework and was zero.** It counts route facts
-only — 612 page routes composed across files plus the client calls a component makes
-— which is a small fraction of what the dialect read at v511: 12,174 classes carrying a
+**`angular 2817` was zero before the Angular corpus.** It counts route facts only, the page
+routes composed across files plus the client calls a component makes,
+is a small fraction of what the dialect read at v511: 12,174 classes carrying a
 container role, 36,338 template references, 12,754 composition edges and 7,975
 injection edges do not appear in a route tally at all. `nestjs` grew for
 the same reason the Angular rows exist: the corpus gained ten repositories, three of
 which carry a TypeScript backend beside the Angular client.
 
-**rails fell from 10,776 to 7,963 at v511, and the drop is the point.** It is 8,286 now, the
-rise being GitLab's engine routes. The reader now honours
+**rails fell from 10,776 to 7,963 at v511, and the drop is the point.** It was 8,286 at
+v776, with GitLab's engine routes, and is 9,287 on the refreshed corpus. The reader now honours
 what a Rails route table actually declares: `resources :profiles, only: :show` is one
 route, not seven, and a `scope constraints: { format: :html }` block is not a `/html`
 path prefix. On rubygems.org that is 569 route facts down to 246 — the removed ones
@@ -1504,27 +1567,28 @@ higher and is wrong more often.
 The earlier growth still stands underneath it — routes used to be collected from the
 root `config/routes.rb` alone, so every engine and plugin route file went unread, and
 Grape had no extractor at all, leaving GitLab's entire v4 REST API invisible behind a
-single `mount ::API::API` (`grape 1,948`).
+single `mount ::API::API` (`grape 2,225`).
 
-Fact kinds: 6,669,601 symbols · 2,188,718 dependencies · 157,487 test refs ·
-156,601 file refs · 86,082 modules · 47,587 routes · 7,304 associations ·
-6,165 storage · 368 extraction · 18 intent. Tailwind design tokens are symbols, and
+Fact kinds: 7,377,834 symbols · 2,678,740 dependencies · 276,991 file refs · 191,196 test
+refs · 93,281 modules · 62,759 routes · 8,245 associations · 7,692 storage · 398 extraction
+· 31 intent.
+Tailwind design tokens are symbols, and
 in-process event topics are storage, so neither is a kind of its own. **`association` is new in 0.4.0** — a
 model's declared `has_many`/`belongs_to` relations, which is what lets `endpoint`
 walk from a URL to the tables behind it. Service nodes
 are absent here by construction: the sweep indexes one repository at a time, and a
 service node only exists in a multi-repo graph — those are section 3's subject.
 
-**Scala's three route surfaces appear at `play 923`, `pekko-http 29` and
+**Scala's three route surfaces appear at `play 935`, `pekko-http 29` and
 `http4s 21`**, and the shape of that split is the point rather than the totals. Play
 declares a whole application's endpoints in one file, so one application supplies
-923 of them; the other two are DSLs written per route tree, and the corpus holds one
+935 of them; the other two are DSLs written per route tree, and the corpus holds one
 real application for each beside the library that defines it. A library defines a
 DSL and does not use one — which is why counting `pathPrefix` in a routing library
 finds the directive's own definition and almost no endpoints.
 
-`aspnetcore` at 1,193 is among the dozen largest frameworks, and `storage` is non-zero for
-.NET at all — both were **zero** before this corpus was indexed for it. `blazor 48`
+`aspnetcore` at 1,241 is the thirteenth-largest framework, and `storage` is non-zero for
+.NET at all — both were **zero** before this corpus was indexed for it. `blazor 50`
 and `razorpages 2` count `@page` routes only; the bulk of Razor's contribution is
 reference edges rather than routes, which is what the format is mostly used for.
 
@@ -1550,8 +1614,8 @@ containing crates.io the calls resolve: 2 of 91 call sites resolved before, 90 o
 after. A missing extractor does not only subtract facts — it manufactures findings,
 and they read exactly like real ones.
 
-A third belongs to .NET. OrchardCore contributes 82 routes where it declares 288
-verb attributes, because 94% of its controllers are conventionally routed and 20 of
+A third belongs to .NET. OrchardCore contributed 82 routes where it declared 288
+verb attributes when this was measured, because 94% of its controllers are conventionally routed and 20 of
 its registrations use a `{area}/{controller}/{action}` template that cannot be
 resolved without each controller's area. That gap is counted and logged rather than
 closed by guessing — see [dotnet.md](extraction/dotnet.md).
@@ -1657,12 +1721,16 @@ and the honest answer names that rather than guessing one.
 
 | | found | unresolved, reason right | negatives held | claims | correct |
 |---|---:|---:|---:|---:|---:|
-| Q1 GraphQL | 13 / 13 | 2 / 2 | 1 / 1 | 656 | 100% |
-| Q2 Vue | 22 / 22 | | 2 / 2 | 64 | 100% |
-| Q3 tests | 17 / 17 | | 2 / 2 | 128 | 100% |
-| Q4 aliases | 13 / 13 | 1 / 1 | | 23,507 | 100% |
-| Q5 Tailwind | 11 / 11 | | 2 / 2 | 5,991 | 100% |
-| Q6 events | 14 / 14 | 1 / 1 | 1 / 1 | 221 | 100% |
+| Q1 GraphQL | 13 / 13 | 2 / 2 | 1 / 1 | 775 | 100% |
+| Q2 Vue | 22 / 22 | | 2 / 2 | 90 | 100% |
+| Q3 tests | 17 / 17 | | 2 / 2 | 130 | 100% |
+| Q4 aliases | 13 / 13 | 1 / 1 | | 26,991 | 100% |
+| Q5 Tailwind | 11 / 11 | | 2 / 2 | 6,344 | 100% |
+| Q6 events | 14 / 14 | 1 / 1 | 1 / 1 | 231 | 100% |
+
+**224 of these claims are not graded.** The refreshed corpus makes claims nobody has read in
+source yet: 124 in Q1, 26 in Q2, 2 in Q3 and 72 in Q6. The column `correct` is over the
+claims that carry a label, and every claim in Q4 and Q5, which are checked by script.
 
 Before this work, at v465, the same key read Q1 0/8, Q2 14/22, Q3 0/13, Q4 1/12, Q5 0/10
 and Q6 0/11. For four of the six questions the node a question starts from did not
@@ -1678,15 +1746,15 @@ operation it sends: 1,057 over the corpus, 1,019 of them in gitlab. The gate's p
 missing, so it compared the run with nothing and passed. The edges are back, the pin is
 committed, and a run without one fails.
 
-Q5 made 8,656 claims at v493. The 5,991 now are fewer because a token name two themes
+Q5 made 8,656 claims at v493. The 6,344 now are fewer because a token name two themes
 declare is no longer one token: a class names the declaration its own project reaches
 through its config, presets and stylesheet imports, and nothing when that project's
 theme does not declare it (Tailwind's own `p-2` in an app whose docs site redefines
 `spacing.2`).
 
 **Precision counts every claim, not a sample.** Q1 to Q3 make tens to a hundred claims
-per repository, and each was read in source; gitlab's 638 mutation `handled_by` claims
-were each checked against the field list its own GraphQL reference documents. Q4 and Q5
+per repository, and each labelled one was read in source; gitlab's 638 mutation `handled_by` claims
+at v776 were each checked against the field list its own GraphQL reference documents. Q4 and Q5
 make thousands, so each is checked against the file it names: an alias target must be a
 file or folder module of the repository, or for a workspace package whose entry is build
 output the directory whose `package.json` has the imported name, a token use must be a class in that file built
@@ -1736,14 +1804,15 @@ Stated so the numbers above are not read as more than they are.
   Scala pair exists in the corpus, so Scala contributes nothing to the coverage
   numbers. Its client-side extraction (sttp, Play WS) is exercised by unit tests
   and the golden fixture only.
-- **Kotlin at *large* scale.** Its repositories are the small end of the corpus: OkHttp at
-  443 parsed files, Google's reference Android app at 299 and kotlinconf-app at 273. Swift
-  now has an application of 1,603 parsed files (ios-oss); the largest before it was 301.
+- **Kotlin at *large* scale.** Its repositories are the small end of the corpus: komga at
+  1,369 parsed files, OkHttp at 445, Google's reference Android app at 300 and
+  kotlinconf-app at 279, and spotube, listed under Dart, at 626 files in all. Swift
+  now has an application of 1,578 parsed files (ios-oss); the largest before it was 301.
   The framework constructs are exercised on production code; Kotlin's scale claims are not.
 - **Metal hosts other than Swift, and Metal links as a gate.** The entry points and links
   above were counted once, at v776, and no benchmark script repeats the check.
 - **Vue and Svelte route surfaces are small.** Nuxt and SvelteKit are measured on real
-  applications, but 56 and 13 routes respectively, enough to show file-based routing
+  applications, but 59 and 24 routes respectively, enough to show file-based routing
   works, not enough to characterise it.
 - **Recall of cross-repo edges.** Section 3 reports what enola detected and what it
   resolved. It does not report edges enola never detected at all: that would need a

@@ -1190,8 +1190,10 @@ query, and a context made by an `IDbContextFactory<T>`. A lambda that is an
 `Expression<…>` (returned, or held in a variable) runs nothing either. In `io_calls` a
 chain is named without its arguments: `_items.Where(...).First`.
 
-*Limits:* a field declared in another file of a `partial` class has no type in this one,
-so a `var` set from it has none; a `foreach` over a query, which runs it, is not marked.
+A field, property or collection that another file of a `partial` class declares, or a base
+class, has its type here too, so `_items.First()` is I/O whichever half declares `_items`.
+
+*Limit:* a `foreach` over a query, which runs it, is not marked.
 
 `&&`, `||` and `??` each add a decision point. `?.` does not, matching the other
 extractors' treatment of optional chaining.

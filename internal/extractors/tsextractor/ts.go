@@ -860,10 +860,14 @@ func (e *TSExtractor) classFacts(kinds *tsutil.KindTable, node *sitter.Node, ctx
 	}
 	classBody := findChildByKind(kinds, node, "class_body")
 	result := []facts.Fact{e.classSymbol(kinds, node, classBody, ctx, symbolName, isExported)}
-	if ft := classFieldTypes(kinds, classBody, src, dir, ctx.importMap); len(ft) > 0 {
+	if ctx.typeNames == nil {
+		ctx.typeNames = &typeNameCache{}
+	}
+	fields := classFieldTypes(kinds, classBody, src, dir, ctx.importMap, ctx.typeNames)
+	if len(fields) > 0 {
 		// For subclasses in other files, which call through these fields
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
-		result[0].SetProp(facts.PropFieldTypes, ft)
+		result[0].SetProp(facts.PropFieldTypes, fields)
 	}
 
 	// TypeORM: a class decorated @Entity is a table. The storage fact is a COMPANION
@@ -885,7 +889,7 @@ func (e *TSExtractor) classFacts(kinds *tsutil.KindTable, node *sitter.Node, ctx
 	if !facts.IsTestPath(relFile) {
 		result = append(result, decoratorRouteFacts(kinds, node, classBody, src, relFile, dir, symbolName)...)
 	}
-	return append(result, e.classMemberFacts(kinds, classBody, ctx, symbolName, isExported)...)
+	return append(result, e.classMemberFacts(kinds, classBody, ctx, symbolName, isExported, fields)...)
 }
 
 func (e *TSExtractor) classSymbol(kinds *tsutil.KindTable, node, classBody *sitter.Node, ctx *extractCtx, symbolName string, isExported bool) facts.Fact {
@@ -973,12 +977,12 @@ func childrenOfKind(kinds *tsutil.KindTable, node *sitter.Node, kind string) []*
 	return out
 }
 
-func (e *TSExtractor) classMemberFacts(kinds *tsutil.KindTable, classBody *sitter.Node, ctx *extractCtx, symbolName string, isExported bool) []facts.Fact {
+func (e *TSExtractor) classMemberFacts(kinds *tsutil.KindTable, classBody *sitter.Node, ctx *extractCtx, symbolName string, isExported bool, fields map[string]string) []facts.Fact {
 	if classBody == nil {
 		return nil
 	}
 	src := ctx.src
-	scope := ctx.callScope(kinds, symbolName, classFieldTypes(kinds, classBody, src, ctx.dir, ctx.importMap))
+	scope := ctx.callScope(kinds, symbolName, fields)
 	scope.dataFields = classDataFields(kinds, classBody, src)
 	scope.ownMethods = classMethodNames(kinds, classBody, src)
 	scope.methodReturns = classMethodReturnTypes(kinds, classBody, src, ctx.dir, ctx.importMap, scope.typeNames.of(kinds, classBody, src))
@@ -3917,6 +3921,12 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 			w.metrics.superCalls = append(w.metrics.superCalls, method)
 		}
 	}
+	chain := ""
+	if target == "" {
+		if chain = w.memberChain(n); chain != "" {
+			w.addCallRel(chain)
+		}
+	}
 	if target != "" {
 		w.recordResolvedCall(n, target)
 	} else if name := w.globalCallee(n); name != "" {
@@ -3933,6 +3943,10 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 			tgt := prop
 			if recv != "" {
 				tgt = recv + "." + prop
+			}
+			if chain != "" {
+				tgt = chain + writtenSep + tgt
+				w.noteCallOnLoopElement(n, tgt)
 			}
 			w.recordInLoop(tgt)
 		}
@@ -4039,7 +4053,7 @@ func (w *tsBodyWalker) noteInstantiation(n *sitter.Node) {
 	if ctor == nil || kindOf(w.kinds, ctor) != "identifier" || w.typeNames == nil {
 		return
 	}
-	target := qualifyTSType(nodeText(ctor, w.src), w.dir, w.importMap, w.typeNames.of(w.kinds, n, w.src))
+	target := qualifyTSType(w.typeNames.constructed(w.kinds, n, w.src), w.dir, w.importMap, w.typeNames.of(w.kinds, n, w.src))
 	if target == "" || w.seen["new:"+target] {
 		return
 	}

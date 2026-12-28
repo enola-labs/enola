@@ -44,10 +44,11 @@ var promiseTypes = map[string]bool{"Promise": true, "PromiseLike": true}
 
 // declaredReturns returns the qualified type a function returns and the one
 // awaiting its result gives, either "" where the source does not say.
-func declaredReturns(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, dir string, importMap map[string]string, declared map[string]bool) (ret, awaited string) {
+func declaredReturns(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, dir string, importMap map[string]string, names *typeNameCache) (ret, awaited string) {
 	if fn == nil {
 		return "", ""
 	}
+	declared := names.of(kinds, fn, src)
 	if ann := fn.ChildByFieldName("return_type"); ann != nil {
 		if inner, ok := promiseArgument(kinds, ann, src); ok {
 			return "", qualifyTSType(inner, dir, importMap, declared)
@@ -55,7 +56,7 @@ func declaredReturns(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, dir s
 		ret = qualifyTSType(annotatedTypeName(kinds, ann, src), dir, importMap, declared)
 		return ret, ret
 	}
-	t := qualifyTSType(constructedReturn(kinds, fn, src), dir, importMap, declared)
+	t := qualifyTSType(names.class(constructedReturn(kinds, fn, src)), dir, importMap, declared)
 	if hasChildKind(kinds, fn, "async") {
 		return "", t
 	}
@@ -143,7 +144,7 @@ func recordReturns(f *facts.Fact, kinds *tsutil.KindTable, fn *sitter.Node, ctx 
 	if ctx.typeNames == nil {
 		ctx.typeNames = &typeNameCache{}
 	}
-	ret, awaited := declaredReturns(kinds, fn, ctx.src, ctx.dir, ctx.importMap, ctx.typeNames.of(kinds, fn, ctx.src))
+	ret, awaited := declaredReturns(kinds, fn, ctx.src, ctx.dir, ctx.importMap, ctx.typeNames)
 	if ret != "" {
 		f.SetProp(propReturnType, ret)
 	}

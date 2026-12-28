@@ -120,34 +120,45 @@ func (w *astWalker) collectionElement(coll *sitter.Node) string {
 	}
 	switch kindOf(coll) {
 	case "identifier":
-		key := nodeText(coll, w.src) + elementMark
+		name := nodeText(coll, w.src)
+		key := name + elementMark
 		if t := w.localTypes[key]; t != "" {
 			return t
 		}
-		if w.localTypes[nodeText(coll, w.src)] != "" {
+		if _, ok := w.localTypes[name]; ok {
 			return ""
 		}
 		for i := len(w.memberTypes) - 1; i >= 0; i-- {
-			if t := w.memberTypes[i][key]; t != "" {
-				return t
+			if _, ok := w.memberTypes[i][name]; ok {
+				return w.memberTypes[i][key]
 			}
 		}
+		return w.otherHalfMember(key)
 	case "member_access_expression":
 		o, n := coll.ChildByFieldName("expression"), coll.ChildByFieldName("name")
 		if o != nil && n != nil && isThis(o, w.src) && len(w.memberTypes) > 0 {
-			return w.memberTypes[len(w.memberTypes)-1][nodeText(n, w.src)+elementMark]
+			name := nodeText(n, w.src)
+			if _, ok := w.memberTypes[len(w.memberTypes)-1][name]; ok {
+				return w.memberTypes[len(w.memberTypes)-1][name+elementMark]
+			}
+			return w.otherHalfMember(name + elementMark)
 		}
 	}
 	return ""
 }
 
-// withoutElements returns the declared types of a scope alone.
-func withoutElements(types map[string]string) map[string]string {
-	out := make(map[string]string, len(types))
+// splitElements parts the types a scope declares from those of its collections'
+// elements.
+func splitElements(types map[string]string) (declared, elements map[string]string) {
+	declared, elements = make(map[string]string, len(types)), make(map[string]string)
 	for name, t := range types {
-		if !strings.HasSuffix(name, elementMark) {
-			out[name] = t
+		switch {
+		case t == "":
+		case strings.HasSuffix(name, elementMark):
+			elements[name] = t
+		default:
+			declared[name] = t
 		}
 	}
-	return out
+	return declared, elements
 }

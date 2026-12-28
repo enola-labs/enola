@@ -89,6 +89,32 @@ last part, so a member used only that way is not reported as dead.
 and `new Svc().run()` the method of the class it constructs. A parameter or local of the
 class's name hides it, and an interface of that name is no receiver.
 
+## Calls through several members
+
+`this.h.inner.run()` names `Svc.run` when `h` is a `Holder` and `Holder.inner` is a
+`Svc`. Each member's type is read where the one before it declares it, in any file: a
+written type, a `new Svc()` or `inject(Svc)` initializer, or a constructor parameter
+property, on the class or a class it extends. The first step may be `this` or a
+parameter or local of known type, and `!` and parentheses change nothing. At most eight
+members are followed. The first member without a known type (a union, an inline object, a
+type of another package) ends it, and the call gets no edge.
+
+## Values an expression builds
+
+A local or a field has the class of what it is set to, also when the value is written as:
+
+| You write | Its class |
+|---|---|
+| `(new Svc())` | `Svc` |
+| `x ? new Svc() : new Svc()`, `x ? new Svc() : null` | `Svc`; none when the sides differ |
+| `s ?? new Svc()`, `s \|\| new Svc()` | `Svc` when `s` is a parameter or local of that type |
+| `for (const a of [new Svc(), new Svc()])` | `Svc`; none when the elements differ |
+| `new Alias()` with `const Alias = Svc` at the top of the file | `Svc`; a `let` gives none |
+
+A field without a written type or initial value has the class its constructor assigns
+(`this.s = s ?? new Svc()`), as long as every other assignment to it in the class gives the
+same one or null.
+
 ## Calls to the parent's method
 
 `super.save()` calls the `save` of the nearest parent class that declares it, never the

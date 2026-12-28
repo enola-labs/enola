@@ -5005,7 +5005,15 @@ import (
 // loop. A Stream, a Flux, a Flowable, a chain from a collection and an unknown chain stay one.
 // v1006: Java: a reactive chain on a local assigned from a per-element source (Observable.fromIterable), and
 // a flatMap whose lambda returns a Flowable, stay a loop.
-const cacheVersion = "v1006"
+// v1007: C#: a member that another file's half of a partial class declares, or a base class, has its type
+// in every half, and a chain of any length keeps its type.
+// v1008: Java: what a map gives (get, values(), an entry's getValue) has the type of its values, and a call chain
+// of any length keeps its type.
+// v1009: TypeScript calls through several members (this.h.inner.run(), h.inner.run())
+// follow each member's type across files and base classes.
+// v1010: TypeScript values built in parentheses, a conditional, a fallback, an array literal's loop or through a
+// constant that renames a class have its type, and so has a field the constructor sets.
+const cacheVersion = "v1010"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
