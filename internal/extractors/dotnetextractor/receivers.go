@@ -40,6 +40,10 @@ type typedCall struct {
 	// base marks `base.M(…)`: the receiver is the enclosing type's base, and typ
 	// is empty.
 	base bool
+	// inside are the calls whose lambdas this one is made in. nested says that one of
+	// them is a library's query, which translates its lambda (querychain.go).
+	inside []lambdaCall
+	nested bool
 }
 
 // collectMemberTypes maps the fields, properties and primary-constructor
@@ -285,7 +289,7 @@ func (w *astWalker) noteTypedCall(written, typ, method string) {
 	if w.metrics == nil || typ == "" {
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method})
+	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method, inside: w.insideQueries})
 }
 
 // noteBaseCall records `base.M(…)` against the member being walked. The walker
@@ -355,7 +359,7 @@ func resolveTypedCalls(all []facts.Fact, resolve func(target, fromNS string) (st
 			if c.base {
 				continue
 			}
-			if _, written, known := boundType(c.typ, fromNS, resolve); !known && csLibraryCall(written, c.method) == csCallIO {
+			if _, written, known := boundType(c.typ, fromNS, resolve); !known && c.class(written) == csCallIO {
 				makesIO[i] = true
 				break
 			}
@@ -393,7 +397,7 @@ func resolveTypedCalls(all []facts.Fact, resolve func(target, fromNS string) (st
 			if !known {
 				// A library's type: the call is what that library's member is
 				// (ioprim.go).
-				switch csLibraryCall(written, c.method) {
+				switch c.class(written) {
 				case csCallIO:
 					ioCalls[c.written] = true
 				case csCallPure:

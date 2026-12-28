@@ -32,6 +32,8 @@ const (
 	callMark = "()"
 	// fieldMark precedes a field a receiver is.
 	fieldMark = "#"
+	// elementMark follows a collection an element of which a receiver is.
+	elementMark = "[]"
 	// propReturnType holds, on a method, its return type's fully-qualified name.
 	// It does not leave the extractor.
 	propReturnType = "return_type_fqn"
@@ -104,6 +106,30 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 		if depth > 8 {
 			return ""
 		}
+		if a, b, ok := cutConditional(t); ok {
+			// `x ? local() : remote()`: a type only when both branches give it.
+			if a = typeOf(a, depth+1); a != "" && a == typeOf(b, depth+1) {
+				return a
+			}
+			return ""
+		}
+		if path, ok := strings.CutSuffix(t, elementMark); ok {
+			// The elements of a field or of what a method returns, under the key the
+			// declaring type records them by.
+			key, sep := "", fieldMark
+			if p, isCall := strings.CutSuffix(path, callMark); isCall {
+				path, key, sep = p, callMark, "."
+			}
+			at := strings.LastIndex(path, sep)
+			if at <= 0 {
+				return ""
+			}
+			sym, ok := typeIndex[typeOf(path[:at], depth+1)]
+			if !ok {
+				return ""
+			}
+			return typeOf(fieldType(sym, path[at+len(sep):]+key+elementMark), depth+1)
+		}
 		path, isCall := strings.CutSuffix(t, callMark)
 		sep := "."
 		if !isCall {
@@ -125,7 +151,7 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 			if m := declaring(sym, member); m != "" {
 				return returns[m]
 			}
-			return ""
+			return fieldType(sym, member+callMark) // an enum's valueOf
 		}
 		if ft := fieldType(sym, member); ft != "" {
 			return ft

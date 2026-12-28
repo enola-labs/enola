@@ -101,6 +101,12 @@ func (w *astWalker) callResultType(n *sitter.Node) string {
 			return ""
 		}
 		name := simpleTypeName(nodeText(nameNode, w.src))
+		if name == "CreateDbContext" || name == "CreateDbContextAsync" {
+			// `IDbContextFactory<Db>`: the context is its type argument.
+			if t := w.collectionElement(recvNode); t != "" {
+				return t
+			}
+		}
 		recv := w.receiverType(recvNode)
 		if recv == "" && isTypeNameShaped(recvNode, nodeText(recvNode, w.src)) {
 			recv = nodeText(recvNode, w.src) // `EngineFactory.Make()`: static
@@ -134,6 +140,9 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		ns    string
 	}
 	members := make(map[string]memberSet)
+	// The repository's extensions of a query, by method name: whether every one gives a
+	// query (`IQueryable<T> WhereOneOrMany<T>(this IQueryable<T> q, …)`).
+	extensions := make(map[string]bool)
 	for i := range all {
 		f := &all[i]
 		if m, ok := f.PropAny(facts.PropFieldTypes).(map[string]string); ok {
@@ -141,6 +150,11 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		}
 		t, _ := f.PropAny(propReturnType).(string)
 		a, _ := f.PropAny(propAwaitedType).(string)
+		if isQueryType(f.PropString("extends_type")) {
+			method := f.Name[strings.LastIndexByte(f.Name, '.')+1:]
+			all, seen := extensions[method]
+			extensions[method] = isQueryType(t) && (all || !seen)
+		}
 		if t == "" && a == "" {
 			continue
 		}
@@ -190,6 +204,16 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		}
 		return sym
 	}
+	// isLibraryQuery reports whether a receiver is a query of the library's.
+	isLibraryQuery := func(t, fromNS string, depth int) bool {
+		if isMarked(t) {
+			if t = typeOf(t, fromNS, depth+1); t == "" {
+				return false
+			}
+		}
+		_, written, known := boundType(t, fromNS, resolve)
+		return !known && isQueryType(written)
+	}
 	typeOf = func(t, fromNS string, depth int) string {
 		if !isMarked(t) || depth > 8 {
 			if isMarked(t) {
@@ -221,6 +245,9 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		recv, method := path[:dot], path[dot+1:]
 		owner := bind(recv, fromNS, depth)
 		if owner == "" {
+			if (csQueryComposes[method] || extensions[method]) && isLibraryQuery(recv, fromNS, depth) {
+				return libraryMark + "IQueryable"
+			}
 			return ""
 		}
 		m := declaring(owner, method)
@@ -254,6 +281,10 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 					continue
 				}
 			}
+			for _, q := range c.inside {
+				c.nested = c.nested || (csTranslates(q.method) || extensions[q.method]) && isLibraryQuery(q.recv, fromNS, 0)
+			}
+			c.inside = nil
 			kept = append(kept, c)
 		}
 		f.SetProp(propTypedCalls, kept)

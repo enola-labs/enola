@@ -24,12 +24,12 @@ import (
 //
 // The receiver's type is read where it is declared: a field of the enclosing
 // classes, the return type of one of their methods (`getRepo().save(x)`), a
-// parameter, a local with a written type, `var x = new T(…)`, the
-// variable of a for-each, a construction or a cast, and a capitalised name that is
+// parameter, a local with a written type, a `var` set from any of these, the
+// variable of a for-each or a try-with-resources (locals.go), a construction or a cast, and a capitalised name that is
 // not a variable, which is a static call on a type. A call's result, and a `var`
 // initialised from one, is the called method's declared return type, and a field of
 // another type (`Holder.SVC`, `h.inner`) is that field's (factoryreturns.go). A call
-// on a lambda parameter stays unresolved.
+// on a lambda parameter without a written type stays unresolved.
 //
 // The walker cannot tell whether the type is one this repository declares, or
 // which class in its hierarchy declares the method. It records the pair as
@@ -45,7 +45,8 @@ type typedCall struct {
 	typ     string // the receiver type's fully-qualified name
 	method  string
 	// ref marks a method reference (`repo::save`, methodrefs.go): an edge when the
-	// repository declares the method, and nothing read from a library's member.
+	// repository declares the method, and nothing read from a library's member. So is
+	// a call made outside a method (noteCall).
 	ref bool
 	// above looks the method up from the type's supertypes, not the type: `super::m`.
 	above bool
@@ -58,6 +59,12 @@ func (w *astWalker) collectFieldTypes(body *sitter.Node) map[string]string {
 		return out
 	}
 	w.collectFieldTypesInto(out, make(map[string]bool), body)
+	if kindOf(body) == "enum_body" {
+		// `Color.valueOf(s).getCode()`, `for (var c : Color.values())`: declared by the
+		// compiler.
+		self := w.fqn(w.enclosingType())
+		out["valueOf"+callMark], out["values"+callMark+elementMark] = self, self
+	}
 	return out
 }
 
@@ -68,7 +75,14 @@ func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[s
 		c := body.NamedChild(i)
 		switch kindOf(c) {
 		case "field_declaration", "constant_declaration":
-			w.bindDeclared(out, c.ChildByFieldName("type"), c)
+			w.bindDeclared(c.ChildByFieldName("type"), c, func(name, typ, elem string) {
+				if typ != "" {
+					out[name] = typ
+				}
+				if elem != "" {
+					out[name+elementMark] = elem
+				}
+			})
 		case "enum_constant":
 			// `Registry.INSTANCE.add(x)`: a constant is of the enum's type.
 			if name := c.ChildByFieldName("name"); name != nil {
@@ -84,21 +98,29 @@ func (w *astWalker) collectFieldTypesInto(out map[string]string, ambiguous map[s
 			if name == nil {
 				continue
 			}
-			key := nodeText(name, w.src) + "()"
-			t := w.receiverTypeOf(c.ChildByFieldName("type"))
-			if prev, seen := out[key]; t == "" || ambiguous[key] || (seen && prev != t) {
-				ambiguous[key] = true
-				delete(out, key)
-				continue
-			}
-			out[key] = t
+			typ := c.ChildByFieldName("type")
+			key := nodeText(name, w.src) + callMark
+			noteOverload(out, ambiguous, key, w.receiverTypeOf(typ))
+			noteOverload(out, ambiguous, key+elementMark, w.elementType(typ))
 		}
 	}
 }
 
-// bindDeclared records, for each declarator under decl, the declared type.
-func (w *astWalker) bindDeclared(into map[string]string, typeNode, decl *sitter.Node) {
-	t := w.receiverTypeOf(typeNode)
+// noteOverload records what a method returns, and nothing once two overloads differ.
+func noteOverload(out map[string]string, ambiguous map[string]bool, key, t string) {
+	if prev, seen := out[key]; t == "" || ambiguous[key] || (seen && prev != t) {
+		ambiguous[key] = true
+		delete(out, key)
+		return
+	}
+	out[key] = t
+}
+
+// bindDeclared calls bind with the type of each declarator under decl and the type of
+// its elements, each "" when it is not known.
+func (w *astWalker) bindDeclared(typeNode, decl *sitter.Node, bind func(name, typ, elem string)) {
+	t, elem := w.receiverTypeOf(typeNode), w.elementType(typeNode)
+	isVar := w.isVar(typeNode)
 	for i := uint(0); i < decl.NamedChildCount(); i++ {
 		d := decl.NamedChild(i)
 		if kindOf(d) != "variable_declarator" {
@@ -108,22 +130,15 @@ func (w *astWalker) bindDeclared(into map[string]string, typeNode, decl *sitter.
 		if name == nil || kindOf(name) != "identifier" {
 			continue
 		}
-		dt := t
-		// `var svc = new DeviceService(…)`: the one inference, and it is a statement
-		// of the type as much as a declaration is.
-		if dt == "" && typeNode != nil && nodeText(typeNode, w.src) == "var" {
-			if v := d.ChildByFieldName("value"); v != nil && kindOf(v) == "object_creation_expression" {
-				dt = w.receiverTypeOf(v.ChildByFieldName("type"))
-			} else if v != nil {
-				// `var engine = factory.make()`: what the method returns.
-				dt = w.callResultType(v)
-			}
+		dt, de := t, elem
+		switch {
+		case isVar:
+			// `var svc = new DeviceService(…)`, `var engine = factory.make()`.
+			dt, de = w.receiverType(d.ChildByFieldName("value")), w.elementOf(d.ChildByFieldName("value"))
+		case d.ChildByFieldName("dimensions") != nil: // `Device devices[]`
+			dt, de = "", t
 		}
-		if dt != "" {
-			into[nodeText(name, w.src)] = dt
-		} else {
-			delete(into, nodeText(name, w.src)) // shadows a typed name with an untyped one
-		}
+		bind(nodeText(name, w.src), dt, de)
 	}
 }
 
@@ -136,47 +151,11 @@ func (w *astWalker) receiverTypeOf(typeNode *sitter.Node) string {
 	return w.targetForType(typeNode)
 }
 
-// bindParameters records a method's typed parameters.
-func (w *astWalker) bindParameters(method *sitter.Node) {
-	params := method.ChildByFieldName("parameters")
-	if params == nil {
-		return
-	}
-	for i := uint(0); i < params.NamedChildCount(); i++ {
-		p := params.NamedChild(i)
-		if kindOf(p) != "formal_parameter" {
-			continue
-		}
-		name := p.ChildByFieldName("name")
-		if t := w.receiverTypeOf(p.ChildByFieldName("type")); t != "" && name != nil {
-			w.localTypes[nodeText(name, w.src)] = t
-		}
-	}
-}
-
-// noteDeclaration records the locals a statement declares, as the walk passes it.
-func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
-	if w.localTypes == nil {
-		return
-	}
-	switch kind {
-	case "local_variable_declaration":
-		w.bindDeclared(w.localTypes, node.ChildByFieldName("type"), node)
-	case "enhanced_for_statement":
-		name := node.ChildByFieldName("name")
-		if name == nil {
-			return
-		}
-		if t := w.receiverTypeOf(node.ChildByFieldName("type")); t != "" {
-			w.localTypes[nodeText(name, w.src)] = t
-		} else {
-			delete(w.localTypes, nodeText(name, w.src))
-		}
-	}
-}
-
 // receiverType returns the declared type of a call's receiver, or "".
 func (w *astWalker) receiverType(obj *sitter.Node) string {
+	if obj == nil {
+		return ""
+	}
 	switch kindOf(obj) {
 	case "identifier":
 		name := nodeText(obj, w.src)
@@ -188,8 +167,9 @@ func (w *astWalker) receiverType(obj *sitter.Node) string {
 				return t
 			}
 		}
-		// `Devices.parse(x)`: a static call names its type.
-		if r := []rune(name); len(r) > 0 && unicode.IsUpper(r[0]) && !isScreamingSnake(name) {
+		// `Devices.parse(x)`, `URL.valueOf(s)`: a static call names its type. A constant
+		// of the enclosing types was found above, and an inherited one names no type.
+		if r := []rune(name); len(r) > 0 && unicode.IsUpper(r[0]) {
 			return w.fqnForSimple(name)
 		}
 	case "method_invocation":
@@ -219,6 +199,8 @@ func (w *astWalker) receiverType(obj *sitter.Node) string {
 		if obj.NamedChildCount() == 1 {
 			return w.receiverType(obj.NamedChild(0))
 		}
+	case "ternary_expression":
+		return w.conditionalType(obj)
 	}
 	return ""
 }
@@ -257,27 +239,29 @@ func (w *astWalker) untypedField(obj *sitter.Node) string {
 	return name
 }
 
-// fqnForSimple resolves a simple type name: its single-type import, else the
-// file's own package, else a package the file imports on demand. Which of the
-// last two declares the name is known only once every file is read, so with
-// on-demand imports it returns the choice (typechoice.go).
-func (w *astWalker) fqnForSimple(simple string) string {
-	if fqn, ok := w.importMap[simple]; ok {
-		return fqn
-	}
-	if javaLangTypes[simple] {
-		return ""
-	}
-	return typeChoice(qualifyIn(w.pkg, simple), w.wildcards, simple)
-}
-
 // noteTypedCall records a call on a receiver of declared type against the method
 // being walked.
 func (w *astWalker) noteTypedCall(written, typ, method string) {
-	if w.metrics == nil || typ == "" {
+	if typ != "" {
+		w.noteCall(typedCall{written: written, typ: typ, method: method})
+	}
+}
+
+// noteCall records a call against the method being walked, or, in a field initializer,
+// an initializer block or an enum constant's body, against the type that declares it.
+// The type gets the edge alone: it is not what reaches a library's I/O.
+func (w *astWalker) noteCall(c typedCall) {
+	if w.metrics != nil {
+		w.metrics.typedCalls = append(w.metrics.typedCalls, c)
 		return
 	}
-	w.metrics.typedCalls = append(w.metrics.typedCalls, typedCall{written: written, typ: typ, method: method})
+	owner := w.currentOwner()
+	if owner == noOwner {
+		return
+	}
+	c.ref = true
+	calls, _ := w.out[owner].PropAny(propTypedCalls).([]typedCall)
+	w.out[owner].SetProp(propTypedCalls, append(calls, c))
 }
 
 // resolveTypedCalls turns the walker's notes into calls edges, for the receivers

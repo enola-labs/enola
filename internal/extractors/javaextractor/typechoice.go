@@ -8,8 +8,9 @@ import (
 
 // A simple type name a file neither declares nor imports by name is looked up as
 // javac does: in the file's own package, then in each package it imports on
-// demand (`import com.acme.mapper.*;`). The walker sees one file and cannot tell
-// which declares the name, so it writes the choice, `{own.Name|wc1.Name|...}`,
+// demand (`import com.acme.mapper.*;`). A member type an enclosing type inherits
+// comes before both (nestedtypes.go). The walker sees one file and cannot tell
+// which declares the name, so it writes the choice, `{Super.Name|!own.Name|wc1.Name}`,
 // wherever it writes a type: a supertype, a `new`, an injected type, a field's,
 // local's or parameter's type, a method's return type. A call on such a receiver
 // may append to it (`{...}.make()`, factoryreturns.go).
@@ -18,44 +19,58 @@ import (
 // by the first candidate the repository declares, or by the own-package reading
 // when none is: a library type imported on demand is not guessed at.
 
-// typeChoice returns the own-package FQN alone when the file imports nothing on
-// demand, and the choice otherwise.
-func typeChoice(own string, wildcards []string, simple string) string {
-	if len(wildcards) == 0 {
-		return own
+// typeChoice writes the candidates javac would try, in its order. own is the index of
+// the own-package reading, which stands when the repository declares none of them.
+func typeChoice(cands []string, own int) string {
+	if len(cands) == 1 {
+		return cands[0]
 	}
 	var b strings.Builder
 	b.WriteString("{")
-	b.WriteString(own)
-	for _, wc := range wildcards {
-		b.WriteString("|")
-		b.WriteString(wc)
-		b.WriteString(".")
-		b.WriteString(simple)
+	for i, c := range cands {
+		if i > 0 {
+			b.WriteString("|")
+		}
+		if i == own && i > 0 {
+			b.WriteString(ownMark)
+		}
+		b.WriteString(c)
 	}
 	b.WriteString("}")
 	return b.String()
 }
 
-// pickType resolves a choice at the head of t against typeIndex and returns t
-// with it replaced. t is returned as is when it starts with no choice.
+// ownMark precedes the own-package candidate where it is not the first.
+const ownMark = "!"
+
+// pickType returns t with each choice in it resolved against typeIndex. A receiver's
+// type starts with one; the type of a conditional may hold one per branch.
 func pickType(t string, typeIndex map[string]string) string {
-	if !strings.HasPrefix(t, "{") {
-		return t
+	for at := strings.IndexByte(t, '{'); at >= 0; at = strings.IndexByte(t, '{') {
+		end := strings.IndexByte(t[at:], '}')
+		if end < 0 {
+			return t
+		}
+		t = t[:at] + pickCandidate(t[at+1:at+end], typeIndex) + t[at+end+1:]
 	}
-	end := strings.IndexByte(t, '}')
-	if end < 0 {
-		return t
-	}
-	cands := strings.Split(t[1:end], "|")
+	return t
+}
+
+// pickCandidate returns the first candidate typeIndex declares, else the own-package one.
+func pickCandidate(choice string, typeIndex map[string]string) string {
+	cands := strings.Split(choice, "|")
 	chosen := cands[0]
-	for _, c := range cands {
-		if _, ok := typeIndex[c]; ok {
-			chosen = c
-			break
+	for i, c := range cands {
+		if own, ok := strings.CutPrefix(c, ownMark); ok {
+			cands[i], chosen = own, own
 		}
 	}
-	return chosen + t[end+1:]
+	for _, c := range cands {
+		if _, ok := typeIndex[c]; ok {
+			return c
+		}
+	}
+	return chosen
 }
 
 // resolveTypeChoices resolves every choice the walker wrote: in the supertype,

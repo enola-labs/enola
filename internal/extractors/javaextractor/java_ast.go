@@ -3,6 +3,7 @@ package javaextractor
 import (
 	"maps"
 	"strings"
+	"unicode"
 
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/extractors/retrofit"
@@ -48,6 +49,8 @@ func extractFileAST(src []byte, relFile string) []facts.Fact {
 	}
 	root := tree.RootNode()
 	w.pkg = w.findPackage(root)
+	w.fileTypes = make(map[string]bool)
+	w.noteFileTypes(root, "")
 	w.walkProgram(root)
 	w.dropOwnStaticImports()
 	return w.out
@@ -82,6 +85,9 @@ type astWalker struct {
 	// parallel and holds the method-name set of each enclosing type, used to
 	// resolve same-class bare calls.
 	typeStack []string
+	// fileTypes and typeNames resolve a type's simple name (nestedtypes.go).
+	fileTypes map[string]bool
+	typeNames map[string]string
 	// superStack is parallel to typeStack: the supertypes each enclosing type
 	// declares, as written and without type arguments. Their member types are in
 	// scope by simple name.
@@ -120,6 +126,9 @@ type astWalker struct {
 	// (nil outside a method). See receivers.go.
 	fieldTypes []map[string]string
 	localTypes map[string]string
+	// localUndo restores localTypes at the end of a scope (locals.go).
+	localUndo []localBinding
+	lastTypes map[string]string
 	// fieldNames are the enclosing classes' field and enum constant names,
 	// innermost last; scopeNode is the method whose locals are in scope, and
 	// scopeVars their names, read on first use; typeParams the type parameters in
@@ -520,6 +529,8 @@ func (w *astWalker) walkJavaLambdaSubtree(node, lambda *sitter.Node, class javaL
 		return
 	}
 	if kindOf(node) == "lambda_expression" && node.StartByte() == lambda.StartByte() && node.EndByte() == lambda.EndByte() {
+		defer w.restoreLocals(len(w.localUndo))
+		w.noteDeclaration(node, "lambda_expression")
 		// The callback is a loop of its own: a call in it is made per element, not
 		// once per round of whatever statement loop encloses it.
 		scope := javaLoopScope{amortizes: class.repeats()}
@@ -837,6 +848,9 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 
 	// Enter the type scope.
 	body := classBody(node)
+	w.noteFileType(w.qualify(name)) // a class a method body declares
+	savedNames := w.typeNames
+	w.typeNames = nil
 	w.typeStack = append(w.typeStack, name)
 	w.superStack = append(w.superStack, w.supertypeNamesAsWritten(node))
 	fieldTypes := w.collectFieldTypes(body)
@@ -879,6 +893,7 @@ func (w *astWalker) handleClassLike(node *sitter.Node, kind string) {
 	w.fieldNames = w.fieldNames[:len(w.fieldNames)-1]
 	w.typeParams = w.typeParams[:savedTypeParams]
 	w.typeStack = w.typeStack[:len(w.typeStack)-1]
+	w.typeNames = savedNames
 	w.superStack = w.superStack[:len(w.superStack)-1]
 	w.methodStack = w.methodStack[:len(w.methodStack)-1]
 	w.popOwner()
@@ -905,6 +920,12 @@ func (w *astWalker) walkBody(body *sitter.Node, owner int) {
 			w.handleMethod(c)
 		case "field_declaration":
 			w.handleField(c, owner)
+		case "enum_body_declarations":
+			// What an enum declares after its constants, which call its constructor.
+			if findChildByKind(c, "constructor_declaration") != nil {
+				w.relate(owner, facts.RelCalls, w.canonicalName(w.qualify(w.typeStack[len(w.typeStack)-1])))
+			}
+			w.walkBody(c, owner)
 		default:
 			// init blocks, enum constants, etc. — scan for constructor calls.
 			w.walkForCalls(c)
@@ -1022,10 +1043,10 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	w.loopScopes = nil
 	defer func() { w.loopScopes = savedScopes }()
 	w.metrics = &javaBodyMetrics{}
-	savedLocals := w.localTypes
-	w.localTypes = make(map[string]string)
-	defer func() { w.localTypes = savedLocals }()
-	w.bindParameters(node)
+	savedLocals, savedUndo, savedLast := w.localTypes, w.localUndo, w.lastTypes
+	w.localTypes, w.localUndo, w.lastTypes = make(map[string]string), nil, nil
+	defer func() { w.localTypes, w.localUndo, w.lastTypes = savedLocals, savedUndo, savedLast }()
+	w.bindParameters(node.ChildByFieldName("parameters"))
 	w.loopDepth = 0
 	w.scalingDepth = 0
 	w.repeatDepth = 0
@@ -1081,6 +1102,7 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	springCalledMethod(&w.out[ownerIdx], w.currentRoute(), annotations,
 		w.containerCalled(annotations, kindOf(node) == "constructor_declaration"))
 	w.jmhMethod(ownerIdx, annotations) // jmh.go
+	w.jacksonMethod(ownerIdx, annotations)
 	w.metrics, w.loopDepth = savedMetrics, savedDepth
 	w.scalingDepth, w.repeatDepth = savedScaling, savedRepeat
 	w.selfName, w.selfShort = savedName, savedShort
@@ -1236,6 +1258,13 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		return
 	}
 	kind := kindOf(node)
+	if isLocalScope(kind) {
+		if w.localTypes == nil { // outside a method
+			w.localTypes = make(map[string]string)
+			defer func() { w.localTypes, w.lastTypes = nil, nil }()
+		}
+		defer w.restoreLocals(len(w.localUndo))
+	}
 	w.noteDeclaration(node, kind)
 	w.relateLocalType(node, kind)
 
@@ -1500,12 +1529,17 @@ func (w *astWalker) targetForType(typeNode *sitter.Node) string {
 	if isPrimitiveType(full) {
 		return ""
 	}
-	simple := full
-	if i := strings.LastIndex(full, "."); i >= 0 {
-		// Already qualified in source — use as written.
+	if head, rest, dotted := strings.Cut(full, "."); dotted {
+		// `Outer.Inner`: a type reached through a type, whose own name is resolved.
+		if r := []rune(head); len(r) > 0 && unicode.IsUpper(r[0]) {
+			if t := w.fqnForSimple(head); t != "" {
+				return t + "." + rest
+			}
+		}
+		// Already qualified in source: use as written.
 		return full
 	}
-	return w.fqnForSimple(simple)
+	return w.fqnForSimple(full)
 }
 
 // supertypeTargets returns canonicalization targets (FQNs) for a type's superclass
@@ -1663,6 +1697,10 @@ func collectMethodNames(body *sitter.Node, src []byte) map[string]bool {
 	}
 	for i := uint(0); i < uint(body.ChildCount()); i++ {
 		c := body.Child(i)
+		if kindOf(c) == "enum_body_declarations" {
+			maps.Copy(methods, collectMethodNames(c, src))
+			continue
+		}
 		if kindOf(c) != "method_declaration" {
 			continue
 		}

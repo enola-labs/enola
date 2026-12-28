@@ -4981,7 +4981,24 @@ import (
 // v997: Python: a node contract's state_io.table is a table it reads and writes, and its
 // identity_io.db_tables are read as db_io.db_tables are. An access may name insert, update
 // and delete, and a name written ${env.VAR:default} is the default.
-const cacheVersion = "v997"
+// v998: Java: a simple type name inside a type is first a member type of the enclosing types,
+// their inherited ones included, so new Parser() in Outer instantiates Outer.Parser and binds
+// the calls on it. Outer.Parser written out resolves Outer the same way.
+// v999: Java: a static call on a type whose name is all capitals (URL.valueOf(s)) binds, where the
+// name was taken for a constant.
+// v1000: Java: the variable of a try-with-resources has a type, as has a var set from any typed
+// expression, from a conditional or in a for-each over an array or a JDK collection. A local is
+// known only in its block, where it hides a field of its name; a caught exception is typed.
+// v1001: Java: a call on a typed receiver in a field initializer, an initializer block or an enum
+// constant body is an edge from the type that declares it. The parameters of an anonymous class
+// method have their written types.
+// v1002: Java: the fields, constructors and methods an enum declares after its constants are symbols,
+// and values() and valueOf() give the enum. A method Jackson calls through an annotation is
+// framework_registered.
+// v1003: C#: a query is I/O where its chain ends, through LINQ operators, a var, a query expression, the
+// repository's own query extensions and an IDbContextFactory's context, and a query member in the
+// lambda of another query or in an expression tree is not.
+const cacheVersion = "v1003"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

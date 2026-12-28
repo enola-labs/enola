@@ -81,3 +81,48 @@ func TestJavaCallOnAConstructionOrAnotherTypesFieldIsAnEdge(t *testing.T) {
 		}
 	}
 }
+
+func TestJavaStaticCallOnATypeNamedInCapitalsIsAnEdge(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/app/URL.java": `package app;
+public class URL { public static URL valueOf(String s) { return new URL(); } public int port() { return 1; } }
+`,
+		"src/app/JRE.java": `package app;
+public class JRE { public static JRE current() { return new JRE(); } }
+`,
+		"src/app/Svc.java": `package app;
+public class Svc { public int port() { return 1; } }
+`,
+		"src/app/Base.java": `package app;
+public class Base { protected static final Svc SVC = new Svc(); }
+`,
+		"src/api/Use.java": `package api;
+import app.*;
+public class Use extends Base {
+  private static final Svc URL = new Svc();
+  int own() { return URL.port(); }
+  int inherited() { return SVC.port(); }
+}
+`,
+		"src/api/Other.java": `package api;
+import app.URL;
+import app.JRE;
+public class Other {
+  int chain() { return URL.valueOf("x").port(); }
+  void single() { JRE.current(); }
+}
+`,
+	})
+	for name, want := range map[string][]string{
+		"Other.chain":  {"src/app.URL.valueOf", "src/app.URL.port"},
+		"Other.single": {"src/app.JRE.current"},
+		"Use.own":      {"src/app.Svc.port"}, // the field, not the class of its name
+	} {
+		got := javaCallTargets(javaSym(t, ff, name))
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s calls %v, want %v", name, got, want)
+		}
+	}
+}
