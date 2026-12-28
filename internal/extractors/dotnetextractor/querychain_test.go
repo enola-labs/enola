@@ -35,6 +35,7 @@ public class Repo
     public object ViaContext() => _db.Items.OrderBy(i => i.Id).Skip(1).Count();
     public IQueryable<Item> Query() => _items.Where(i => i.Id > 0);
     public object ViaOwnMethod() => Query().Where(i => i.Id > 1).ToArray();
+    public object Long() => _items.AsNoTracking().Where(i => i.Id > 0).Where(i => i.Id > 1).Where(i => i.Id > 2).Select(i => i).Distinct().OrderBy(i => i.Id).ThenBy(i => i.Id).Skip(1).Take(9).ToArray();
     public object ViaExpression() => (from i in _items where i.Id > 0 select i).ToList();
 
     public IQueryable<Item> Compose() => _items.Where(i => !_links.Any(l => l.Id == i.Id));
@@ -76,7 +77,7 @@ public class Repo
 `})
 	for name, want := range map[string]bool{
 		"Direct": true, "Chain": true, "ViaLocal": true, "ViaContext": true, "Query": false,
-		"ViaOwnMethod": true, "ViaExpression": true, "ViaFactory": true, "ViaFactoryAsync": true,
+		"ViaOwnMethod": true, "Long": true, "ViaExpression": true, "ViaFactory": true, "ViaFactoryAsync": true,
 		"ViaExtension": true, "ComposeExtension": false, "AfterPull": false,
 		"Filter": false, "FilterProperty": false, "FilterReturned": false, "FilterThatAsks": true,
 		"FilterLocal": false, "Delegate": true,

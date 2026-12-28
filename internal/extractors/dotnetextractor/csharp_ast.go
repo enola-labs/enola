@@ -499,7 +499,11 @@ func (w *astWalker) handleTypeDecl(node *sitter.Node, kind string) {
 	w.typeStack = append(w.typeStack, name)
 	memberTypes := w.collectMemberTypes(node, body)
 	w.memberTypes = append(w.memberTypes, memberTypes)
-	if declared := withoutElements(memberTypes); len(declared) > 0 {
+	declared, elements := splitElements(memberTypes)
+	if len(elements) > 0 && mods["partial"] {
+		w.out[idx].SetProp(propElementTypes, elements)
+	}
+	if len(declared) > 0 {
 		// For subtypes in other files, which call through these members
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
 		w.out[idx].SetProp(facts.PropFieldTypes, declared)
@@ -1635,7 +1639,7 @@ func (w *astWalker) handleInvocation(node *sitter.Node) {
 				written = w.chainText(recvNode) + "." + name // no in-loop list has it
 			}
 			w.noteTypedCall(written, declared, name)
-			if member := w.untypedMember(recvNode); declared == "" && member != "" {
+			if member := w.untypedMember(recvNode); member != "" {
 				// A member a base type may declare, in another file: the
 				// inherited-calls binder reads its type there (facts.PropMemberCalls).
 				if owner := w.currentOwner(); owner != nil {

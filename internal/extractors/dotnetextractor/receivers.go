@@ -47,7 +47,8 @@ type typedCall struct {
 }
 
 // collectMemberTypes maps the fields, properties and primary-constructor
-// parameters of a type declaration to their declared types.
+// parameters of a type declaration to their declared types, "" for one no call is
+// followed on.
 func (w *astWalker) collectMemberTypes(decl, body *sitter.Node) map[string]string {
 	out := make(map[string]string)
 	if params := findChildByKind(decl, "parameter_list"); params != nil {
@@ -72,9 +73,7 @@ func (w *astWalker) collectMemberTypes(decl, body *sitter.Node) map[string]strin
 				continue
 			}
 			typ := m.ChildByFieldName("type")
-			if t := w.receiverTypeOf(typ); t != "" {
-				out[nodeText(name, w.src)] = t
-			}
+			out[nodeText(name, w.src)] = w.receiverTypeOf(typ)
 			w.bindElements(out, nodeText(name, w.src), typ)
 		}
 	}
@@ -106,11 +105,7 @@ func (w *astWalker) bindParameterList(into map[string]string, params *sitter.Nod
 			continue
 		}
 		name, typ := nodeText(nameNode, w.src), p.ChildByFieldName("type")
-		if t := w.receiverTypeOf(typ); t != "" {
-			into[name] = t
-		} else {
-			delete(into, name)
-		}
+		into[name] = w.receiverTypeOf(typ)
 		w.bindElements(into, name, typ)
 	}
 }
@@ -142,11 +137,7 @@ func (w *astWalker) bindVariableDeclaration(into map[string]string, vd *sitter.N
 			}
 		}
 		w.bindElements(into, name, typeNode)
-		if t != "" {
-			into[name] = t
-		} else {
-			delete(into, name) // shadows a typed name with an untyped one
-		}
+		into[name] = t // "" hides a typed member of the name
 	}
 }
 
@@ -193,11 +184,7 @@ func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
 		if typ != nil && kindOf(typ) == "implicit_type" {
 			t = w.collectionElement(node.ChildByFieldName("right"))
 		}
-		if t != "" {
-			w.localTypes[nodeText(left, w.src)] = t
-		} else {
-			delete(w.localTypes, nodeText(left, w.src))
-		}
+		w.localTypes[nodeText(left, w.src)] = t
 	}
 }
 
@@ -217,6 +204,9 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 				return t
 			}
 		}
+		if !isTypeNameShaped(recv, name) {
+			return w.otherHalfMember(name)
+		}
 	case "invocation_expression", "await_expression":
 		// `Factory.Make().Run()`: what the call returns (factoryreturns.go).
 		return w.callResultType(recv)
@@ -230,19 +220,38 @@ func (w *astWalker) receiverType(recv *sitter.Node) string {
 			if len(w.memberTypes) == 0 {
 				return ""
 			}
-			return w.memberTypes[len(w.memberTypes)-1][nodeText(n, w.src)]
+			name := nodeText(n, w.src)
+			if t, ok := w.memberTypes[len(w.memberTypes)-1][name]; ok {
+				return t
+			}
+			return w.otherHalfMember(name)
 		}
 		// `h.Inner.Run()`, `Holder.Shared.Run()`: a member of a typed receiver or of a
 		// type, marked.
 		owner := w.receiverType(o)
 		if k := kindOf(o); owner == "" && (k == "identifier" || k == "generic_name") && isTypeNameShaped(o, nodeText(o, w.src)) {
 			owner = w.receiverTypeOf(o)
+			if t := w.otherHalfMember(orType + nodeText(o, w.src)); t != "" && k == "identifier" && !strings.HasPrefix(owner, libraryMark) {
+				owner = t
+			}
 		}
 		if owner != "" {
 			return owner + memberMark + nodeText(n, w.src)
 		}
 	default:
 		return w.expressionType(recv)
+	}
+	return ""
+}
+
+// otherHalfMember is the type of a name no scope of this file declares, inside a
+// `partial` type: a member that another file's half, or a base type, may declare.
+// resolveCallMarks reads it once the halves are merged. "" outside a partial type.
+func (w *astWalker) otherHalfMember(name string) string {
+	for i := len(w.partialStack) - 1; i >= 0; i-- {
+		if w.partialStack[i] {
+			return boundMark + w.canonicalName(strings.Join(w.typeStack[:i+1], ".")) + memberMark + name
+		}
 	}
 	return ""
 }

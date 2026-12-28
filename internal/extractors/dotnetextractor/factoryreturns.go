@@ -1,6 +1,7 @@
 package dotnetextractor
 
 import (
+	"slices"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -35,6 +36,9 @@ const (
 	awaitMark = "(await)"
 	// memberMark precedes a field or property a receiver is.
 	memberMark = "#"
+	// orType precedes, after a memberMark, a name that is a type's when no half of the
+	// `partial` type before the mark, and no base, declares a member of it.
+	orType = "?"
 	// boundMark prefixes a receiver type already bound to its symbol, libraryMark
 	// one the repository does not declare.
 	boundMark   = "@"
@@ -43,6 +47,9 @@ const (
 	// written and what awaiting it gives. Neither leaves the extractor.
 	propReturnType  = "return_type_written"
 	propAwaitedType = "awaited_type_written"
+	// propElementTypes holds, on a half of a `partial` type, the element types of the
+	// collections it declares (elementMark). It does not leave the extractor.
+	propElementTypes = "element_types_written"
 )
 
 // taskTypes are the types whose awaited value is their type argument.
@@ -103,13 +110,19 @@ func (w *astWalker) callResultType(n *sitter.Node) string {
 		name := simpleTypeName(nodeText(nameNode, w.src))
 		if name == "CreateDbContext" || name == "CreateDbContextAsync" {
 			// `IDbContextFactory<Db>`: the context is its type argument.
-			if t := w.collectionElement(recvNode); t != "" {
+			if t := w.collectionElement(recvNode); t != "" && !isMarked(t) {
 				return t
 			}
 		}
 		recv := w.receiverType(recvNode)
 		if recv == "" && isTypeNameShaped(recvNode, nodeText(recvNode, w.src)) {
 			recv = nodeText(recvNode, w.src) // `EngineFactory.Make()`: static
+			if slices.Contains(w.typeParams, recv) {
+				return ""
+			}
+			if t := w.otherHalfMember(orType + recv); t != "" && kindOf(recvNode) == "identifier" {
+				recv = t
+			}
 		}
 		if recv != "" {
 			return recv + "." + name + mark
@@ -140,6 +153,7 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		ns    string
 	}
 	members := make(map[string]memberSet)
+	elements := make(map[string]map[string]string)
 	// The repository's extensions of a query, by method name: whether every one gives a
 	// query (`IQueryable<T> WhereOneOrMany<T>(this IQueryable<T> q, …)`).
 	extensions := make(map[string]bool)
@@ -147,6 +161,10 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		f := &all[i]
 		if m, ok := f.PropAny(facts.PropFieldTypes).(map[string]string); ok {
 			members[f.Name] = memberSet{m, f.PropString("namespace")}
+		}
+		if m, ok := f.PropAny(propElementTypes).(map[string]string); ok {
+			elements[f.Name] = m
+			f.DelProp(propElementTypes)
 		}
 		t, _ := f.PropAny(propReturnType).(string)
 		a, _ := f.PropAny(propAwaitedType).(string)
@@ -166,6 +184,9 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 	// memberType is the type of a field or property of sym, its own or the nearest
 	// base's.
 	memberType := func(sym, member string) (written, ns string) {
+		if strings.HasSuffix(member, elementMark) {
+			return elements[sym][member], members[sym].ns
+		}
 		if m := members[sym]; m.types[member] != "" {
 			return m.types[member], m.ns
 		}
@@ -185,11 +206,11 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		return "", ""
 	}
 	// bind returns a receiver type's symbol, or "".
-	var typeOf func(t, fromNS string, depth int) string
-	bind := func(t, fromNS string, depth int) string {
+	var typeOf, follow func(t, fromNS string) string
+	bind := func(t, fromNS string) string {
 		switch {
 		case isMarked(t):
-			if r := typeOf(t, fromNS, depth+1); strings.HasPrefix(r, boundMark) {
+			if r := typeOf(t, fromNS); strings.HasPrefix(r, boundMark) {
 				return strings.TrimPrefix(r, boundMark)
 			}
 			return ""
@@ -205,31 +226,44 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		return sym
 	}
 	// isLibraryQuery reports whether a receiver is a query of the library's.
-	isLibraryQuery := func(t, fromNS string, depth int) bool {
+	isLibraryQuery := func(t, fromNS string) bool {
 		if isMarked(t) {
-			if t = typeOf(t, fromNS, depth+1); t == "" {
+			if t = typeOf(t, fromNS); t == "" {
 				return false
 			}
 		}
 		_, written, known := boundType(t, fromNS, resolve)
 		return !known && isQueryType(written)
 	}
-	typeOf = func(t, fromNS string, depth int) string {
-		if !isMarked(t) || depth > 8 {
-			if isMarked(t) {
-				return ""
-			}
+	// Each step asks for its receiver more than once, and a query's chain is long.
+	known := make(map[[2]string]string)
+	typeOf = func(t, fromNS string) string {
+		if !isMarked(t) {
 			return t
 		}
+		key := [2]string{t, fromNS}
+		r, ok := known[key]
+		if !ok {
+			r = follow(t, fromNS)
+			known[key] = r
+		}
+		return r
+	}
+	// follow reads the last step of a marked type. What it asks of typeOf is shorter.
+	follow = func(t, fromNS string) string {
 		awaited := strings.HasSuffix(t, awaitMark)
 		path := strings.TrimSuffix(strings.TrimSuffix(t, awaitMark), callMark)
 		if path == t {
 			at := strings.LastIndex(t, memberMark)
-			owner := bind(t[:at], fromNS, depth)
+			owner := bind(t[:at], fromNS)
 			if owner == "" {
 				return ""
 			}
-			written, ns := memberType(owner, t[at+len(memberMark):])
+			name, mayBeType := strings.CutPrefix(t[at+len(memberMark):], orType)
+			written, ns := memberType(owner, name)
+			if written == "" && mayBeType {
+				written, ns = name, fromNS
+			}
 			if written == "" {
 				return ""
 			}
@@ -243,9 +277,15 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 			return ""
 		}
 		recv, method := path[:dot], path[dot+1:]
-		owner := bind(recv, fromNS, depth)
+		if strings.HasPrefix(method, "CreateDbContext") && strings.HasPrefix(recv, boundMark) && strings.Contains(recv, memberMark) {
+			// `_factory.CreateDbContext()` of a factory another half declares.
+			if db := typeOf(recv+elementMark, fromNS); db != "" {
+				return db
+			}
+		}
+		owner := bind(recv, fromNS)
 		if owner == "" {
-			if (csQueryComposes[method] || extensions[method]) && isLibraryQuery(recv, fromNS, depth) {
+			if (csQueryComposes[method] || extensions[method]) && isLibraryQuery(recv, fromNS) {
 				return libraryMark + "IQueryable"
 			}
 			return ""
@@ -277,12 +317,12 @@ func resolveCallMarks(all []facts.Fact, supers map[string][]string, resolve func
 		kept := calls[:0]
 		for _, c := range calls {
 			if !c.base && isMarked(c.typ) {
-				if c.typ = typeOf(c.typ, fromNS, 0); c.typ == "" {
+				if c.typ = typeOf(c.typ, fromNS); c.typ == "" {
 					continue
 				}
 			}
 			for _, q := range c.inside {
-				c.nested = c.nested || (csTranslates(q.method) || extensions[q.method]) && isLibraryQuery(q.recv, fromNS, 0)
+				c.nested = c.nested || (csTranslates(q.method) || extensions[q.method]) && isLibraryQuery(q.recv, fromNS)
 			}
 			c.inside = nil
 			kept = append(kept, c)
