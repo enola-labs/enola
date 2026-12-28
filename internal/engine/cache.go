@@ -4998,7 +4998,12 @@ import (
 // v1003: C#: a query is I/O where its chain ends, through LINQ operators, a var, a query expression, the
 // repository's own query extensions and an IDbContextFactory's context, and a query member in the
 // lambda of another query or in an expression tree is not.
-const cacheVersion = "v1003"
+// v1004: Java: a Retrofit interface method (a file that imports retrofit2.http) is io_direct,
+// as it is in Kotlin, so the methods that call it perform I/O.
+// v1005: Java: map, flatMap, filter and reduce with a lambda on a reactive chain known to carry
+// one value (a Single, Maybe, Mono, or an Observable with no per-element source) are not a
+// loop. A Stream, a Flux, a Flowable, a chain from a collection and an unknown chain stay one.
+const cacheVersion = "v1005"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
