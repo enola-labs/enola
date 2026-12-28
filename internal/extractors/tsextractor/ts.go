@@ -3917,6 +3917,12 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 			w.metrics.superCalls = append(w.metrics.superCalls, method)
 		}
 	}
+	chain := ""
+	if target == "" {
+		if chain = w.memberChain(n); chain != "" {
+			w.addCallRel(chain)
+		}
+	}
 	if target != "" {
 		w.recordResolvedCall(n, target)
 	} else if name := w.globalCallee(n); name != "" {
@@ -3933,6 +3939,10 @@ func (w *tsBodyWalker) walkCall(n *sitter.Node) bool {
 			tgt := prop
 			if recv != "" {
 				tgt = recv + "." + prop
+			}
+			if chain != "" {
+				tgt = chain + writtenSep + tgt
+				w.noteCallOnLoopElement(n, tgt)
 			}
 			w.recordInLoop(tgt)
 		}

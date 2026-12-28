@@ -174,6 +174,7 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 	param0Type := make(map[string]string)
 	returns := make(map[string]string)
 	awaited := make(map[string]string)
+	tree := typeTree{exists: exists, barrels: barrels, base: make(map[string]string)}
 	for i := range all {
 		f := &all[i]
 		if f.Kind != facts.KindSymbol {
@@ -183,6 +184,12 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 		if m, ok := f.PropAny(propMemberTypes).(map[string]string); ok {
 			members[f.Name] = m
 			f.DelProp(propMemberTypes)
+		}
+		if m, ok := f.PropAny(facts.PropFieldTypes).(map[string]string); ok {
+			members[f.Name] = m // a class's fields; the inherited-calls binder removes them
+		}
+		if base := f.PropString(facts.PropSuperBase); base != "" {
+			tree.base[f.Name] = base
 		}
 		if m, ok := f.PropAny(propParam0Members).(map[string]string); ok {
 			param0[f.Name] = m
@@ -225,9 +232,9 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 			case s == awaitStep:
 				t = awaited[callee(t)]
 			case strings.HasSuffix(s, awaitStep):
-				t = awaited[t+"."+strings.TrimSuffix(s, awaitStep)]
+				t = tree.find(t, func(c string) string { return awaited[c+"."+strings.TrimSuffix(s, awaitStep)] })
 			case strings.HasSuffix(s, returnStep):
-				t = returns[t+"."+strings.TrimSuffix(s, returnStep)]
+				t = tree.find(t, func(c string) string { return returns[c+"."+strings.TrimSuffix(s, returnStep)] })
 			case s == param0Step:
 				if pt, ok := param0Type[t]; ok {
 					t = pt
@@ -237,16 +244,27 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 			case inParam0:
 				t, inParam0 = param0[t][s], false
 			default:
-				t = members[t][s]
+				t = tree.find(t, func(c string) string { return members[c][s] })
 			}
 			if t == "" {
 				return ""
 			}
 		}
-		if m := t + target[dot:]; !inParam0 && exists[m] {
-			return m
+		if inParam0 {
+			return ""
 		}
-		return ""
+		t = tree.declared(t)
+		// A method a base class declares is named on the type the call goes through,
+		// and the inherited-calls binder moves it, as for a receiver typed here.
+		if tree.find(t, func(c string) string {
+			if exists[c+target[dot:]] {
+				return c
+			}
+			return ""
+		}) == "" {
+			return ""
+		}
+		return t + target[dot:]
 	}
 	for i := range all {
 		f := &all[i]
@@ -265,6 +283,7 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 			kept = append(kept, r)
 		}
 		f.Relations = kept
+		dropUnresolvedOnElement(f, resolve)
 		for _, v := range f.Props {
 			list, ok := v.([]string)
 			if !ok {
@@ -273,9 +292,12 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 			// The loop lists run parallel to their depth lists, so an entry that
 			// does not resolve keeps its place, as the method's bare name.
 			for j, c := range list {
+				c, written, chain := strings.Cut(c, writtenSep)
 				if strings.Contains(c, memberSep) {
 					if to := resolve(c); to != "" {
 						list[j] = to
+					} else if chain {
+						list[j] = written
 					} else {
 						list[j] = c[strings.LastIndexByte(c, '.')+1:]
 					}

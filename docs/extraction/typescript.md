@@ -89,6 +89,16 @@ last part, so a member used only that way is not reported as dead.
 and `new Svc().run()` the method of the class it constructs. A parameter or local of the
 class's name hides it, and an interface of that name is no receiver.
 
+## Calls through several members
+
+`this.h.inner.run()` names `Svc.run` when `h` is a `Holder` and `Holder.inner` is a
+`Svc`. Each member's type is read where the one before it declares it, in any file: a
+written type, a `new Svc()` or `inject(Svc)` initializer, or a constructor parameter
+property, on the class or a class it extends. The first step may be `this` or a
+parameter or local of known type, and `!` and parentheses change nothing. At most eight
+members are followed. The first member without a known type (a union, an inline object, a
+type of another package) ends it, and the call gets no edge.
+
 ## Calls to the parent's method
 
 `super.save()` calls the `save` of the nearest parent class that declares it, never the

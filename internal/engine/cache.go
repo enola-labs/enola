@@ -5002,7 +5002,9 @@ import (
 // in every half, and a chain of any length keeps its type.
 // v1005: Java: what a map gives (get, values(), an entry's getValue) has the type of its values, and a call chain
 // of any length keeps its type.
-const cacheVersion = "v1005"
+// v1006: TypeScript calls through several members (this.h.inner.run(), h.inner.run())
+// follow each member's type across files and base classes.
+const cacheVersion = "v1006"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
