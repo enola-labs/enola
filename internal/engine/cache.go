@@ -4998,7 +4998,9 @@ import (
 // v1003: C#: a query is I/O where its chain ends, through LINQ operators, a var, a query expression, the
 // repository's own query extensions and an IDbContextFactory's context, and a query member in the
 // lambda of another query or in an expression tree is not.
-const cacheVersion = "v1003"
+// v1004: Java: a Retrofit interface method (a file that imports retrofit2.http) is io_direct,
+// as it is in Kotlin, so the methods that call it perform I/O.
+const cacheVersion = "v1004"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
