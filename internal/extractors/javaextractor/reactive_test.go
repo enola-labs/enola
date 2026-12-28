@@ -482,3 +482,40 @@ public class FeedRepo {
 	assertLoop(t, ff, class, "toFlowable", "staticFlowable")
 	assertNoLoop(t, ff, class, "convertedToObservable")
 }
+
+// Review of #898: a local declared as one value holds one, also when its initializer
+// is made from a per-element source (collapsed by toList, or a Stream passed as an
+// argument).
+func TestLocalDeclaredAsOneValueIsNotALoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/FindClient.java": `package com.ex;
+import io.reactivex.Single;
+import java.util.List;
+import org.springframework.cloud.openfeign.FeignClient;
+@FeignClient("users")
+public interface FindClient {
+    Single<String> find(List<String> ids);
+    Single<String> profile(String user);
+}
+`,
+		"src/main/java/com/ex/FindRepo.java": `package com.ex;
+import io.reactivex.Observable;
+import io.reactivex.Single;
+import java.util.List;
+import java.util.stream.Collectors;
+public class FindRepo {
+    private final FindClient client;
+    public FindRepo(FindClient client) { this.client = client; }
+    public Single<String> collapsed(List<String> ids) {
+        Single<List<String>> all = Observable.fromIterable(ids).toList();
+        return all.flatMap(list -> client.find(list));
+    }
+    public Single<String> streamArgument(List<String> ids) {
+        Single<String> user = client.find(ids.stream().filter(i -> i != null).collect(Collectors.toList()));
+        return user.flatMap(u -> client.profile(u));
+    }
+}
+`,
+	})
+	assertNoLoop(t, ff, "src/main/java/com/ex.FindRepo", "collapsed", "streamArgument")
+}

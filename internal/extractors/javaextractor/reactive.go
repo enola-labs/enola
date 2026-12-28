@@ -93,8 +93,13 @@ var javaRxJavaOneTypes = map[string]bool{"Observable": true, "Single": true, "Ma
 const manyMark = "<many>"
 
 // markPerElementLocals records the locals of a declaration whose initializer holds a
-// per-element call. bindLocal has already cleared the mark of each name it binds.
+// per-element call. bindLocal has already cleared the mark of each name it binds. A
+// local declared as one value (`Single<List<String>> all = Observable.fromIterable(ids).toList();`)
+// holds one, whatever its initializer is made of.
 func (w *astWalker) markPerElementLocals(decl *sitter.Node) {
+	if t := decl.ChildByFieldName("type"); t != nil && javaReactiveKind(nodeText(t, w.src)) == kindOne {
+		return
+	}
 	for i := uint(0); i < decl.NamedChildCount(); i++ {
 		d := decl.NamedChild(i)
 		if kindOf(d) != "variable_declarator" {
