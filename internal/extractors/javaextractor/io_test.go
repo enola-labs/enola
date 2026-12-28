@@ -168,3 +168,75 @@ public abstract class ReportDao {
 		}
 	}
 }
+
+// #873: a Retrofit interface method is an outbound HTTP call, as it is in Kotlin.
+// The walker already knows the file imports retrofit2.http, which is what tells a
+// Retrofit @GET from a JAX-RS one.
+func TestJavaIO_RetrofitInterfaceMethodPerformsIO(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"api/UserApi.java": `package api;
+
+import retrofit2.Call;
+import retrofit2.http.GET;
+import retrofit2.http.HTTP;
+import retrofit2.http.Path;
+import retrofit2.http.Url;
+
+public interface UserApi {
+    @GET("users/{id}")
+    Call<String> getUser(@Path("id") String id);
+
+    @GET
+    Call<String> fetch(@Url String url);
+
+    @HTTP(method = "DELETE", path = "users/{id}", hasBody = true)
+    Call<Void> remove(@Path("id") String id);
+
+    default String describe() {
+        return "users";
+    }
+}
+`,
+	})
+	assertPerformsIO(t, ff, "api.UserApi.getUser")
+	assertPerformsIO(t, ff, "api.UserApi.fetch")
+	assertPerformsIO(t, ff, "api.UserApi.remove")
+	assertNotPerformsIO(t, ff, "api.UserApi.describe")
+}
+
+// GUARD: without a Retrofit import, an interface @GET is a JAX-RS inbound resource.
+func TestJavaIO_JaxRsInterfaceMethodNotPerformsIO(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"rest/UserResource.java": `package rest;
+
+import javax.ws.rs.GET;
+import javax.ws.rs.Path;
+
+@Path("/users")
+public interface UserResource {
+    @GET
+    @Path("/{id}")
+    String getUser(String id);
+}
+`,
+	})
+	assertNotPerformsIO(t, ff, "rest.UserResource.getUser")
+}
+
+// GUARD: a Retrofit interface in a test source is a fake of the client, not a call
+// the app makes, so it gets no route and no io_direct.
+func TestJavaIO_RetrofitInterfaceInATestNotPerformsIO(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/test/java/api/FakeUserApi.java": `package api;
+
+import retrofit2.Call;
+import retrofit2.http.GET;
+
+public interface FakeUserApi {
+    @GET("users")
+    Call<String> listUsers();
+}
+`,
+	})
+	assertNotPerformsIO(t, ff, "src/test/java/api.FakeUserApi.listUsers")
+}
