@@ -44,6 +44,9 @@ func (w *astWalker) isVar(typeNode *sitter.Node) bool {
 
 func (w *astWalker) bindLocal(name, typ, elem string) {
 	w.setLocal(name, typ)
+	if _, had := w.localTypes[name+manyMark]; had {
+		w.setLocal(name+manyMark, "") // a new variable of the name (reactive.go)
+	}
 	if _, had := w.localTypes[name+elementMark]; had || elem != "" || w.holdsElements(name) {
 		w.setLocal(name+elementMark, elem)
 	}
@@ -139,6 +142,7 @@ func (w *astWalker) noteDeclaration(node *sitter.Node, kind string) {
 	switch kind {
 	case "local_variable_declaration":
 		w.bindDeclared(node.ChildByFieldName("type"), node, w.bindLocal)
+		w.markPerElementLocals(node)
 	case "enhanced_for_statement", "resource":
 		// `for (T x : xs)`, `try (T x = …)`. A resource may also be a variable
 		// declared before, which has no name here.

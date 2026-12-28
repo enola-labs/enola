@@ -5003,7 +5003,9 @@ import (
 // v1005: Java: map, flatMap, filter and reduce with a lambda on a reactive chain known to carry
 // one value (a Single, Maybe, Mono, or an Observable with no per-element source) are not a
 // loop. A Stream, a Flux, a Flowable, a chain from a collection and an unknown chain stay one.
-const cacheVersion = "v1005"
+// v1006: Java: a reactive chain on a local assigned from a per-element source (Observable.fromIterable), and
+// a flatMap whose lambda returns a Flowable, stay a loop.
+const cacheVersion = "v1006"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

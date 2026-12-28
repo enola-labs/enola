@@ -394,3 +394,128 @@ public class RxGateway {
 		"singleOrEmpty", "thenReturn", "hasElements", "collectSortedList", "thenEmpty")
 	assertLoop(t, ff, "src/main/java/com/ex.RxGateway", "firstElement", "lastElement")
 }
+
+// #897: a per-element source stored in a local first is judged as the same chain
+// written inline. A local of one value, and the same name in a sibling block, are not.
+func TestPerElementSourceInALocalStaysALoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/UserClient.java": reactiveClient,
+		"src/main/java/com/ex/LocalRepo.java": `package com.ex;
+import io.reactivex.Observable;
+import io.reactivex.Single;
+import java.util.List;
+public class LocalRepo {
+    private final UserClient client;
+    public LocalRepo(UserClient client) { this.client = client; }
+    public Observable<String> fromLocal(List<String> logins) {
+        Observable<String> each = Observable.fromIterable(logins);
+        return each.flatMap(login -> client.profile(login).toObservable());
+    }
+    public Observable<String> filteredLocal(List<String> logins) {
+        Observable<String> each = Observable.fromIterable(logins);
+        return each.filter(l -> !l.isEmpty()).flatMap(login -> client.profile(login).toObservable());
+    }
+    public Observable<String> varLocal(List<String> logins) {
+        var each = Observable.fromIterable(logins);
+        return each.flatMap(login -> client.profile(login).toObservable());
+    }
+    public Single<String> oneValueLocal() {
+        Single<String> login = client.login();
+        return login.flatMap(l -> client.profile(l));
+    }
+    public void siblingBlocks(List<String> logins) {
+        {
+            Observable<String> each = Observable.fromIterable(logins);
+            each.toList().subscribe();
+        }
+        {
+            Single<String> each = client.login();
+            each.flatMap(l -> client.profile(l)).subscribe();
+        }
+    }
+}
+`,
+	})
+	const class = "src/main/java/com/ex.LocalRepo"
+	assertLoop(t, ff, class, "fromLocal", "filteredLocal", "varLocal")
+	assertNoLoop(t, ff, class, "oneValueLocal", "siblingBlocks")
+}
+
+// #897: a flatMap whose lambda returns a Flowable is a Flowable's, also when the chain
+// starts from a method of another file and ends in subscribe(), which a Flowable has too.
+func TestFlatMapReturningAFlowableIsALoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/UserClient.java": reactiveClient,
+		"src/main/java/com/ex/Feed.java": `package com.ex;
+import io.reactivex.Flowable;
+import io.reactivex.Observable;
+public interface Feed {
+    Flowable<String> logins();
+    Observable<String> latest();
+}
+`,
+		"src/main/java/com/ex/FeedRepo.java": `package com.ex;
+import io.reactivex.Flowable;
+public class FeedRepo {
+    private final UserClient client;
+    private final Feed feed;
+    public FeedRepo(UserClient client, Feed feed) { this.client = client; this.feed = feed; }
+    public void toFlowable() {
+        feed.logins().flatMap(login -> client.profile(login).toFlowable()).subscribe();
+    }
+    public void staticFlowable() {
+        feed.logins().flatMap(login -> {
+            client.profile(login);
+            return Flowable.just(login);
+        }).subscribe();
+    }
+    public void convertedToObservable() {
+        feed.latest().flatMap(login -> {
+            client.profile(login);
+            return Flowable.just(login).toObservable();
+        }).subscribe();
+    }
+}
+`,
+	})
+	const class = "src/main/java/com/ex.FeedRepo"
+	assertLoop(t, ff, class, "toFlowable", "staticFlowable")
+	assertNoLoop(t, ff, class, "convertedToObservable")
+}
+
+// Review of #898: a local declared as one value holds one, also when its initializer
+// is made from a per-element source (collapsed by toList, or a Stream passed as an
+// argument).
+func TestLocalDeclaredAsOneValueIsNotALoop(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main/java/com/ex/FindClient.java": `package com.ex;
+import io.reactivex.Single;
+import java.util.List;
+import org.springframework.cloud.openfeign.FeignClient;
+@FeignClient("users")
+public interface FindClient {
+    Single<String> find(List<String> ids);
+    Single<String> profile(String user);
+}
+`,
+		"src/main/java/com/ex/FindRepo.java": `package com.ex;
+import io.reactivex.Observable;
+import io.reactivex.Single;
+import java.util.List;
+import java.util.stream.Collectors;
+public class FindRepo {
+    private final FindClient client;
+    public FindRepo(FindClient client) { this.client = client; }
+    public Single<String> collapsed(List<String> ids) {
+        Single<List<String>> all = Observable.fromIterable(ids).toList();
+        return all.flatMap(list -> client.find(list));
+    }
+    public Single<String> streamArgument(List<String> ids) {
+        Single<String> user = client.find(ids.stream().filter(i -> i != null).collect(Collectors.toList()));
+        return user.flatMap(u -> client.profile(u));
+    }
+}
+`,
+	})
+	assertNoLoop(t, ff, "src/main/java/com/ex.FindRepo", "collapsed", "streamArgument")
+}
