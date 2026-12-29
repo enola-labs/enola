@@ -99,7 +99,13 @@ func (c *svelteScriptWalk) statement(stmt *sitter.Node) {
 // resolve through.
 func (c *svelteScriptWalk) types(n *sitter.Node) {
 	w := c.w
-	local := tsLocalTypes(w.kinds, nil, n, w.src, w.dir, w.importMap, w.typeNames, nil, w.memberRoots)
+	local, copies := w.tsLocalTypes(nil, n)
+	for i, typ := range copies {
+		if w.copies == nil {
+			w.copies = map[int32]string{}
+		}
+		w.copies[i] = typ
+	}
 	if len(local) == 0 {
 		return
 	}

@@ -52,20 +52,27 @@ func (w *tsBodyWalker) memberChain(call *sitter.Node) string {
 		n++
 		at = w.unwrapped(at.ChildByFieldName("object"))
 	}
-	if at == nil || n == 0 {
+	if at == nil {
 		return ""
 	}
 	root := ""
 	switch kindOf(w.kinds, at) {
 	case "this":
-		if w.className != "" {
+		if w.className != "" && n > 0 {
 			root = w.dir + "." + w.className
 		}
 	case "identifier":
-		root = w.memberRoots[nodeText(at, w.src)]
+		if root = w.copiedType(at); root == "" && n > 0 {
+			root = w.memberRoots[nodeText(at, w.src)]
+		}
+	case "as_expression":
+		root = w.assertedType(at)
 	}
 	if root == "" {
 		return ""
+	}
+	if n == 0 {
+		root += memberSep + sameStep
 	}
 	var b strings.Builder
 	b.WriteString(root)
@@ -95,16 +102,43 @@ type typeTree struct {
 	exists  map[string]bool
 	barrels map[string]string
 	base    map[string]string // class -> the class it extends
+	alias   map[string]string // constant -> the class it renames (copytypes.go)
 }
 
 // declared returns the declaration a type's name stands for.
 func (t typeTree) declared(name string) string {
 	if !t.exists[name] {
 		if to := t.barrels[name]; to != "" {
-			return to
+			name = to
 		}
 	}
+	for range 8 { // an alias of an alias; a cycle ends here
+		to := t.alias[name]
+		if to == "" {
+			break
+		}
+		name = to
+	}
 	return name
+}
+
+// renamed returns the method a call on an instance of a renamed class names: Svc.run
+// for Exported.run, where `const Exported = Svc`. "" for any other target.
+func (t typeTree) renamed(target string) string {
+	dot := strings.LastIndexByte(target, '.')
+	if dot < 0 || t.exists[target] {
+		return ""
+	}
+	class := t.declared(target[:dot])
+	if class == target[:dot] || t.find(class, func(c string) string {
+		if t.exists[c+target[dot:]] {
+			return c
+		}
+		return ""
+	}) == "" {
+		return ""
+	}
+	return class + target[dot:]
 }
 
 // find calls f on a type and on each class it extends, until f answers.

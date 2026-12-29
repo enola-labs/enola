@@ -5015,7 +5015,12 @@ import (
 // constant that renames a class have its type, and so has a field the constructor sets.
 // v1011: TypeScript: the passes that index request helpers, axios instances and GraphQL servers skip bundled
 // files, as extraction does.
-const cacheVersion = "v1011"
+// v1012: TypeScript: a copy of a typed field or local, a nullable type, an assertion, a getter and a constant of
+// another file that renames a class give their type.
+// v1013: TypeScript: the elements of a typed array or Set have their type in a for…of loop and in a callback.
+// v1014: TypeScript: a method called on a type imported from a folder's index names the method where the type is
+// declared, and two classes of one name in a directory know the fields of both.
+const cacheVersion = "v1014"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

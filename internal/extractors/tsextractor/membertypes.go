@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"maps"
 	"strings"
 
 	sitter "github.com/enola-labs/enola/internal/treesitter"
@@ -56,9 +57,8 @@ func objectMemberTypes(kinds *tsutil.KindTable, body *sitter.Node, src []byte, d
 		if name == nil || kindOf(kinds, name) != "property_identifier" {
 			continue
 		}
-		if q := qualifyTSType(annotatedTypeName(kinds, m.ChildByFieldName("type"), src), dir, importMap, declared); q != "" {
-			out[nodeText(name, src)] = q
-		}
+		typ, element := statedType(kinds, m.ChildByFieldName("type"), src)
+		recordStated(out, nodeText(name, src), typ, element, func(n string) string { return qualifyTSType(n, dir, importMap, declared) })
 	}
 	return out
 }
@@ -174,7 +174,7 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 	param0Type := make(map[string]string)
 	returns := make(map[string]string)
 	awaited := make(map[string]string)
-	tree := typeTree{exists: exists, barrels: barrels, base: make(map[string]string)}
+	tree := typeTree{exists: exists, barrels: barrels, base: make(map[string]string), alias: make(map[string]string)}
 	for i := range all {
 		f := &all[i]
 		if f.Kind != facts.KindSymbol {
@@ -186,10 +186,21 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 			f.DelProp(propMemberTypes)
 		}
 		if m, ok := f.PropAny(facts.PropFieldTypes).(map[string]string); ok {
-			members[f.Name] = m // a class's fields; the inherited-calls binder removes them
+			// A class's fields; the inherited-calls binder removes them. Two classes of one
+			// name in a directory are one symbol, so each knows the fields of both.
+			if prior := members[f.Name]; prior != nil {
+				maps.Copy(prior, m)
+				m = prior
+				f.SetProp(facts.PropFieldTypes, m)
+			}
+			members[f.Name] = m
 		}
 		if base := f.PropString(facts.PropSuperBase); base != "" {
 			tree.base[f.Name] = base
+		}
+		if class, ok := f.PropAny(propClassAlias).(string); ok {
+			tree.alias[f.Name] = class
+			f.DelProp(propClassAlias)
 		}
 		if m, ok := f.PropAny(propParam0Members).(map[string]string); ok {
 			param0[f.Name] = m
@@ -227,6 +238,7 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 		inParam0 := false
 		for _, s := range steps[1:] {
 			switch {
+			case s == sameStep:
 			case s == returnStep:
 				t = returns[callee(t)]
 			case s == awaitStep:
@@ -279,6 +291,13 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 					continue
 				}
 				r.Target = to
+			} else if r.Kind == facts.RelCalls {
+				if to := tree.renamed(r.Target); to != "" {
+					if f.HasRelation(r.Kind, to) {
+						continue
+					}
+					r.Target = to
+				}
 			}
 			kept = append(kept, r)
 		}
@@ -301,6 +320,8 @@ func resolveMemberTypedCalls(all []facts.Fact, barrels map[string]string) {
 					} else {
 						list[j] = c[strings.LastIndexByte(c, '.')+1:]
 					}
+				} else if to := tree.renamed(c); to != "" {
+					list[j] = to
 				}
 			}
 		}
