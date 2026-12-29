@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"bytes"
 	"unicode"
 
 	"github.com/enola-labs/enola/internal/facts"
@@ -88,7 +89,7 @@ func collectModuleRegistries(root *sitter.Node, src []byte) map[string]*sitter.N
 // crossing into nested scopes, for the locals a class registry flows through.
 func (w *pyWalker) collectRegistryLocals(body *sitter.Node) pyRegistryLocals {
 	var r pyRegistryLocals
-	if body == nil || !pyHasDictAssignment(body) && !w.mentionsModuleRegistry(body) && !w.mentionsInstanceTable(body) {
+	if body == nil || !w.assignsDict(body) && !w.mentionsModuleRegistry(body) && !w.mentionsInstanceTable(body) {
 		return r
 	}
 	assigned := map[string]int{}
@@ -173,6 +174,11 @@ func (w *pyWalker) mentionsModuleRegistry(n *sitter.Node) bool {
 		}
 	}
 	return false
+}
+
+// assignsDict is pyHasDictAssignment behind a byte check: a dict literal needs a `{`.
+func (w *pyWalker) assignsDict(body *sitter.Node) bool {
+	return bytes.IndexByte(w.src[body.StartByte():body.EndByte()], '{') >= 0 && pyHasDictAssignment(body)
 }
 
 // pyHasDictAssignment says whether a body assigns a dict literal anywhere in its

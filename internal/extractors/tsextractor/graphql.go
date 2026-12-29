@@ -430,7 +430,7 @@ func detectGraphQLServerUsage(files []string, sources map[string][]byte) graphql
 		if src == nil {
 			continue
 		}
-		if !possibleGraphQLServerSignal(src) {
+		if !possibleGraphQLServerSignal(src) || isBundledSource(src) {
 			continue
 		}
 		for _, name := range pothosBuilderNames(src) {

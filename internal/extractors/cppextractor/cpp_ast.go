@@ -231,6 +231,8 @@ type astWalker struct {
 	dropped     [][2]uint
 	unrewritten []byte
 	parser      *sitter.Parser
+	// refWriters keeps what cppReferenceParamFunctions read for the tree being walked.
+	refWriters cppRefWriters
 	// typeStack holds the enclosing class/struct/union names. methodStack is
 	// parallel and holds the set of method names declared directly in each
 	// enclosing type, used to resolve same-type bare/this calls.
@@ -2679,7 +2681,7 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		// infinite loop is discounted from the exponent but still repeats.
 		class := cppSyntacticLoopClass(w.kinds, node, w.src)
 		if class == cppLoopScaling && w.metrics != nil &&
-			(cppCappedIteration(w.kinds, node, w.valueScope.body, w.src) || cppArrayBoundedLoop(w.kinds, node, w.valueScope.body, w.src)) {
+			(cppCappedIteration(w.kinds, node, w.valueScope.body, w.src) || cppArrayBoundedLoop(w.kinds, node, w.valueScope.body, w.src, &w.refWriters)) {
 			class = cppLoopConstant // capped.go, arraybound.go
 		}
 		if w.metrics != nil {

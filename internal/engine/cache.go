@@ -5013,7 +5013,9 @@ import (
 // follow each member's type across files and base classes.
 // v1010: TypeScript values built in parentheses, a conditional, a fallback, an array literal's loop or through a
 // constant that renames a class have its type, and so has a field the constructor sets.
-const cacheVersion = "v1010"
+// v1011: TypeScript: the passes that index request helpers, axios instances and GraphQL servers skip bundled
+// files, as extraction does.
+const cacheVersion = "v1011"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
