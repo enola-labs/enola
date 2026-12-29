@@ -190,6 +190,11 @@ func resolveCallMarks(all []facts.Fact, typeIndex map[string]string, supers map[
 		return ""
 	}
 	for i := range all {
+		if reads, ok := all[i].PropAny(propFieldReads).([]fieldRead); ok {
+			for k := range reads {
+				reads[k].typ = typeOf(reads[k].typ)
+			}
+		}
 		calls, ok := all[i].PropAny(propTypedCalls).([]typedCall)
 		if !ok {
 			continue

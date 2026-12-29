@@ -643,12 +643,11 @@ func referencedInProduction(sym symInput, refSources refIndex) bool {
 }
 
 // isDataMemberKind reports whether a kind is a data member (struct/union field,
-// package-level variable or constant). Their usage — field reads and variable
-// references — is never emitted as a graph edge by any extractor, so every one
-// would be flagged as an orphan (a ~100% false-positive rate that, on large C
-// codebases like the Linux kernel, swamps the real dead-code signal with hundreds
-// of thousands of struct fields). They are excluded from the default analysis but
-// remain reachable via an explicit kind= filter.
+// package-level variable or constant). Few extractors emit their usage as an edge (Go's
+// package variables, Java's fields), so in the other languages every one would be flagged
+// as an orphan (on large C codebases like the Linux kernel, hundreds of thousands of
+// struct fields that swamp the real dead-code signal). They are excluded from the default
+// analysis but remain reachable via an explicit kind= filter.
 func isDataMemberKind(kind string) bool {
 	return kind == facts.SymbolVariable || kind == facts.SymbolConstant
 }
@@ -1494,6 +1493,7 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 	}
 
 	swiftNested := swiftNestedTypes(symbols)
+	javaFields := javaFieldNames(symbols)
 	projects := msbuildProjectsOf(store)
 	testTargets := spmTestTargetsOf(store)
 
@@ -1521,6 +1521,17 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 				// calls the member uses the type, through foldMemberUseIntoOwner.
 				if (r.Kind == facts.RelNames || r.Kind == facts.RelInstantiates) && memberOwner(f.Name, f.PropString(propLanguage)) == r.Target {
 					continue
+				}
+				// A read of a Java field uses that field: not a method of its name, which
+				// shares the full name when the type declares both, and no other member of
+				// its last name.
+				if r.Kind == facts.RelNames {
+					if alone, isField := javaFields[r.Target]; isField {
+						if alone {
+							add(r.Target, f.Name)
+						}
+						continue
+					}
 				}
 				add(r.Target, f.Name)
 				// A Go type another module declares is matched by its import path
@@ -2204,6 +2215,28 @@ func isEntryPoint(sym symInput) bool {
 	}
 	opts.IncludeEntrypoints = true
 	return !isExcluded(sym, opts)
+}
+
+// javaFieldNames returns the full names of the Java fields among symbols, true for one
+// no other kind of symbol shares.
+func javaFieldNames(symbols []facts.Fact) map[string]bool {
+	out := map[string]bool{}
+	for i := range symbols {
+		if f := &symbols[i]; f.PropString(propLanguage) == "java" {
+			if k := f.PropString(propSymbolKind); k == facts.SymbolVariable || k == facts.SymbolConstant {
+				out[f.Name] = true
+			}
+		}
+	}
+	for i := range symbols {
+		f := &symbols[i]
+		if _, ok := out[f.Name]; ok {
+			if k := f.PropString(propSymbolKind); k != facts.SymbolVariable && k != facts.SymbolConstant {
+				out[f.Name] = false
+			}
+		}
+	}
+	return out
 }
 
 // addRef records that source references the given candidate name.

@@ -326,6 +326,7 @@ func resolveTypedCalls(all []facts.Fact, typeIndex map[string]string, packageDir
 	}
 
 	resolveCallMarks(all, typeIndex, supers, declaring)
+	resolveFieldReads(all, typeIndex, supers)
 	liftIOTypes(all, supers, ioType)
 
 	// Which declarations make a library I/O call, before any is marked: see

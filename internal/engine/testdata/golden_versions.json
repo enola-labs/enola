@@ -1,5 +1,5 @@
 {
-  "cache_version": "v1014",
+  "cache_version": "v1016",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -91,11 +91,11 @@
     },
     "java_httpclient_multirepo": {
       "input": "bb8abfbc788f33ec8ef9f308f96a3e12bb4530a61c56819cd9174221a9eb5962",
-      "facts": "f2b74c94cfc5f3294235428677dedc277db45a67eaa821c93d293b1f22e1eca2"
+      "facts": "f311a229affd4caeebce3209afcb5b68e7d560aa3d1b02bb9fb2fd1ffbfca15b"
     },
     "java_sample": {
       "input": "69a4a55a2c7e5a558360b22311d032727460427e55ce0caa07d9af68519fde09",
-      "facts": "e0d756a77e9d1caeb623bb9325a31b6555f05fc738d58e47e3e8c7bf8fa62ce3"
+      "facts": "a6f1d978da74d7dbe293d263e7ab33829736ab94dc15a0546dc11892442cd996"
     },
     "k8s_sample": {
       "input": "556d83f0ceae0305758b6743d25e55d5af85ba791627409d9acb384708c22fa5",
@@ -159,7 +159,7 @@
     },
     "scala_sample": {
       "input": "0856141cda28eb050f696a6d9012bb30d9d752244ea1356122765b859cd2d9e1",
-      "facts": "f3e134f385dc19ec3c7f7bddaed407bcbe52a42d91833ffa32936847d36c33b7"
+      "facts": "90b023d07231f7e3dfd801740e0a58660da91d1f62b9cccdcd5d6f729191ecf4"
     },
     "stimulus_sample": {
       "input": "d30d60afa302408655733ba1f31009b9c7e3a9242d1b7242046aa91ca469c710",

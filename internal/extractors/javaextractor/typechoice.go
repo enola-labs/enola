@@ -102,5 +102,13 @@ func resolveTypeChoices(all []facts.Fact, typeIndex map[string]string) {
 				calls[k].typ = pickType(calls[k].typ, typeIndex)
 			}
 		}
+		if reads, ok := f.PropAny(propFieldReads).([]fieldRead); ok {
+			for k := range reads {
+				reads[k].typ = pickType(reads[k].typ, typeIndex)
+				for t := range reads[k].types {
+					reads[k].types[t] = pickType(reads[k].types[t], typeIndex)
+				}
+			}
+		}
 	}
 }
