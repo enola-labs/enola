@@ -105,7 +105,8 @@ func newTSFileIndex(knownFiles map[string]bool) *tsFileIndex {
 // Several matches are told apart by nearness: an alias or a baseUrl is rooted in the
 // importing project, so the file sharing the longest directory prefix with fromFile
 // is the one it names (`$lib/utils` from web/src/lib/x.ts is web/src/lib/utils.ts,
-// not server/src/utils.ts). A tie is no answer.
+// not server/src/utils.ts). A tie is no answer, and neither is the importing file:
+// ee/app/form.js importing `~/form` extends the app/form.js it overlays.
 func (ix *tsFileIndex) resolve(spec, fromFile string) (string, bool) {
 	if ix == nil || spec == "" {
 		return "", false
@@ -136,7 +137,7 @@ func (ix *tsFileIndex) resolve(spec, fromFile string) (string, bool) {
 		if !ok {
 			file, ok = ix.stems[stem+"/index"]
 		}
-		if !ok || file == found {
+		if !ok || file == found || file == fromFile {
 			continue
 		}
 		if unprefixed && !ix.samePackage(file, fromFile) {

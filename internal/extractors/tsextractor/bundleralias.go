@@ -433,6 +433,10 @@ func (r *configReader) readAliasValue(out map[string]tsAlias, val *sitter.Node, 
 			case "string":
 				addStringAlias(out, strings.Trim(nodeText(find, r.src), `"'`), a)
 			case "regex":
+				// The match is spliced, not joined: `/^src\//` to '/src/' keeps its slash.
+				if a.replacement != "" && !strings.HasSuffix(a.replacement, "/") && r.endsInSlash(replacement) {
+					a.replacement += "/"
+				}
 				r.addRegexAlias(out, find, a)
 			}
 		}
@@ -453,6 +457,25 @@ func (r *configReader) addRegexAlias(out map[string]tsAlias, find *sitter.Node, 
 	a.re = re
 	a.replacement = jsRegexGroupRefRe.ReplaceAllString(a.replacement, "$${$1}")
 	out["re:"+re.String()] = a
+}
+
+// endsInSlash reports whether a replacement's value ends in a slash, which cleaning its
+// path removed: a literal, or a URL's path. path.resolve and path.join are left as read.
+func (r *configReader) endsInSlash(n *sitter.Node) bool {
+	if s, ok := r.literal(n); ok {
+		return strings.HasSuffix(s, "/")
+	}
+	switch kindOf(r.kinds, n) {
+	case "call_expression":
+		args := namedArgs(r.kinds, n.ChildByFieldName("arguments"))
+		return nodeText(n.ChildByFieldName("function"), r.src) == "fileURLToPath" && len(args) == 1 && r.endsInSlash(args[0])
+	case "member_expression":
+		return nodeText(n.ChildByFieldName("property"), r.src) == "pathname" && r.endsInSlash(n.ChildByFieldName("object"))
+	case "new_expression":
+		args := namedArgs(r.kinds, n.ChildByFieldName("arguments"))
+		return len(args) == 2 && r.endsInSlash(args[0])
+	}
+	return false
 }
 
 // target evaluates an alias replacement to a repository path, a package name, or

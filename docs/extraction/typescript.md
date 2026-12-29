@@ -105,6 +105,15 @@ holds a function (`readonly onDidChange = this.emitter.event`). A class that ext
 a package, or a built-in such as `Error`, inherits nothing from a class of the repository
 that has the same name.
 
+A base class whose import enola cannot resolve, or that comes off an object, is still found
+in two cases:
+
+- The import path spells the end of the path of the file that declares the class:
+  `core-app/core/state/store` and `frontend/src/app/core/state/store.ts`. The same holds for
+  `const { Base } = load("ext:x/web/base.js")`.
+- The file takes the class off an object under its own name (`const Base = App.Classes.Base`)
+  and exactly one class of the repository has that name.
+
 ## Values an expression builds
 
 A local or a field has the class of what it is set to, also when the value is written as:

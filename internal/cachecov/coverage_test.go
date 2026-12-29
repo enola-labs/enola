@@ -97,6 +97,7 @@ var versionCoverage = map[int][]string{
 	1014: {"TestCallOnATypeOfAPackageIndexNamesItsDeclaration", "TestClassesOfOneNameKnowTheFieldsOfBoth"},
 	1015: {"TestJavaTypeNamedInAnExpressionIsAUse"},
 	1016: {"TestJavaFieldReadsNameTheField", "TestJavaFieldReadIsNoUseOfAMethodOfItsName"},
+	1017: {"TestBindBases_ByWhereTheFileTakesTheBase", "TestViteRegexAliasKeepsTheReplacementsSlash"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984:  {"TestPySuperTypeSelfCallsListed"},
 	847:  {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},

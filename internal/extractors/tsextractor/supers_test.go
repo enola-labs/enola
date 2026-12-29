@@ -91,3 +91,51 @@ class Local extends Kid { flush(ids: number[]) { super.flush(ids) } }
 		}
 	}
 }
+
+// A base class no import resolves to is bound where the source still says which class it
+// is, and to nothing where only its name matches.
+func TestBindBases_ByWhereTheFileTakesTheBase(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"app/core/state/store.ts":   `export class Store { load() {} }`,
+		"app/core/api.service.ts":   `export default class ApiService { url() {} }`,
+		"web/event.js":              `class Target { fire() {} }`,
+		"node/event.js":             `class Target { fire() {} }`,
+		"app/prompt.ts":             `export class Prompt { render() {} } export class Error { stack() {} } export class Button {} export class Component {}`,
+		"plugin/a/aliased.ts":       `import { Store } from 'core-app/core/state/store'; export class Aliased extends Store { go() { this.load() } }`,
+		"plugin/a/tilde.ts":         `import ApiService from '~/api.service'; export class Tilde extends ApiService {}`,
+		"plugin/a/object.js":        `const ApiService = Shop.Classes.ApiService; class Taken extends ApiService {}`,
+		"plugin/a/pattern.js":       `const { ApiService } = Shop.Classes; class Pattern extends ApiService {}`,
+		"plugin/a/loaded.js":        `const { Target } = core.load("ext:my_web/event.js"); class Ambiguous extends Target {}`,
+		"plugin/a/loadedone.js":     `const { Target } = core.load("ext:x/web/event.js"); class Loaded extends Target {}`,
+		"plugin/a/wrapped.js":       `(function () { const { Target } = core.load("ext:x/web/event.js"); class Wrapped extends Target {} })()`,
+		"ee/app/api.service.ts":     `import ApiService from '~/api.service'; export default class ApiServiceEE extends ApiService { go() { ApiService.make() } }`,
+		"plugin/a/library.ts":       `import { Prompt } from '@vendor/prompt'; export class Library extends Prompt {}`,
+		"plugin/a/libraryfile.ts":   `import { Button } from 'antd/prompt'; export class LibraryFile extends Button {}`,
+		"plugin/a/builtin.ts":       `export class Builtin extends Error {}`,
+		"plugin/a/primordial.js":    `const { Error } = primordials; class Primordial extends Error {}`,
+		"plugin/a/fromlibrary.js":   `import React from 'react'; const { Component } = React; class FromLibrary extends Component {}`,
+		"plugin/a/otherproperty.js": `const Prompt = Shop.Other; class Renamed extends Prompt {}`,
+	}, false)
+	if f := tsSym(t, ff, "ee/app.ApiServiceEE"); !f.HasRelation(facts.RelImplements, "app/core.ApiService") {
+		t.Errorf("a file importing the one it overlays extends %v", f.Relations)
+	}
+	for name, want := range map[string]string{
+		"Wrapped": "web.Target", "Aliased": "app/core/state.Store", "Tilde": "app/core.ApiService", "Taken": "app/core.ApiService",
+		"Pattern": "app/core.ApiService", "Loaded": "web.Target", "Ambiguous": "", "Library": "", "LibraryFile": "",
+		"Builtin": "", "Primordial": "", "FromLibrary": "", "Renamed": "",
+	} {
+		f := tsSym(t, ff, "plugin/a."+name)
+		got := ""
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelImplements {
+				got += r.Target
+			}
+		}
+		if got != want {
+			t.Errorf("%s extends %q, want %q", name, got, want)
+		}
+		if f.PropString(propSuperFrom) != "" {
+			t.Errorf("%s keeps the working prop", name)
+		}
+	}
+}

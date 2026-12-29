@@ -5023,7 +5023,9 @@ import (
 // v1015: Java: a type in a cast, a type test, a pattern, a throws or catch clause, an array creation or explicit
 // type arguments is a use of the type.
 // v1016: Java: a read of a field names the field.
-const cacheVersion = "v1016"
+// v1017: TypeScript: a base class an unresolved import names by its file, or the file takes
+// off an object, is bound; a regex alias keeps its replacement's trailing slash.
+const cacheVersion = "v1017"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
