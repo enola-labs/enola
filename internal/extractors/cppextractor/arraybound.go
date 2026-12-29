@@ -37,7 +37,7 @@ import (
 
 // cppArrayBoundedLoop reports whether a loop's counter indexes a fixed local array on
 // every iteration.
-func cppArrayBoundedLoop(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src []byte) bool {
+func cppArrayBoundedLoop(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src []byte, refWriters *cppRefWriters) bool {
 	if loop == nil || fnBody == nil || fnBody.EndByte() > uint(len(src)) || !cppWithin(loop, fnBody) {
 		return false
 	}
@@ -61,9 +61,6 @@ func cppArrayBoundedLoop(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src
 			if !cppFixedLocalArray(kinds, fnBody, loop, ix.array, src) {
 				continue
 			}
-			if writers == nil {
-				writers = cppReferenceParamFunctions(kinds, fnBody, src)
-			}
 			scope := fnBody
 			if cppForDeclares(kinds, loop, ix.counter, src) {
 				// A copy: the walk below leaks its root, and loop is the caller's
@@ -80,7 +77,13 @@ func cppArrayBoundedLoop(kinds *tsutil.KindTable, loop, fnBody *sitter.Node, src
 					return false
 				}
 				fn := call.ChildByFieldName("function")
-				return fn != nil && !writers[cppLastName(kinds, fn, src)]
+				if fn == nil {
+					return false
+				}
+				if writers == nil {
+					writers = refWriters.of(kinds, fnBody, src)
+				}
+				return !writers[cppLastName(kinds, fn, src)]
 			}
 			if cppCountsOncePerIteration(kinds, loop, scope, ix.counter, src, argRead) {
 				return true
@@ -224,13 +227,28 @@ func cppForDeclares(kinds *tsutil.KindTable, loop *sitter.Node, name string, src
 	return false
 }
 
-// cppReferenceParamFunctions names the functions the file declares with a parameter
-// that is a reference to something not const: a call to one could write an argument.
-func cppReferenceParamFunctions(kinds *tsutil.KindTable, fnBody *sitter.Node, src []byte) map[string]bool {
-	root := fnBody
+// cppRefWriters keeps the functions cppReferenceParamFunctions found in one tree, so
+// a file with many loops is walked once. A walker reads more than one tree where it
+// recovers flattened code, and each declares its own functions.
+type cppRefWriters struct {
+	root  uintptr
+	names map[string]bool
+}
+
+func (c *cppRefWriters) of(kinds *tsutil.KindTable, n *sitter.Node, src []byte) map[string]bool {
+	root := n
 	for p := root.Parent(); p != nil; p = p.Parent() {
 		root = p
 	}
+	if c.names == nil || c.root != root.Id() {
+		c.root, c.names = root.Id(), cppReferenceParamFunctions(kinds, root, src)
+	}
+	return c.names
+}
+
+// cppReferenceParamFunctions names the functions a tree declares with a parameter
+// that is a reference to something not const: a call to one could write an argument.
+func cppReferenceParamFunctions(kinds *tsutil.KindTable, root *sitter.Node, src []byte) map[string]bool {
 	out := map[string]bool{}
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {

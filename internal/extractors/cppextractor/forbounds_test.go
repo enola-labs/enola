@@ -1,6 +1,12 @@
 package cppextractor
 
-import "testing"
+import (
+	"testing"
+
+	cpp "github.com/tree-sitter/tree-sitter-cpp/bindings/go"
+
+	sitter "github.com/enola-labs/enola/internal/treesitter"
+)
 
 // A for loop is fixed-count only when it both starts and stops at a constant.
 func TestCppDescendingLoopToALiteralStillScales(t *testing.T) {
@@ -95,6 +101,33 @@ func TestCppArrayBoundedLoopIsConstant(t *testing.T) {
 	for name, body := range scales {
 		if got := intProp(t, cppLoopFn(t, body), "scaling_loop_depth"); got != 1 {
 			t.Errorf("%s: scaling_loop_depth = %d, want 1", name, got)
+		}
+	}
+}
+
+// The functions that write a reference are read once per tree: a second loop of the
+// file still sees them, and a second tree gets its own.
+func TestCppReferenceWritersAreKeptPerTree(t *testing.T) {
+	loop := "  double sf[8];\n  for (int j = 0; j < count(); j++) { sf[j] = work(); step(j); }\n"
+	src := "int count();\nvoid step(int &k);\nvoid first() {\n" + loop + "}\nvoid run() {\n" + loop + "}"
+	if got := intProp(t, cppLoopFn(t, src), "scaling_loop_depth"); got != 1 {
+		t.Errorf("second loop of the file: scaling_loop_depth = %d, want 1", got)
+	}
+
+	parser := sitter.NewParser()
+	defer parser.Close()
+	if err := parser.SetLanguage(sitter.NewLanguage(cpp.Language())); err != nil {
+		t.Fatal(err)
+	}
+	var kept cppRefWriters
+	for _, c := range []struct {
+		src  string
+		want bool
+	}{{"void step(int &k);", true}, {"void step(int k);", false}} {
+		tree := parser.Parse([]byte(c.src), nil)
+		defer tree.Close()
+		if got := kept.of(kindsFor(langCpp), tree.RootNode(), []byte(c.src))["step"]; got != c.want {
+			t.Errorf("%s: step writes its argument = %v, want %v", c.src, got, c.want)
 		}
 	}
 }
