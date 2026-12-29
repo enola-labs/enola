@@ -8,7 +8,7 @@
 //
 // A calls target `T.m` that names no symbol, where T is a type of the caller's
 // repository and an ancestor of T declares m, is rewritten to the nearest such
-// declaration. The spelling it replaced is recorded on the caller under
+// declaration, a method first and else, in TypeScript, a field holding a function. The spelling it replaced is recorded on the caller under
 // PropInheritedCalls, because the type a call went through is the type a self-call
 // inside the inherited member dispatches on, and the edge no longer says it.
 //
@@ -75,7 +75,11 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			if owner == "" || !ix.IsType(f.Repo, owner) || namesSymbol(store, f.Repo, r.Target) {
 				continue
 			}
-			if decl, ok := ix.Lookup(f.Repo, owner, member); ok && decl != r.Target {
+			decl, ok := ix.Lookup(f.Repo, owner, member)
+			if !ok {
+				decl, ok = ix.LookupField(f.Repo, owner, member)
+			}
+			if ok && decl != r.Target {
 				rewrite[k] = decl
 			}
 		}

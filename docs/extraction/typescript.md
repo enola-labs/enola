@@ -96,8 +96,14 @@ class's name hides it, and an interface of that name is no receiver.
 written type, a `new Svc()` or `inject(Svc)` initializer, or a constructor parameter
 property, on the class or a class it extends. The first step may be `this` or a
 parameter or local of known type, and `!` and parentheses change nothing. At most eight
-members are followed. The first member without a known type (a union, an inline object, a
-type of another package) ends it, and the call gets no edge.
+members are followed. The first member without a known type (a union of two types, an inline
+object, a type of another package) ends it, and the call gets no edge. `Svc | null` and
+`Svc | undefined` are `Svc`.
+
+A call to an inherited member names the class that declares it: a method, or a field that
+holds a function (`readonly onDidChange = this.emitter.event`). A class that extends one from
+a package, or a built-in such as `Error`, inherits nothing from a class of the repository
+that has the same name.
 
 ## Values an expression builds
 

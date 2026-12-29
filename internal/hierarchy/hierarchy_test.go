@@ -188,3 +188,25 @@ func TestInheritors_StopAtAnOverride(t *testing.T) {
 		t.Errorf("a member the type does not declare has no inheritors: %v", got)
 	}
 }
+
+// A TypeScript class whose base its extractor did not find in the repository extends a
+// library's class, not the repository's class of the same name.
+func TestTypeScriptSuperclassIsNotGuessedByName(t *testing.T) {
+	class := func(name, lang string, props map[string]any) facts.Fact {
+		f := facts.Fact{Kind: facts.KindSymbol, Name: name, Repo: "r",
+			Props: map[string]any{"symbol_kind": facts.SymbolClass, "language": lang}}
+		for k, v := range props {
+			f.Props[k] = v
+		}
+		return f
+	}
+	for lang, want := range map[string]int{"typescript": 0, "ruby": 1} {
+		ix := Build([]facts.Fact{
+			class("src/vendor.Error", lang, nil),
+			class("src/app.NotFound", lang, map[string]any{"superclass": "Error"}),
+		})
+		if got := ix.Ancestors("r", "src/app.NotFound"); len(got) != want {
+			t.Errorf("%s: ancestors = %v, want %d", lang, got, want)
+		}
+	}
+}

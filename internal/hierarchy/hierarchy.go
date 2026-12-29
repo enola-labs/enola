@@ -13,7 +13,8 @@
 // by its exact name, else by its qualified tail, else, for a bare name, by its last
 // segment when exactly one type nearest the subclass carries it. A base that names
 // no type of the repository (a framework class, a standard library interface) is no
-// edge: the tree stops where the repository's own code does.
+// edge: the tree stops where the repository's own code does. A TypeScript
+// superclass is a base only as an implements relation, which its extractor resolved.
 package hierarchy
 
 import (
@@ -34,6 +35,10 @@ var memberKinds = map[string]bool{
 	facts.SymbolMethod: true, facts.SymbolGetter: true, facts.SymbolFunc: true,
 }
 
+// jsLanguages are the languages whose extractor binds the class a class extends through
+// the file's imports, and in which a call may reach a field that holds a function.
+var jsLanguages = map[string]bool{"typescript": true, "javascript": true}
+
 type key = [2]string // (repo, type name)
 
 // Index is the type tree of every repository in a fact set.
@@ -42,6 +47,7 @@ type Index struct {
 	abstract map[key]bool
 	byShort  map[key][]string // (repo, last segment) -> type names, sorted
 	members  map[key]map[string]string
+	fields   map[key]map[string]string // see LookupField
 	parents  map[key][]string
 	children map[key][]string
 	// ancestors memoizes Ancestors, which a walk asks for on every call it follows.
@@ -52,7 +58,7 @@ type Index struct {
 func Build(fs []facts.Fact) *Index {
 	ix := &Index{
 		types: map[key]bool{}, abstract: map[key]bool{}, byShort: map[key][]string{},
-		members: map[key]map[string]string{}, parents: map[key][]string{}, children: map[key][]string{},
+		members: map[key]map[string]string{}, fields: map[key]map[string]string{}, parents: map[key][]string{}, children: map[key][]string{},
 		ancestors: map[key][]string{},
 	}
 	rawBases := map[key][]string{}
@@ -71,13 +77,19 @@ func Build(fs []facts.Fact) *Index {
 			ix.abstract[k] = true
 		}
 		super := f.PropString("superclass")
+		bound := false
 		for _, r := range f.Relations {
 			// The relation may carry the full name of the superclass the prop spells
 			// as the source does, and one base is not two.
 			if super != "" && r.Kind == facts.RelImplements && facts.SpellsSuperclass(super, r.Target) {
-				super = r.Target
+				super, bound = r.Target, true
 				break
 			}
+		}
+		// `extends PromptElement`, imported from a library, or `extends Error`: the
+		// extractor found no class of the repository, and one of the same name is another.
+		if !bound && jsLanguages[f.PropString("language")] {
+			super = ""
 		}
 		if super != "" {
 			rawBases[k] = appendUnique(rawBases[k], super)
@@ -93,18 +105,25 @@ func Build(fs []facts.Fact) *Index {
 	}
 	for i := range fs {
 		f := &fs[i]
-		if f.Kind != facts.KindSymbol || !memberKinds[f.PropString("symbol_kind")] {
+		if f.Kind != facts.KindSymbol {
 			continue
+		}
+		into := ix.members
+		if sk := f.PropString("symbol_kind"); !memberKinds[sk] {
+			if sk != facts.SymbolVariable && sk != facts.SymbolConstant || !jsLanguages[f.PropString("language")] {
+				continue
+			}
+			into = ix.fields
 		}
 		owner, member := SplitMember(f.Name)
 		k := key{f.Repo, owner}
 		if owner == "" || !ix.types[k] {
 			continue
 		}
-		if ix.members[k] == nil {
-			ix.members[k] = map[string]string{}
+		if into[k] == nil {
+			into[k] = map[string]string{}
 		}
-		ix.members[k][member] = f.Name
+		into[k][member] = f.Name
 	}
 	for k, raws := range rawBases {
 		for _, raw := range raws {
@@ -171,6 +190,21 @@ func (ix *Index) Lookup(repo, typ, member string) (string, bool) {
 	}
 	for _, a := range ix.Ancestors(repo, typ) {
 		if name, ok := ix.Declares(repo, a, member); ok {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// LookupField returns the field a member name reaches from a type, as Lookup does a
+// method, in the languages where a call can reach one (`readonly onDidChange =
+// this.emitter.event`, called through a subclass).
+func (ix *Index) LookupField(repo, typ, member string) (string, bool) {
+	if name, ok := ix.fields[key{repo, typ}][member]; ok {
+		return name, true
+	}
+	for _, a := range ix.Ancestors(repo, typ) {
+		if name, ok := ix.fields[key{repo, a}][member]; ok {
 			return name, true
 		}
 	}
