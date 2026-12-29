@@ -1329,6 +1329,11 @@ allocates 3.4% more. The increase is not even. The five large Python repositorie
 23% longer, gmsh 35%, pixelfed 15%, llama.cpp 10% and kubernetes 9%, while most of the rest are
 within 2%.
 
+v1011 takes back the three steps that were waste and not analysis, on an unchanged fact
+stream. Best of four cold runs each, v1010 against v1011: pixelfed 5.3 s to 2.5 s,
+orchardcore 9.6 s to 6.4 s, gmsh 4.6 s to 3.7 s, saleor 3.2 s to 3.1 s. The tables on this
+page are still the v1010 run's.
+
 Memory ceilings are met: linux peaks at 9,141 MiB against 9,700 and makes 286.0 cold
 allocations per fact against 300, dotnet/runtime 2,568 against 2,700 and 320.5 against 326.
 Both rose since v776 (7,736 and 259.0; 2,193 and 283.9), and the ceilings were raised with
