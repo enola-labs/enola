@@ -1,6 +1,7 @@
 package pythonextractor
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 
@@ -165,7 +166,8 @@ func pyNameByte(c byte) bool {
 //
 // The mutating-call test is textual and so errs towards refusing.
 func pyConstLiteralLocals(body *sitter.Node, src []byte, fixed map[string]bool) map[string]bool {
-	if body == nil {
+	// Only a loop reads the result, so a body without one skips the walks.
+	if body == nil || !bytes.Contains(src[body.StartByte():body.EndByte()], []byte("for")) {
 		return nil
 	}
 	assigned := map[string]int{}
