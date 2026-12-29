@@ -864,10 +864,10 @@ func (e *TSExtractor) classFacts(kinds *tsutil.KindTable, node *sitter.Node, ctx
 		ctx.typeNames = &typeNameCache{}
 	}
 	fields := classFieldTypes(kinds, classBody, src, dir, ctx.importMap, ctx.typeNames)
-	if len(fields) > 0 {
+	if stated := classStatedTypes(kinds, classBody, src, dir, ctx.importMap, ctx.typeNames, fields); len(stated) > 0 {
 		// For subclasses in other files, which call through these fields
 		// (facts.PropFieldTypes, read by the inherited-calls binder).
-		result[0].SetProp(facts.PropFieldTypes, fields)
+		result[0].SetProp(facts.PropFieldTypes, stated)
 	}
 
 	// TypeORM: a class decorated @Entity is a table. The storage fact is a COMPANION
@@ -1246,6 +1246,9 @@ func (e *TSExtractor) variableFacts(kinds *tsutil.KindTable, node, decl *sitter.
 		}
 		applyTSMetrics(f.Props, vMetrics)
 		recordReturns(&f, kinds, body, ctx)
+	}
+	if symbolKind == facts.SymbolVariable {
+		recordClassAlias(&f, kinds, decl, ctx, symbolName)
 	}
 	classifySymbol(kinds, &f, symbolName, body, ctx, symbolKind)
 	if piniaStore {
@@ -4248,7 +4251,8 @@ func collectCallsWithMetrics(node *sitter.Node, scope callScope, selfName, selfS
 	}
 	paramScope, paramIndex := tsParamScope(kinds, fn, src)
 	w.paramScope, w.paramIndex = []tsLoopScope{paramScope}, paramIndex
-	w.memberRoots = withLocalRoots(scope.memberRoots, tsLocalTypes(kinds, fn, node, src, scope.dir, scope.importMap, scope.typeNames, scope.methodReturns, scope.memberRoots))
+	locals, copies := scope.tsLocalTypes(fn, node)
+	w.memberRoots, w.copies = withLocalRoots(scope.memberRoots, locals), copies
 	w.constLocals = tsConstLiteralLocals(kinds, node, src)
 	w.walk(node)
 	return w.rels, m
@@ -4469,6 +4473,15 @@ func (s callScope) resolve(call *sitter.Node) string {
 		// have an unknown type and are left unresolved to avoid dangling edges.
 		if kindOf(kinds, object) == "this" && className != "" {
 			return dir + "." + className + "." + nodeText(property, src)
+		}
+		// A copy, an element or a nullable name (copytypes.go), or a member of one, is
+		// followed by memberChain.
+		root := object
+		if kindOf(kinds, root) == "member_expression" {
+			root = root.ChildByFieldName("object")
+		}
+		if s.copiedType(root) != "" {
+			return ""
 		}
 		if kindOf(kinds, object) == "identifier" && kindOf(kinds, property) == "property_identifier" {
 			if root, ok := memberRoots[nodeText(object, src)]; ok {

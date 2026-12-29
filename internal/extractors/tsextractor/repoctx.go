@@ -69,6 +69,9 @@ type callScope struct {
 	// methodReturns are the class's methods' annotated return types, qualified
 	// (classMethodReturnTypes).
 	methodReturns map[string]string
+	// copies are the types of a body's bindings that tsLocalTypes gives none
+	// (copytypes.go).
+	copies map[int32]string
 }
 
 func (c *extractCtx) callScope(kinds *tsutil.KindTable, className string, fieldTypes map[string]string) callScope {

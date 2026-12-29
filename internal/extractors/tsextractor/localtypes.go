@@ -22,8 +22,9 @@ import (
 
 // tsLocalTypes returns the parameters of fn and the locals of body whose class the
 // source states, each mapped to the qualified name a method call on it resolves
-// through.
-func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, dir string, importMap map[string]string, names *typeNameCache, methodReturns, roots map[string]string) map[string]string {
+// through, and the types of the bindings copytypes.go reads.
+func (s callScope) tsLocalTypes(fn, body *sitter.Node) (map[string]string, map[int32]string) {
+	kinds, src, dir, importMap, names := s.kinds, s.src, s.dir, s.importMap, s.typeNames
 	out := map[string]string{}
 	conflict := map[string]bool{}
 	declared := names.of(kinds, body, src)
@@ -40,7 +41,8 @@ func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, di
 	}
 	set := func(name, typ string) { setType(name, qualifyTSType(typ, dir, importMap, declared)) }
 	values := &valueTyper{kinds: kinds, src: src, dir: dir, importMap: importMap, names: names, declared: declared,
-		roots: roots, methods: methodReturns, locals: out}
+		roots: s.memberRoots, methods: s.methodReturns, locals: out}
+	bindings := &bindingTyper{scope: s, values: values, out: map[int32]*bindingType{}}
 	if fn != nil {
 		if params := fn.ChildByFieldName("parameters"); params != nil {
 			for i := range params.NamedChildCount() {
@@ -49,32 +51,65 @@ func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, di
 				if pat == nil || kindOf(kinds, pat) != "identifier" {
 					continue
 				}
-				set(nodeText(pat, src), declaredTypeName(kinds, p, src))
+				typ := declaredTypeName(kinds, p, src)
+				set(nodeText(pat, src), typ)
+				bindings.known(pat, qualifyTSType(typ, dir, importMap, declared))
 			}
 		}
 	}
+	bindings.params(fn)
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {
 		if n == nil {
 			return
 		}
-		if kindOf(kinds, n) == "variable_declarator" {
+		switch kindOf(kinds, n) {
+		case "variable_declarator":
 			name := n.ChildByFieldName("name")
-			if name != nil && kindOf(kinds, name) == "identifier" {
+			if name == nil {
+				break
+			}
+			value, got := n.ChildByFieldName("value"), ""
+			if kindOf(kinds, name) == "identifier" {
 				typ := declaredTypeName(kinds, n, src)
 				if typ == "" {
 					// What the value builds, or a function of another file or a method
 					// returns (`const engine = await getEngine()`), already qualified.
-					setType(nodeText(name, src), values.typeOf(n.ChildByFieldName("value")))
+					got = values.typeOf(value)
+					setType(nodeText(name, src), got)
+				} else {
+					got = qualifyTSType(typ, dir, importMap, declared)
 				}
 				set(nodeText(name, src), typ)
 			}
-		}
-		if kindOf(kinds, n) == "for_in_statement" {
+			if got != "" {
+				bindings.known(name, got)
+			} else if !bindings.annotated(name, n.ChildByFieldName("type")) && value != nil {
+				if typ, element, empty := bindings.typeOf(value); !empty {
+					bindings.bind(name, typ, element, false)
+				}
+			}
+		case "assignment_expression":
+			bindings.assigned(n)
+		case "arrow_function", "function_expression", "function_declaration", "method_definition", "generator_function", "generator_function_declaration":
+			bindings.params(n)
+		case "call_expression":
+			bindings.callback(n)
+		case "for_in_statement":
 			// `for (const a of [new Svc(), new Svc()])`
 			left, op := n.ChildByFieldName("left"), n.ChildByFieldName("operator")
-			if left != nil && op != nil && kindOf(kinds, left) == "identifier" && nodeText(op, src) == "of" {
-				setType(nodeText(left, src), values.elementType(n.ChildByFieldName("right")))
+			if left == nil || op == nil || nodeText(op, src) != "of" {
+				break
+			}
+			got := ""
+			if kindOf(kinds, left) == "identifier" {
+				got = values.elementType(n.ChildByFieldName("right"))
+				setType(nodeText(left, src), got)
+			}
+			if got != "" {
+				bindings.known(left, got)
+			} else {
+				bindings.bind(left, bindings.elementOf(n.ChildByFieldName("right")), "", false)
 			}
 		}
 		for i := range n.ChildCount() {
@@ -88,7 +123,7 @@ func tsLocalTypes(kinds *tsutil.KindTable, fn, body *sitter.Node, src []byte, di
 			out[name] = t
 		}
 	}
-	return out
+	return out, bindings.copies(out)
 }
 
 // declaredTypeName returns the class a declaration or parameter is annotated with

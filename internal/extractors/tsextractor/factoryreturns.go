@@ -53,7 +53,8 @@ func declaredReturns(kinds *tsutil.KindTable, fn *sitter.Node, src []byte, dir s
 		if inner, ok := promiseArgument(kinds, ann, src); ok {
 			return "", qualifyTSType(inner, dir, importMap, declared)
 		}
-		ret = qualifyTSType(annotatedTypeName(kinds, ann, src), dir, importMap, declared)
+		typ, _ := statedType(kinds, ann, src)
+		ret = qualifyTSType(typ, dir, importMap, declared)
 		return ret, ret
 	}
 	t := qualifyTSType(names.class(constructedReturn(kinds, fn, src)), dir, importMap, declared)
@@ -78,10 +79,8 @@ func promiseArgument(kinds *tsutil.KindTable, ann *sitter.Node, src []byte) (str
 	if args == nil || args.NamedChildCount() != 1 {
 		return "", true
 	}
-	if a := args.NamedChild(0); kindOf(kinds, a) == "type_identifier" {
-		return nodeText(a, src), true
-	}
-	return "", true
+	typ, _ := statedType(kinds, args.NamedChild(0), src)
+	return typ, true
 }
 
 // constructedReturn returns X when every value a function returns is `new X(…)`,
