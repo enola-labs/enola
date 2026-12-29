@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
@@ -66,6 +67,97 @@ var (
 	baseURLPath          = regexp.MustCompile(`^https?://([^/?#]+)(/[^?#]*)?`)
 	buildConfigField     = regexp.MustCompile(`\bbuildConfigField\s*\(?\s*["']String["']\s*,\s*["']([A-Za-z_]\w*)["']\s*,\s*`)
 )
+
+// interfaceName is the start of an interface declaration.
+var interfaceName = regexp.MustCompile(`\binterface\s+([A-Za-z_]\w*)`)
+
+// declaredInterfaces returns the simple names of the interfaces in a source that
+// declare a Retrofit endpoint, by the rule each extractor reads routes by. An
+// endpoint belongs to the innermost interface around it.
+func declaredInterfaces(src string, java bool) []string {
+	annotation := kotlinAnnotation
+	if java {
+		if !JavaUsesRetrofit([]byte(src)) {
+			return nil
+		}
+		annotation = javaAnnotation
+	}
+	s := withoutComments(src)
+	endpoints := annotation.FindAllStringIndex(s, -1)
+	if len(endpoints) == 0 {
+		return nil
+	}
+	type body struct {
+		name      string
+		open, end int
+	}
+	var bodies []body
+	for _, m := range interfaceName.FindAllStringSubmatchIndex(s, -1) {
+		open := strings.IndexByte(s[m[1]:], '{')
+		if open < 0 {
+			break
+		}
+		open += m[1]
+		end := matchBalanced(s, open)
+		if end < 0 {
+			continue
+		}
+		// An interface without a body reaches the brace of what follows it: the
+		// declaration nearest to a brace owns it.
+		if n := len(bodies); n > 0 && bodies[n-1].open == open {
+			bodies = bodies[:n-1]
+		}
+		bodies = append(bodies, body{s[m[2]:m[3]], open, end})
+	}
+	var out []string
+	for _, at := range endpoints {
+		name := ""
+		for _, b := range bodies { // in source order: a nested one comes later
+			if b.open < at[0] && at[0] < b.end {
+				name = b.name
+			}
+		}
+		if name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// withoutComments blanks the comments of a Kotlin or Java source, keeping its
+// strings and line breaks.
+func withoutComments(s string) string {
+	out := []byte(s)
+	for i := 0; i < len(s); i++ {
+		end := 0
+		switch {
+		case s[i] == '"' || s[i] == '\'':
+			if j := skipString(s, i); j >= 0 {
+				i = j - 1
+			}
+			continue
+		case strings.HasPrefix(s[i:], "//"):
+			if end = strings.IndexByte(s[i:], '\n'); end < 0 {
+				end = len(s) - i
+			}
+		case strings.HasPrefix(s[i:], "/*"):
+			if end = strings.Index(s[i+2:], "*/"); end < 0 {
+				end = len(s) - i
+			} else {
+				end += 4
+			}
+		default:
+			continue
+		}
+		for k := i; k < i+end; k++ {
+			if out[k] != '\n' {
+				out[k] = ' '
+			}
+		}
+		i += end - 1
+	}
+	return string(out)
+}
 
 // scanRetrofitBuilders finds the Retrofit builder chains in a Kotlin or Java file and
 // the interface each creates, directly (`.build().create(Api::class.java)`,
@@ -406,12 +498,28 @@ func JoinBaseURLs(repoPath string, files []string, all []facts.Fact) {
 	// An interface is named by its simple name; two interfaces of that name are not
 	// told apart.
 	owners := map[string]map[string]bool{}
+	own := func(iface, qual string) {
+		if owners[iface] == nil {
+			owners[iface] = map[string]bool{}
+		}
+		owners[iface][qual] = true
+	}
+	read := map[string]bool{} // files whose interfaces the facts name
 	for i := range all {
 		if iface, qual := retrofitInterfaceOf(&all[i]); iface != "" {
-			if owners[iface] == nil {
-				owners[iface] = map[string]bool{}
-			}
-			owners[iface][qual] = true
+			own(iface, qual)
+			read[all[i].File] = true
+		}
+	}
+	// The facts are one language's. The other language's interfaces are read from
+	// their sources, or a Java and a Kotlin interface of one name would each pass
+	// for the only one.
+	for _, f := range r.files {
+		if read[f] {
+			continue
+		}
+		for _, iface := range declaredInterfaces(r.source(f), isJavaFile(f)) {
+			own(iface, f)
 		}
 	}
 	for i := range all {
