@@ -84,7 +84,7 @@ func buildAxiosBaseIndex(tsFiles []string, sources map[string][]byte, stars *sta
 	consts := &importedConstants{stars: stars, sources: sources, modules: map[string]map[string]string{}}
 	for _, rel := range tsFiles {
 		src := sources[rel]
-		if src == nil || facts.IsTestPath(rel) || !mayCreateAxiosInstance(src) {
+		if src == nil || facts.IsTestPath(rel) || !mayCreateAxiosInstance(src) || isBundledSource(src) {
 			continue
 		}
 		withTree(rel, src, func(kinds *tsutil.KindTable, root *sitter.Node) {

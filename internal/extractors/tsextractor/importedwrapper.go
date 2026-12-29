@@ -65,6 +65,9 @@ func buildRequestHelperIndex(tsFiles []string, sources map[string][]byte) *reque
 			(!bytes.Contains(src, []byte("fetch(")) && !bytes.Contains(src, []byte("axios"))) {
 			continue
 		}
+		if isBundledSource(src) {
+			continue
+		}
 		ix.addFile(rel, src)
 	}
 	return ix

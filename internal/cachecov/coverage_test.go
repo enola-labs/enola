@@ -91,6 +91,7 @@ var versionCoverage = map[int][]string{
 	1008: {"TestMapValuesHaveTheirType"},
 	1009: {"TestCallsThroughSeveralMembers"},
 	1010: {"TestValuesBuiltByAnExpressionHaveTheirType"},
+	1011: {"TestRequestHelperOfABundleIsNotIndexed"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984:  {"TestPySuperTypeSelfCallsListed"},
 	847:  {"TestDartUntypedClosureParameterTypedFromCallee", "TestDartUntypedClosureParameterNeedsOneCallee", "TestDartUntypedClosureParameterWithoutCalleeStaysUnknown"},

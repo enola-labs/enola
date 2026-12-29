@@ -1783,6 +1783,17 @@ func isMinifiedSource(content []byte) bool {
 	return false
 }
 
+// bundledLineAverage is the average line length above which a minified source is a
+// bundle. Hand-written files that hold one long line average about 50, bundles 280 up.
+const bundledLineAverage = 200
+
+// isBundledSource reports whether content is minified as a whole. The passes that
+// index what other files import skip only these: a hand-written module with one long
+// line has no symbols either, but its request helpers are still what its importers call.
+func isBundledSource(content []byte) bool {
+	return len(content) > bundledLineAverage*(bytes.Count(content, []byte("\n"))+1) && isMinifiedSource(content)
+}
+
 // OwnsFile implements plugin.FileOwner for incremental caching.
 // OwnsFile includes .html, because an Angular component's references live in its
 // template and a template edit must re-run this extractor. The contract permits a

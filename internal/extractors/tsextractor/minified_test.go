@@ -54,3 +54,19 @@ func TestExtract_SkipsMinifiedBundle(t *testing.T) {
 		}
 	}
 }
+
+// A bundle exports nothing the repository's own code should resolve through, and
+// parsing one costs seconds. A hand-written module with one long line is no bundle:
+// the calls through its helper stay routes.
+func TestRequestHelperOfABundleIsNotIndexed(t *testing.T) {
+	long := "const logo = \"" + strings.Repeat("z", minifiedLineThreshold+100) + "\";"
+	helper := "export function request(url) {\n  return fetch(url);\n}\n"
+	use := "import { request } from './api';\nexport function load() {\n  return request('/api/items');\n}\n"
+
+	got := extractTSRepo(t, map[string]string{"src/api.js": long + helper, "src/use.js": use})
+	wantClientRoutes(t, got, "src/use.js")
+
+	handWritten := long + "\n" + helper + strings.Repeat("const x = compute();\n", 60)
+	got = extractTSRepo(t, map[string]string{"src/api.js": handWritten, "src/use.js": use})
+	wantClientRoutes(t, got, "src/use.js", "GET /api/items")
+}
