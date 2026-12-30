@@ -5048,7 +5048,9 @@ import (
 // a member inherited from an imported class is listed for linking (outside_members).
 // v1029: Python: an __init__.py directly in src/ no longer hides the packages and modules under it from
 // absolute imports, contract handlers and other repositories.
-const cacheVersion = "v1029"
+// v1030: Python: a class alias of a module (`OldError = MoneyError`) is followed to the class wherever the
+// repository constructs, calls, extends or names it.
+const cacheVersion = "v1030"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

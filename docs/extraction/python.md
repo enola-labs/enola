@@ -186,7 +186,9 @@ relative imports and re-exports included), then the file's own definitions. At m
 level, and through a module (`pkg.cart.Cart()`), the edge is a `calls` edge. A class from
 outside the repository, or a name nothing binds (a star import), keeps the name as written
 and links to nothing: it is not guessed from the short name. A name a parameter or local
-hides has no edge.
+hides has no edge. A module-level `OldError = MoneyError` names the class: constructing,
+calling, extending or patching `OldError`, there or in a module that imports it, links
+`MoneyError`, under the rules of an alias in a [node contract](#callable-values-and-configured-entry-points).
 
 A class picked at runtime from a dict of classes is every class the dict holds:
 
@@ -369,11 +371,11 @@ A node contract may declare its handler by separate keys of one mapping instead 
 `module:Class` notation: `handler: {module, class}`, `handler: {module, name}` or
 `handler_routing.handlers[].handler: {module, name}`. The contract `calls`
 `module.class` when that is a symbol in the snapshot, one edge per distinct class. A
-class named by a module-level alias of the same module (`HandlerOld = HandlerNew`,
-assigned once) links the class it binds, with that class as `target`; an alias of an
-imported class does not resolve. A class the module only imports, through any chain of
-modules, is the class that declares it, unless the module assigns that name as well. Nor does an alias anything else may rebind: a `del`, an
-import, a tuple, loop, `with` or conditional target, a `global` write or a later star
+class named by a module-level alias (`HandlerOld = HandlerNew`, assigned once) links the
+class it binds, declared or imported there, with that class as `target`. A class the
+module only imports, through any chain of modules, is the class that declares it, unless
+the module assigns that name as well. An alias does not resolve when anything else may
+rebind it: a `del`, an import, a tuple, loop, `with` or conditional target, a `global` write or a later star
 import naming it, or a class name bound by more than one statement before the alias.
 Keys are paired only within one mapping, and the same keys under any other mapping
 (`input_model`, for example) name no handler. Every such mapping is recorded in the

@@ -162,7 +162,7 @@ func composeCommandNames(allFacts []facts.Fact, fileModules map[string]bool, lay
 	ready := func() {
 		fileIdx := buildSuffixIndex(fileModules, layout)
 		topPkgs := importableRoots(fileModules, layout)
-		reexports := buildReexportIndex(allFacts, layout)
+		reexports := buildReexportIndex(allFacts, layout, nil)
 		symbols := make(map[string]bool)
 		for i := range allFacts {
 			if allFacts[i].Kind == facts.KindSymbol {

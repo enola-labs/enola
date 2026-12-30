@@ -48,8 +48,8 @@ func configuredPythonSymbol(value string) string {
 // Configuration references carry no production symbols or coupling. Require an
 // actual symbol in the snapshot: arbitrary dotted values, prose and external
 // packages must not hide unrelated dead functions through short-name matching.
-// classAliases are the module-level `Alias = Class` names of the repository (see
-// pySymbolIndex.classAliases): a handler naming an alias links the class it binds.
+// classAliases are pySymbolIndex.exported: a handler naming an alias links the class it
+// binds.
 // imported is moduleImports, read before the import bindings it needs were dropped.
 // A handler a contract's topic reaches gets its `subscribes` edge in ff itself, and a
 // contract's only handler the tables the contract declares.
@@ -60,7 +60,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	}
 	fileIdx := buildSuffixIndex(modules, layout)
 	roots := importableRoots(modules, layout)
-	reexports := buildReexportIndex(ff, layout)
+	reexports := buildReexportIndex(ff, layout, classAliases)
 	reexports.byModule = imported
 	symbols := make(map[string]bool)
 	symbolAt := make(map[string]int)
@@ -90,7 +90,6 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		return readConfigFile(file, src)
 	})
 	declarers := contractDeclarers(configFiles, parsed)
-	aliases := aliasNames(classAliases)
 	byDir := contractsByDirectory(configFiles, parsed)
 	perFile := make([][]facts.Relation, len(configFiles))
 	stepRecords := make([][]map[string]any, len(configFiles))
@@ -130,16 +129,6 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 				// The module may only import the class from the one that declares it.
 				if declared := reexports.follow(target, symbols); keep && symbols[declared] && !assignedInModule(repoPath, target) {
 					return declared
-				}
-				// An alias is no symbol, so it is looked up as one more name, and only
-				// a hit is followed to the class it binds.
-				if len(aliases) == 0 {
-					return ""
-				}
-				if alias, keep := resolveDottedTarget(path, fileIdx, roots, fileDir(file), reexports, aliases); keep {
-					if class := classAliases[alias]; class != "" && symbols[class] {
-						return class
-					}
 				}
 				return ""
 			})
@@ -538,13 +527,4 @@ func configuredPythonValues(file string, src []byte) []string {
 		}
 	}
 	return values
-}
-
-// aliasNames is the set of alias names, for resolving a dotted path against them.
-func aliasNames(classAliases map[string]string) map[string]bool {
-	out := make(map[string]bool, len(classAliases))
-	for alias := range classAliases {
-		out[alias] = true
-	}
-	return out
 }

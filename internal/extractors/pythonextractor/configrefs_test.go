@@ -622,7 +622,7 @@ handler_routing:
 	}
 	want := map[string]string{
 		"HandlerOld":    "resolved pkg/handlers.HandlerNew",
-		"ImportedAlias": "unresolved ",
+		"ImportedAlias": "resolved pkg/other.Imported",
 		"Twice":         "unresolved ",
 		"Value":         "unresolved ",
 	}
@@ -634,7 +634,7 @@ handler_routing:
 			t.Errorf("an alias became a symbol: %s", s.Name)
 		}
 	}
-	if rels := relsByKind(contract, facts.RelCalls); !slices.Equal(rels, []string{"pkg/handlers.HandlerNew"}) {
+	if rels := relsByKind(contract, facts.RelCalls); !slices.Equal(rels, []string{"pkg/handlers.HandlerNew", "pkg/other.Imported"}) {
 		t.Errorf("calls = %v", rels)
 	}
 }
