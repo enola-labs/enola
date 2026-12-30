@@ -62,6 +62,7 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	rewrite := map[key]string{}
 	decided := map[key]bool{}
 	dangling := map[key]bool{}
+	inherited := map[key]string{}
 	out := newOutside(store.FactsRef(), ix)
 	for _, f := range store.FactsRef() {
 		if f.Kind != facts.KindSymbol && out == nil {
@@ -73,6 +74,10 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			}
 			k := key{f.Repo, r.Target}
 			if decided[k] {
+				// Only a symbol's call is rewritten. A test's is read for out alone.
+				if d := inherited[k]; d != "" && f.Kind == facts.KindSymbol {
+					rewrite[k] = d
+				}
 				continue
 			}
 			decided[k] = true
@@ -85,7 +90,10 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 				decl, ok = ix.LookupField(f.Repo, owner, member)
 			}
 			if ok && decl != r.Target {
-				rewrite[k] = decl
+				inherited[k] = decl
+				if f.Kind == facts.KindSymbol {
+					rewrite[k] = decl
+				}
 			}
 			dangling[k] = !ok
 		}

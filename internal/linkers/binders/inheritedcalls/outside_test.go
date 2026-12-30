@@ -42,3 +42,30 @@ func TestBind_ACallLeavingTheRepositoryIsListed(t *testing.T) {
 		}
 	}
 }
+
+// A test's call is read to list what leaves the repository. It decides nothing about a
+// symbol, whose in-loop names are the same with and without an imported base around.
+func TestBind_ATestsCallRenamesNothing(t *testing.T) {
+	for _, imported := range []bool{false, true} {
+		s := facts.NewStore()
+		loop := symbol("app.each", facts.SymbolFunc)
+		loop.SetProp("calls_in_loop", []string{"app.Sub.run"})
+		s.Add(loop,
+			symbol("app.Base", facts.SymbolClass),
+			symbol("app.Base.run", facts.SymbolMethod),
+			symbol("app.Sub", facts.SymbolClass, facts.Relation{Kind: facts.RelImplements, Target: "app.Base"}),
+			facts.Fact{Kind: facts.KindTestRef, Name: "app.test_sub", Relations: []facts.Relation{calls("app.Sub.run")}},
+		)
+		if imported {
+			other := symbol("app.Other", facts.SymbolClass, facts.Relation{Kind: facts.RelImplements, Target: "Model"})
+			other.SetProp(facts.PropOutsideRefs, []string{"implements lib.Model Model"})
+			s.Add(other)
+		}
+		if err := New().Bind(context.Background(), s); err != nil {
+			t.Fatal(err)
+		}
+		if got := one(s, "app.each").PropStrings("calls_in_loop"); !reflect.DeepEqual(got, []string{"app.Sub.run"}) {
+			t.Errorf("imported base %v: calls_in_loop = %q", imported, got)
+		}
+	}
+}
