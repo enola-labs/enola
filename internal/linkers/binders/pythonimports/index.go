@@ -152,6 +152,25 @@ func (x *Index) readImport(f *facts.Fact) {
 	}
 }
 
+// loaded reports whether a repository installs the package a dotted path starts with.
+func (x *Index) loaded(dotted string) bool {
+	top, _, _ := strings.Cut(dotted, ".")
+	return len(x.packages[top]) > 0
+}
+
+// anyBaseLoaded is loaded for the bases of a facts.PropOutsideMembers entry, which follow
+// its first three words.
+func (x *Index) anyBaseLoaded(entry string) bool {
+	for word := 0; entry != ""; word++ {
+		var w string
+		w, entry, _ = strings.Cut(entry, " ")
+		if word >= 3 && x.loaded(w) {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve finds the declaration a dotted path written in importer reaches in another
 // repository. ok is false when nothing declares it, when two repositories do, and when
 // the importer installs a package of that name itself.

@@ -39,15 +39,26 @@ func (b *Binder) Stage() plugin.BindStage { return plugin.StagePreLink }
 type ref struct{ kind, target, written string }
 
 func parseRef(s string) ref {
-	parts := strings.SplitN(s, " ", 3)
-	r := ref{kind: parts[0]}
-	if len(parts) > 1 {
-		r.target = parts[1]
+	kind, rest, _ := strings.Cut(s, " ")
+	target, written, _ := strings.Cut(rest, " ")
+	return ref{kind: kind, target: target, written: written}
+}
+
+// eachEntry calls fn for each string of a list prop, without the copy PropStrings makes
+// of a list read back from JSON: these passes run over every fact each time a graph loads.
+func eachEntry(f *facts.Fact, key string, fn func(string)) {
+	switch p := f.PropAny(key).(type) {
+	case []string:
+		for _, s := range p {
+			fn(s)
+		}
+	case []any:
+		for _, e := range p {
+			if s, ok := e.(string); ok {
+				fn(s)
+			}
+		}
 	}
-	if len(parts) > 2 {
-		r.written = parts[2]
-	}
-	return r
 }
 
 // memberRef is one entry of facts.PropOutsideMembers.
@@ -217,15 +228,34 @@ func Aliases(store *facts.Store, aliases map[string]facts.FactKey) int {
 			n++
 		}
 	}
-	for _, f := range store.FactsRef() {
-		for _, s := range f.PropStrings(facts.PropOutsideRefs) {
-			add(f.Repo, parseRef(s).target)
+	// Most entries name a library no loaded repository declares, and most repeat, so each
+	// is looked at once per repository and only when its package is loaded.
+	type key struct{ repo, entry string }
+	seen := map[key]bool{}
+	first := func(repo, entry string) bool {
+		k := key{repo, entry}
+		if seen[k] {
+			return false
 		}
-		for _, s := range f.PropStrings(facts.PropOutsideMembers) {
+		seen[k] = true
+		return true
+	}
+	all := store.FactsRef()
+	for i := range all {
+		f := &all[i]
+		eachEntry(f, facts.PropOutsideRefs, func(s string) {
+			if t := parseRef(s).target; x.loaded(t) && first(f.Repo, t) {
+				add(f.Repo, t)
+			}
+		})
+		eachEntry(f, facts.PropOutsideMembers, func(s string) {
+			if !x.anyBaseLoaded(s) || !first(f.Repo, s) {
+				return
+			}
 			if path, ok := x.inherited(f.Repo, parseMemberRef(s)); ok {
 				add(f.Repo, path)
 			}
-		}
+		})
 	}
 	return n
 }
