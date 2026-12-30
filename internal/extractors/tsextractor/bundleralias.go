@@ -170,8 +170,10 @@ func nuxtMajorAtLeast4(dir string, config []byte) bool {
 	return v != "" && v[0] >= '4' && v[0] <= '9'
 }
 
+// joinRel joins a path a config writes to the config's directory. A path from the
+// project's root (`/src`) starts there too, also when that directory is the repository.
 func joinRel(rel, p string) string {
-	return factpath.Clean(path.Join(rel, p))
+	return factpath.Clean(strings.TrimPrefix(path.Join(rel, p), "/"))
 }
 
 // addStringAlias adds a string `find` the way Vite matches one: the specifier

@@ -5025,7 +5025,9 @@ import (
 // v1016: Java: a read of a field names the field.
 // v1017: TypeScript: a base class an unresolved import names by its file, or the file takes
 // off an object, is bound; a regex alias keeps its replacement's trailing slash.
-const cacheVersion = "v1017"
+// v1018: TypeScript: a Vite alias from the project's root (`/src`) resolves when the config
+// is at the root of the repository.
+const cacheVersion = "v1018"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

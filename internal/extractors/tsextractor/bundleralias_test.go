@@ -522,3 +522,23 @@ export function run() { call(); dig() }`,
 		}
 	}
 }
+
+// A replacement from the project's root names the same folder when the config is at the
+// root of the repository as when it is below it.
+func TestViteRootAbsoluteAliasInARootConfig(t *testing.T) {
+	for _, alias := range []string{
+		`{ '@': '/src' }`,
+		`[{ find: '@', replacement: '/src' }]`,
+		`[{ find: /^@\//, replacement: '/src/' }]`,
+	} {
+		ff := extractAll(t, map[string]string{
+			"vite.config.ts":  `export default defineConfig({ resolve: { alias: ` + alias + ` } })`,
+			"src/core/api.ts": `export function call() {}`,
+			"src/app/main.ts": `import { call } from '@/core/api'
+export function run() { call() }`,
+		}, false)
+		if f := tsSym(t, ff, "src/app.run"); !f.HasRelation(facts.RelCalls, "src/core.call") {
+			t.Errorf("alias %s: run does not call src/core.call: %v", alias, f.Relations)
+		}
+	}
+}
