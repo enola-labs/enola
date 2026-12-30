@@ -7,7 +7,7 @@ Nothing here is a setting. enola looks for the markers below and runs whatever i
 | Go         | `go.mod` or any `.go` source (gorilla/mux, chi and gin route composition / gRPC clients / Kafka topics / SQL tables / CLI commands and MCP tools aware) |
 | Java       | `pom.xml` (Maven) or `.java` sources (Spring routes / JPA / RestTemplate and Feign clients / Lombok, Dagger and Hilt DI / Dubbo SPI / MyBatis mappers / SQL tables aware) |
 | JavaScript | the TypeScript markers below, or a repository with more JavaScript of its own than any other one language (parsed by the TypeScript extractor) |
-| TypeScript | `tsconfig.json` / `package.json` with TypeScript (Express, Fastify, Koa, Hono, NestJS and InversifyJS server routes; Next.js, React Router, React Navigation & monorepo aware; Express sub-router mounts composed across files; Prisma / TypeORM / Drizzle storage; KafkaJS, node-rdkafka, kafka-node and BullMQ topics) |
+| TypeScript | `tsconfig.json` / `package.json` with TypeScript (Express, Fastify, Koa, Hono, NestJS and InversifyJS server routes; Next.js, React Router, React Navigation & monorepo aware; Express sub-router mounts composed across files; Prisma / TypeORM / Drizzle storage; SQL tables; KafkaJS, node-rdkafka, kafka-node and BullMQ topics) |
 | Vue        | `package.json` with `vue` dependency (Nuxt / Vue Router / Composition API aware) |
 | Svelte     | `package.json` with `svelte` dependency (SvelteKit routing / `$lib` alias aware) |
 | Ember      | `package.json` with `ember-source` dependency (`.gts`/`.gjs` template tags, `.hbs` templates, router map, ember-data) |

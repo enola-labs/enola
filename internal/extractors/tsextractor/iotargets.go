@@ -31,6 +31,13 @@ var tsIOTargets = map[string]bool{
 	"@angular/common/http.HttpClient.jsonp":   true,
 }
 
+func init() {
+	// `constructor(private client: AxiosInstance)`: a client by its declared type.
+	for _, verb := range []string{"request", "get", "delete", "head", "options", "post", "put", "patch"} {
+		tsIOTargets["axios.AxiosInstance."+verb] = true
+	}
+}
+
 // tsPassesFetch reports whether a call hands the global fetch to something else
 // to make the request with: `fetchRetry(fetch, options)`. The function that does
 // so arranges a request as surely as one that calls fetch, and a wrapper built

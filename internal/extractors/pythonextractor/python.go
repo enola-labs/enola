@@ -281,7 +281,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		})
 	}
 
-	sqltables.Link(allFacts, modules)
+	allFacts = sqltables.Link(allFacts, modules)
 
 	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases)...)
 

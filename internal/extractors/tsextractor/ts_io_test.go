@@ -165,3 +165,35 @@ func TestComputeTSPerformsIO_MultiHopAndCycleSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestTsIO_AxiosHelpersSendNothing(t *testing.T) {
+	got := extractAll(t, map[string]string{
+		"src/a.ts": `
+import axios, { AxiosInstance } from 'axios'
+export function tok() { return axios.CancelToken.source() }
+export function isErr(e) { return axios.isAxiosError(e) }
+export function hook(f) { axios.interceptors.request.use(f) }
+export function errs(xs) { return xs.map((e) => isErr(e)) }
+export function fetchIt() { return axios.get('/x') }
+export function built() { const api = axios.create(); return api.get('/x') }
+export async function tried() { try { return await api.get('/x') } catch (e) { if (!axios.isCancel(e)) throw e } }
+export function chained() { return api.get('/x').catch((e) => { if (!axios.isCancel(e)) throw e }) }
+export class Client {
+  constructor(private client: AxiosInstance) {}
+  send(c) { return this.client.request(c) }
+}
+`,
+	}, false)
+	for name, want := range map[string]bool{
+		"src.tok": false, "src.isErr": false, "src.hook": false, "src.errs": false,
+		"src.fetchIt": true, "src.built": true, "src.tried": true, "src.chained": true, "src.Client.send": true,
+	} {
+		f, ok := findFact(got, name)
+		if !ok {
+			t.Fatalf("missing fact %s", name)
+		}
+		if got := tsBoolProp(f, "performs_io"); got != want {
+			t.Errorf("%s: performs_io = %v, want %v", name, got, want)
+		}
+	}
+}

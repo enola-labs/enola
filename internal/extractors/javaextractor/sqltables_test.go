@@ -76,7 +76,7 @@ interface JdbcRepo { @Query("SELECT * FROM parcels") Object parcels(); }
 		switch f.Kind {
 		case facts.KindSymbol:
 			bySymbol[strings.TrimPrefix(f.Name, "src/app.")] = f
-			if f.PropAny(propSQLConstant) != nil {
+			if f.PropAny("sql_constant_tables") != nil {
 				t.Errorf("%s keeps the walker's note", f.Name)
 			}
 		case facts.KindStorage:

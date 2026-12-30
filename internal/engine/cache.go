@@ -5031,7 +5031,14 @@ import (
 // v1020: Java: a method lists the tables its SQL reads and writes, also through a constant
 // or a native @Query; UPDATE IGNORE and MySQL's own schemas name no table (every language).
 // v1021: PHP: a function lists the tables its SQL reads and writes.
-const cacheVersion = "v1021"
+// v1022: SQL, every language: a name a WITH clause gives a query in another file of the
+// directory is no table, nor is a copy SQLite's rebuild of a table makes, a role after
+// REVOKE, a trigger's changed rows, or a view of Oracle's dictionary.
+// v1023: TypeScript: a function lists the tables its SQL reads and writes.
+// v1024: TypeScript: an axios helper that sends nothing (isAxiosError, interceptors) is no
+// I/O, outside a catch; a call on a field typed AxiosInstance is.
+// v1025: Swift: building a URLRequest is no I/O; a web view that loads one is.
+const cacheVersion = "v1025"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

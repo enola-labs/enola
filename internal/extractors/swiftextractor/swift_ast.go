@@ -176,13 +176,14 @@ var swiftIOPrimitiveMethods = map[string]bool{
 }
 
 // swiftIONetworkRoots are receiver/type tokens whose presence in a call's receiver
-// chain marks it as network I/O (URLSession.shared.data(for:), a URLRequest send).
-var swiftIONetworkRoots = []string{"URLSession", "URLRequest"}
+// chain marks it as network I/O (URLSession.shared.data(for:)). URLRequest is not one:
+// building a request sends nothing.
+var swiftIONetworkRoots = []string{"URLSession"}
 
 // isIOPrimitiveCall reports whether a call — decomposed by calleeInfo into name /
 // root / isNav — is a high-confidence network or file-read I/O primitive: a known
-// I/O method name, a URLSession/URLRequest receiver or construction, an Alamofire
-// request/transfer, or a `Data(contentsOf:)` / `String(contentsOf:)` read. Core Data
+// I/O method name, a URLSession receiver or construction, a web view told to load a
+// URLRequest, an Alamofire request/transfer, or a `Data(contentsOf:)` / `String(contentsOf:)` read. Core Data
 // (`context.fetch`/`save`) is intentionally NOT here: telling it from an in-memory
 // `fetch`/`save` needs the receiver's type, which the extractor cannot yet infer.
 func isIOPrimitiveCall(name, root string, isNav bool, call *sitter.Node, src []byte) bool {
@@ -193,6 +194,9 @@ func isIOPrimitiveCall(name, root string, isNav bool, call *sitter.Node, src []b
 		if name == tok || strings.Contains(root, tok) {
 			return true
 		}
+	}
+	if isNav && name == "load" && loadsRequest(call, src) {
+		return true
 	}
 	// Alamofire: AF.request(...), session.download/upload(...).
 	if isNav && (root == "AF" || root == "Session" || root == "session") {
@@ -209,6 +213,34 @@ func isIOPrimitiveCall(name, root string, isNav bool, call *sitter.Node, src []b
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// loadsRequest reports a call given one unlabelled URLRequest, built there or in a
+// variable of the function: `webView.load(request)`, a WKWebView's way to open a page.
+func loadsRequest(call *sitter.Node, src []byte) bool {
+	args := findChildByKind(call, "call_suffix")
+	if args != nil {
+		args = findChildByKind(args, "value_arguments")
+	}
+	if args == nil || args.NamedChildCount() != 1 || len(callArgumentLabels(call, src)) > 1 {
+		return false
+	}
+	arg := nodeText(args.NamedChild(0), src)
+	if strings.HasPrefix(arg, "URLRequest(") {
+		return true
+	}
+	for n := call.Parent(); n != nil; n = n.Parent() {
+		if kindOf(n) != "function_declaration" && kindOf(n) != "init_declaration" {
+			continue
+		}
+		for _, m := range swiftRequestDecl.FindAllSubmatch(src[n.StartByte():n.EndByte()], -1) {
+			if string(m[1]) == arg {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }

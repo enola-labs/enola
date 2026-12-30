@@ -147,6 +147,9 @@ it reaches the network. That is the difference between "this function does I/O" 
 function is on an I/O path", and only the second answers *is it safe to call this in a
 loop?*
 
+Building a `URLRequest` sends nothing and is neither. Loading one in a web view
+(`webView.load(request)`) is a network call.
+
 ## Routes — endpoint enums with a protocol-extension prefix
 
 The version prefix is not in the enum. It is a default implementation on the protocol, in

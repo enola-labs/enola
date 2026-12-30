@@ -19,10 +19,7 @@ import (
 //	@Query("SELECT s FROM Shipment s")                                   // JPQL: an entity, no table
 //
 // A constant of the file is read where its name is; one of another file through the
-// `names` edge the reading method has to it (linkSQLConstants).
-
-// propSQLConstant holds the tables a constant's queries name, for linkSQLConstants.
-const propSQLConstant = "sql_constant_tables"
+// `names` edge the reading method has to it (sqltables.LinkConstants).
 
 // jpqlCalls and jpqlAnnotations take a query that names entities; sqlCalls and
 // sqlAnnotations one that names tables.
@@ -89,39 +86,9 @@ func (w *astWalker) addSQLTables(root *sitter.Node) {
 		var refs []sqltext.Ref
 		s.found = func(ref sqltext.Ref, _ int, _ bool) { refs = append(refs, ref) }
 		s.useConst(name, 0)
-		if len(refs) > 0 {
-			f.SetProp(propSQLConstant, refs)
-		}
+		sqltables.SetConstant(f, refs)
 	}
 	w.out = append(w.out, file.Stored()...)
-}
-
-// linkSQLConstants gives each method the tables of the constants it names, in whichever
-// file they are declared.
-func linkSQLConstants(all []facts.Fact) {
-	tables := map[string][]sqltext.Ref{}
-	for i := range all {
-		if refs, ok := all[i].PropAny(propSQLConstant).([]sqltext.Ref); ok {
-			all[i].DelProp(propSQLConstant)
-			tables[all[i].Name] = append(tables[all[i].Name], refs...)
-		}
-	}
-	if len(tables) == 0 {
-		return
-	}
-	for i := range all {
-		f := &all[i]
-		if f.Kind != facts.KindSymbol || f.PropString("symbol_kind") != facts.SymbolMethod {
-			continue
-		}
-		for _, r := range f.Relations {
-			if r.Kind == facts.RelNames {
-				for _, ref := range tables[r.Target] {
-					sqltables.Use(f, ref)
-				}
-			}
-		}
-	}
 }
 
 // sqlTypes are the declarations that open a type.

@@ -115,3 +115,21 @@ func TestComputePerformsIO_FanoutCapBoundsPropagation(t *testing.T) {
 		t.Errorf("caller must not get performs_io: the ambiguous 'common' exceeds the fan-out cap")
 	}
 }
+
+func TestSwIO_BuildingARequestSendsNothing(t *testing.T) {
+	for src, want := range map[string]bool{
+		"func run(_ u: URL) -> URLRequest { URLRequest(url: u) }":                                                                false,
+		"func run(_ u: URL) { var request = URLRequest(url: u); request.setValue(a, forHTTPHeaderField: b) }":                    false,
+		"func run(_ u: URL) { let request = URLRequest(url: u); cache.load(u) }":                                                 false,
+		"func run(_ u: URL) { webView.load(URLRequest(url: u)) }":                                                                true,
+		"func run(_ u: URL) { signal.observe { [weak self] in let request = URLRequest(url: u); self?.webView.load(request) } }": true,
+	} {
+		f, ok := findFact(extractAST(t, src, false), "pkg.run")
+		if !ok {
+			t.Fatalf("missing pkg.run for %q", src)
+		}
+		if got := hasBoolProp(f, "io_direct"); got != want {
+			t.Errorf("%q: io_direct = %v, want %v", src, got, want)
+		}
+	}
+}

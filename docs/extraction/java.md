@@ -131,7 +131,8 @@ Hibernate, what `createQuery` is given is left out, and so is a table written li
 
 Not read, rather than guessed: a table name that is a parameter, a local variable or an
 argument of `String.format`, and one put together from a constant of another file. A name
-that a `WITH` clause in another file gives a query reads as a table.
+that a `WITH` clause in another file of the directory gives a query is no table, unless
+something writes it, creates it or reads it elsewhere.
 
 ## Method references, a call written as a value
 

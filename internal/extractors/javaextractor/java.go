@@ -128,8 +128,8 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 	// of the repository is known and the implements targets are canonical.
 	markMyBatisMappers(allFacts)
 	resolveTypedCalls(allFacts, typeIndex, packageDirs)
-	linkSQLConstants(allFacts)
-	sqltables.Link(allFacts, modules)
+	sqltables.LinkConstants(allFacts)
+	allFacts = sqltables.Link(allFacts, modules)
 
 	// After the targets are canonical: the closure follows calls edges by name. The
 	// walker marks only the round-trip itself (a repository or client method), and
