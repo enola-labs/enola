@@ -5044,7 +5044,9 @@ import (
 // v1027: Python: a test or fixture injects the pytest fixtures it takes; what a patch
 // replaces is named, not called; a contract handler is followed through a module that
 // only imports the class.
-const cacheVersion = "v1027"
+// v1028: Python: a module lists the class aliases it defines (class_aliases), and a call to
+// a member inherited from an imported class is listed for linking (outside_members).
+const cacheVersion = "v1028"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

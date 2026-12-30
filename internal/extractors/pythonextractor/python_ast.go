@@ -4094,6 +4094,9 @@ type pySymbolIndex struct {
 	// the same module defines (`pkg/mod.Class`): a name configuration may give the
 	// class by, though no symbol carries it.
 	classAliases map[string]string
+	// exported maps the same names, and those of imported classes, to the class name as
+	// written (see exportedAliases).
+	exported map[string]string
 	// bareClasses is the set of class names without their module, built on first
 	// use by applyRegistryCall from the merged classes.
 	bareClasses map[string]bool
@@ -4137,6 +4140,12 @@ func indexTree(root *sitter.Node, src []byte, relFile string, idx *pySymbolIndex
 				indexModuleDef(def, src, module, idx)
 			}
 		}
+	}
+	for alias, class := range exportedAliases(root, src, topNames) {
+		if idx.exported == nil {
+			idx.exported = map[string]string{}
+		}
+		idx.exported[module+"."+alias] = class
 	}
 	for alias, class := range collectTypeAliases(root, src, topNames) {
 		if _, ok := idx.classes[module+"."+class]; !ok {

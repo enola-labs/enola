@@ -191,6 +191,8 @@ Contract props:
   `jvm_module` (Scala), `pub_package` (Dart) — the build unit a module compiles
   into. Several modules may share one value; that is what makes a cycle between
   them legal or not.
+- `class_aliases` (Python): each module-level `Alias = Class` of the directory's files
+  (`legacy.ReceiptError`) with the class name as written.
 - `import_package` (Python): the name other projects import the package by (`moneylib` for
   `src/moneylib`). Only on a top-level package its project installs, and not on one a
   repository keeps for itself (`tests`, `scripts`, `docs`, `examples`, `tools`).
@@ -581,6 +583,11 @@ Two descriptive props record how a call was resolved:
   left out. In a multi-repo snapshot the entries another loaded repository declares are
   also relations, with the dotted path as `target` and the declaration as `target_id`.
   Absent when there are none.
+- `outside_members` (Python code): the calls to a member that no class of the repository
+  declares while a class on the way extends an imported one, sorted. An entry is `self` or
+  `super`, the member, the target the call has meanwhile (`-` for none), and the import
+  paths of the bases to look in. In a multi-repo snapshot those a loaded repository
+  declares are `calls` relations through that base (`moneylib.amounts.Receipt.archive`).
 - `dispatch_sites` (Python functions and methods): each call the symbol makes through a
   dict of functions picked from by key (`HANDLERS.get(kind)(payload)`), sorted by line:
   `line`, `registry`, `key` as written at the call, `targets` (each pair's `key`, `value`

@@ -91,3 +91,42 @@ func TestExtractTestRefs_KeepsATestOfAnotherRepository(t *testing.T) {
 		t.Errorf("test refs = %+v, want one without relations listing both, no name kept", ff)
 	}
 }
+
+// A module's fact lists its class aliases, of its own classes and imported ones, and of
+// an `if TYPE_CHECKING:` block. A name bound twice, a function's, a constant and a dotted
+// class are none.
+func TestPyClassAliasesOfAModule(t *testing.T) {
+	ff := extractPyRepo(t, map[string]string{
+		"money/__init__.py": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from .errors import MoneyError\n\n    OldError = MoneyError\n",
+		"money/errors.py": `import other
+from .base import Base
+
+
+class MoneyError(Base):
+    pass
+
+
+Own = MoneyError
+Imported = Base
+Twice = MoneyError
+Twice = Base
+Dotted = other.Thing
+LIMIT = 3
+
+
+def f():
+    Local = MoneyError
+    return Local
+`,
+		"money/base.py": "class Base:\n    pass\n",
+	})
+	for _, f := range ff {
+		if f.Kind != facts.KindModule {
+			continue
+		}
+		want := map[string]string{"__init__.OldError": "MoneyError", "errors.Own": "MoneyError", "errors.Imported": "Base"}
+		if got := f.PropAny(facts.PropClassAliases); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s class_aliases = %v, want %v", f.Name, got, want)
+		}
+	}
+}

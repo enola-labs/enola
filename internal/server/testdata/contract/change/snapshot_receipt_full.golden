@@ -67,6 +67,7 @@
     "warehouse-lineage",
     "unmatched-routes",
     "test-exercises",
+    "python-inherited",
     "import-aliases"
   ],
   "renderers": [

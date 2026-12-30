@@ -107,8 +107,8 @@ library base before its own (`class V(LoginRequiredMixin, BaseView)`) gets no ed
 `super().dispatch()`, even when the library base does not declare `dispatch` and the call
 reaches `BaseView`: enola cannot read the library, and the library base declaring the
 method (`Thread.__init__`, a declarative model base's `__init__`, a filter's `filter`) is
-the more common case. A base declared by another member of a cluster is, for now, treated
-the same way.
+the more common case. A base another member of a cluster declares is
+[followed there](#code-of-another-repository).
 A file whose path collides with a symbol name also gets no file endpoint: for
 example, `def py()` in `app/db.py` is already named `app/db.py`. Repeated import
 sites remain separate dependency records and share one import edge on the file reference.
@@ -302,10 +302,15 @@ its own (`Currency.EUR`, a method of a library base) is a `names` relation to th
 
 Nothing is guessed. A package that two loaded repositories install, or that the caller's
 own repository installs, links nothing, and neither does a path no declaration answers. A
-function of the same name in the caller's repository is not used by such a call. Not linked
-yet: a module-level alias or constant (`OldError = NewError`), a package that is a single
-file or has no `__init__.py`, and a method a class inherits from a base in another
-repository when it is called on the subclass.
+function of the same name in the caller's repository is not used by such a call.
+
+A method inherited from a class of another repository is linked as well: `self.archive()`
+and `super().total()` in a subclass, and a call on a subclass from outside. A `super()`
+call stops at a base no loaded repository declares, since that base may have the method. A
+module-level alias of a class (`ReceiptError = MoneyError`, also under `if TYPE_CHECKING:`)
+is followed to the class. Not linked yet: a constant, a package that is a single file or
+has no `__init__.py`, and a call through an attribute that only the other repository's
+class declares (`self.bus.publish()`).
 
 ### Callable values and configured entry points
 

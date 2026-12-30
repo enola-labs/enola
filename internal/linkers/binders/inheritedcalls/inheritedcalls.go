@@ -28,6 +28,9 @@
 // and so does a call through a type that inherits the member. PropSuperCalls lists
 // the members a method calls through super(), each resolved in the method's type's
 // method resolution order, after the type itself (see superEdges).
+//
+// A call whose search leaves the repository at a base imported from another one is
+// listed on the caller (facts.PropOutsideMembers) for the python-imports binder.
 package inheritedcalls
 
 import (
@@ -58,8 +61,10 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	type key = [2]string
 	rewrite := map[key]string{}
 	decided := map[key]bool{}
+	dangling := map[key]bool{}
+	out := newOutside(store.FactsRef(), ix)
 	for _, f := range store.FactsRef() {
-		if f.Kind != facts.KindSymbol {
+		if f.Kind != facts.KindSymbol && out == nil {
 			continue
 		}
 		for _, r := range f.Relations {
@@ -82,17 +87,22 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 			if ok && decl != r.Target {
 				rewrite[k] = decl
 			}
+			dangling[k] = !ok
 		}
 	}
 	members, written := memberEdges(store.FactsRef(), ix)
 	named := memberNames(store.FactsRef(), ix)
-	supers := superEdges(store.FactsRef(), ix)
-	if len(rewrite) == 0 && len(members) == 0 && len(named) == 0 && len(supers) == 0 && !hasWorkingProps(store.FactsRef()) {
+	supers := superEdges(store.FactsRef(), ix, out)
+	if out != nil {
+		out.collect(store.FactsRef(), dangling)
+	}
+	if len(rewrite) == 0 && len(members) == 0 && len(named) == 0 && len(supers) == 0 && (out == nil || len(out.entries) == 0) && !hasWorkingProps(store.FactsRef()) {
 		return nil
 	}
 
 	rewritten, callers, added := 0, 0, 0
 	store.UpdateWhere(func(f *facts.Fact) {
+		out.write(f)
 		if f.Kind != facts.KindSymbol {
 			return
 		}

@@ -27,6 +27,8 @@ type Index struct {
 	packages map[string][]packageDir
 	// imports maps a module, or a package by its directory, to what it imports.
 	imports map[location]*moduleImports
+	// aliases maps a module's `Alias = Class` name to the class name it is written with.
+	aliases map[location]map[string]string
 	tree    *hierarchy.Index // built when a member has to be looked up on a base
 	memo    map[string]Target
 	// visited holds the names one Resolve has looked for, which imports may lead back to.
@@ -66,7 +68,7 @@ func NewIndex(store *facts.Store) *Index {
 	if len(store.RepoLabels()) < 2 {
 		return nil
 	}
-	x := &Index{store: store, packages: map[string][]packageDir{}, imports: map[location]*moduleImports{}, memo: map[string]Target{}}
+	x := &Index{store: store, packages: map[string][]packageDir{}, imports: map[location]*moduleImports{}, aliases: map[location]map[string]string{}, memo: map[string]Target{}}
 	all := store.FactsRef()
 	for i := range all {
 		f := &all[i]
@@ -77,6 +79,7 @@ func NewIndex(store *facts.Store) *Index {
 		if at := (packageDir{f.Repo, f.Name}); name != "" && !slices.Contains(x.packages[name], at) {
 			x.packages[name] = append(x.packages[name], at)
 		}
+		x.readAliases(f)
 	}
 	if len(x.packages) == 0 {
 		return nil
@@ -87,6 +90,33 @@ func NewIndex(store *facts.Store) *Index {
 		}
 	}
 	return x
+}
+
+// readAliases records the module-level class aliases of a directory's files.
+func (x *Index) readAliases(f *facts.Fact) {
+	add := func(alias, class string) {
+		file, name, ok := strings.Cut(alias, ".")
+		if !ok {
+			return
+		}
+		at := location{f.Repo, strings.TrimSuffix(f.Name+"/"+file, "/__init__")}
+		if x.aliases[at] == nil {
+			x.aliases[at] = map[string]string{}
+		}
+		x.aliases[at][name] = class
+	}
+	switch m := f.PropAny(facts.PropClassAliases).(type) {
+	case map[string]string:
+		for alias, class := range m {
+			add(alias, class)
+		}
+	case map[string]any:
+		for alias, class := range m {
+			if s, ok := class.(string); ok {
+				add(alias, s)
+			}
+		}
+	}
 }
 
 // readImport records what a from-import makes a name of the importing module.
@@ -200,14 +230,24 @@ func (x *Index) member(repo, module string, tail []string, w walk) (Target, bool
 					return Target{Key: dk}, true
 				}
 			}
+			if t, ok := x.outsideBase(repo, k.Name, tail[1], w); ok {
+				return t, true
+			}
 			return Target{Key: k, Member: true}, true
 		}
 	}
-	in, visit := x.imports[location{repo, module}], repo+" "+module+" "+name
-	if in == nil || x.visited[visit] {
+	visit := repo + " " + module + " " + name
+	if x.visited[visit] {
 		return Target{}, false
 	}
 	x.visited[visit] = true
+	if class := x.aliases[location{repo, module}][tail[0]]; class != "" {
+		return x.member(repo, module, append([]string{class}, tail[1:]...), walk{w.hops + 1, w.guesses})
+	}
+	in := x.imports[location{repo, module}]
+	if in == nil {
+		return Target{}, false
+	}
 	if from := in.names[tail[0]]; len(from) > 0 {
 		return x.through(repo, module, from, tail, walk{w.hops + 1, w.guesses})
 	}
@@ -215,6 +255,45 @@ func (x *Index) member(repo, module string, tail []string, w walk) (Target, bool
 		return Target{}, false
 	}
 	return x.through(repo, module, in.from, tail, walk{w.hops + 1, w.guesses + 1})
+}
+
+// outsideBase looks a member up on the classes that a class, or an ancestor of it,
+// extends from yet another repository.
+func (x *Index) outsideBase(repo, class, member string, w walk) (Target, bool) {
+	for _, c := range append([]string{class}, x.tree.Ancestors(repo, class)...) {
+		for _, f := range x.store.LookupByExactName(c) {
+			if f.Repo != repo || f.Kind != facts.KindSymbol {
+				continue
+			}
+			for _, s := range f.PropStrings(facts.PropOutsideRefs) {
+				if r := parseRef(s); r.kind == facts.RelImplements {
+					if t, ok := x.resolve(r.target+"."+member, walk{w.hops + 1, w.guesses}); ok && !t.Member {
+						return t, true
+					}
+				}
+			}
+		}
+	}
+	return Target{}, false
+}
+
+// inherited resolves a facts.PropOutsideMembers entry: the first base that has the member,
+// as the path through that base. A super() call takes one class after another, so a base no
+// loaded repository declares ends its search, since it may have the member itself.
+func (x *Index) inherited(importer string, m memberRef) (string, bool) {
+	for _, base := range m.bases {
+		if _, ok := x.Resolve(importer, base); !ok {
+			if m.super {
+				return "", false
+			}
+			continue
+		}
+		path := base + "." + m.member
+		if t, ok := x.Resolve(importer, path); ok && !t.Member {
+			return path, true
+		}
+	}
+	return "", false
 }
 
 // through follows a name to the modules a module imports it from. Two that lead to

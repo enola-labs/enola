@@ -106,6 +106,7 @@ var versionCoverage = map[int][]string{
 	1024: {"TestTsIO_AxiosHelpersSendNothing"},
 	1025: {"TestSwIO_BuildingARequestSendsNothing"},
 	1026: {"TestPyOutsideRefs", "TestPyImportPackage", "TestExtractTestRefs_KeepsATestOfAnotherRepository", "TestGolden"},
+	1028: {"TestPyClassAliasesOfAModule", "TestBind_ACallLeavingTheRepositoryIsListed", "TestBindInherited", "TestGolden"},
 	1027: {"TestPyFixtures", "TestPyPatchedPathsAreNamed", "TestContractHandlerImportedByItsModule"},
 	1017: {"TestBindBases_ByWhereTheFileTakesTheBase", "TestViteRegexAliasKeepsTheReplacementsSlash"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},

@@ -156,3 +156,105 @@ func TestBind_FollowsTheLibraryAsItChanges(t *testing.T) {
 		t.Errorf("without the library: %v, want %v", got, want)
 	}
 }
+
+// A module's class alias reaches the class it names.
+func TestBind_FollowsAClassAlias(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(money("lib")...)
+	s.Add(facts.Fact{Kind: facts.KindModule, Name: "src/money", File: "src/money", Repo: "lib",
+		Props: map[string]any{"language": "python", facts.PropClassAliases: map[string]any{"legacy.Bill": "Receipt", "__init__.Loop": "Loop"}}})
+	s.Add(caller("app", "f", "instantiates money.legacy.Bill Bill", "calls money.legacy.Bill.total", "instantiates money.Loop Loop"))
+	bind(t, s)
+	if got, want := rels(s, "f"), []string{"calls money.legacy.Bill.total", "instantiates Loop", "instantiates money.legacy.Bill"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("relations = %v, want %v", got, want)
+	}
+	aliases := map[string]facts.FactKey{}
+	Aliases(s, aliases)
+	if got := aliases["money.legacy.Bill"].Name; got != "src/money/amounts.Receipt" {
+		t.Errorf("alias leads to %q", got)
+	}
+}
+
+// Inherited members are looked up on the listed bases in order. A super() call ends at a
+// base nothing loaded declares, a call on self goes on; a member no base has links nothing.
+func TestBindInherited(t *testing.T) {
+	member := func(name string, entries ...string) facts.Fact {
+		f := sym("app", "src/shop/pay", name, facts.SymbolMethod)
+		f.SetProp(facts.PropOutsideMembers, entries)
+		return f
+	}
+	add := func(s *facts.Store) {
+		s.Add(member("self_", "self total - other.Mixin money.amounts.Receipt"),
+			member("super_", "super total - money.amounts.Receipt"),
+			member("super_stops", "super total - other.Mixin money.amounts.Receipt"),
+			member("deep", "self archive - money.amounts.Receipt"),
+			member("none", "self model_dump - money.amounts.Receipt"),
+			member("through", "self total src/shop/pay.Bill.total money.amounts.Receipt"))
+		for _, f := range s.LookupByExactName("src/shop/pay.through") {
+			if f.Relations != nil {
+				return
+			}
+		}
+		s.UpdateWhere(func(f *facts.Fact) {
+			if f.Name == "src/shop/pay.through" {
+				f.Relations = []facts.Relation{{Kind: facts.RelCalls, Target: "src/shop/pay.Bill.total"}}
+			}
+		})
+	}
+	run := func(s *facts.Store) map[string][]string {
+		if err := NewInherited().Bind(context.Background(), s); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]string{}
+		for _, n := range []string{"self_", "super_", "super_stops", "deep", "none", "through"} {
+			if r := rels(s, n); r != nil {
+				out[n] = r
+			}
+		}
+		return out
+	}
+	s := facts.NewStore()
+	s.Add(money("lib")...)
+	add(s)
+	want := map[string][]string{
+		"self_":   {"calls money.amounts.Receipt.total"},
+		"super_":  {"calls money.amounts.Receipt.total"},
+		"deep":    {"calls money.amounts.Receipt.archive"},
+		"through": {"calls money.amounts.Receipt.total"},
+	}
+	for range 2 {
+		if got := run(s); !reflect.DeepEqual(got, want) {
+			t.Fatalf("relations = %v, want %v", got, want)
+		}
+	}
+	aliases := map[string]facts.FactKey{}
+	Aliases(s, aliases)
+	if got := aliases["money.amounts.Receipt.archive"].Name; got != "src/money/amounts.Document.archive" {
+		t.Errorf("archive leads to %q", got)
+	}
+	// Without the library the call through the subclass is as written, the rest are gone.
+	alone := facts.NewStore()
+	for _, f := range s.FactsRef() {
+		if f.Repo == "app" {
+			alone.Add(f)
+		}
+	}
+	if got, want := run(alone), map[string][]string{"through": {"calls src/shop/pay.Bill.total"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("without the library: %v, want %v", got, want)
+	}
+}
+
+// A library class may inherit the member from a third repository.
+func TestBind_MemberOfABaseInAThirdRepository(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(money("lib")...)
+	bill := sym("mid", "bills/base", "Bill", facts.SymbolClass)
+	bill.SetProp(facts.PropOutsideRefs, []string{"implements money.amounts.Receipt Receipt"})
+	s.Add(pkg("mid", "bills", "bills"), bill, caller("app", "f", "calls bills.base.Bill.archive"))
+	bind(t, s)
+	aliases := map[string]facts.FactKey{}
+	Aliases(s, aliases)
+	if got := aliases["bills.base.Bill.archive"]; got.Repo != "lib" || got.Name != "src/money/amounts.Document.archive" {
+		t.Errorf("archive leads to %v", got)
+	}
+}

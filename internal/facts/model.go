@@ -413,9 +413,21 @@ const (
 // fact, so a repository added to the snapshot later is linked too.
 const PropOutsideRefs = "outside_refs"
 
+// PropOutsideMembers is the prop on Python code listing the inherited members it calls
+// that no class of its repository declares, though a class on the way extends one imported
+// from outside. An entry is `<self|super> <member> <target> <base>...`: how the search
+// goes on, the member, the target the call has meanwhile ("-" for none), and the import
+// paths of the bases to look in, in order. Like PropOutsideRefs it stays on the fact, and
+// the python-imports binder reads it.
+const PropOutsideMembers = "outside_members"
+
 // PropImportPackage is the prop on a Python package's module fact that other code imports
 // it by: `moneylib` for src/moneylib. Only on a top-level package its project installs.
 const PropImportPackage = "import_package"
+
+// PropClassAliases is the prop on a Python module fact mapping each module-level
+// `Alias = Class` of its files (`errors.OldError`) to the class name as written.
+const PropClassAliases = "class_aliases"
 
 // PropReexports lists, on an import of a package's __init__.py, the names it takes from
 // the module, which other code can import from the package.

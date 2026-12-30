@@ -50,6 +50,89 @@ func parseRef(s string) ref {
 	return r
 }
 
+// memberRef is one entry of facts.PropOutsideMembers.
+type memberRef struct {
+	super           bool
+	member, written string
+	bases           []string
+}
+
+func parseMemberRef(s string) memberRef {
+	parts := strings.Split(s, " ")
+	if len(parts) < 4 {
+		return memberRef{}
+	}
+	m := memberRef{super: parts[0] == "super", member: parts[1], bases: parts[3:]}
+	if parts[2] != "-" {
+		m.written = parts[2]
+	}
+	return m
+}
+
+// Inherited links the calls to members a class inherits from another repository. Its
+// entries come from the inherited-calls binder, which runs after linking.
+type Inherited struct{}
+
+// NewInherited returns the binder.
+func NewInherited() *Inherited { return &Inherited{} }
+
+func (b *Inherited) Name() string { return "python-inherited" }
+
+func (b *Inherited) Stage() plugin.BindStage { return plugin.StagePostLink }
+
+func (b *Inherited) RunsAfter() []string { return []string{"inherited-calls"} }
+
+func (b *Inherited) Bind(_ context.Context, store *facts.Store) error {
+	x := NewIndex(store)
+	type key struct{ repo, entry string }
+	found := map[key]string{}
+	if x != nil {
+		for _, f := range store.FactsRef() {
+			for _, s := range f.PropStrings(facts.PropOutsideMembers) {
+				if _, done := found[key{f.Repo, s}]; !done {
+					found[key{f.Repo, s}], _ = x.inherited(f.Repo, parseMemberRef(s))
+				}
+			}
+		}
+	}
+	links := 0
+	store.UpdateWhere(func(f *facts.Fact) {
+		entries := f.PropStrings(facts.PropOutsideMembers)
+		if len(entries) == 0 {
+			return
+		}
+		// Drop what an earlier run added, except what the code also calls by its path.
+		called := map[string]bool{}
+		for _, s := range f.PropStrings(facts.PropOutsideRefs) {
+			if r := parseRef(s); r.kind == facts.RelCalls {
+				called[r.target] = true
+			}
+		}
+		for _, s := range entries {
+			for m, i := parseMemberRef(s), 0; i < len(m.bases); i++ {
+				if path := m.bases[i] + "." + m.member; !called[path] {
+					removeRelation(f, facts.RelCalls, path)
+				}
+			}
+		}
+		for _, s := range entries {
+			m, path := parseMemberRef(s), found[key{f.Repo, s}]
+			switch {
+			case path != "":
+				removeRelation(f, facts.RelCalls, m.written)
+				addRelation(f, facts.RelCalls, path)
+				links++
+			case m.written != "":
+				addRelation(f, facts.RelCalls, m.written)
+			}
+		}
+	})
+	if links > 0 {
+		log.Printf("[binder:python-inherited] %d call(s) resolved to a member another repository declares", links)
+	}
+	return nil
+}
+
 func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	x := NewIndex(store)
 	// Decided before anything is written: a lookup takes the store's read lock, which
@@ -125,15 +208,22 @@ func Aliases(store *facts.Store, aliases map[string]facts.FactKey) int {
 		return 0
 	}
 	n := 0
+	add := func(repo, target string) {
+		if _, done := aliases[target]; done || len(store.LookupByExactName(target)) > 0 {
+			return
+		}
+		if t, ok := x.Resolve(repo, target); ok {
+			aliases[target] = t.Key
+			n++
+		}
+	}
 	for _, f := range store.FactsRef() {
 		for _, s := range f.PropStrings(facts.PropOutsideRefs) {
-			r := parseRef(s)
-			if _, done := aliases[r.target]; done || len(store.LookupByExactName(r.target)) > 0 {
-				continue
-			}
-			if t, ok := x.Resolve(f.Repo, r.target); ok {
-				aliases[r.target] = t.Key
-				n++
+			add(f.Repo, parseRef(s).target)
+		}
+		for _, s := range f.PropStrings(facts.PropOutsideMembers) {
+			if path, ok := x.inherited(f.Repo, parseMemberRef(s)); ok {
+				add(f.Repo, path)
 			}
 		}
 	}

@@ -2,6 +2,7 @@ import otherlib
 from moneylib import round_up as nearest
 from moneylib.amounts import Currency, Receipt, round_up
 from moneylib.legacy import Receipt as OldReceipt
+from moneylib.legacy import ReceiptError
 
 
 def pay(amount):
@@ -27,4 +28,17 @@ def elsewhere(amount):
 
 
 class ShopReceipt(Receipt):
-    pass
+    def total(self):
+        self.archive()
+        self.unknown()
+        return super().total()
+
+
+class GiftReceipt(ShopReceipt):
+    def total(self):
+        return super().total()
+
+
+def gift(lines):
+    GiftReceipt(lines).archive()
+    raise ReceiptError()

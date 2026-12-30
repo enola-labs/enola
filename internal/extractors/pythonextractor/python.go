@@ -267,8 +267,24 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// structure, which declare no implements edge (protocols.go).
 	ioclosure.PropagateWith(allFacts, ioclosure.Options{Declared: structuralImplementers(allFacts)})
 
+	exported := map[string]map[string]string{}
+	for _, r := range perFileFacts {
+		if r.idx == nil {
+			continue
+		}
+		for alias, class := range r.idx.exported {
+			dir := factpath.Dir(alias)
+			if exported[dir] == nil {
+				exported[dir] = map[string]string{}
+			}
+			exported[dir][strings.TrimPrefix(alias, dir+"/")] = class
+		}
+	}
 	for dir := range modules {
 		props := map[string]any{"language": "python"}
+		if len(exported[dir]) > 0 {
+			props[facts.PropClassAliases] = exported[dir]
+		}
 		if name := layout.installedPackage(dir); name != "" {
 			props[facts.PropImportPackage] = name
 		}

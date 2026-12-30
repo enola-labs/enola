@@ -44,6 +44,9 @@ func (b *Binder) Name() string { return "import-aliases" }
 
 func (b *Binder) Stage() plugin.BindStage { return plugin.StagePostLink }
 
+// RunsAfter python-inherited, whose targets need an alias too.
+func (b *Binder) RunsAfter() []string { return []string{"python-inherited"} }
+
 // DerivesIndexOnly declares the binder a plugin.IndexBinder: it sets the store's
 // target aliases and changes no fact, so a restored store gets them back.
 func (b *Binder) DerivesIndexOnly() {}

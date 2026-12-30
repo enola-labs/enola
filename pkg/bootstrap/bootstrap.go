@@ -673,6 +673,7 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	eng.RegisterBinder(testexercises.New(linkVocab))
 	eng.RegisterBinder(importaliases.New())
 	eng.RegisterBinder(pythonimports.New())
+	eng.RegisterBinder(pythonimports.NewInherited())
 
 	// Register all OSS cross-repo signals. Phase() decides when each runs, so the
 	// order here is presentation only — see plugin.CrossRepoSignal.

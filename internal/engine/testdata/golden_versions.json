@@ -1,5 +1,5 @@
 {
-  "cache_version": "v1027",
+  "cache_version": "v1028",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -142,8 +142,8 @@
       "facts": "73f4aef89184dd19776f20bd11adab36c7f65e872d828d2b3bf62d2208774907"
     },
     "python_calls_multirepo": {
-      "input": "bdcbfe114b3d9017aaefa3d278da948c260951735e5e758f7cd95ed55400bc99",
-      "facts": "c1f7d64dfebe24bf974ca0f141ac911f251bf732cb1d459c0afb072db6138a73"
+      "input": "3478fdf9739d53dedc483e92fe773e34663670a9a57e718950b0277704db29b3",
+      "facts": "a67eae1bd500965fc7441c80d32e44bfd92f425ac083ede7203a9f9dd1fce3c9"
     },
     "python_flask_sample": {
       "input": "b7a412228af7f1fbabbec67c3813653fd06b875bbc6177f3133b9898bb7de10c",
