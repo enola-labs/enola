@@ -23,6 +23,7 @@ Fixtures: [`php_sample`](../../internal/engine/testdata/repos/php_sample/) (Word
 | `add_action` / `add_filter` (WordPress) | a pseudo-route on the hook name | `route` |
 | Guzzle / Laravel `Http::` / Symfony HttpClient | a client route with `role: client` | `route` |
 | a class extending an Eloquent model | a model with its table | `storage` |
+| a SQL statement in a string or constant | each table it names, with `depends_on` from the function, which lists it in `reads_tables` or `writes_tables` | `storage` |
 | `$this->hasMany(Photo::class)` in a model | a relation to the model it names | `association` |
 
 ## Routes — Laravel, including resource expansion
@@ -146,6 +147,28 @@ declares no association.
 
 This is what `enola endpoint` walks: from a route to its handler, through the calls the
 handler makes, to the models and tables behind them.
+
+## Tables named by SQL
+
+```php
+private const INSERT = "INSERT INTO audit_log (id) VALUES (?)";
+$this->db->prepare(self::INSERT);                     // writes_tables=[audit_log]
+$wpdb->get_col("SELECT ID FROM $wpdb->posts");        // reads_tables=[posts]
+$wpdb->query("DELETE FROM {$wpdb->prefix}sessions");  // writes_tables=[sessions]
+```
+
+The rules are Python's: the string is a statement from its first word on, one `storage` fact
+per table and operation in the file, `CREATE` and `ALTER` are neither a read nor a write. A
+query is read across `.`, interpolation, heredocs, nowdocs, and the constants and property
+defaults of its file. WordPress puts the installation's prefix before each table, so a table
+is named without it.
+
+DQL names classes, so `FROM App\Entity\User u` is no table, nor is a query that selects its
+own alias (`SELECT p FROM Product p`).
+
+Not read, rather than guessed: a table name that is a variable, a `sprintf` argument or a
+constant of another file, and Laravel's query builder. A table with the name of a global
+function or class is in the lists and has no `depends_on`, which would reach that instead.
 
 ## Calls and references
 

@@ -42,7 +42,7 @@ var (
 		{"CREATE", regexp.MustCompile(`(?i)\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?` + tableName)},
 		{"ALTER", regexp.MustCompile(`(?i)\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?` + tableName)},
 		{"INSERT", regexp.MustCompile(`(?i)\b(?:INSERT\s+(?:OR\s+\w+\s+|IGNORE\s+)?|REPLACE\s+)INTO\s+` + tableName)},
-		{"UPDATE", regexp.MustCompile(`(?i)\bUPDATE\s+(?:ONLY\s+)?` + tableName + `(?:\s+SET\b|\s+(?:AS\s+)?\w+\s+SET\s[^;]*?=)`)},
+		{"UPDATE", regexp.MustCompile(`(?i)\bUPDATE\s+(?:(?:ONLY|IGNORE|LOW_PRIORITY|OR\s+\w+)\s+)*` + tableName + `(?:\s+SET\b|\s+(?:AS\s+)?\w+\s+SET\s[^;]*?=)`)},
 		{"DELETE", regexp.MustCompile(`(?i)\bDELETE\s+FROM\s+(?:ONLY\s+)?` + tableName)},
 		{"MERGE", regexp.MustCompile(`(?i)\bMERGE\s+INTO\s+` + tableName + `(?:\s+WITH\s*\([^()]*\))?(?:\s+(?:AS\s+)?\w+)?\s+USING\b`)},
 		{"TRUNCATE", regexp.MustCompile(`(?i)\bTRUNCATE\s+TABLE\s+(?:ONLY\s+)?` + tableName)},
@@ -181,7 +181,7 @@ func table(text string, m []int, call bool) (Ref, bool) {
 	if q := strings.TrimRight(text[m[2]:m[3]], " \t\r\n."); q != "" {
 		schema = strings.Trim(strings.TrimSpace(q[strings.LastIndexByte(q, '.')+1:]), "\"`[]'")
 		switch strings.ToLower(schema) {
-		case "information_schema", "pg_catalog", "sys":
+		case "information_schema", "pg_catalog", "sys", "mysql", "performance_schema":
 			return Ref{}, false
 		}
 	}

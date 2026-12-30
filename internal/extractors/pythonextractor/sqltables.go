@@ -1,37 +1,13 @@
 package pythonextractor
 
 import (
-	"bytes"
-	"regexp"
-	"slices"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/sqltables"
 	"github.com/enola-labs/enola/internal/extractors/sqltext"
 	"github.com/enola-labs/enola/internal/facts"
 	sitter "github.com/enola-labs/enola/internal/treesitter"
 )
-
-// propSQLTables holds the tables a function's queries name until every package is
-// known, when linkSQLTables turns them into relations.
-const propSQLTables = "sql_tables_pending"
-
-// lowerSQL matches the opening of a statement written in lower case, whose words Python
-// uses itself.
-var lowerSQL = regexp.MustCompile(`\bselect\s|\b(?:insert|replace|merge)\s[\w\s]*\binto\s|\bupdate\s+\S+\s+(?:\w+\s+){0,2}set\s|\bdelete\s+from\s|\b(?:create|alter|truncate)\s+table\s`)
-
-// maySQL is a cheap look at a whole file, so a file without a query is not walked again.
-func maySQL(src []byte) bool {
-	has := func(word string) bool { return bytes.Contains(src, []byte(word)) }
-	return has("SELECT") || has("INTO ") || has("UPDATE ") || has("DELETE ") || has("TABLE ") || lowerSQL.Match(src)
-}
-
-// sqlUnknown stands in an assembled query for a part the file does not spell out. No
-// table name matches it, so a name holding one is left out.
-const sqlUnknown = "{}"
-
-// unknownQualifier matches a schema known only at run time: f"{schema}.orders" still
-// names the table.
-var unknownQualifier = regexp.MustCompile("(^|[^\\w}])[\"`]?\\{\\w*\\}[\"`]?\\.([\"`]?\\w)")
 
 // sqlScan reads the tables named by the queries one file holds in its strings.
 //
@@ -44,10 +20,8 @@ type sqlScan struct {
 	consts map[string]*sitter.Node
 	// resolving guards against a constant defined through itself.
 	resolving map[string]bool
-	// queries are the names the file gives to queries, in lower case: a WITH clause and
-	// the statement that reads it may be separate strings. nil until a table is read.
-	queries map[string]bool
-	found   func(ref sqltext.Ref, line int, stated bool)
+	file      *sqltables.File
+	found     func(ref sqltext.Ref, line int, stated bool)
 }
 
 // sqlScope is where an expression stands.
@@ -60,68 +34,14 @@ type sqlScope struct {
 // addSQLTables adds to a file's facts the tables its queries name, and records on each
 // function the ones it uses.
 func addSQLTables(root *sitter.Node, src []byte, relFile, dir string, ff []facts.Fact) []facts.Fact {
-	if !maySQL(src) {
+	if !sqltables.MayHold(src) {
 		return ff
 	}
-	symbols := len(ff)
-	// The innermost function around a line.
-	owner := func(line int) *facts.Fact {
-		var best *facts.Fact
-		for i := range ff[:symbols] {
-			f := &ff[i]
-			if f.Kind != facts.KindSymbol || line < f.Line || line > f.EndLine {
-				continue
-			}
-			if k := f.PropString("symbol_kind"); k != facts.SymbolFunc && k != facts.SymbolMethod {
-				continue
-			}
-			if best == nil || f.EndLine-f.Line <= best.EndLine-best.Line {
-				best = f
-			}
-		}
-		return best
-	}
-	seen := map[sqltext.Ref]bool{}
-	s := &sqlScan{src: src, consts: map[string]*sitter.Node{}, resolving: map[string]bool{}}
-	s.found = func(ref sqltext.Ref, line int, stated bool) {
-		if f := owner(line); f != nil {
-			f.AddPropStrings(propSQLTables, ref.Table)
-			facts.AddTableAccess(f, ref.Table, ref.Reads(), ref.Writes())
-		}
-		if !stated || seen[ref] {
-			return
-		}
-		seen[ref] = true
-		kind := facts.StorageKindTableReference
-		if ref.Defines() {
-			kind = "table"
-		}
-		props := map[string]any{"storage_kind": kind, "operation": ref.Operation, "language": "python"}
-		if ref.Schema != "" {
-			props["schema"] = ref.Schema
-		}
-		ff = append(ff, facts.Fact{
-			Kind: facts.KindStorage, Name: ref.Table, File: relFile, Line: line, Props: props,
-			Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: dir}},
-		})
-	}
+	file := sqltables.NewFile(ff, src, relFile, dir, "python")
+	s := &sqlScan{src: src, consts: map[string]*sitter.Node{}, resolving: map[string]bool{}, file: file, found: file.Found}
 	s.collectConsts(root, "")
 	s.walk(root, sqlScope{})
-	return ff
-}
-
-// linkSQLTables turns the tables recorded on each function into its relations.
-func linkSQLTables(ff []facts.Fact, modules map[string]bool) {
-	for i := range ff {
-		tables := ff[i].PropStrings(propSQLTables)
-		if len(tables) == 0 {
-			continue
-		}
-		ff[i].DelProp(propSQLTables)
-		for _, table := range tables {
-			linkTable(&ff[i], table, false, false, modules)
-		}
-	}
+	return append(ff, file.Stored()...)
 }
 
 // collectConsts records the names a module or class body assigns once.
@@ -228,10 +148,10 @@ func constScope(name string) sqlScope {
 	return sqlScope{}
 }
 
-// text assembles a string expression, with sqlUnknown for what it cannot read.
+// text assembles a string expression, with sqltables.Unknown for what it cannot read.
 func (s *sqlScan) text(n *sitter.Node, at sqlScope) string {
 	if n == nil {
-		return sqlUnknown
+		return sqltables.Unknown
 	}
 	switch kindOf(n) {
 	case "string":
@@ -263,7 +183,7 @@ func (s *sqlScan) text(n *sitter.Node, at sqlScope) string {
 		return b.String()
 	case "binary_operator":
 		if !s.isSum(n) {
-			return sqlUnknown
+			return sqltables.Unknown
 		}
 		return s.text(n.ChildByFieldName("left"), at) + s.text(n.ChildByFieldName("right"), at)
 	case "parenthesized_expression":
@@ -273,13 +193,13 @@ func (s *sqlScan) text(n *sitter.Node, at sqlScope) string {
 	case "identifier", "attribute":
 		name, ok := s.constName(n, at)
 		if !ok || s.resolving[name] {
-			return sqlUnknown
+			return sqltables.Unknown
 		}
 		s.resolving[name] = true
 		defer delete(s.resolving, name)
 		return s.text(s.consts[name], constScope(name))
 	}
-	return sqlUnknown
+	return sqltables.Unknown
 }
 
 // sqlEscapes undoes the escapes that stand between the words of a query.
@@ -290,23 +210,6 @@ func (s *sqlScan) isSum(n *sitter.Node) bool {
 	return op != nil && pyText(op, s.src) == "+"
 }
 
-// refs reads the tables an assembled text names, when the text is a statement.
-func (s *sqlScan) refs(text string) []sqltext.Ref {
-	text = unknownQualifier.ReplaceAllString(text, "${1}${2}")
-	if !sqltext.IsStatement(text) {
-		return nil
-	}
-	return slices.DeleteFunc(sqltext.Refs(text), func(r sqltext.Ref) bool {
-		if !r.Reads() || r.Schema != "" {
-			return false
-		}
-		if s.queries == nil {
-			s.queries = sqltext.QueryNames(string(s.src))
-		}
-		return s.queries[strings.ToLower(r.Table)]
-	})
-}
-
 // walk finds the queries under n and reports the tables they name.
 func (s *sqlScan) walk(n *sitter.Node, at sqlScope) {
 	switch kindOf(n) {
@@ -314,7 +217,7 @@ func (s *sqlScan) walk(n *sitter.Node, at sqlScope) {
 		if kindOf(n) == "binary_operator" && !s.isSum(n) {
 			break
 		}
-		for _, ref := range s.refs(s.text(n, at)) {
+		for _, ref := range s.file.Refs(s.text(n, at)) {
 			s.found(ref, int(n.StartPosition().Row)+1, true)
 		}
 		s.walkParts(n, at)

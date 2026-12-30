@@ -141,13 +141,3 @@ func (t contractTable) fact(file string, modules map[string]bool) facts.Fact {
 	}
 	return f
 }
-
-// linkTable records that f uses a table: depends_on, and the direction where it is
-// known. A top-level package of the table's name is the same node in the graph, so
-// there the relation would name the package, and only the lists are written.
-func linkTable(f *facts.Fact, table string, reads, writes bool, modules map[string]bool) {
-	facts.AddTableAccess(f, table, reads, writes)
-	if !modules[table] && !f.HasRelation(facts.RelDependsOn, table) {
-		f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelDependsOn, Target: table})
-	}
-}

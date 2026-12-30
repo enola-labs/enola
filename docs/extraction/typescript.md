@@ -187,6 +187,8 @@ keeps the import's local name.
 An `@/` import with no alias in the Vite config is `resources/js` where the config uses
 `laravel-vite-plugin`, which is the plugin's default; an alias the config declares wins.
 
+An alias from the project's root (`'@': '/src'`) starts at the directory of the config.
+
 ## Svelte scripts
 
 The top level of a component's `<script>` runs as part of the component, so what it calls,

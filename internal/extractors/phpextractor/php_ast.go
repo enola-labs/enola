@@ -43,6 +43,7 @@ func extractFileAST(src []byte, relFile string) []facts.Fact {
 	} else {
 		w.emitFileScopeNames(tree.RootNode())
 	}
+	w.addSQLTables(tree.RootNode())
 	return append(w.out, w.callSitesFact()...)
 }
 

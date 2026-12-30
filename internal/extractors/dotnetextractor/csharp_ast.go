@@ -1393,6 +1393,9 @@ func (w *astWalker) walkForCallsAt(nv sitter.Node) {
 		for _, n := range outer {
 			w.walkForCalls(n)
 		}
+		if kindOf(node) == "foreach_statement" {
+			w.noteEnumeration(node.ChildByFieldName("right"))
+		}
 		w.enterLoop(class)
 		w.loopScopes = append(w.loopScopes, scope)
 		for i := uint(0); i < uint(node.ChildCount()); i++ {

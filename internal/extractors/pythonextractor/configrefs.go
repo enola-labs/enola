@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/enola-labs/enola/internal/extractors/sqltables"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
 	"gopkg.in/yaml.v3"
@@ -179,7 +180,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		for _, table := range parsed[i].tables {
 			out = append(out, table.fact(file, packages))
 			if only != "" {
-				linkTable(&ff[symbolAt[only]], table.name, table.reads, table.writes, packages)
+				sqltables.LinkTable(&ff[symbolAt[only]], table.name, table.reads, table.writes, packages)
 			}
 		}
 		if len(perFile[i]) == 0 && parsed[i].contract == "" {
@@ -201,7 +202,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		ref := facts.Fact{Kind: facts.KindFileRef, Name: file, File: file, Line: 1,
 			Props: props, Relations: perFile[i]}
 		for _, table := range parsed[i].tables {
-			linkTable(&ref, table.name, table.reads, table.writes, packages)
+			sqltables.LinkTable(&ref, table.name, table.reads, table.writes, packages)
 		}
 		out = append(out, ref)
 	}
