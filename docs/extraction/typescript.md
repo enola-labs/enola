@@ -96,8 +96,23 @@ class's name hides it, and an interface of that name is no receiver.
 written type, a `new Svc()` or `inject(Svc)` initializer, or a constructor parameter
 property, on the class or a class it extends. The first step may be `this` or a
 parameter or local of known type, and `!` and parentheses change nothing. At most eight
-members are followed. The first member without a known type (a union, an inline object, a
-type of another package) ends it, and the call gets no edge.
+members are followed. The first member without a known type (a union of two types, an inline
+object, a type of another package) ends it, and the call gets no edge. `Svc | null` and
+`Svc | undefined` are `Svc`.
+
+A call to an inherited member names the class that declares it: a method, or a field that
+holds a function (`readonly onDidChange = this.emitter.event`). A class that extends one from
+a package, or a built-in such as `Error`, inherits nothing from a class of the repository
+that has the same name.
+
+A base class whose import enola cannot resolve, or that comes off an object, is still found
+in two cases:
+
+- The import path spells the end of the path of the file that declares the class:
+  `core-app/core/state/store` and `frontend/src/app/core/state/store.ts`. The same holds for
+  `const { Base } = load("ext:x/web/base.js")`.
+- The file takes the class off an object under its own name (`const Base = App.Classes.Base`)
+  and exactly one class of the repository has that name.
 
 ## Values an expression builds
 

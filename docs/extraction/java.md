@@ -24,6 +24,8 @@ Fixture: [`java_sample`](../../internal/engine/testdata/repos/java_sample/)
 | `@Component` / `@Module` (Dagger, Hilt) | `di_component=true` / `di_module=true` | props |
 | a class a `META-INF` file registers (ServiceLoader, Dubbo SPI, Spring) | a `file_ref` with a call edge to the class | `file_ref` |
 | `"com.example.Type"`, the whole literal | a `names` edge to the class | `symbol` |
+| a read of a field: `size`, `this.size`, `box.size`, `Limits.MAX` | a `names` edge to the field | `symbol` |
+| a type in a cast, `instanceof`, a pattern, `throws`, `catch`, `new T[n]` or explicit type arguments | a `names` edge to the type | `symbol` |
 | `restTemplate.exchange(url, GET, …)` | a client route | `route` |
 | `@FeignClient` + `@GetMapping` | a client route with a `target_hint` | `route` |
 | `@GET("…")` on a Retrofit interface | a client route | `route` |
@@ -94,6 +96,18 @@ one, and a class `Parser` of the package only when it does not.
 A call in a field initializer, an initializer block or an enum constant's body belongs to
 the type that declares it. It is an edge to a method of the repository, and never makes
 the type itself an I/O caller.
+
+## Field reads
+
+A method that reads a field names it, and so does an annotation argument. A read in a
+field initializer or an initializer block belongs to the type. A bare name is looked up as
+javac does: a variable in scope hides a field, then come the fields of each enclosing type,
+innermost first and inherited ones included, then the static imports. The target of a plain
+assignment is no read; `count++` and `count += n` are. Enum constants and the constants an
+interface declares are no symbols of their own, so reading one names only the type.
+
+The edge is a reference and not a call: coupling metrics leave it out, and a read of a field
+`size` is no use of a method `size()`.
 
 ## Method references, a call written as a value
 

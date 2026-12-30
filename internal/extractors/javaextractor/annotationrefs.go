@@ -45,6 +45,9 @@ func (w *astWalker) relateAnnotations(n *sitter.Node, owner int) {
 		w.relateClassLiteral(n, owner)
 	case "field_access":
 		w.relateStaticRead(n, owner)
+		w.noteFieldReads(n, "field_access", owner)
+	case "annotation_argument_list", "element_value_pair", "element_value_array_initializer":
+		w.noteFieldReads(n, kindOf(n), owner)
 	case "class_body", "block", "lambda_expression":
 		return
 	}

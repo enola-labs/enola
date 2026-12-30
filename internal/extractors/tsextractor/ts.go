@@ -932,6 +932,9 @@ func (e *TSExtractor) classSymbol(kinds *tsutil.KindTable, node, classBody *sitt
 	if base := ctx.superBase(kinds, node); base != "" {
 		f.SetProp(facts.PropSuperBase, base)
 	}
+	if from := ctx.superFrom(kinds, node); from != "" {
+		f.SetProp(propSuperFrom, from)
+	}
 
 	if doc := tsDoc(kinds, node, src); doc != "" {
 		facts.SetDoc(&f, doc)

@@ -5020,7 +5020,12 @@ import (
 // v1013: TypeScript: the elements of a typed array or Set have their type in a for…of loop and in a callback.
 // v1014: TypeScript: a method called on a type imported from a folder's index names the method where the type is
 // declared, and two classes of one name in a directory know the fields of both.
-const cacheVersion = "v1014"
+// v1015: Java: a type in a cast, a type test, a pattern, a throws or catch clause, an array creation or explicit
+// type arguments is a use of the type.
+// v1016: Java: a read of a field names the field.
+// v1017: TypeScript: a base class an unresolved import names by its file, or the file takes
+// off an object, is bound; a regex alias keeps its replacement's trailing slash.
+const cacheVersion = "v1017"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

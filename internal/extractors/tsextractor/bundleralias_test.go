@@ -501,3 +501,24 @@ func TestTSConfigPathIntoNodeModulesIsThePackage(t *testing.T) {
 		}
 	}
 }
+
+// A regex find is replaced in place, so a replacement's trailing slash is part of it.
+func TestViteRegexAliasKeepsTheReplacementsSlash(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"web/vite.config.ts": `export default defineConfig({ resolve: { alias: [
+  { find: /^src\//, replacement: '/src/' },
+  { find: /^lib\//, replacement: fileURLToPath(new URL('./src/lib/', import.meta.url)) },
+] } })`,
+		"web/src/core/api.ts": `export function call() {}`,
+		"web/src/lib/deep.ts": `export function dig() {}`,
+		"web/src/app/main.ts": `import { call } from 'src/core/api'
+import { dig } from 'lib/deep'
+export function run() { call(); dig() }`,
+	}, false)
+	f := tsSym(t, ff, "web/src/app.run")
+	for _, want := range []string{"web/src/core.call", "web/src/lib.dig"} {
+		if !f.HasRelation(facts.RelCalls, want) {
+			t.Errorf("run does not call %s: %v", want, f.Relations)
+		}
+	}
+}

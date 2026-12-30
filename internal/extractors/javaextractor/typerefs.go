@@ -12,7 +12,8 @@ import (
 // annotation when code names it as a value or a declaration's type: a class literal
 // (`Param.class`, the SPI and reflection lookups), a static member read
 // (`Param.DEFAULT_NONE`, `Color.RED`), and the declared type of a parameter, a
-// field, a method's return or a local, its type arguments included. Each records the type's candidate FQNs the way an
+// field, a method's return or a local, its type arguments included, a cast, a type test
+// or pattern, a throws or catch clause, an array creation, and explicit type arguments. Each records the type's candidate FQNs the way an
 // annotation does (annotationrefs.go), so canonicalizeTargets keeps a RelNames edge
 // only to a type the repository declares.
 //
@@ -99,6 +100,38 @@ func (w *astWalker) relateLocalType(n *sitter.Node, kind string) {
 	switch kind {
 	case "local_variable_declaration", "enhanced_for_statement", "resource":
 		w.relateTypeUses(n.ChildByFieldName("type"), w.currentOwner())
+	}
+}
+
+// relateNamedTypes records the types an expression or a pattern names: the type of a
+// cast, of a type test, of a pattern (`case Circle c ->`), of what a catch clause takes
+// and of an array's elements.
+func (w *astWalker) relateNamedTypes(n *sitter.Node, kind string, owner int) {
+	switch kind {
+	case "cast_expression", "array_creation_expression":
+		for i := range n.ChildCount() {
+			if n.FieldNameForChild(uint32(i)) == "type" { // `(A & B) x` has two
+				w.relateTypeUses(n.Child(i), owner)
+			}
+		}
+	case "instanceof_expression":
+		w.relateTypeUses(n.ChildByFieldName("right"), owner)
+	case "type_pattern":
+		w.relateTypeUses(n, owner)
+	case "record_pattern":
+		// `Point(int x, Unit u)`: the record's name is an identifier.
+		if t := n.NamedChild(0); t != nil && kindOf(t) == "identifier" {
+			w.relateTypeName(nodeText(t, w.src), owner)
+		}
+		if b := findChildByKind(n, "record_pattern_body"); b != nil {
+			for i := range b.NamedChildCount() {
+				if c := b.NamedChild(i); kindOf(c) == "record_pattern_component" {
+					w.relateTypeUses(c, owner)
+				}
+			}
+		}
+	case "catch_formal_parameter":
+		w.relateTypeUses(findChildByKind(n, "catch_type"), owner)
 	}
 }
 

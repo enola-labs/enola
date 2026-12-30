@@ -364,3 +364,24 @@ func TestBind_SuperCallsWithoutAnOrderBindNothing(t *testing.T) {
 		}
 	}
 }
+
+// In TypeScript a call through a subclass reaches a field of the base class that holds a
+// function. In a language where a call cannot, the field is no target.
+func TestBind_ACallThroughASubclassReachesAnInheritedField(t *testing.T) {
+	for lang, want := range map[string]string{"typescript": "lib.Base.onDid", "java": "app.View.onDid"} {
+		s := facts.NewStore()
+		field := symbol("lib.Base.onDid", facts.SymbolVariable)
+		field.SetProp("language", lang)
+		s.Add(
+			symbol("lib.Base", facts.SymbolClass), field,
+			symbol("app.View", facts.SymbolClass, facts.Relation{Kind: facts.RelImplements, Target: "lib.Base"}),
+			symbol("app.main", facts.SymbolFunc, calls("app.View.onDid")),
+		)
+		if err := New().Bind(context.Background(), s); err != nil {
+			t.Fatal(err)
+		}
+		if got := targets(one(s, "app.main")); !reflect.DeepEqual(got, []string{want}) {
+			t.Errorf("%s: calls = %v, want %s", lang, got, want)
+		}
+	}
+}

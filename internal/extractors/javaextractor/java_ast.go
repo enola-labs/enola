@@ -137,8 +137,16 @@ type astWalker struct {
 	scopeNode  *sitter.Node
 	scopeVars  map[string]bool
 	typeParams []string
-	selfName   string
-	selfShort  string
+	// written is the node of a member access a plain assignment is about to write;
+	// bodyTypes the anonymous class and enum constant bodies being walked, innermost
+	// last; staticMembers the type each single static import takes a member from, and
+	// staticHolders the types imported from on demand (fieldreads.go).
+	written       uintptr
+	bodyTypes     []typeBody
+	staticMembers map[string]string
+	staticHolders []string
+	selfName      string
+	selfShort     string
 	// selfParams is the enclosing method's declared parameter count. A resolved
 	// self-call is only genuine recursion when its argument count matches — otherwise
 	// it is a call to a same-named overload, not recursion.
@@ -528,6 +536,7 @@ func (w *astWalker) walkJavaLambdaSubtree(node, lambda *sitter.Node, class javaL
 	if node == nil {
 		return
 	}
+	w.noteFieldReads(node, kindOf(node), w.currentOwner())
 	if kindOf(node) == "lambda_expression" && node.StartByte() == lambda.StartByte() && node.EndByte() == lambda.EndByte() {
 		defer w.restoreLocals(len(w.localUndo))
 		w.noteDeclaration(node, "lambda_expression")
@@ -575,6 +584,7 @@ func (w *astWalker) walkJavaLambdaOnce(node, lambda *sitter.Node) {
 	if node == nil {
 		return
 	}
+	w.noteFieldReads(node, kindOf(node), w.currentOwner())
 	if kindOf(node) == "lambda_expression" && node.StartByte() == lambda.StartByte() && node.EndByte() == lambda.EndByte() {
 		defer w.restoreLocals(len(w.localUndo))
 		w.noteDeclaration(node, "lambda_expression")
@@ -761,6 +771,14 @@ func (w *astWalker) handleImport(node *sitter.Node) {
 		w.wildcards = append(w.wildcards, importPath)
 	}
 	if isStatic {
+		if isWildcard {
+			w.staticHolders = append(w.staticHolders, importPath)
+		} else if at := strings.LastIndexByte(importPath, '.'); at > 0 {
+			if w.staticMembers == nil {
+				w.staticMembers = make(map[string]string)
+			}
+			w.staticMembers[importPath[at+1:]] = importPath[:at]
+		}
 		w.noteStaticImport(importPath, isWildcard)
 		return
 	}
@@ -953,7 +971,7 @@ func (w *astWalker) walkBody(body *sitter.Node, owner int) {
 			w.walkBody(c, owner)
 		default:
 			// init blocks, enum constants, etc. — scan for constructor calls.
-			w.walkForCalls(c)
+			w.walkInitializer(c)
 		}
 	}
 }
@@ -1054,6 +1072,13 @@ func (w *astWalker) handleMethod(node *sitter.Node) {
 	w.relateTypeUses(node.ChildByFieldName("type"), ownerIdx)
 	w.relateAnnotations(node.ChildByFieldName("parameters"), ownerIdx)
 	w.relateParamTypes(node.ChildByFieldName("parameters"), ownerIdx)
+	w.relateTypeUses(findChildByKind(node, "throws"), ownerIdx)
+	// What a method hides from a class declared in it, it hides from that class's methods.
+	if w.scopeNode != nil {
+		w.isLocalVariable("")
+		w.bodyTypes = append(w.bodyTypes, typeBody{names: w.scopeVars})
+		defer func() { w.bodyTypes = w.bodyTypes[:len(w.bodyTypes)-1] }()
+	}
 	savedScope, savedVars := w.scopeNode, w.scopeVars
 	w.scopeNode, w.scopeVars = node, nil
 	defer func() { w.scopeNode, w.scopeVars = savedScope, savedVars }()
@@ -1203,7 +1228,7 @@ func (w *astWalker) handleField(node *sitter.Node, owner int) {
 		w.relate(owner, facts.RelInjects, typeTarget)
 	}
 	// A field initializer may contain a constructor call (`= new Foo()`).
-	w.walkForCalls(node)
+	w.walkInitializer(node)
 }
 
 // handleConstructorInjection emits RelInjects edges from `owner` to each parameter
@@ -1292,6 +1317,7 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 	}
 	w.noteDeclaration(node, kind)
 	w.relateLocalType(node, kind)
+	w.noteFieldReads(node, kind, w.currentOwner())
 
 	// A lambda is a deferred scope: its body runs when invoked, NOT per-iteration of
 	// the enclosing loops — so reset the loop depth for its subtree (e.g. a Runnable
@@ -1423,16 +1449,24 @@ func (w *astWalker) walkForCalls(node *sitter.Node) {
 		w.relateClassLiteral(node, w.currentOwner())
 	case "string_literal":
 		w.relateNamedClass(node, w.currentOwner())
+	case "instanceof_expression", "cast_expression", "type_pattern", "record_pattern", "catch_formal_parameter",
+		"array_creation_expression":
+		w.relateNamedTypes(node, kind, w.currentOwner())
 	case "field_access":
 		w.relateStaticRead(node, w.currentOwner())
 	case "object_creation_expression":
 		if t := w.targetForType(node.ChildByFieldName("type")); t != "" {
 			w.relate(w.currentOwner(), facts.RelInstantiates, t)
 		}
+		w.relateTypeArguments(node.ChildByFieldName("type"), w.currentOwner())
+	case "class_body":
+		// `new Base() { … }`, `RED { … }`: a declaration's body is walked by walkBody.
+		defer w.enterTypeBody(node, w.bodyTypeOf(node))()
 	case "method_reference":
 		w.handleMethodReference(node)
 	case "method_invocation":
 		w.handleInvocation(node)
+		w.relateTypeUses(node.ChildByFieldName("type_arguments"), w.currentOwner()) // `Use.<Arg>make()`
 		// A Stream/Collection iterator with a lambda (items.forEach(x -> …)) is a
 		// loop: its lambda body runs per element, but the receiver/other args once.
 		// An Rx operator on a chain of one value runs its lambda once each time the

@@ -126,7 +126,8 @@ public class Unimported {
 			continue
 		}
 		for _, r := range g.Relations {
-			if r.Kind == facts.RelNames {
+			// The field Holder itself is what `Holder.hashCode` reads.
+			if r.Kind == facts.RelNames && r.Target != "other/src/main/java/com/example/other.Shadow.Holder" {
 				t.Errorf("%s names %s: a shadowed or unimported name bound to a repository type", g.Name, r.Target)
 			}
 		}
