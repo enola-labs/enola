@@ -916,6 +916,13 @@ Names do not stand in for resolution. The methods of JavaScript's built-in objec
 `params.append(k, v)` and `path.join(a, b)` in a loop are not reported. `node:fs`, and
 verbs such as `delete` and `write`, still are.
 
+Building something is not I/O. `axios.isAxiosError(e)`, `axios.CancelToken.source()` and
+`axios.interceptors.request.use(f)` send nothing, and neither does a function that only
+calls them. Two uses count, because the client the request goes through is often a value
+nothing declares: `axios.create()`, and a helper that reads a caught error
+(`catch (e) { if (axios.isCancel(e)) … }`). A call on a parameter or field declared
+`AxiosInstance` counts by its type.
+
 ## Tables named by SQL
 
 ```ts

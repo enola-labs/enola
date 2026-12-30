@@ -5035,7 +5035,9 @@ import (
 // directory is no table, nor is a copy SQLite's rebuild of a table makes, a role after
 // REVOKE, a trigger's changed rows, or a view of Oracle's dictionary.
 // v1023: TypeScript: a function lists the tables its SQL reads and writes.
-const cacheVersion = "v1023"
+// v1024: TypeScript: an axios helper that sends nothing (isAxiosError, interceptors) is no
+// I/O, outside a catch; a call on a field typed AxiosInstance is.
+const cacheVersion = "v1024"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

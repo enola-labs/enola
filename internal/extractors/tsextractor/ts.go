@@ -3535,6 +3535,7 @@ func tsIOCallKind(kinds *tsutil.KindTable, call *sitter.Node, src []byte, ioBind
 	if recv, prop := tsMemberCall(kinds, call, src); prop != "" {
 		root := tsCalleeRoot(recv)
 		switch {
+		case sendsNothing(root, recv, prop, ioBindings) && !onCaughtError(kinds, call, src):
 		case root == "fs":
 			return ioKindFile
 		case tsIOReceivers[root] || ioBindings[root]:
@@ -3542,6 +3543,55 @@ func tsIOCallKind(kinds *tsutil.KindTable, call *sitter.Node, src []byte, ioBind
 		}
 	}
 	return ""
+}
+
+// axiosHelpers are the members of axios that send no request, on the import itself:
+// type guards, token and header classes, and what builds or combines values.
+// `axios.create` is not among them: a client it makes is called through a local the
+// call does not name (`const api = axios.create(); return api.get(url)`), and the
+// function's request is known by the creation alone.
+var axiosHelpers = map[string]bool{
+	"isAxiosError": true, "isCancel": true, "CancelToken": true, "AxiosHeaders": true,
+	"all": true, "spread": true, "toFormData": true, "formToJSON": true, "getUri": true,
+	"getAdapter": true, "mergeConfig": true, "interceptors": true, "defaults": true,
+}
+
+// sendsNothing reports a call to such a helper, or on one: axios.isCancel(e),
+// axios.CancelToken.source(), axios.interceptors.request.use(f).
+func sendsNothing(root, recv, prop string, ioBindings map[string]bool) bool {
+	if !strings.EqualFold(root, "axios") || root != "axios" && !ioBindings[root] {
+		return false
+	}
+	member := prop
+	if rest, ok := strings.CutPrefix(recv, root+"."); ok {
+		member, _, _ = strings.Cut(rest, ".")
+	}
+	return axiosHelpers[member]
+}
+
+// onCaughtError reports a call inside a catch, which reads an error of what was tried:
+//
+//	try { await api.get(url) } catch (e) { if (!axios.isCancel(e)) throw e }
+//
+// Nothing says what api is, and what the catch asks about the error says a request was
+// made. A function that is given the error (`isTimeout(e)`) made none.
+func onCaughtError(kinds *tsutil.KindTable, call *sitter.Node, src []byte) bool {
+	for n := call.Parent(); n != nil; n = n.Parent() {
+		kind := kindOf(kinds, n)
+		if kind == "catch_clause" {
+			return true
+		}
+		if !tsIsFunctionLike(kind) {
+			continue
+		}
+		args := n.Parent()
+		if args == nil || kindOf(kinds, args) != "arguments" || args.Parent() == nil {
+			return false
+		}
+		_, method := tsMemberCall(kinds, args.Parent(), src)
+		return method == "catch"
+	}
+	return false
 }
 
 // tsIONamedKind is what an unresolved call that is I/O by its method name is: the
