@@ -5050,7 +5050,9 @@ import (
 // absolute imports, contract handlers and other repositories.
 // v1030: Python: a class alias of a module (`OldError = MoneyError`) is followed to the class wherever the
 // repository constructs, calls, extends or names it.
-const cacheVersion = "v1030"
+// v1031: Python: a parameter or local that hides an absolute import is not that import, unless it is handed
+// the same value; the defaults of a nested function are read outside it.
+const cacheVersion = "v1031"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

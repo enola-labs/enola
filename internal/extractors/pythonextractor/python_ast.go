@@ -284,6 +284,12 @@ type pyWalker struct {
 	outerImports  map[string]string
 	inImportScope bool
 
+	// root is the file's tree, and kept what collectKeptImports finds in it, read once
+	// when a name first hides an import (keptRead).
+	root     *sitter.Node
+	kept     []pyKeptImport
+	keptRead bool
+
 	// Per-function complexity state, set up by handleFunction around walkForCalls.
 	// metrics is nil outside a function body walk. loopDepth is the current loop
 	// nesting depth; selfName is the enclosing function's qualified name (for
@@ -717,6 +723,7 @@ func (w *pyWalker) currentMethods() map[string]bool {
 
 // walkModule iterates the top-level statements of a module node.
 func (w *pyWalker) walkModule(root *sitter.Node) {
+	w.root = root
 	w.funcReturns = collectFuncReturnAnnotations(root, w.src)
 	w.fixedCalls = fixedLiteralFunctions(root, w.src)
 	w.moduleNames = moduleLevelNames(root, w.src)
@@ -2905,7 +2912,16 @@ func (w *pyWalker) walkNestedScope(node *sitter.Node) {
 	// Walk the definition subtree: parameter defaults and the body. Deeper
 	// nested defs re-enter walkNestedScope with a further-extended scope.
 	for i := uint(0); i < uint(def.ChildCount()); i++ {
-		w.walkForCalls(def.Child(i))
+		child := def.Child(i)
+		if kindOf(child) == "parameters" {
+			// A default runs where the def is, and sees none of the names it binds.
+			inner := w.localBound
+			w.localBound = savedBound
+			w.walkForCalls(child)
+			w.localBound = inner
+			continue
+		}
+		w.walkForCalls(child)
 	}
 	if handlerIdx >= 0 {
 		w.popOwner()
@@ -3328,15 +3344,18 @@ func (w *pyWalker) resolveVarType(obj string) string {
 }
 
 // hidesImport says whether a parameter, a local or a comprehension's variable hides what
-// the file imports relatively under name. A name a function imports itself (`try: from .x
-// import y`, `except: y = None`) is still that import. A name imported absolutely is not
-// asked about: a receiver that hides one binds through the import, as it always has.
+// the file imports under name. A name a function imports itself (`try: from .x
+// import y`, `except: y = None`) is still that import, and so is one that holds its value
+// (see keepsImport).
 func (w *pyWalker) hidesImport(name string) bool {
 	target := w.outerImports[name]
-	if strings.IndexByte(target, '/') < 0 || w.importMap[name] != target || name == w.ownName {
+	if target == "" || w.importMap[name] != target || name == w.ownName {
 		return false
 	}
-	return w.localBound[name] || slices.ContainsFunc(w.loopScopes, func(sc pyLoopScope) bool { return sc.vars[name] })
+	if !w.localBound[name] && !slices.ContainsFunc(w.loopScopes, func(sc pyLoopScope) bool { return sc.vars[name] }) {
+		return false
+	}
+	return !w.keepsImport(name)
 }
 
 // moduleClass is the class this module declares under name, as a receiver:

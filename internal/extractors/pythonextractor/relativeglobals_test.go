@@ -155,6 +155,42 @@ def closure_hides(repo):
     def inner():
         return repo.get_one()
     return inner
+
+
+def handed_on(holder):
+    repo = holder.meta.repo
+    return repo.get_one()
+
+
+def by_getattr(holder):
+    repo = getattr(holder, "repo")
+    return repo.get_one()
+
+
+def given(repo):
+    return repo.get_one()
+
+
+def gives():
+    return given(repo)
+
+
+def given_another(repo):
+    return repo.get_one()
+
+
+def gives_another(items):
+    repo = items[0]
+    return given_another(repo)
+
+
+def gives_each(items):
+    return [given_another(repo) for repo in items]
+
+
+class Defaults:
+    def limit(self, repo=None, first=repo.get_one()):
+        return first
 `
 
 // A call on an instance another module creates binds the same way whether that module
@@ -176,16 +212,13 @@ func TestCallOnModuleGlobalImportedRelatively(t *testing.T) {
 	})
 	const getOne = "app/svc/base.Repo.get_one"
 	for _, mod := range []string{"app/svc/absolute", "app/svc/relative", "app/svc/deep/up"} {
-		for _, name := range []string{"direct", "alias", "annotated", "constant", "package_name", "reexported", "local_import", "local_import_or_none"} {
+		for _, name := range []string{"direct", "alias", "annotated", "constant", "package_name", "reexported", "local_import", "local_import_or_none", "handed_on", "by_getattr", "given", "Defaults"} {
 			if f := pySym(t, ff, mod+"."+name); !slices.Equal(pyCallTargets(f), []string{getOne}) {
 				t.Errorf("%s must call %s only; calls: %v", f.Name, getOne, pyCallTargets(f))
 			}
 		}
-		unbound := []string{"from_factory", "two_types", "missing", "value_read"}
-		if mod != "app/svc/absolute" {
-			// A name that hides the import is not it. (The absolute form still binds.)
-			unbound = append(unbound, "param_hides", "local_hides", "loop_hides", "comprehension_hides", "lambda_hides", "closure_hides")
-		}
+		unbound := []string{"from_factory", "two_types", "missing", "value_read",
+			"param_hides", "local_hides", "loop_hides", "comprehension_hides", "lambda_hides", "closure_hides", "given_another"}
 		for _, name := range unbound {
 			f := pySym(t, ff, mod+"."+name)
 			if slices.ContainsFunc(pyCallTargets(f), func(c string) bool {

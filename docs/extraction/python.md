@@ -152,7 +152,9 @@ or local, `self.x` and a call with a return annotation, a receiver is typed when
   relatively, `from .base import registry`) or reached through its module
   (`base.registry.get_one()`). A method its type inherits binds to the base class's. A name the module binds anywhere else (in a
   block, a loop, a tuple, an import, a def, or a function's `global` write) keeps only
-  an annotated type, and one a parameter or local hides has none;
+  an annotated type. One a parameter or local hides has none, unless the local is handed
+  the import under its own name (`apps = model._meta.apps`, `getattr(mod, "apps")`) or a
+  call in the file passes the import to that parameter;
 - an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with
   `h: Holder`), by what the class declares it holds there, up to three attributes deep.
   An attribute assigned two types has none, and one read through the class itself
