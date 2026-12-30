@@ -211,6 +211,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// so a vendored-looking "…/relational/sqlalchemy" does not capture `import
 	// sqlalchemy`.
 	layout := readLayout(files)
+	layout.findSourceRoots(repoPath, files, allFacts)
 
 	// The file modules ("app/db" for app/db.py) let an absolute import that names a
 	// module in the importer's OWN package bind to that sibling file; the directory
@@ -304,7 +305,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 
 	allFacts = sqltables.Link(allFacts, modules)
 
-	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases, imported)...)
+	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, layout, allFacts, idx.classAliases, imported)...)
 
 	// What the notebooks call, resolved against the production modules.
 	var notebooks []string
@@ -314,11 +315,11 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		}
 	}
 	if len(notebooks) > 0 {
-		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, refsFromNotebook, known)...)
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, layout, refsFromNotebook, known)...)
 		allFacts = append(allFacts, notebookTableReads(ctx, repoPath, notebooks)...)
 	}
 	if pyTests := pythonFiles(testFiles); len(pyTests) > 0 {
-		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, pyTests, files, readPyTest, known)...)
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, pyTests, files, layout, readPyTest, known)...)
 	}
 	return bindPythonImportFiles(allFacts), nil
 }

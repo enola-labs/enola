@@ -5046,7 +5046,9 @@ import (
 // only imports the class.
 // v1028: Python: a module lists the class aliases it defines (class_aliases), and a call to
 // a member inherited from an imported class is listed for linking (outside_members).
-const cacheVersion = "v1028"
+// v1029: Python: an __init__.py directly in src/ no longer hides the packages and modules under it from
+// absolute imports, contract handlers and other repositories.
+const cacheVersion = "v1029"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

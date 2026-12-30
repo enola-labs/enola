@@ -1180,7 +1180,7 @@ type suffixIndex struct {
 // insidePackage reports whether dir or any directory above it is a package.
 func (idx suffixIndex) insidePackage(dir string) bool {
 	for d := dir; d != ""; {
-		if idx.layout.isPackage(d) {
+		if idx.layout.isPackage(d) && idx.layout.sourceRoots[d] == nil {
 			return true
 		}
 		i := strings.LastIndexByte(d, '/')
@@ -1206,6 +1206,9 @@ type pyLayout struct {
 	modules map[string]bool
 	// dirs are the directories that hold a file, at any depth.
 	dirs map[string]bool
+	// sourceRoots are packages whose names imports start from all the same, with those
+	// names (see findSourceRoots).
+	sourceRoots map[string]map[string]bool
 }
 
 // pyProjectFiles make their directory a project that is installed as one unit.
@@ -1249,7 +1252,7 @@ func (l *pyLayout) installedPackage(dir string) string {
 	if i := strings.LastIndexByte(dir, '/'); i >= 0 {
 		root, name = dir[:i], dir[i+1:]
 	}
-	if !l.packages[dir] || dir == "" || dir == "." || l.packages[root] || ownUsePackages[name] {
+	if !l.packages[dir] || dir == "" || dir == "." || !l.startsImport(root, name) || ownUsePackages[name] {
 		return ""
 	}
 	if !installRoots[strings.TrimPrefix(strings.TrimPrefix(root, l.projectOf(root)), "/")] {
@@ -1354,7 +1357,7 @@ func buildSuffixIndex(modules map[string]bool, layout *pyLayout) suffixIndex {
 		for i := range segs {
 			// i == 0 is the full repo-relative path, always addressable. Beyond that,
 			// the match starts at segs[i], so segs[:i] must not be a package.
-			if i > 0 && layout.isPackage(strings.Join(segs[:i], "/")) {
+			if i > 0 && !layout.startsImport(strings.Join(segs[:i], "/"), segs[i]) {
 				continue
 			}
 			key := strings.Join(segs[i:], ".")
@@ -1408,7 +1411,7 @@ func importableRoots(modules map[string]bool, layout *pyLayout) map[string]bool 
 			// the first package parent instead classified all of them external, which
 			// is how a whole analysis package read as dead. buildSuffixIndex applies
 			// the identical rule per position; the two must agree.
-			if i > 0 && layout.isPackage(strings.Join(segs[:i], "/")) {
+			if i > 0 && !layout.startsImport(strings.Join(segs[:i], "/"), segs[i]) {
 				continue
 			}
 			roots[s] = true

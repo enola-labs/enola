@@ -53,12 +53,11 @@ func configuredPythonSymbol(value string) string {
 // imported is moduleImports, read before the import bindings it needs were dropped.
 // A handler a contract's topic reaches gets its `subscribes` edge in ff itself, and a
 // contract's only handler the tables the contract declares.
-func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact, classAliases map[string]string, imported map[string]map[string]string) []facts.Fact {
+func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, layout *pyLayout, ff []facts.Fact, classAliases map[string]string, imported map[string]map[string]string) []facts.Fact {
 	modules := make(map[string]bool, len(pyFiles))
 	for _, file := range pyFiles {
 		modules[strings.TrimSuffix(file, ".py")] = true
 	}
-	layout := readLayout(files)
 	fileIdx := buildSuffixIndex(modules, layout)
 	roots := importableRoots(modules, layout)
 	reexports := buildReexportIndex(ff, layout)

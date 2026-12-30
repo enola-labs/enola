@@ -53,6 +53,10 @@ and calls resolve separately. A directory with its own `pyproject.toml`, `setup.
 `setup.cfg` is a project: a file outside it reaches its packages and the modules at its
 root, `src/`, `lib/` or `python/`, and not a bare module deeper inside, so a plugin's
 `provider/acme.py` is not what `import acme` means in the project beside it.
+A `src/` that holds an `__init__.py` by mistake is still where imports start:
+`from shop.pay import Pay` is `src/shop/pay.py`, at the repository's root or beside a
+project file. Not when code of that project imports `src` itself, and a name the project
+declares as a dependency stays the library's.
 An import inside a function binds its name in that function. Another function reads the
 name only when nothing else in the file binds it and every function importing it means the
 same thing, which is how a lazily loaded module-level name works. `import a.b` is used as
