@@ -49,3 +49,16 @@ func TestQueryNamesOfADirectory(t *testing.T) {
 		t.Errorf("stored %v", stored)
 	}
 }
+
+func TestMayHoldASQLStatement(t *testing.T) {
+	for src, want := range map[string]bool{
+		`q("SELECT 1")`: true, `q("select id from orders")`: true, `q("insert into orders values (1)")`: true,
+		`q("update orders set n = 1")`: true, `q("update orders as o set n = 1")`: true, "q(`delete\nfrom orders`)": true,
+		`q("create table orders (id int)")`: true, `select`: false, `preselect all`: false,
+		`update(orders); updated = set`: false, `delete orders`: false, `create a table`: false,
+	} {
+		if got := MayHold([]byte(src)); got != want {
+			t.Errorf("MayHold(%q) = %v", src, got)
+		}
+	}
+}

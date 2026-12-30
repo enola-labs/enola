@@ -34,14 +34,45 @@ const Unknown = "{}"
 // table.
 var unknownQualifier = regexp.MustCompile("(^|[^\\w}])[\"`]?\\{\\w*\\}[\"`]?\\.([\"`]?\\w)")
 
-// lowerSQL matches the opening of a statement written in lower case, whose words code
-// uses itself.
-var lowerSQL = regexp.MustCompile(`\bselect\s|\b(?:insert|replace|merge)\s[\w\s]*\binto\s|\bupdate\s+\S+\s+(?:\w+\s+){0,2}set\s|\bdelete\s+from\s|\b(?:create|alter|truncate)\s+table\s`)
+// lowerVerbs open a statement written in lower case, and lowerSQL matches one at its verb.
+// Code uses these words itself, so each is only a statement with what follows it.
+var (
+	lowerVerbs = [][]byte{
+		[]byte("select"), []byte("insert"), []byte("replace"), []byte("merge"), []byte("update"),
+		[]byte("delete"), []byte("create"), []byte("alter"), []byte("truncate"),
+	}
+	lowerSQL = regexp.MustCompile(`^(?:select\s|(?:insert|replace|merge)\s[\w\s]*\binto\s|update\s+\S+\s+(?:\w+\s+){0,2}set\s|delete\s+from\s|(?:create|alter|truncate)\s+table\s)`)
+)
 
 // MayHold is a cheap look at a whole file, so a file without a query is not walked again.
 func MayHold(src []byte) bool {
 	has := func(word string) bool { return bytes.Contains(src, []byte(word)) }
-	return has("SELECT") || has("INTO ") || has("UPDATE ") || has("DELETE ") || has("TABLE ") || lowerSQL.Match(src)
+	return has("SELECT") || has("INTO ") || has("UPDATE ") || has("DELETE ") || has("TABLE ") || holdsLowerSQL(src)
+}
+
+// holdsLowerSQL looks at each verb in the file, which is much faster than searching the
+// file for the pattern.
+func holdsLowerSQL(src []byte) bool {
+	for _, verb := range lowerVerbs {
+		for off := 0; ; {
+			i := bytes.Index(src[off:], verb)
+			if i < 0 {
+				break
+			}
+			at := off + i
+			off = at + len(verb)
+			if off < len(src) && isSpace(src[off]) && (at == 0 || !isWord(src[at-1])) && lowerSQL.Match(src[at:]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' }
+
+func isWord(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // File gathers the tables one file's queries name.
