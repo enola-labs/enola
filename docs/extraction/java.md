@@ -26,6 +26,7 @@ Fixture: [`java_sample`](../../internal/engine/testdata/repos/java_sample/)
 | `"com.example.Type"`, the whole literal | a `names` edge to the class | `symbol` |
 | a read of a field: `size`, `this.size`, `box.size`, `Limits.MAX` | a `names` edge to the field | `symbol` |
 | a type in a cast, `instanceof`, a pattern, `throws`, `catch`, `new T[n]` or explicit type arguments | a `names` edge to the type | `symbol` |
+| a SQL statement in a string, a constant or a native `@Query` | each table it names, with `depends_on` from the method, which lists it in `reads_tables` or `writes_tables` | `storage` |
 | `restTemplate.exchange(url, GET, …)` | a client route | `route` |
 | `@FeignClient` + `@GetMapping` | a client route with a `target_hint` | `route` |
 | `@GET("…")` on a Retrofit interface | a client route | `route` |
@@ -108,6 +109,29 @@ interface declares are no symbols of their own, so reading one names only the ty
 
 The edge is a reference and not a call: coupling metrics leave it out, and a read of a field
 `size` is no use of a method `size()`.
+
+## Tables named by SQL
+
+```java
+private static final String INSERT = "INSERT INTO audit_log (id) VALUES (?)";
+void audit(long id) { jdbc.update(INSERT, id); }                       // writes_tables=[audit_log]
+@Query(value = "SELECT * FROM shipments", nativeQuery = true) …        // reads_tables=[shipments]
+@Query("SELECT s FROM Shipment s") …                                   // JPQL: no table
+```
+
+The rules are Python's: the string is a statement from its first word on, one `storage` fact
+per table and operation in the file, `CREATE` and `ALTER` are neither a read nor a write. A
+query is read across `+`, text blocks and the constants of its file, and a method uses the
+tables of every constant it names, in whichever file that is declared.
+
+JPQL names entities. An `@Query` of Spring Data JPA is read when it says `nativeQuery =
+true`, and one of Spring Data JDBC, R2DBC or Room always. In a file that imports JPA or
+Hibernate, what `createQuery` is given is left out, and so is a table written like a class
+(`Shipment`) unless the query is a native one.
+
+Not read, rather than guessed: a table name that is a parameter, a local variable or an
+argument of `String.format`, and one put together from a constant of another file. A name
+that a `WITH` clause in another file gives a query reads as a table.
 
 ## Method references, a call written as a value
 

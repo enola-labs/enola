@@ -53,6 +53,7 @@ func extractFileAST(src []byte, relFile string) []facts.Fact {
 	w.noteFileTypes(root, "")
 	w.walkProgram(root)
 	w.dropOwnStaticImports()
+	w.addSQLTables(root)
 	return w.out
 }
 

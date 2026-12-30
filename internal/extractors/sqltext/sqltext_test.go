@@ -28,6 +28,8 @@ func TestRefsReadsTheTablesAStatementNames(t *testing.T) {
 		{"REPLACE INTO seen (id) VALUES (?)", "INSERT seen"},
 		{"UPDATE stock SET n = 1", "UPDATE stock"},
 		{"UPDATE ONLY stock AS s SET n = 1", "UPDATE stock"},
+		{"UPDATE IGNORE `stock` SET n = 1", "UPDATE stock"},
+		{"UPDATE OR REPLACE stock SET n = 1", "UPDATE stock"},
 		{"INSERT INTO seen (x) VALUES (1) ON CONFLICT (x) DO UPDATE SET x = 2", "INSERT seen"},
 		{"MERGE INTO totals USING staged ON true", "MERGE totals"},
 		{"MERGE INTO totals WITH (HOLDLOCK) AS target USING (SELECT 1) AS source ON true", "MERGE totals"},
@@ -68,6 +70,7 @@ func TestRefsReadsTheTablesAStatementNames(t *testing.T) {
 		{"SELECT relname FROM pg_class JOIN orders ON true", "SELECT orders"},
 		{"SELECT name FROM sqlite_master", ""},
 		{"SELECT name FROM sys.tables", ""},
+		{"SELECT user FROM mysql.user", ""},
 		{"SELECT id FROM orders LEFT JOIN LATERAL (SELECT 1) x ON true", "SELECT orders"},
 		{"UPDATE __TABLE__ SET n = 1", ""},
 

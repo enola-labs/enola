@@ -5028,7 +5028,10 @@ import (
 // v1018: TypeScript: a Vite alias from the project's root (`/src`) resolves when the config
 // is at the root of the repository.
 // v1019: C#: a foreach over a query runs it and is I/O.
-const cacheVersion = "v1019"
+// v1020: Java: a method lists the tables its SQL reads and writes, also through a constant
+// or a native @Query; UPDATE IGNORE and MySQL's own schemas name no table (every language).
+// v1021: PHP: a function lists the tables its SQL reads and writes.
+const cacheVersion = "v1021"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

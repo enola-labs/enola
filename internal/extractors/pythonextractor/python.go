@@ -10,6 +10,7 @@ import (
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
+	"github.com/enola-labs/enola/internal/extractors/sqltables"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -280,7 +281,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		})
 	}
 
-	linkSQLTables(allFacts, modules)
+	sqltables.Link(allFacts, modules)
 
 	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases)...)
 

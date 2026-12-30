@@ -11,6 +11,7 @@ import (
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
 	"github.com/enola-labs/enola/internal/extractors/retrofit"
+	"github.com/enola-labs/enola/internal/extractors/sqltables"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/parallel"
@@ -127,6 +128,8 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 	// of the repository is known and the implements targets are canonical.
 	markMyBatisMappers(allFacts)
 	resolveTypedCalls(allFacts, typeIndex, packageDirs)
+	linkSQLConstants(allFacts)
+	sqltables.Link(allFacts, modules)
 
 	// After the targets are canonical: the closure follows calls edges by name. The
 	// walker marks only the round-trip itself (a repository or client method), and

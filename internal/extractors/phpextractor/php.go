@@ -230,6 +230,8 @@ func (e *PHPExtractor) Extract(ctx context.Context, repoPath string, files []str
 
 	allFacts = append(allFacts, resolveImports(allFacts, isWordPress)...)
 
+	linkSQLTables(allFacts, modules)
+
 	// Propagate the direct-I/O signal (io_direct) transitively over the call graph
 	// so a function that reaches a DB/HTTP call through a wrapper is also performs_io
 	// — lets the performance analyzer recognize an in-loop wrapper call as an N+1.

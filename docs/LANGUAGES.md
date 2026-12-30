@@ -5,7 +5,7 @@ Nothing here is a setting. enola looks for the markers below and runs whatever i
 | Language   | Detected by |
 |------------|-------------|
 | Go         | `go.mod` or any `.go` source (gorilla/mux, chi and gin route composition / gRPC clients / Kafka topics / SQL tables / CLI commands and MCP tools aware) |
-| Java       | `pom.xml` (Maven) or `.java` sources (Spring routes / JPA / RestTemplate and Feign clients / Lombok, Dagger and Hilt DI / Dubbo SPI / MyBatis mappers aware) |
+| Java       | `pom.xml` (Maven) or `.java` sources (Spring routes / JPA / RestTemplate and Feign clients / Lombok, Dagger and Hilt DI / Dubbo SPI / MyBatis mappers / SQL tables aware) |
 | JavaScript | the TypeScript markers below, or a repository with more JavaScript of its own than any other one language (parsed by the TypeScript extractor) |
 | TypeScript | `tsconfig.json` / `package.json` with TypeScript (Express, Fastify, Koa, Hono, NestJS and InversifyJS server routes; Next.js, React Router, React Navigation & monorepo aware; Express sub-router mounts composed across files; Prisma / TypeORM / Drizzle storage; KafkaJS, node-rdkafka, kafka-node and BullMQ topics) |
 | Vue        | `package.json` with `vue` dependency (Nuxt / Vue Router / Composition API aware) |
@@ -22,7 +22,7 @@ Nothing here is a setting. enola looks for the markers below and runs whatever i
 | C / C++    | `.c`/`.h` (tree-sitter-c) or `.cpp`/`.hpp`/… (tree-sitter-cpp), or `CMakeLists.txt`/`Makefile` + header (per-fact `language`, header/source method merging, namespaces, templates) |
 | Metal      | any `.metal` source (functions with their stage, types, includes and the calls between them; Metal headers; host names; linked to the Swift code that loads a function by name; parsed by the C / C++ extractor) |
 | .NET       | `.sln`/`.slnx`/`.csproj`/`.fsproj`/`.vbproj`, or any `.cs`/`.vb`/`.fs`/`.razor`/`.cshtml`/`.xaml` source (C#, VB.NET, F#, Razor/Blazor, XAML; MSBuild `ProjectReference` as the assembly graph; ASP.NET Core attribute, minimal-API and conventional routing; EF Core/Dapper storage; `HttpClient`/Refit clients; `partial` types merged across files and languages) |
-| PHP        | `composer.json`, WordPress markers, or any `.php` source (WordPress / Laravel / Symfony / Nextcloud route + outbound HTTP-client aware; Laravel route files composed under what loads them; Eloquent models and relations; instance calls resolved through declared types) |
+| PHP        | `composer.json`, WordPress markers, or any `.php` source (WordPress / Laravel / Symfony / Nextcloud route + outbound HTTP-client aware; Laravel route files composed under what loads them; Eloquent models and relations; SQL tables; instance calls resolved through declared types) |
 | Terraform / HCL | any `.tf`/`.hcl` file (blocks as Terraform addresses; prefixed and declared-set bare references; local module sources draw directory dependencies) |
 | Ansible    | `ansible.cfg` or a role directory (`roles/<name>/tasks/` and the like) (plays → roles by name; `include_role`/`import_role`; templates counted, never rendered) |
 | Helm       | a `Chart.yaml` (charts, subcharts and dependencies; named templates and the `include`/`template` calls between them; resources by template file; CRDs; values as symbols read through `.Values`, so an unread value is dead code; nothing rendered) |
