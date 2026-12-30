@@ -2039,6 +2039,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		applyDecoratorProps(props, dec, w.importsModal)
 		applyBDDStep(props, dec, w.importsBDD)
 	}
+	noteFixtures(props, node, name, decorators, w.src)
 	if doc := pyDocstring(node, w.src); doc != "" {
 		facts.SetDocProp(props, doc)
 	}
@@ -2402,7 +2403,11 @@ func (w *pyWalker) stringRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	if !dottedPathRe.MatchString(s) {
 		return facts.Relation{}, false
 	}
-	return facts.Relation{Kind: facts.RelCalls, Target: s + pyLiteralMark}, true
+	kind := facts.RelCalls
+	if args := node.Parent(); kindOf(args) == "argument_list" && kindOf(args.Parent()) == "call" && replacesByPath(args.Parent(), w.src) {
+		kind = facts.RelNames
+	}
+	return facts.Relation{Kind: kind, Target: s + pyLiteralMark}, true
 }
 
 // pyLiteralMark ends, in a target not yet resolved, a path written in a string. A span
@@ -4089,6 +4094,9 @@ type pySymbolIndex struct {
 	// the same module defines (`pkg/mod.Class`): a name configuration may give the
 	// class by, though no symbol carries it.
 	classAliases map[string]string
+	// exported maps the same names, and those of imported classes, to the class name as
+	// written (see exportedAliases).
+	exported map[string]string
 	// bareClasses is the set of class names without their module, built on first
 	// use by applyRegistryCall from the merged classes.
 	bareClasses map[string]bool
@@ -4132,6 +4140,12 @@ func indexTree(root *sitter.Node, src []byte, relFile string, idx *pySymbolIndex
 				indexModuleDef(def, src, module, idx)
 			}
 		}
+	}
+	for alias, class := range exportedAliases(root, src, topNames) {
+		if idx.exported == nil {
+			idx.exported = map[string]string{}
+		}
+		idx.exported[module+"."+alias] = class
 	}
 	for alias, class := range collectTypeAliases(root, src, topNames) {
 		if _, ok := idx.classes[module+"."+class]; !ok {

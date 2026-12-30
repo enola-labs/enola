@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/enola-labs/enola/internal/facts"
+	"github.com/enola-labs/enola/internal/linkers/binders/pythonimports"
 	"github.com/enola-labs/enola/pkg/plugin"
 )
 
@@ -43,6 +44,9 @@ func (b *Binder) Name() string { return "import-aliases" }
 
 func (b *Binder) Stage() plugin.BindStage { return plugin.StagePostLink }
 
+// RunsAfter python-inherited, whose targets need an alias too.
+func (b *Binder) RunsAfter() []string { return []string{"python-inherited"} }
+
 // DerivesIndexOnly declares the binder a plugin.IndexBinder: it sets the store's
 // target aliases and changes no fact, so a restored store gets them back.
 func (b *Binder) DerivesIndexOnly() {}
@@ -59,12 +63,13 @@ func (b *Binder) Bind(_ context.Context, store *facts.Store) error {
 	nGo := goAliases(store, all, aliases)
 	nTS := tsAliases(store, all, aliases)
 	nFQN := fqnAliases(store, all, aliases)
+	nPy := pythonimports.Aliases(store, aliases)
 	if len(aliases) == 0 {
 		store.SetTargetAliases(nil)
 		return nil
 	}
 	store.SetTargetAliases(aliases)
-	log.Printf("[binder:import-aliases] resolved %d Go, %d TypeScript and %d qualified-type target(s) to their declaring facts", nGo, nTS, nFQN)
+	log.Printf("[binder:import-aliases] resolved %d Go, %d TypeScript, %d qualified-type and %d Python target(s) to their declaring facts", nGo, nTS, nFQN, nPy)
 	return nil
 }
 

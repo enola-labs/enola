@@ -282,6 +282,14 @@ var fixtures = []fixture{
 	// test-exercises: a Cypress request exercises the Express route it reaches, with
 	// the literal id read as the parameter, and the request nothing serves is listed.
 	{name: "ts_test_exercises_sample", subRepos: []string{"."}},
+	// Two Python repositories where shop imports from money by name: calls, a
+	// construction, a method on the object, an inherited method, a class member, a name
+	// taken from the package or from a module that only imports it, an alias of a class,
+	// a base class, and what is called on it through self, super() and a subclass all link
+	// to money's declarations. The function shop has of the same name, and otherlib,
+	// which is not loaded, do not; money's unused function stays unused although shop has
+	// one of its name.
+	{name: "python_calls_multirepo", subRepos: []string{"shop", "money"}},
 	// Two Go services coupled ONLY by Kafka topics — no import, no call, no HTTP
 	// route between them. Pins the async linking signal (v132) end-to-end, which the
 	// unit tests cannot: the topic name the extractor emits has to resolve against

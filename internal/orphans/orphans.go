@@ -1533,6 +1533,14 @@ func collect(store *facts.Store) ([]symInput, refIndex) {
 						continue
 					}
 				}
+				// A Python name imported from another repository is that repository's
+				// symbol, and no local one of its last name.
+				if strings.HasSuffix(f.File, ".py") {
+					if k, ok := store.TargetAlias(r.Target); ok {
+						add(k.Name, f.Name)
+						continue
+					}
+				}
 				add(r.Target, f.Name)
 				// A Go type another module declares is matched by its import path
 				// only: its bare name would mark every same-named type in this

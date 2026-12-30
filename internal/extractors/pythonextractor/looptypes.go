@@ -352,6 +352,35 @@ func collectTypeAliases(root *sitter.Node, src []byte, defined map[string]bool) 
 	return out
 }
 
+// exportedAliases are the `Alias = Class` names another module can import: those of
+// collectTypeAliases, and those of an `if TYPE_CHECKING:` block, which say what the module's
+// __getattr__ hands out. Only a bare class name is kept.
+func exportedAliases(root *sitter.Node, src []byte, defined map[string]bool) map[string]string {
+	out := collectTypeAliases(root, src, defined)
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		st := root.NamedChild(i)
+		if kindOf(st) != "if_statement" || !isTypeCheckingGuard(st, src) {
+			continue
+		}
+		found := collectTypeAliases(st.ChildByFieldName("consequence"), src, defined)
+		if len(found) == 0 {
+			continue
+		}
+		module := pyModuleBindings(root, src)
+		for name, class := range found {
+			if len(module.at[name]) == 1 && !module.global[name] {
+				out[name] = class
+			}
+		}
+	}
+	for name, class := range out {
+		if strings.Contains(class, ".") {
+			delete(out, name)
+		}
+	}
+	return out
+}
+
 // pyBindings are the names a module binds at module level: at holds, per name, the
 // index of the top-level statement of each binding, wildcard the statements of each
 // `from m import *`, and global the names a function or method declares global.

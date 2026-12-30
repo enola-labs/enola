@@ -49,3 +49,31 @@ func TestImports_PositionAndLanguage(t *testing.T) {
 		t.Errorf("edges = %v, want %v", edges, want)
 	}
 }
+
+// A Python import names the package a repository installs, which need not be its label.
+// A package two repositories install, one the importer installs itself, and one none does
+// link nothing.
+func TestImports_PythonPackageOfAnotherRepository(t *testing.T) {
+	pkg := func(repo, name string) facts.Fact {
+		return facts.Fact{Kind: facts.KindModule, Name: "src/" + name, File: "src/" + name, Repo: repo,
+			Props: map[string]any{"language": "python", facts.PropImportPackage: name}}
+	}
+	imp := func(repo, target string) facts.Fact {
+		return facts.Fact{Kind: facts.KindDependency, Name: repo + "/x -> " + target, Repo: repo, File: "x.py",
+			Props:     map[string]any{"language": "python", "source": "external"},
+			Relations: []facts.Relation{{Kind: facts.RelImports, Target: target}}}
+	}
+	in := []facts.Fact{
+		pkg("python-money", "money"), pkg("shop", "shopapp"), pkg("one", "common"), pkg("two", "common"), pkg("own", "money2"), pkg("mirror", "money2"),
+		imp("shop", "money.amounts"), imp("shop", "common.x"), imp("shop", "requests"), imp("own", "money2.amounts"),
+	}
+	var edges []string
+	for _, f := range ComputeLinks(in, nil, []plugin.CrossRepoSignal{importsignal.New()}, vocab.Default(), 1) {
+		if f.Kind == facts.KindDependency && f.PropString("type") == "cross_repo" {
+			edges = append(edges, f.Name)
+		}
+	}
+	if len(edges) != 1 || edges[0] != "shop -> python-money" {
+		t.Errorf("edges = %v, want shop -> python-money", edges)
+	}
+}

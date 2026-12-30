@@ -210,3 +210,25 @@ func TestTypeScriptSuperclassIsNotGuessedByName(t *testing.T) {
 		}
 	}
 }
+
+func TestQualifiedSuffix(t *testing.T) {
+	for _, c := range []struct {
+		name, suffix string
+		want         bool
+	}{
+		{"app/lib.Helper", "app.lib.Helper", true},
+		{"src/app/lib.Helper", "app.lib.Helper", true},
+		{"src.app.lib.Helper", "app/lib.Helper", true},
+		{"App::Lib::Helper", "Lib::Helper", true},
+		{"src/myapp/lib.Helper", "app.lib.Helper", false},
+		{"lib.Helper", "app.lib.Helper", false},
+		{"app:lib.Helper", "app.lib.Helper", false},
+	} {
+		if got := hasQualifiedSuffix(c.name, c.suffix); got != c.want {
+			t.Errorf("hasQualifiedSuffix(%q, %q) = %v, want %v", c.name, c.suffix, got, c.want)
+		}
+	}
+	if n := testing.AllocsPerRun(10, func() { _ = hasQualifiedSuffix("src/app/lib.Helper", "app.lib.Helper") }); n != 0 {
+		t.Errorf("allocates %v times per call, want 0", n)
+	}
+}

@@ -85,6 +85,7 @@ import (
 	"github.com/enola-labs/enola/internal/linkers/binders/mixinowner"
 	"github.com/enola-labs/enola/internal/linkers/binders/moduleedges"
 	"github.com/enola-labs/enola/internal/linkers/binders/openapiimpl"
+	"github.com/enola-labs/enola/internal/linkers/binders/pythonimports"
 	"github.com/enola-labs/enola/internal/linkers/binders/releaseaddresses"
 	"github.com/enola-labs/enola/internal/linkers/binders/stimulusresolver"
 	"github.com/enola-labs/enola/internal/linkers/binders/storageclients"
@@ -671,6 +672,8 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	eng.RegisterBinder(unmatchedroutes.New(linkVocab))
 	eng.RegisterBinder(testexercises.New(linkVocab))
 	eng.RegisterBinder(importaliases.New())
+	eng.RegisterBinder(pythonimports.New())
+	eng.RegisterBinder(pythonimports.NewInherited())
 
 	// Register all OSS cross-repo signals. Phase() decides when each runs, so the
 	// order here is presentation only — see plugin.CrossRepoSignal.

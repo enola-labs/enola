@@ -19,7 +19,7 @@ var opaqueBases = map[string]bool{
 // calling symbol: the first type after the method's own in its C3 method resolution
 // order that declares it. A base outside the repository ends the search with no edge,
 // and so does a hierarchy C3 cannot order.
-func superEdges(fs []facts.Fact, ix *hierarchy.Index) map[[2]string][]string {
+func superEdges(fs []facts.Fact, ix *hierarchy.Index, outside *outside) map[[2]string][]string {
 	var callers []int
 	for i := range fs {
 		if fs[i].Kind == facts.KindSymbol && len(fs[i].PropStrings(facts.PropSuperCalls)) > 0 {
@@ -44,6 +44,9 @@ func superEdges(fs []facts.Fact, ix *hierarchy.Index) map[[2]string][]string {
 		for _, member := range f.PropStrings(facts.PropSuperCalls) {
 			for _, t := range order[1:] {
 				if t.external {
+					if outside != nil {
+						outside.super(f, owner, member, t.name)
+					}
 					break
 				}
 				if decl, ok := ix.Declares(f.Repo, t.name, member); ok {

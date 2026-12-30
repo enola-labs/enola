@@ -191,6 +191,11 @@ Contract props:
   `jvm_module` (Scala), `pub_package` (Dart) — the build unit a module compiles
   into. Several modules may share one value; that is what makes a cycle between
   them legal or not.
+- `class_aliases` (Python): each module-level `Alias = Class` of the directory's files
+  (`legacy.ReceiptError`) with the class name as written.
+- `import_package` (Python): the name other projects import the package by (`moneylib` for
+  `src/moneylib`). Only on a top-level package its project installs, and not on one a
+  repository keeps for itself (`tests`, `scripts`, `docs`, `examples`, `tools`).
 
 ### Tailwind design tokens
 
@@ -459,7 +464,7 @@ revision of each repository is its `git.commit` in `members.json`.
 | `implements` | Source implements/extends target (an interface, a base class) |
 | `depends_on` | Source depends on target — used for cross-repo service edges (multi-repo mode), and from code or a node contract to a table it uses |
 | `instantiates` | Source constructs an instance of target via a constructor call |
-| `injects` | Source declares target as a DI-injected constructor parameter |
+| `injects` | A framework hands target to source: a DI-injected constructor parameter, or a pytest fixture a test or another fixture takes |
 | `has_method` | Owner type (struct/interface/class) declares target as a method. Synthesized, not read from source |
 | `handled_by` | A route/endpoint is served by target, its handler symbol. Written at extraction where the route sits on its handler (decorator and annotation frameworks, .NET, Rails routes, Laravel routes) and by post-link binders elsewhere: a Go handler that is a package function or has the `func(http.ResponseWriter, *http.Request)` signature, a routes-file handler named `<type fqn>.<method>` (Play), and gRPC implementations. For a Rails route the handler is the method that serves it: looked for inside the namespace the route's engine isolates, and on the controller's ancestors when the action is inherited. Emitted only when the target is a symbol the snapshot declares under that exact name |
 | `implemented_by` | A declared contract operation is implemented by a code symbol. Added post-extraction |
@@ -467,7 +472,7 @@ revision of each repository is its `git.commit` in `members.json`.
 | `subscribes` | Source code handles the target event or job queue, or a node contract declares that it subscribes to the topic. Never coupling; `impact_analysis` and `traverse` follow it |
 | `exercises` | A test file (`test_ref`) hits target: a server route it requests or intercepts, a page route it visits, a GraphQL operation it sends. Added post-link, matching the test's calls against every loaded route the way the HTTP linker matches a client call. Never coupling: fan-in, hotspots and package metrics ignore it, `impact_analysis` and `traverse` follow it |
 | `requests` | A client route (an HTTP call site) requests target, the server route of another repository the cross-repo HTTP linker matched it to: one relation per entry of the call's `matched_routes` in another repository, `verified` or `probable`. The call and the route often share a name, so the writer resolves `target_id` from the `matched_routes` entry, never by name. Added post-link. Never coupling and not in the graph: flows, `impact_analysis`, `traverse`, cycles and package metrics ignore it; constraint rules read it with `via: requests`, and snapshot diffs count it |
-| `names` | Source names target without calling it — a method name passed as data for something else to dispatch, a PHP class written as `Foo::class`, an enum case, a class constant or a static property, a Metal function a Swift symbol gives to Metal by its string name, or a type a Metal function or type uses. A reference, not a call |
+| `names` | Source names target without calling it — a method name passed as data for something else to dispatch, a PHP class written as `Foo::class`, an enum case, a class constant or a static property, a Metal function a Swift symbol gives to Metal by its string name, a type a Metal function or type uses, or a Python path a test patches (`patch("shop.till.close")`). A reference, not a call |
 
 ## Route sources
 
@@ -571,6 +576,18 @@ Two descriptive props record how a call was resolved:
   spelled through the subtype, whose base it reads from the subtype's `implements`
   relations or `superclass` prop within the same repository. Absent when there
   are none.
+- `outside_refs` (Python code, on symbols, `file_ref` and `test_ref`): what it calls,
+  constructs, names or extends by importing it from outside its repository, sorted. An
+  entry is the relation kind and the dotted path, then, for a class, the name as written
+  (`instantiates moneylib.amounts.Receipt Receipt`). The standard library and pytest are
+  left out. In a multi-repo snapshot the entries another loaded repository declares are
+  also relations, with the dotted path as `target` and the declaration as `target_id`.
+  Absent when there are none.
+- `outside_members` (Python code): the calls to a member that no class of the repository
+  declares while a class on the way extends an imported one, sorted. An entry is `self` or
+  `super`, the member, the target the call has meanwhile (`-` for none), and the import
+  paths of the bases to look in. In a multi-repo snapshot those a loaded repository
+  declares are `calls` relations through that base (`moneylib.amounts.Receipt.archive`).
 - `dispatch_sites` (Python functions and methods): each call the symbol makes through a
   dict of functions picked from by key (`HANDLERS.get(kind)(payload)`), sorted by line:
   `line`, `registry`, `key` as written at the call, `targets` (each pair's `key`, `value`

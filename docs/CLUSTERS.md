@@ -164,6 +164,28 @@ The same shape appears in Axum's `.nest()`, FastAPI's `include_router(prefix=…
 extension several files away. [EXTENDING.md](EXTENDING.md) covers teaching enola a
 connection it does not already know.
 
+### Calls between Python repositories
+
+Python code that imports from another loaded repository by name is linked to the
+declaration it reaches, not only to the repository:
+
+```python
+from moneylib import round_up as nearest      # moneylib/__init__.py takes it from .amounts
+
+def tip(amount):
+    return nearest(amount * 0.1)
+```
+
+```
+symbol   src/shopapp/checkout.tip   shop    --calls--> moneylib.round_up
+                                            (target_id: money's src/moneylib/amounts.round_up)
+service  shop                               --depends_on--> money
+```
+
+So `impact_analysis` on a function of a shared library lists its callers and their tests in
+every loaded repository. [Python extraction](extraction/python.md#code-of-another-repository)
+says what is linked and what is not.
+
 ## 3. Ask what it missed
 
 A resolved-edge count alone does not distinguish a service with no outbound calls from

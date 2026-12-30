@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,10 +168,14 @@ def test_it():
     sessionmaker()
 `)
 
-	// Every target is stdlib or third-party, so the file yields no fact at all
-	// rather than an edgeless one.
-	if ff := testRefs(t, repo, []string{"tests/test_ext.py"}, []string{"pkg/service.py"}); len(ff) != 0 {
-		t.Errorf("expected no facts for an all-external test file, got %+v", ff)
+	// Every target is stdlib or third-party, so the file has no edge. The third-party
+	// ones are listed: another loaded repository may be what declares them.
+	ff := testRefs(t, repo, []string{"tests/test_ext.py"}, []string{"pkg/service.py"})
+	if len(ff) != 1 || len(ff[0].Relations) != 0 {
+		t.Fatalf("expected one fact without relations for an all-external test file, got %+v", ff)
+	}
+	if got, want := ff[0].PropStrings(facts.PropOutsideRefs), []string{"calls numpy.array", "calls sqlalchemy.orm.sessionmaker"}; !slices.Equal(got, want) {
+		t.Errorf("outside refs = %v, want %v", got, want)
 	}
 }
 
@@ -225,8 +230,8 @@ def test_it():
 	if len(with) != 1 || !targets(with[0])["pkg/service.cognify"] {
 		t.Fatalf("with prodFiles: expected resolved target, got %+v", with)
 	}
-	if len(without) != 0 {
-		t.Errorf("without prodFiles the target cannot resolve and must be dropped, got %+v", without)
+	if len(without) != 1 || len(without[0].Relations) != 0 {
+		t.Errorf("without prodFiles the target cannot resolve and must have no edge, got %+v", without)
 	}
 }
 

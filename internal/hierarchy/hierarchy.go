@@ -417,15 +417,22 @@ func lastSegment(name string) string {
 
 func hasQualifiedSuffix(name, suffix string) bool {
 	// A path and a dotted import name spell the same qualifier: app/lib.Helper is
-	// what Python's app.lib.Helper names.
-	name, suffix = strings.ReplaceAll(name, "/", "."), strings.ReplaceAll(suffix, "/", ".")
-	if !strings.HasSuffix(name, suffix) {
+	// what Python's app.lib.Helper names. Compared in place: a copy per candidate was
+	// most of what building the index allocated.
+	at := len(name) - len(suffix)
+	if at < 0 {
 		return false
 	}
-	if len(name) == len(suffix) {
+	for i := len(suffix) - 1; i >= 0; i-- {
+		a, b := name[at+i], suffix[i]
+		if a != b && (a != '/' || b != '.') && (a != '.' || b != '/') {
+			return false
+		}
+	}
+	if at == 0 {
 		return true
 	}
-	switch name[len(name)-len(suffix)-1] {
+	switch name[at-1] {
 	case '.', ':', '#', '/', '\\':
 		return true
 	}

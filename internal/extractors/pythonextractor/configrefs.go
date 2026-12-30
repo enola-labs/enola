@@ -50,9 +50,10 @@ func configuredPythonSymbol(value string) string {
 // packages must not hide unrelated dead functions through short-name matching.
 // classAliases are the module-level `Alias = Class` names of the repository (see
 // pySymbolIndex.classAliases): a handler naming an alias links the class it binds.
+// imported is moduleImports, read before the import bindings it needs were dropped.
 // A handler a contract's topic reaches gets its `subscribes` edge in ff itself, and a
 // contract's only handler the tables the contract declares.
-func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact, classAliases map[string]string) []facts.Fact {
+func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, pyFiles []string, ff []facts.Fact, classAliases map[string]string, imported map[string]map[string]string) []facts.Fact {
 	modules := make(map[string]bool, len(pyFiles))
 	for _, file := range pyFiles {
 		modules[strings.TrimSuffix(file, ".py")] = true
@@ -61,6 +62,7 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 	fileIdx := buildSuffixIndex(modules, layout)
 	roots := importableRoots(modules, layout)
 	reexports := buildReexportIndex(ff, layout)
+	reexports.byModule = imported
 	symbols := make(map[string]bool)
 	symbolAt := make(map[string]int)
 	packages := make(map[string]bool)
@@ -122,8 +124,13 @@ func extractConfiguredPythonRefs(ctx context.Context, repoPath string, files, py
 		// value walk above sees each half alone and links neither.
 		for _, h := range parsed[i].handlers {
 			record := handlerRecord(h, func(path string) string {
-				if target, keep := resolveDottedTarget(path, fileIdx, roots, fileDir(file), reexports, symbols); keep && symbols[target] {
+				target, keep := resolveDottedTarget(path, fileIdx, roots, fileDir(file), reexports, symbols)
+				if keep && symbols[target] {
 					return target
+				}
+				// The module may only import the class from the one that declares it.
+				if declared := reexports.follow(target, symbols); keep && symbols[declared] && !assignedInModule(repoPath, target) {
+					return declared
 				}
 				// An alias is no symbol, so it is looked up as one more name, and only
 				// a hit is followed to the class it binds.
@@ -449,6 +456,18 @@ func handlerRecord(h handlerRef, resolve func(string) string) map[string]any {
 	}
 	record[workflowStepResolution] = resolution
 	return record
+}
+
+// assignedInModule reports whether the source of a target's module assigns the target's
+// name, at any depth. An import of that name may then not be the last to bind it.
+func assignedInModule(repoPath, target string) bool {
+	dot := strings.LastIndexByte(target, '.')
+	src, err := os.ReadFile(filepath.Join(repoPath, target[:dot]+".py"))
+	if err != nil {
+		return false // a package directory: what its __init__.py binds is read already
+	}
+	name := regexp.QuoteMeta(target[dot+1:])
+	return regexp.MustCompile(`(?m)^[ \t]*(?:[\w, \t]*,[ \t]*)?` + name + `[ \t]*(?:,[\w, \t]*)?(?::[^=\n]+)?=[^=]`).Match(src)
 }
 
 func yamlKey(n *yaml.Node, key string) *yaml.Node {
