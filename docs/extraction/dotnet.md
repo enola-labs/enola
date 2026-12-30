@@ -1193,7 +1193,9 @@ chain is named without its arguments: `_items.Where(...).First`.
 A field, property or collection that another file of a `partial` class declares, or a base
 class, has its type here too, so `_items.First()` is I/O whichever half declares `_items`.
 
-*Limit:* a `foreach` over a query, which runs it, is not marked.
+A `foreach` or `await foreach` over a query runs it, so it is a call of the query's
+`GetEnumerator`, which the compiler writes: `_items.Where(...).GetEnumerator` in `io_calls`,
+and in the in-loop lists when the `foreach` is itself in a loop.
 
 `&&`, `||` and `??` each add a decision point. `?.` does not, matching the other
 extractors' treatment of optional chaining.

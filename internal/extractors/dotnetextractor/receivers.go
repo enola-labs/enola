@@ -44,6 +44,9 @@ type typedCall struct {
 	// them is a library's query, which translates its lambda (querychain.go).
 	inside []lambdaCall
 	nested bool
+	// loop is set on the enumeration a foreach makes, which the source does not write as
+	// a call (enumeration.go).
+	loop *loopSite
 }
 
 // collectMemberTypes maps the fields, properties and primary-constructor
@@ -403,6 +406,13 @@ func resolveTypedCalls(all []facts.Fact, resolve func(target, fromNS string) (st
 				continue
 			}
 			typ, written, known := boundType(c.typ, fromNS, resolve)
+			if c.loop != nil {
+				if !known && c.class(written) == csCallIO {
+					ioCalls[c.written] = true
+					c.loop.record(f, c.written)
+				}
+				continue
+			}
 			if !known {
 				// A library's type: the call is what that library's member is
 				// (ioprim.go).

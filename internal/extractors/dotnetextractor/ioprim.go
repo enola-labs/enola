@@ -75,7 +75,7 @@ var (
 		"SingleAsync", "SingleOrDefault", "SingleOrDefaultAsync", "Last", "LastAsync", "LastOrDefault",
 		"LastOrDefaultAsync", "Any", "AnyAsync", "All", "AllAsync", "Count", "CountAsync", "LongCount",
 		"LongCountAsync", "Min", "MinAsync", "Max", "MaxAsync", "Sum", "SumAsync", "Average", "AverageAsync",
-		"Contains", "ContainsAsync", "Load", "LoadAsync", "ForEachAsync", "ExecuteDelete",
+		"Contains", "ContainsAsync", "GetEnumerator", "Load", "LoadAsync", "ForEachAsync", "ExecuteDelete",
 		"ExecuteDeleteAsync", "ExecuteUpdate", "ExecuteUpdateAsync",
 	}
 	csCommandIO = []string{

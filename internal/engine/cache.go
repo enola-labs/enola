@@ -5027,7 +5027,8 @@ import (
 // off an object, is bound; a regex alias keeps its replacement's trailing slash.
 // v1018: TypeScript: a Vite alias from the project's root (`/src`) resolves when the config
 // is at the root of the repository.
-const cacheVersion = "v1018"
+// v1019: C#: a foreach over a query runs it and is I/O.
+const cacheVersion = "v1019"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
