@@ -26,6 +26,29 @@ const propPending = "sql_tables_pending"
 // queries (map[string]bool) until Link has every file of the directory.
 const propQueryNames = "sql_query_names"
 
+// propRowNames holds, on a file's first fact, the names its code gives to the rows a trigger
+// changed (map[string]bool) until Link has every file.
+const propRowNames = "sql_row_names"
+
+// rowName matches the option that names those rows, SQL's REFERENCING NEW TABLE AS, where a
+// library takes it in code: `referencingNewTableAs: 'inserted_rows'`.
+var rowName = regexp.MustCompile(`(?i)\breferencing_?(?:old|new)_?table(?:_?(?:as|name))?["']?\s*[:=]\s*["'](\w+)["']`)
+
+// NoteRowNames records the names a file's code gives to the rows a trigger changed. The
+// trigger's function reads one like a table, often in another directory.
+func NoteRowNames(symbols []facts.Fact, src []byte) {
+	if len(symbols) == 0 || !bytes.Contains(src, []byte("eferencing")) {
+		return
+	}
+	names := map[string]bool{}
+	for _, m := range rowName.FindAllSubmatch(src, -1) {
+		names[strings.ToLower(string(m[1]))] = true
+	}
+	if len(names) > 0 {
+		symbols[0].SetProp(propRowNames, names)
+	}
+}
+
 // Unknown stands in an assembled query for a part the file does not spell out. No table
 // name matches it, so a name holding one is left out.
 const Unknown = "{}"
@@ -237,9 +260,17 @@ func Link(ff []facts.Fact, taken map[string]bool) []facts.Fact {
 // dropQueryNames leaves out what reads like a table and is a query: a WITH clause in one
 // file of the directory names it, and a string in another reads it. A name anything
 // writes, creates, maps to a class or reads in another directory is a table all the same.
+//
+// The rows a trigger changed are left out too, in whichever directory they are read
+// (see NoteRowNames), unless something writes, creates or maps a table of that name.
 func dropQueryNames(ff []facts.Fact) []facts.Fact {
 	named := map[string]map[string]bool{} // by directory
+	rows := map[string]bool{}
 	for i := range ff {
+		if names, ok := ff[i].PropAny(propRowNames).(map[string]bool); ok {
+			ff[i].DelProp(propRowNames)
+			maps.Copy(rows, names)
+		}
 		names, ok := ff[i].PropAny(propQueryNames).(map[string]bool)
 		if !ok {
 			continue
@@ -251,10 +282,13 @@ func dropQueryNames(ff []facts.Fact) []facts.Fact {
 		}
 		maps.Copy(named[dir], names)
 	}
-	if len(named) == 0 {
+	if len(named) == 0 && len(rows) == 0 {
 		return ff
 	}
-	isQuery := func(f *facts.Fact, table string) bool { return named[factpath.Dir(f.File)][strings.ToLower(table)] }
+	isQuery := func(f *facts.Fact, table string) bool {
+		name := strings.ToLower(table)
+		return rows[name] || named[factpath.Dir(f.File)][name]
+	}
 	tables := map[string]bool{}
 	for i := range ff {
 		f := &ff[i]

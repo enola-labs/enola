@@ -436,7 +436,8 @@ a table name that is a parameter, a local variable, a constant of another file o
 longer name (`events_{day}`), and queries built by `.format()` or a query builder. A
 function that only defines a table (`CREATE`, `ALTER`) has the relation and neither list.
 No table either: the copy a migration makes to rebuild one (`CREATE TABLE temporary_task`,
-later `RENAME TO task`), a role after `REVOKE`, the changed rows of a trigger, and the
+later `RENAME TO task`), a role after `REVOKE`, the changed rows of a trigger (named in the SQL, or by a
+`referencingNewTableAs` option in TypeScript), and the
 system catalogs of PostgreSQL, MySQL, SQLite and Oracle.
 Tests and notebooks are not read for this.
 

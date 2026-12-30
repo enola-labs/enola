@@ -50,6 +50,28 @@ func TestQueryNamesOfADirectory(t *testing.T) {
 	}
 }
 
+func TestLinkLeavesOutTheRowsATriggerChanged(t *testing.T) {
+	read := func(table string) facts.Fact {
+		return facts.Fact{Kind: facts.KindStorage, Name: table, File: "schema/functions.x", Props: map[string]any{"operation": "SELECT"}}
+	}
+	table := []facts.Fact{{Kind: facts.KindSymbol, Name: "AlbumUser", File: "schema/tables/album.x"}}
+	NoteRowNames(table, []byte(`@AfterInsertTrigger({ function: f, referencingNewTableAs: 'inserted_rows' })
+		{ "referencingOldTableAs": "Audited", referencing: 'album' }`))
+	all := append(table, read("inserted_rows"), read("audited"), read("album"),
+		facts.Fact{Kind: facts.KindStorage, Name: "audited", File: "schema/audit.x", Props: map[string]any{"operation": "INSERT"}})
+	var got []string
+	for _, f := range Link(all, nil) {
+		got = append(got, f.Name)
+		if len(f.Props) > 1 || f.PropAny(propRowNames) != nil {
+			t.Errorf("%s: %v", f.Name, f.Props)
+		}
+	}
+	// audited is written, so a table has the name too.
+	if want := []string{"AlbumUser", "audited", "album", "audited"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestMayHoldASQLStatement(t *testing.T) {
 	for src, want := range map[string]bool{
 		`q("SELECT 1")`: true, `q("select id from orders")`: true, `q("insert into orders values (1)")`: true,

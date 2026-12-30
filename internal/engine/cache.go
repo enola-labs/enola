@@ -5052,7 +5052,9 @@ import (
 // repository constructs, calls, extends or names it.
 // v1031: Python: a parameter or local that hides an absolute import is not that import, unless it is handed
 // the same value; the defaults of a nested function are read outside it.
-const cacheVersion = "v1031"
+// v1032: TypeScript: the rows a trigger changed, named by a referencingNewTableAs option in another file, are
+// no table.
+const cacheVersion = "v1032"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
