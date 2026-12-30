@@ -145,7 +145,7 @@ const (
 	RelImplements    = "implements"
 	RelDependsOn     = "depends_on"
 	RelInstantiates  = "instantiates"   // Source constructs an instance of target via a constructor call.
-	RelInjects       = "injects"        // Source declares target as a DI-injected constructor parameter.
+	RelInjects       = "injects"        // Source is handed target by a framework: a DI-injected constructor parameter, or a pytest fixture a test takes.
 	RelHasMethod     = "has_method"     // Owner type (struct/interface/class) declares target as a method. Synthesized in NewGraph.
 	RelHandledBy     = "handled_by"     // A route/endpoint is served by target, its handler symbol. Written at extraction where the route sits on its handler, and by post-link binders elsewhere.
 	RelImplementedBy = "implemented_by" // A declared contract operation is implemented by a code symbol. Added post-extraction.
@@ -404,6 +404,22 @@ const (
 	ManifestsFact = "manifests:files"
 	PropManifests = "manifests"
 )
+
+// PropOutsideRefs is the prop on Python code listing what it calls, constructs, names or
+// extends by importing it from outside its repository, standard library left out. An entry
+// is `<relation kind> <dotted path>`, and for a class whose relation keeps the name as
+// written, that name after it: `instantiates moneylib.amounts.Receipt Receipt`. The
+// python-imports binder links those another loaded repository declares. It stays on the
+// fact, so a repository added to the snapshot later is linked too.
+const PropOutsideRefs = "outside_refs"
+
+// PropImportPackage is the prop on a Python package's module fact that other code imports
+// it by: `moneylib` for src/moneylib. Only on a top-level package its project installs.
+const PropImportPackage = "import_package"
+
+// PropReexports lists, on an import of a package's __init__.py, the names it takes from
+// the module, which other code can import from the package.
+const PropReexports = "reexports"
 
 // PropMemberCalls is the prop on a method listing calls on the object it runs on
 // that its file could not resolve, because what they name is declared in another

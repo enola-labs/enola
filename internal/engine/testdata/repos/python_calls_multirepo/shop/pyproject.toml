@@ -1,0 +1,4 @@
+[project]
+name = "shopapp"
+version = "1.0"
+dependencies = ["moneylib"]

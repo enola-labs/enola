@@ -5038,7 +5038,13 @@ import (
 // v1024: TypeScript: an axios helper that sends nothing (isAxiosError, interceptors) is no
 // I/O, outside a catch; a call on a field typed AxiosInstance is.
 // v1025: Swift: building a URLRequest is no I/O; a web view that loads one is.
-const cacheVersion = "v1025"
+// v1026: Python: code lists what it imports from outside its repository (outside_refs), a
+// top-level package the name it is imported by (import_package), and a test calling only
+// another repository keeps its test_ref.
+// v1027: Python: a test or fixture injects the pytest fixtures it takes; what a patch
+// replaces is named, not called; a contract handler is followed through a module that
+// only imports the class.
+const cacheVersion = "v1027"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

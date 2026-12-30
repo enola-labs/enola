@@ -48,6 +48,7 @@
     "openapi-impl",
     "generated-clients",
     "generated-reach",
+    "python-imports",
     "ember-resolver",
     "grpc-impl",
     "http-handler",

@@ -1,0 +1,1 @@
+from .amounts import Receipt

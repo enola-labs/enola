@@ -138,7 +138,18 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 			}
 		}
 		f.Relations = rels
-		if len(f.Relations) > 0 {
+		// The name an entry says its relation keeps went with the relation.
+		outside := f.PropStrings(facts.PropOutsideRefs)
+		for i, entry := range outside {
+			if parts := strings.SplitN(entry, " ", 3); len(parts) == 3 {
+				outside[i] = parts[0] + " " + parts[1]
+			}
+		}
+		if len(outside) > 0 {
+			f.DelProp(facts.PropOutsideRefs)
+			addOutsideRefs(&f, outside)
+		}
+		if len(outside) > 0 || len(f.Relations) > 0 {
 			kept = append(kept, f)
 		}
 	}

@@ -24,6 +24,7 @@ func (s *Signal) Phase() plugin.SignalPhase { return plugin.PhaseDirectional }
 
 func (s *Signal) Contribute(in plugin.SignalInput, out plugin.EvidenceSink) {
 	var qualified *qualifiedIndex
+	python := pythonPackages(in.Facts())
 	for _, f := range in.Facts() {
 		if f.Repo == "" || f.Kind == facts.KindService {
 			continue
@@ -35,6 +36,9 @@ func (s *Signal) Contribute(in plugin.SignalInput, out plugin.EvidenceSink) {
 			provider := importProvider(rel.Target, f.Repo, in, in.TopDirs(f.Repo), in.OwnScopes(f.Repo))
 			if provider != "" && !sameLanguageFamily(f.PropString("language"), in.PrimaryLanguage(provider)) {
 				provider = ""
+			}
+			if provider == "" && rel.Kind == facts.RelImports && strings.HasSuffix(f.File, ".py") && f.PropString("source") == "external" {
+				provider = python.provider(f.Repo, rel.Target)
 			}
 			if provider == "" {
 				if qualified == nil {

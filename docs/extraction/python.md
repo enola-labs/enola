@@ -276,6 +276,37 @@ and a method or attribute read through a re-exported class is the class's. Noteb
 resolve the same way. Receiver-typed methods that need a global production index can
 still go unresolved in this pass.
 
+A path a test replaces is named, not called: `patch("shop.till.close")`, `patch.dict`,
+`patch.multiple` and `monkeypatch.setattr("shop.till.close", fake)` give a `names` edge to
+the function, so a test that swaps it out can be told from one that calls it.
+
+With the test files indexed (an ignore list without them), each test and fixture `injects`
+the pytest fixtures it takes, so a change to what a fixture calls reaches the tests that
+use the fixture. It takes one by a parameter without a default or by `usefixtures`, and
+the fixture is looked up where pytest looks: the test's class, its file, then the
+`conftest.py` of its directory and of each one above. `@pytest.fixture(name="till")` is
+known by that name, and a parameter `parametrize` fills takes no fixture unless it passes
+the value on with `indirect`. Not linked: a fixture of a plugin or of another repository,
+one imported into a test file, one a base class declares, one used only through `autouse`,
+and `request.getfixturevalue()`.
+
+### Code of another repository
+
+What code calls, constructs, names or extends by importing it from outside its repository
+is listed in its `outside_refs` prop. In a [cluster](../CLUSTERS.md) each entry that
+another loaded repository declares becomes a relation too, spelled as the caller imports
+it (`moneylib.round_up`), whose `target_id` is the declaration. The name is followed as an
+import follows it: through what `__init__.py` re-exports, through a module that only
+imports it, and for a method through the class's bases. A class member with no symbol of
+its own (`Currency.EUR`, a method of a library base) is a `names` relation to the class.
+
+Nothing is guessed. A package that two loaded repositories install, or that the caller's
+own repository installs, links nothing, and neither does a path no declaration answers. A
+function of the same name in the caller's repository is not used by such a call. Not linked
+yet: a module-level alias or constant (`OldError = NewError`), a package that is a single
+file or has no `__init__.py`, and a method a class inherits from a base in another
+repository when it is called on the subclass.
+
 ### Callable values and configured entry points
 
 Callback defaults, fallback expressions such as `processor or default_processor`,
@@ -331,7 +362,8 @@ A node contract may declare its handler by separate keys of one mapping instead 
 `module.class` when that is a symbol in the snapshot, one edge per distinct class. A
 class named by a module-level alias of the same module (`HandlerOld = HandlerNew`,
 assigned once) links the class it binds, with that class as `target`; an alias of an
-imported class does not resolve. Nor does an alias anything else may rebind: a `del`, an
+imported class does not resolve. A class the module only imports, through any chain of
+modules, is the class that declares it, unless the module assigns that name as well. Nor does an alias anything else may rebind: a `del`, an
 import, a tuple, loop, `with` or conditional target, a `global` write or a later star
 import naming it, or a class name bound by more than one statement before the alias.
 Keys are paired only within one mapping, and the same keys under any other mapping

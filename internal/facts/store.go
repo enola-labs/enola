@@ -96,6 +96,14 @@ func (s *Store) SetTargetAliases(aliases map[string]FactKey) {
 	s.targetAliases = aliases
 }
 
+// TargetAlias returns the fact SetTargetAliases recorded for a relation target.
+func (s *Store) TargetAlias(target string) (FactKey, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	k, ok := s.targetAliases[target]
+	return k, ok
+}
+
 // NewStore creates an empty fact store.
 func NewStore() *Store {
 	return &Store{

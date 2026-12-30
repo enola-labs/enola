@@ -254,6 +254,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		var lib pyLibraryCalls
 		through := stringSliceProp(f.Props, propCallsThroughModule)
 		f.DelProp(propCallsThroughModule)
+		var outside []string
 		out := f.Relations[:0]
 		for _, rel := range f.Relations {
 			var literal bool
@@ -264,6 +265,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 					if resolved, keep := resolve(target); keep {
 						target = resolved
 					} else {
+						outside = append(outside, outsideRef(rel.Kind, target, written)...)
 						target = ""
 					}
 				}
@@ -297,6 +299,11 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 					if rel.Kind == facts.RelCalls {
 						lib.note(pyLibraryTarget(rel.Target, resolved), false)
 					}
+					kind := rel.Kind
+					if literal {
+						kind = facts.RelNames // a path in a string is no call
+					}
+					outside = append(outside, outsideRef(kind, rel.Target, "")...)
 					continue // external/stdlib → drop the edge
 				}
 				// A library whose import root is also a directory of this
@@ -322,6 +329,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			out = append(out, rel)
 		}
 		f.Relations = out
+		addOutsideRefs(f, outside)
 		resolveDispatchSites(f, func(target string) string {
 			if strings.IndexByte(target, '.') >= 0 {
 				resolved, keep := resolve(target)
@@ -377,6 +385,29 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 		}
 	}
 	return &pyKnown{symbols: symbols, attrOwner: attrOwner, classes: classes, functions: functions}
+}
+
+// outsideRef is the facts.PropOutsideRefs entry of a reference that leaves the
+// repository, none for the standard library and pytest. written is the name the relation keeps.
+func outsideRef(kind, dotted, written string) []string {
+	if top := firstSeg(dotted); !isDottedCallTarget(dotted) || pyStdlib[top] || top == "pytest" {
+		return nil
+	}
+	entry := kind + " " + dotted
+	if written != "" {
+		entry += " " + written
+	}
+	return []string{entry}
+}
+
+// addOutsideRefs adds entries to a fact's facts.PropOutsideRefs, sorted.
+func addOutsideRefs(f *facts.Fact, entries []string) {
+	if len(entries) == 0 {
+		return
+	}
+	entries = append(entries, f.PropStrings(facts.PropOutsideRefs)...)
+	slices.Sort(entries)
+	f.SetProp(facts.PropOutsideRefs, slices.Compact(entries))
 }
 
 // classAttrIndex reads the attributes classes assign in their bodies (propClassAttrs,
@@ -588,8 +619,11 @@ func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool
 				continue
 			}
 			if strings.ContainsRune(rel.Target, '.') {
-				if resolved, keep := resolveDottedTarget(rel.Target, fileIdx, topPkgs, fileDir(f.File), reexports, symbols); keep && symbols[resolved] {
+				resolved, keep := resolveDottedTarget(rel.Target, fileIdx, topPkgs, fileDir(f.File), reexports, symbols)
+				if keep && symbols[resolved] {
 					rel.Target = resolved
+				} else if !keep {
+					addOutsideRefs(f, outsideRef(rel.Kind, rel.Target, rel.Target))
 				}
 				continue
 			}
@@ -603,8 +637,11 @@ func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool
 					rel.Target = followed
 					continue
 				}
-				if resolved, keep := resolveDottedTarget(imported, fileIdx, topPkgs, fileDir(f.File), reexports, symbols); keep && symbols[resolved] {
+				resolved, keep := resolveDottedTarget(imported, fileIdx, topPkgs, fileDir(f.File), reexports, symbols)
+				if keep && symbols[resolved] {
 					rel.Target = resolved
+				} else if !keep {
+					addOutsideRefs(f, outsideRef(rel.Kind, imported, rel.Target))
 				}
 				continue
 			}
@@ -1196,6 +1233,29 @@ func readLayout(files []string) *pyLayout {
 		}
 	}
 	return l
+}
+
+// ownUsePackages are top-level packages a repository keeps for itself. Many have one, and
+// importing it elsewhere means that repository's own.
+var ownUsePackages = map[string]bool{
+	"test": true, "tests": true, "testing": true, "scripts": true, "script": true,
+	"examples": true, "example": true, "docs": true, "doc": true, "tools": true, "benchmarks": true,
+}
+
+// installedPackage is the name other projects import the package at dir by, "" when it is
+// inside another package or its project does not install it.
+func (l *pyLayout) installedPackage(dir string) string {
+	root, name := "", dir
+	if i := strings.LastIndexByte(dir, '/'); i >= 0 {
+		root, name = dir[:i], dir[i+1:]
+	}
+	if !l.packages[dir] || dir == "" || dir == "." || l.packages[root] || ownUsePackages[name] {
+		return ""
+	}
+	if !installRoots[strings.TrimPrefix(strings.TrimPrefix(root, l.projectOf(root)), "/")] {
+		return ""
+	}
+	return name
 }
 
 func (l *pyLayout) isPackage(dir string) bool { return l != nil && l.packages[dir] }

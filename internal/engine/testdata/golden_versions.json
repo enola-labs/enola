@@ -1,5 +1,5 @@
 {
-  "cache_version": "v1025",
+  "cache_version": "v1027",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -15,7 +15,7 @@
     },
     "contract_topics_multirepo": {
       "input": "40c6b13b982d1a4cb461458000889e90a77701ac44d349284c825e561c87c2b0",
-      "facts": "c34a69f550479cd26df827a5c9e72ea2a69e7afb226df49b1a4d0e5bfca9e49d"
+      "facts": "4e4bc34209e28ec4321698b14e94aaab453b74938e9138a760050ea1f609aa1d"
     },
     "cpp_sample": {
       "input": "370357241d989ca75576ea433648a0c43092313e6d5e93b5ea434dd48a76df99",
@@ -135,19 +135,23 @@
     },
     "py_fastapi_multirepo": {
       "input": "3c6bce43d1ddb43710db912b5fb216282bf2ee3a369e3ba1814ce00389456291",
-      "facts": "403a52b140c66fd13035ac70c7bf674299d28e2652e25675e11ea0a25cd417d8"
+      "facts": "29f389fc5727a2e993e7520645dd162ad650c2c4231d309b14229876519fef94"
     },
     "py_grpc_multirepo": {
       "input": "52b6172ecedf0aa5a3e6d1c9a51fb3c31ae68c02da8ee581a5b6c515175ec1ea",
-      "facts": "50e4d15bbd5a428a7e3bc0ae716303ab70bebef65807e5aeb785f97fe805ab90"
+      "facts": "73f4aef89184dd19776f20bd11adab36c7f65e872d828d2b3bf62d2208774907"
+    },
+    "python_calls_multirepo": {
+      "input": "bdcbfe114b3d9017aaefa3d278da948c260951735e5e758f7cd95ed55400bc99",
+      "facts": "c1f7d64dfebe24bf974ca0f141ac911f251bf732cb1d459c0afb072db6138a73"
     },
     "python_flask_sample": {
       "input": "b7a412228af7f1fbabbec67c3813653fd06b875bbc6177f3133b9898bb7de10c",
-      "facts": "a0a02ab2fae24ba0981e1bd2dbfdf7ade2995f38619219f440ffa80b67b30ff4"
+      "facts": "4394b4432a0061b6179a641a951da6a96078c1e69dc9b14ea043f6631994bc9b"
     },
     "python_sample": {
       "input": "59a3a0548b9dee6c20a2a5260efa779aa6a2bf0b169f054e5aa41f01ec0d05a7",
-      "facts": "155eac55dae1f46f7446f3143157f3cc2bf567eb0f1b2be09660f0ff7da793a1"
+      "facts": "e01855b11affb906b9b537e735c6211b1e1e4a9bf8f98bd6c27ab331d6e99298"
     },
     "ruby_sample": {
       "input": "46d845a45707b736368b7eb4703833c5827a4a2e75018828f7e2f8bc6bd7b67d",
@@ -223,7 +227,7 @@
     },
     "workflow_contracts_multirepo": {
       "input": "689717347ea7c8f45c9dc4a49b11f0ef2031df3144b7994d6a511461f926688f",
-      "facts": "9a81df987fa6596dc82082199b21f6ae172844e6c98956c9138e7d4a3da14498"
+      "facts": "658db78f928c61f1771b37af15006f54c84822e525c0c56dafe876cfceb37b5a"
     }
   }
 }

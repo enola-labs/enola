@@ -2039,6 +2039,7 @@ func (w *pyWalker) handleFunction(node *sitter.Node, decorators []string) {
 		applyDecoratorProps(props, dec, w.importsModal)
 		applyBDDStep(props, dec, w.importsBDD)
 	}
+	noteFixtures(props, node, name, decorators, w.src)
 	if doc := pyDocstring(node, w.src); doc != "" {
 		facts.SetDocProp(props, doc)
 	}
@@ -2402,7 +2403,11 @@ func (w *pyWalker) stringRefRelation(node *sitter.Node) (facts.Relation, bool) {
 	if !dottedPathRe.MatchString(s) {
 		return facts.Relation{}, false
 	}
-	return facts.Relation{Kind: facts.RelCalls, Target: s + pyLiteralMark}, true
+	kind := facts.RelCalls
+	if args := node.Parent(); kindOf(args) == "argument_list" && kindOf(args.Parent()) == "call" && replacesByPath(args.Parent(), w.src) {
+		kind = facts.RelNames
+	}
+	return facts.Relation{Kind: kind, Target: s + pyLiteralMark}, true
 }
 
 // pyLiteralMark ends, in a target not yet resolved, a path written in a string. A span
