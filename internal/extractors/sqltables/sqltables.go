@@ -8,17 +8,23 @@ package sqltables
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/enola-labs/enola/internal/extractors/sqltext"
+	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
 )
 
 // propPending holds the tables a function's queries name until every module is known,
 // when Link turns them into relations.
 const propPending = "sql_tables_pending"
+
+// propQueryNames holds, on a file's first fact, the names its WITH clauses give to
+// queries (map[string]bool) until Link has every file of the directory.
+const propQueryNames = "sql_query_names"
 
 // Unknown stands in an assembled query for a part the file does not spell out. No table
 // name matches it, so a name holding one is left out.
@@ -47,13 +53,22 @@ type File struct {
 	// queries are the names the file gives to queries, in lower case: a WITH clause and
 	// the statement that reads it may be separate strings. nil until a table is read.
 	queries map[string]bool
-	seen    map[sqltext.Ref]bool
-	stored  []facts.Fact
+	// copies are the tables the file makes only to rebuild another.
+	copies map[string]bool
+	seen   map[sqltext.Ref]bool
+	stored []facts.Fact
 }
 
 // NewFile starts reading a file whose symbols have been extracted.
 func NewFile(symbols []facts.Fact, src []byte, path, dir, language string) *File {
-	return &File{src: src, path: path, dir: dir, language: language, symbols: symbols, seen: map[sqltext.Ref]bool{}}
+	f := &File{src: src, path: path, dir: dir, language: language, symbols: symbols, seen: map[sqltext.Ref]bool{}}
+	if bytes.Contains(src, []byte("RENAME TO")) || bytes.Contains(src, []byte("rename to")) {
+		f.copies = sqltext.CopyNames(string(src))
+	}
+	if len(symbols) > 0 && sqltext.NamesQueryWith(src) {
+		symbols[0].SetProp(propQueryNames, sqltext.QueryNames(string(src)))
+	}
+	return f
 }
 
 // Refs reads the tables an assembled text names, when the text is a statement.
@@ -63,6 +78,9 @@ func (f *File) Refs(text string) []sqltext.Ref {
 		return nil
 	}
 	return slices.DeleteFunc(sqltext.Refs(text), func(r sqltext.Ref) bool {
+		if f.copies[strings.ToLower(r.Table)] {
+			return true
+		}
 		if !r.Reads() || r.Schema != "" {
 			return false
 		}
@@ -105,10 +123,7 @@ func (f *File) function(line int) *facts.Fact {
 	var best *facts.Fact
 	for i := range f.symbols {
 		s := &f.symbols[i]
-		if s.Kind != facts.KindSymbol || line < s.Line || line > s.EndLine {
-			continue
-		}
-		if k := s.PropString("symbol_kind"); k != facts.SymbolFunc && k != facts.SymbolMethod {
+		if line < s.Line || line > s.EndLine || !isFunction(s) {
 			continue
 		}
 		if best == nil || s.EndLine-s.Line <= best.EndLine-best.Line {
@@ -124,9 +139,57 @@ func Use(fn *facts.Fact, ref sqltext.Ref) {
 	facts.AddTableAccess(fn, ref.Table, ref.Reads(), ref.Writes())
 }
 
-// Link turns the tables recorded on each function into its relations. taken are the names
-// other nodes have, which a relation to a table of that name would reach instead.
-func Link(ff []facts.Fact, taken map[string]bool) {
+// propConstant holds the tables a constant's queries name, for LinkConstants.
+const propConstant = "sql_constant_tables"
+
+// SetConstant records on a constant the tables its value names.
+func SetConstant(constant *facts.Fact, refs []sqltext.Ref) {
+	if len(refs) > 0 {
+		constant.SetProp(propConstant, refs)
+	}
+}
+
+// LinkConstants gives each function the tables of the constants it names, in whichever
+// file they are declared. It runs before Link.
+func LinkConstants(ff []facts.Fact) {
+	tables := map[string][]sqltext.Ref{}
+	for i := range ff {
+		if refs, ok := ff[i].PropAny(propConstant).([]sqltext.Ref); ok {
+			ff[i].DelProp(propConstant)
+			tables[ff[i].Name] = append(tables[ff[i].Name], refs...)
+		}
+	}
+	if len(tables) == 0 {
+		return
+	}
+	for i := range ff {
+		f := &ff[i]
+		if !isFunction(f) {
+			continue
+		}
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelNames {
+				for _, ref := range tables[r.Target] {
+					Use(f, ref)
+				}
+			}
+		}
+	}
+}
+
+func isFunction(f *facts.Fact) bool {
+	if f.Kind != facts.KindSymbol {
+		return false
+	}
+	k := f.PropString("symbol_kind")
+	return k == facts.SymbolFunc || k == facts.SymbolMethod
+}
+
+// Link turns the tables recorded on each function into its relations, and returns the
+// facts. taken are the names other nodes have, which a relation to a table of that name
+// would reach instead.
+func Link(ff []facts.Fact, taken map[string]bool) []facts.Fact {
+	ff = dropQueryNames(ff)
 	for i := range ff {
 		tables := ff[i].PropStrings(propPending)
 		if len(tables) == 0 {
@@ -137,6 +200,61 @@ func Link(ff []facts.Fact, taken map[string]bool) {
 			LinkTable(&ff[i], table, false, false, taken)
 		}
 	}
+	return ff
+}
+
+// dropQueryNames leaves out what reads like a table and is a query: a WITH clause in one
+// file of the directory names it, and a string in another reads it. A name anything
+// writes, creates, maps to a class or reads in another directory is a table all the same.
+func dropQueryNames(ff []facts.Fact) []facts.Fact {
+	named := map[string]map[string]bool{} // by directory
+	for i := range ff {
+		names, ok := ff[i].PropAny(propQueryNames).(map[string]bool)
+		if !ok {
+			continue
+		}
+		ff[i].DelProp(propQueryNames)
+		dir := factpath.Dir(ff[i].File)
+		if named[dir] == nil {
+			named[dir] = map[string]bool{}
+		}
+		maps.Copy(named[dir], names)
+	}
+	if len(named) == 0 {
+		return ff
+	}
+	isQuery := func(f *facts.Fact, table string) bool { return named[factpath.Dir(f.File)][strings.ToLower(table)] }
+	tables := map[string]bool{}
+	for i := range ff {
+		f := &ff[i]
+		if f.Kind != facts.KindStorage {
+			continue
+		}
+		if f.PropString("operation") != "SELECT" || f.PropString("schema") != "" || !isQuery(f, f.Name) {
+			tables[strings.ToLower(f.Name)] = true
+		}
+		tables[strings.ToLower(f.PropString("table"))] = true
+	}
+	query := func(f *facts.Fact, table string) bool {
+		return isQuery(f, table) && !tables[strings.ToLower(table)]
+	}
+	return slices.DeleteFunc(ff, func(f facts.Fact) bool {
+		if f.Kind == facts.KindStorage {
+			return query(&f, f.Name)
+		}
+		for _, key := range []string{propPending, facts.PropReadsTables} {
+			list, ok := f.PropAny(key).([]string)
+			if !ok || !slices.ContainsFunc(list, func(t string) bool { return query(&f, t) }) {
+				continue
+			}
+			if list = slices.DeleteFunc(slices.Clone(list), func(t string) bool { return query(&f, t) }); len(list) > 0 {
+				f.SetProp(key, list)
+			} else {
+				f.DelProp(key)
+			}
+		}
+		return false
+	})
 }
 
 // LinkTable records that f uses a table: depends_on, and the direction where it is known.

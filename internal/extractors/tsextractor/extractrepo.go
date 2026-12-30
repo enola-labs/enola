@@ -42,6 +42,7 @@ func (e *TSExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	a.facts = append(a.facts, e.viteHTMLFacts(ctx, repoPath, files, aliasRoots, rc)...)
 	a.facts = append(a.facts, pageHandlerFacts(ctx, repoPath, files, knownFiles, a.facts)...)
 	bindNamespaceLookups(a.facts, rc.stars)
+	a.facts = linkSQLTables(a.facts, a.modules)
 	a.facts = mergeFileRefs(a.facts)
 	a.facts = append(a.facts, a.coverageFacts(repoPath)...)
 

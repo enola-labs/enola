@@ -55,7 +55,7 @@ func (w *phpWalker) addSQLTables(root *sitter.Node) {
 
 // linkSQLTables turns the tables recorded on each function into its relations. A
 // function or class of no namespace has a bare name, as a table has.
-func linkSQLTables(all []facts.Fact, modules map[string]bool) {
+func linkSQLTables(all []facts.Fact, modules map[string]bool) []facts.Fact {
 	taken := make(map[string]bool, len(modules))
 	for m := range modules {
 		taken[m] = true
@@ -65,7 +65,7 @@ func linkSQLTables(all []facts.Fact, modules map[string]bool) {
 			taken[all[i].Name] = true
 		}
 	}
-	sqltables.Link(all, taken)
+	return sqltables.Link(all, taken)
 }
 
 // inClass is the class around the body of n, when n declares one.

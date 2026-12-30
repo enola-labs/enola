@@ -32,6 +32,7 @@ Fixtures: [`ts_sample`](../../internal/engine/testdata/repos/ts_sample/) ·
 | a Nuxt auto-imported `useAuth()` | a call to its unique `composables/` declaration | `file_ref` / `symbol` |
 | `src/routes/blog/[slug]/+page.svelte` | a route derived from the file path | `route` |
 | a Prisma / TypeORM / Drizzle model | an entity with its table name | `storage` |
+| a SQL statement in a string, template or constant | each table it names, with `depends_on` from the function, which lists it in `reads_tables` or `writes_tables` | `storage` |
 | a Drizzle query: `db.select().from(t)`, `insert().values()`, `update().set()`, `delete().where()`, ``execute(sql`…`)`` | the enclosing function is flagged as doing I/O (`io_direct`) | `symbol` |
 | a call to a member of an interface that a class implements | the I/O of the implementing class, kept on the interface as `io_members` | `symbol` |
 | a `.gts`/`.gjs` Glimmer component | a component symbol with its template's references | `symbol` |
@@ -914,6 +915,28 @@ Names do not stand in for resolution. The methods of JavaScript's built-in objec
 `node:util`, `node:os` and `node:assert` are not read as I/O by their short name, so
 `params.append(k, v)` and `path.join(a, b)` in a loop are not reported. `node:fs`, and
 verbs such as `delete` and `write`, still are.
+
+## Tables named by SQL
+
+```ts
+const INSERT = 'INSERT INTO audit_log (id) VALUES ($1)'
+export function audit(id: string) { return pool.query(INSERT, [id]) }     // writes_tables=[audit_log]
+export function load() { return sql`SELECT total FROM orders` }            // reads_tables=[orders]
+<Code sql="SELECT * FROM shown" />                                         // shown on a page: no table
+```
+
+The rules are Python's: the string is a statement from its first word on, one `storage` fact
+per table and operation in the file, `CREATE` and `ALTER` are neither a read nor a write. A
+query is read across `+`, templates, `[…].join(' ')` and the constants, objects and class
+fields of its file, and a function uses the tables of an imported constant too.
+
+Text written into JSX is shown and not run, unless a function there holds it. A file that
+uses Salesforce (`jsforce`) or Cosmos DB names their objects and not tables, and is left out,
+as are tests, Storybook files and the scripts of Vue and Svelte components. Queries a product
+offers its users as examples in a plain object look like its own, and are read.
+
+Not read, rather than guessed: a table name that is a parameter, a local variable or a
+Drizzle table object.
 
 ## GraphQL — client operations and schema-first Node servers
 

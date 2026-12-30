@@ -101,6 +101,8 @@ var versionCoverage = map[int][]string{
 	1019: {"TestForeachRunsTheQueryItEnumerates"},
 	1020: {"TestJavaSQLTables", "TestRefsReadsTheTablesAStatementNames"},
 	1021: {"TestPHPSQLTables"},
+	1022: {"TestQueryNamesOfADirectory", "TestRefsReadsTheTablesAStatementNames"},
+	1023: {"TestTSSQLTables"},
 	1017: {"TestBindBases_ByWhereTheFileTakesTheBase", "TestViteRegexAliasKeepsTheReplacementsSlash"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},
 	984:  {"TestPySuperTypeSelfCallsListed"},

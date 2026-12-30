@@ -49,6 +49,11 @@ func TestRefsReadsTheTablesAStatementNames(t *testing.T) {
 		{"DELETE FROM carts WHERE id IN (SELECT cart_id FROM expired)", "DELETE carts, SELECT expired"},
 
 		// Names that are no table.
+		{"SELECT VERSION FROM PRODUCT_COMPONENT_VERSION", ""},
+		{"SELECT s.bytes FROM dba_segments s JOIN user_tab_cols c ON true", ""},
+		{"INSERT INTO album_audit SELECT id FROM OLD", "INSERT album_audit"},
+		{"SELECT name FROM user_views", "SELECT user_views"},
+		{"REVOKE SELECT ON orders FROM anon; SELECT id FROM orders", "SELECT orders"},
 		{"WITH recent AS (SELECT id FROM orders), top (id) AS MATERIALIZED (SELECT id FROM recent) SELECT id FROM top JOIN Recent ON true", "SELECT orders"},
 		{"WITH users AS (SELECT id FROM app.users) SELECT id FROM users", "SELECT app.users"},
 		{"SELECT EXTRACT(EPOCH FROM created_at) FROM visits", "SELECT visits"},

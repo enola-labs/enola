@@ -8,6 +8,7 @@
 package sqltext
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -60,7 +61,17 @@ var (
 	reWith = regexp.MustCompile(`(?i)\bWITH\b`)
 	// reQueryName matches a named query wherever its WITH may be: a program can keep
 	// the parts of one statement in several strings.
-	reQueryName = regexp.MustCompile(`(?i)(?:\b(TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?)?\b(\w+)"?\s*(?:\([^()]*\)\s*)?\bAS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES|\{)`)
+	reQueryName = regexp.MustCompile(`(?i)(?:\b(TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?)?\b(\w+)"?\s*(?:\([^()]*\)\s*)?\bAS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|VALUES|\{|%s)`)
+	// reWithName matches a WITH clause that names a query, at the word itself.
+	reWithName = regexp.MustCompile(`^(?i:WITH)\s+(?i:RECURSIVE\s+)?\\?"?\w+\\?"?\s*(?:\([^()]*\)\s*)?(?i:AS)\s+(?i:(?:NOT\s+)?MATERIALIZED\s+)?\(`)
+	// reRename matches a table given another name, in a source file's strings.
+	reRename = regexp.MustCompile("(?i)\\bALTER\\s+TABLE\\s+[\\\\\"`\\[]*(\\w+)[\\\\\"`\\]]*\\s+RENAME\\s+TO\\s+[\\\\\"`\\[]*(\\w+)")
+	// reCreate matches a table a source file's strings create.
+	reCreate = regexp.MustCompile("(?i)\\bCREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?[\\\\\"`\\[]*(\\w+)")
+	// reTransition matches the name a trigger gives the rows a statement changed.
+	reTransition = regexp.MustCompile("(?i)\\b(?:OLD|NEW)\\s+TABLE\\s+(?:AS\\s+)?[\\\\\"]*(\\w+)")
+	// reRevoke matches a REVOKE whose FROM, next in the text, names a role.
+	reRevoke = regexp.MustCompile(`(?i)\bREVOKE\b[^;]*$`)
 	// reNotAClause matches what stands before a FROM that opens no FROM clause.
 	reNotAClause = regexp.MustCompile(`(?i)\b(?:DELETE|DISTINCT)\s+$`)
 	// reFromFunction matches a function whose arguments are separated by FROM.
@@ -132,7 +143,7 @@ func Refs(text string) []Ref {
 		add("SELECT", m, false)
 	}
 	for _, m := range reFrom.FindAllStringSubmatchIndex(text, -1) {
-		if reNotAClause.MatchString(text[:m[0]]) || inFromFunction(text[:m[0]]) {
+		if reNotAClause.MatchString(text[:m[0]]) || reRevoke.MatchString(text[:m[0]]) || inFromFunction(text[:m[0]]) {
 			continue
 		}
 		read(m)
@@ -195,6 +206,60 @@ func QueryNames(source string) map[string]bool {
 	for _, m := range reQueryName.FindAllStringSubmatch(source, -1) {
 		if m[1] == "" {
 			out[strings.ToLower(m[2])] = true
+		}
+	}
+	for _, m := range reTransition.FindAllStringSubmatch(source, -1) {
+		out[strings.ToLower(m[1])] = true
+	}
+	return out
+}
+
+// NamesQueryWith reports that a source file's strings hold a WITH clause that names a
+// query, whose readers may be in another file.
+func NamesQueryWith(source []byte) bool {
+	for _, word := range []string{"WITH", "with"} {
+		for off := 0; ; {
+			i := bytes.Index(source[off:], []byte(word))
+			if i < 0 {
+				break
+			}
+			off += i
+			if reWithName.Match(source[off:min(off+maxWithName, len(source))]) {
+				return true
+			}
+			off += len(word)
+		}
+	}
+	return false
+}
+
+// maxWithName is how far a WITH is read for the name and columns of its first query.
+const maxWithName = 300
+
+// CopyNames returns, in lower case, the tables a source file's strings make only to
+// rebuild another. SQLite changes a table by copying it:
+//
+//	CREATE TABLE "temporary_task" (…); INSERT INTO "temporary_task" SELECT … FROM "task";
+//	DROP TABLE "task"; ALTER TABLE "temporary_task" RENAME TO "task"
+//
+// Undoing the change renames the other way. The copy has the table's name and more.
+func CopyNames(source string) map[string]bool {
+	renames := reRename.FindAllStringSubmatch(source, -1)
+	if len(renames) == 0 {
+		return nil
+	}
+	created := map[string]bool{}
+	for _, m := range reCreate.FindAllStringSubmatch(source, -1) {
+		created[strings.ToLower(m[1])] = true
+	}
+	out := map[string]bool{}
+	for _, m := range renames {
+		short, long := strings.ToLower(m[1]), strings.ToLower(m[2])
+		if len(short) > len(long) {
+			short, long = long, short
+		}
+		if short != long && strings.Contains(long, short) && (created[short] || created[long]) {
+			out[long] = true
 		}
 	}
 	return out
@@ -297,13 +362,22 @@ func isNoise(name string) bool {
 	lower := strings.ToLower(name)
 	// The database's own catalog says nothing about what the program stores, and
 	// `__TABLE__` is a name the code replaces.
-	if strings.HasPrefix(lower, "pg_") || (strings.HasPrefix(lower, "__") && strings.HasSuffix(lower, "__")) {
+	if strings.HasPrefix(lower, "pg_") || strings.HasPrefix(lower, "dba_") || (strings.HasPrefix(lower, "__") && strings.HasSuffix(lower, "__")) {
 		return true
 	}
 	switch lower {
 	case "select", "from", "where", "set", "into", "values", "table",
 		"index", "view", "trigger", "procedure", "function",
 		"dual", "information_schema", "pg_catalog",
+		// Oracle's dictionary, whose names no schema marks. Its views with a name an
+		// application could use for a table (user_views, all_users) are left out here.
+		"product_component_version", "all_tables", "all_tab_columns", "all_tab_cols",
+		"all_constraints", "all_cons_columns", "all_ind_columns", "all_indexes",
+		"user_tables", "user_tab_columns", "user_tab_cols", "user_constraints",
+		"user_cons_columns", "user_ind_columns", "user_tab_identity_cols",
+		"nls_database_parameters", "nls_session_parameters",
+		// PostGIS describes the columns of every other table in these.
+		"geometry_columns", "geography_columns", "unnest",
 		// More SQL keywords that reached the capture as though they were tables, each
 		// seen in real code: `as` and `by` from clause boundaries, `length` from a call
 		// in a column list.
@@ -318,7 +392,9 @@ func isNoise(name string) bool {
 		// Grafana's xorm, where the table name is appended separately. The engine then
 		// captures the keyword itself. These three make that capture recognisable as
 		// the keyword it is rather than a table called `IF`.
-		"if", "not", "exists":
+		"if", "not", "exists",
+		// The row a trigger runs for.
+		"old", "new":
 		return true
 	}
 	return false
