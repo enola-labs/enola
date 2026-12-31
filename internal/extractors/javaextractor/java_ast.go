@@ -54,6 +54,7 @@ func extractFileAST(src []byte, relFile string) []facts.Fact {
 	w.walkProgram(root)
 	w.dropOwnStaticImports()
 	w.addSQLTables(root)
+	w.addKafkaTopics(root)
 	return w.out
 }
 

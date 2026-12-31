@@ -299,6 +299,12 @@ var fixtures = []fixture{
 	// alone), an own topic and an unowned topic draw nothing, and an in-process event
 	// bus emits no topic fact at all.
 	{name: "go_kafka_multirepo", subRepos: []string{"svc-orders", "svc-billing"}},
+	// topic-calls across languages: a Java method publishes a topic by a constant of
+	// another file, a Python worker, a Kotlin listener and a C# consumer subscribe to it,
+	// and the worker publishes one the C# consumer reads by an environment variable's
+	// default. Each side is linked to the function that sends or receives. A topic passed
+	// in, and one configuration names, are no fact.
+	{name: "kafka_topics_multirepo", subRepos: []string{"orders", "billing", "shipping", "audit"}},
 	{name: "py_grpc_multirepo", subRepos: []string{"server", "client"}},
 	// A FastAPI backend with its own frontend, beside an API-compatible rewrite
 	// that also publishes npm packages under an @acme scope. Pins v133 end-to-end,

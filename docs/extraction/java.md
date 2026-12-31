@@ -134,6 +134,36 @@ argument of `String.format`, and one put together from a constant of another fil
 that a `WITH` clause in another file of the directory gives a query is no table, unless
 something writes it, creates it or reads it elsewhere.
 
+## Kafka topics
+
+```java
+@KafkaListener(topics = {"orders", Topics.REFUNDS})          // onOrder subscribes to both
+void onOrder(String order) { … }
+
+template.send("orders", key, order);                         // publishes
+producer.send(new ProducerRecord<>(Topics.REFUNDS, order));  // publishes, at the record
+consumer.subscribe(List.of("orders"));                       // subscribes
+```
+
+Each call site is a `storage` fact of `storage_kind` `topic` (`source` `java-kafka-call`),
+and the method around it `publishes` or `subscribes` to the topic. That is what takes
+`find_path` and a forward `traverse` from the sender to the receiver, also when the two are
+in different languages.
+
+Read in a file that imports Spring for Apache Kafka or Kafka's own client:
+
+- `@KafkaListener`, by `topics` or by the `topic` of a `@TopicPartition`, also inside
+  `@KafkaListeners`. On a class, the topics are its `@KafkaHandler` methods'.
+- `send(topic, …)` on a field, parameter or local declared as a `KafkaTemplate` or one of
+  its kinds, and `new ProducerRecord<>(topic, …)`.
+- `subscribe(…)` on a `Consumer` or `KafkaConsumer`.
+
+The name is a literal, a constant (of another file too), a local given one value, or a list
+of those. An environment variable's or system property's default counts and is marked
+`topic_from` `env_default`. A topic that is passed in, a `${placeholder}` and a constant the
+repository does not declare name nothing, so they are no fact. Kafka Streams topologies and
+test sources are not read.
+
 ## Method references, a call written as a value
 
 `.msgPackProcessor(this::processMsgs)`, `devices.forEach(store::save)` and

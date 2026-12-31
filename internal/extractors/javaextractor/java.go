@@ -10,6 +10,7 @@ import (
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
+	"github.com/enola-labs/enola/internal/extractors/kafkatopics"
 	"github.com/enola-labs/enola/internal/extractors/retrofit"
 	"github.com/enola-labs/enola/internal/extractors/sqltables"
 	"github.com/enola-labs/enola/internal/factpath"
@@ -130,6 +131,7 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 	resolveTypedCalls(allFacts, typeIndex, packageDirs)
 	sqltables.LinkConstants(allFacts)
 	allFacts = sqltables.Link(allFacts, modules)
+	allFacts = kafkatopics.Link(allFacts)
 
 	// After the targets are canonical: the closure follows calls edges by name. The
 	// walker marks only the round-trip itself (a repository or client method), and

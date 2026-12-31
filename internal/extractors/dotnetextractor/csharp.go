@@ -20,6 +20,7 @@ import (
 	"github.com/enola-labs/enola/internal/clilog"
 	"github.com/enola-labs/enola/internal/extractors/detectnames"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
+	"github.com/enola-labs/enola/internal/extractors/kafkatopics"
 	"github.com/enola-labs/enola/internal/extractors/tsutil"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -176,6 +177,8 @@ func (e *CSharpExtractor) Extract(ctx context.Context, repoPath string, files []
 		scaffold.merge(r.scaffold)
 		noteModule(csFiles[i], "csharp")
 	}
+	// Before the halves of a partial type merge, which would lose the constants noted on one.
+	allFacts = kafkatopics.Link(allFacts)
 	if skipped := len(csFiles) - parsed; skipped > 0 {
 		log.Printf("[dotnet-extractor] skipped %d generated file(s) of %d", skipped, len(csFiles))
 	}

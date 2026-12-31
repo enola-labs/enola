@@ -12,6 +12,7 @@ import (
 	"github.com/enola-labs/enola/internal/extractors/extcoverage"
 	"github.com/enola-labs/enola/internal/extractors/ioclosure"
 	"github.com/enola-labs/enola/internal/extractors/jvmsrc"
+	"github.com/enola-labs/enola/internal/extractors/kafkatopics"
 	"github.com/enola-labs/enola/internal/extractors/retrofit"
 	"github.com/enola-labs/enola/internal/factpath"
 	"github.com/enola-labs/enola/internal/facts"
@@ -184,6 +185,7 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	resolveOperatorUses(allFacts) // operators.go
 	resolveCapitalCalls(allFacts)
 	resolveValueRefs(allFacts)
+	allFacts = kafkatopics.Link(allFacts)
 	jvmsrc.ResolveSpringEntryMeta(allFacts) // after the annotation uses are names edges
 	// Classes named by their fully qualified name (namedclasses.go).
 	allFacts = append(allFacts, resolveNamedClasses(repoPath, files, packageDirs, allFacts)...)

@@ -526,6 +526,27 @@ dependency client -> server            props: type=cross_repo, via=[grpc], confi
 `confidence=verified`, because both sides are matched through a declared contract rather
 than a string comparison.
 
+## Kafka topics
+
+```python
+consumer = AIOKafkaConsumer("orders", topics.REFUNDS)    # subscribes to both
+consumer.subscribe(["orders"])                           # subscribes
+await producer.send_and_wait(settings.orders_topic, v)   # publishes
+producer.produce(topic="orders", value=v)                # publishes
+```
+
+The clients of kafka-python, aiokafka and confluent-kafka are read, and the function around a
+call `publishes` or `subscribes` to the topic, as in [Java](java.md#kafka-topics). At module
+level it is the file that does.
+
+A call counts when its receiver is a client: a name or attribute of `self` that a client's
+constructor or type annotation is given to, one imported from the module that builds it, or,
+in a file that imports a client, one called a producer or consumer. The topic is resolved like
+a computed route path: literals, f-strings and sums of constants, constants of other modules,
+the declared defaults of a settings class. A local or an attribute of `self` counts when it is
+assigned once. The default of `os.getenv("TOPIC", "orders")` is marked `topic_from`
+`env_default`. A parameter names nothing.
+
 ## Jupyter notebooks
 
 A notebook (`.ipynb`, outside `.ipynb_checkpoints/`) declares nothing: its code

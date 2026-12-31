@@ -646,6 +646,21 @@ conventionally-routed MVC actions — OrchardCore registers those through
 `MapAreaControllerRoute` in a `Startup`, and 94% of its controllers carry no
 `[Route]`.
 
+## Kafka topics
+
+```csharp
+await producer.ProduceAsync("orders", message);              // publishes
+consumer.Subscribe(new[] { "orders", Topics.Refunds });      // subscribes
+```
+
+In a C# file that names `Confluent.Kafka`, `Produce`, `ProduceAsync` and `Subscribe` link the
+method around them to the topic, as in [Java](java.md#kafka-topics). A receiver declared as
+something other than a producer or consumer is left out, which keeps an observable's
+`Subscribe` apart. The name is a literal, an interpolation or sum of constants, a `const`, a
+`readonly` field, a get-only property (of another file too, found through the `using`
+directives) or a local given one value. `Environment.GetEnvironmentVariable("TOPIC") ??
+"orders"` gives `orders`, marked `topic_from` `env_default`.
+
 ## Dependency injection is a reference
 
 A .NET application calls almost everything through an interface, and the only
