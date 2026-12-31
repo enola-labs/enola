@@ -31,6 +31,9 @@ func (*Explainer) Explain(_ context.Context, store *facts.Store) ([]facts.Insigh
 	undeclared := map[string]map[string]item{}
 	unimplemented := map[string]map[string]item{}
 	duplicates := map[string]map[string]item{}
+	// Without a specification among the loaded repositories nothing says that messages
+	// are declared in one, so a call that lacks a contract is no finding.
+	specified := false
 	for _, f := range store.ByKind(facts.KindStorage) {
 		repo := f.Repo
 		if repo == "" {
@@ -43,6 +46,7 @@ func (*Explainer) Explain(_ context.Context, store *facts.Store) ([]facts.Insigh
 				detail: fmt.Sprintf("%s %s has no matching AsyncAPI operation", f.PropString(facts.PropMessagingOperation), f.Name),
 			})
 		}
+		specified = specified || f.PropString(facts.PropMessagingImplementationStatus) != ""
 		if f.PropString(facts.PropMessagingImplementationStatus) == facts.MessagingImplementationUnimplemented &&
 			f.PropString(facts.PropMessagingCanonicalFile) == "" {
 			label := f.PropString("operationId")
@@ -63,6 +67,9 @@ func (*Explainer) Explain(_ context.Context, store *facts.Store) ([]facts.Insigh
 		}
 	}
 
+	if !specified {
+		clear(undeclared)
+	}
 	var insights []facts.Insight
 	for _, repo := range sortedRepos(undeclared) {
 		items := sortedItems(undeclared[repo])
