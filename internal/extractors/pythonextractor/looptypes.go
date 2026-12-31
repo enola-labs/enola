@@ -302,9 +302,10 @@ var pyListMutators = map[string]bool{"append": true, "extend": true, "insert": t
 // collectTypeAliases maps each module-level `Alias = Class` to the class's name as
 // written: an alias the module binds once, to a capitalized name or dotted name, and
 // defines nothing under. Any other binding of the alias (an import, a del, a tuple or
-// conditional target, a global write) drops it, and so does a class name that more
-// than one statement binds before the alias: the alias may hold something else, and
-// a link to the class would then be false.
+// conditional target, a match capture, a global write) drops it, and so does a class
+// name that a function writes as a global or that more than one statement binds before
+// the alias: the alias may hold something else, and a link to the class would then be
+// false.
 func collectTypeAliases(root *sitter.Node, src []byte, defined map[string]bool) map[string]string {
 	out := make(map[string]string)
 	at := make(map[string]int)
@@ -332,7 +333,7 @@ func collectTypeAliases(root *sitter.Node, src []byte, defined map[string]bool) 
 	}
 	b := pyModuleBindings(root, src)
 	for name, rhs := range out {
-		if len(b.at[name]) != 1 || defined[name] || b.global[name] || b.wildcardAfter(at[name]) {
+		if len(b.at[name]) != 1 || defined[name] || b.global[name] || b.global[firstSeg(rhs)] || b.wildcardAfter(at[name]) {
 			delete(out, name)
 			continue
 		}
@@ -368,7 +369,7 @@ func exportedAliases(root *sitter.Node, src []byte, defined map[string]bool) map
 		}
 		module := pyModuleBindings(root, src)
 		for name, class := range found {
-			if len(module.at[name]) == 1 && !module.global[name] {
+			if len(module.at[name]) == 1 && !module.global[name] && !module.global[firstSeg(class)] {
 				out[name] = class
 			}
 		}
@@ -399,9 +400,10 @@ func (b pyBindings) wildcardBetween(from, to int) bool {
 }
 
 // pyModuleBindings records every module-level binding: assignment, augmented and
-// walrus targets, for, with and except targets, imports, del, and def and class
-// names, including those inside module-level if, try, for, while and with blocks.
-// Function and class bodies bind their own scope and are walked only for `global`.
+// walrus targets, for, with and except targets, match captures, imports, del, and def
+// and class names, including those inside module-level if, try, for, while and with
+// blocks. Function and class bodies bind their own scope and are walked only for
+// `global`; the defaults, annotations and bases of their headers run in the module's.
 func pyModuleBindings(root *sitter.Node, src []byte) pyBindings {
 	b := pyBindings{at: map[string][]int{}, global: map[string]bool{}}
 	for i := uint(0); i < root.NamedChildCount(); i++ {
@@ -433,9 +435,16 @@ func (b *pyBindings) walk(n *sitter.Node, src []byte, stmt int) {
 	switch kindOf(n) {
 	case "function_definition", "class_definition":
 		b.bind(n.ChildByFieldName("name"), src, stmt)
+		b.walk(n.ChildByFieldName("parameters"), src, stmt)
+		b.walk(n.ChildByFieldName("return_type"), src, stmt)
+		b.walk(n.ChildByFieldName("superclasses"), src, stmt)
 		b.globals(n.ChildByFieldName("body"), src)
 		return
 	case "lambda":
+		b.walk(n.ChildByFieldName("parameters"), src, stmt)
+		return
+	case "case_pattern":
+		b.captures(n, src, stmt)
 		return
 	case "import_statement", "import_from_statement", "future_import_statement":
 		for name := range importedNames(n, src) {
@@ -467,6 +476,26 @@ func (b *pyBindings) walk(n *sitter.Node, src []byte, stmt int) {
 	}
 	for i := uint(0); i < n.NamedChildCount(); i++ {
 		b.walk(n.NamedChild(i), src, stmt)
+	}
+}
+
+// captures binds the names a case pattern captures. A dotted name is a value to compare
+// with, and the first child of a class or keyword pattern is the class or the attribute.
+func (b *pyBindings) captures(n *sitter.Node, src []byte, stmt int) {
+	first := uint(0)
+	switch kindOf(n) {
+	case "identifier":
+		b.bind(n, src, stmt)
+		return
+	case "dotted_name":
+		if n.NamedChildCount() > 1 {
+			return
+		}
+	case "class_pattern", "keyword_pattern":
+		first = 1
+	}
+	for i := first; i < n.NamedChildCount(); i++ {
+		b.captures(n.NamedChild(i), src, stmt)
 	}
 }
 

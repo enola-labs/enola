@@ -5054,7 +5054,9 @@ import (
 // the same value; the defaults of a nested function are read outside it.
 // v1032: TypeScript: the rows a trigger changed, named by a referencingNewTableAs option in another file, are
 // no table.
-const cacheVersion = "v1032"
+// v1033: a Python class alias that a match capture, a := in a header or a global
+// write of the class may rebind no longer resolves.
+const cacheVersion = "v1033"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

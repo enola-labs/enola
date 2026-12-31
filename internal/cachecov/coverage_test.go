@@ -111,6 +111,7 @@ var versionCoverage = map[int][]string{
 	1030: {"TestExtract_ACallThroughAClassAliasReachesTheClass", "TestContractHandlerNamingAClassAliasLinksTheClass"},
 	1031: {"TestCallOnModuleGlobalImportedRelatively"},
 	1032: {"TestLinkLeavesOutTheRowsATriggerChanged"},
+	1033: {"TestContractHandlerNamingARebindingAliasStaysUnresolved"},
 	1027: {"TestPyFixtures", "TestPyPatchedPathsAreNamed", "TestContractHandlerImportedByItsModule"},
 	1017: {"TestBindBases_ByWhereTheFileTakesTheBase", "TestViteRegexAliasKeepsTheReplacementsSlash"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},

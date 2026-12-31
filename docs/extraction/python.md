@@ -377,8 +377,9 @@ class named by a module-level alias (`HandlerOld = HandlerNew`, assigned once) l
 class it binds, declared or imported there, with that class as `target`. A class the
 module only imports, through any chain of modules, is the class that declares it, unless
 the module assigns that name as well. An alias does not resolve when anything else may
-rebind it: a `del`, an import, a tuple, loop, `with` or conditional target, a `global` write or a later star
-import naming it, or a class name bound by more than one statement before the alias.
+rebind it: a `del`, an import, a tuple, loop, `with` or conditional target, a `match` capture, a `:=` in a
+default, annotation or base class, a `global` write or a later star import naming it, or a class name that a
+function writes as a `global` or that more than one statement binds before the alias.
 Keys are paired only within one mapping, and the same keys under any other mapping
 (`input_model`, for example) name no handler. Every such mapping is recorded in the
 contract's `handler_refs` prop: `path` (where the mapping is), `line`, `module`,
