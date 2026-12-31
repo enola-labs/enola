@@ -311,7 +311,8 @@ came from (a config default, an env default), because a topic assembled at runti
 weaker claim than a constant.
 
 In files that import a Kafka client, literal or locally resolved publish/subscribe
-calls become directional topic-operation facts. The shared messaging contract lets
+calls become directional topic-operation facts, and the function around each one
+`publishes` or `subscribes` to the topic. The shared messaging contract lets
 an exact topic+operation pair bind to a unique AsyncAPI operation in the same repo;
 the AsyncAPI fact then carries an `implemented_by` relation to the enclosing Go
 symbol. Ambiguous contracts are left unbound. The import gate prevents an in-process

@@ -93,6 +93,7 @@ import (
 	"github.com/enola-labs/enola/internal/linkers/binders/swiftc"
 	"github.com/enola-labs/enola/internal/linkers/binders/swiftmetal"
 	"github.com/enola-labs/enola/internal/linkers/binders/testexercises"
+	"github.com/enola-labs/enola/internal/linkers/binders/topiccalls"
 	"github.com/enola-labs/enola/internal/linkers/binders/uniffi"
 	"github.com/enola-labs/enola/internal/linkers/binders/unmatchedroutes"
 	"github.com/enola-labs/enola/internal/linkers/binders/vendoredspecs"
@@ -668,6 +669,7 @@ func registerOSSPlugins(eng *engine.Engine, cfg *config.Config) {
 	eng.RegisterBinder(generatedclients.New())
 	eng.RegisterBinder(generatedreach.New())
 	eng.RegisterBinder(messagingcontract.New())
+	eng.RegisterBinder(topiccalls.New())
 	eng.RegisterBinder(warehouselineage.New())
 	eng.RegisterBinder(unmatchedroutes.New(linkVocab))
 	eng.RegisterBinder(testexercises.New(linkVocab))
