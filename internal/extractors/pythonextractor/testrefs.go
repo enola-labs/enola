@@ -33,7 +33,7 @@ func (e *PythonExtractor) ExtractTestRefs(ctx context.Context, repoPath string, 
 	if len(pyTests) == 0 {
 		return nil, nil
 	}
-	return resolvedRefs(ctx, repoPath, pyTests, prodFiles, readPyTest, nil), nil
+	return resolvedRefs(ctx, repoPath, pyTests, prodFiles, readLayout(prodFiles), readPyTest, nil), nil
 }
 
 // readPyTest is refsFromPyTest in the argument order resolvedRefs reads with.
@@ -55,7 +55,7 @@ func pythonFiles(files []string) []string {
 // modules the way production calls resolve, keeping only those that name a
 // production symbol. known is the production pass's names, nil where that pass did
 // not run alongside (ExtractTestRefs).
-func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []string, read func(relFile string, src []byte) []facts.Fact, known *pyKnown) []facts.Fact {
+func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []string, layout *pyLayout, read func(relFile string, src []byte) []facts.Fact, known *pyKnown) []facts.Fact {
 	perFile := parallel.MapFiles(ctx, refFiles, func(relFile string) []facts.Fact {
 		src, err := os.ReadFile(filepath.Join(repoPath, relFile))
 		if err != nil {
@@ -112,7 +112,6 @@ func resolvedRefs(ctx context.Context, repoPath string, refFiles, prodFiles []st
 			modules[fileDir(file)] = true
 		}
 	}
-	layout := readLayout(prodFiles)
 	resolveImports(resolved, modules, fileModules, layout)
 	resolveCallTargetsWith(resolved, fileModules, layout, nil, known)
 	out = resolved[:len(out)]

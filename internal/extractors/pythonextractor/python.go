@@ -162,11 +162,11 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		for name, ret := range r.idx.returns {
 			idx.returns[name] = ret
 		}
-		for alias, class := range r.idx.classAliases {
-			if idx.classAliases == nil {
-				idx.classAliases = map[string]string{}
+		for alias, class := range r.idx.exported {
+			if idx.exported == nil {
+				idx.exported = map[string]string{}
 			}
-			idx.classAliases[alias] = class
+			idx.exported[alias] = class
 		}
 	}
 	finalizeImplMap(idx)
@@ -211,6 +211,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// so a vendored-looking "…/relational/sqlalchemy" does not capture `import
 	// sqlalchemy`.
 	layout := readLayout(files)
+	layout.findSourceRoots(repoPath, files, allFacts)
 
 	// The file modules ("app/db" for app/db.py) let an absolute import that names a
 	// module in the importer's OWN package bind to that sibling file; the directory
@@ -240,7 +241,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// script's target may have to be followed through.
 	composeCommandNames(allFacts, fileModules, layout)
 	imported := moduleImports(allFacts)
-	resolveImplementsTargets(allFacts, fileModules, layout)
+	resolveImplementsTargets(allFacts, fileModules, layout, idx.exported)
 
 	// Fold FastAPI include_router mount prefixes onto the bare decorator paths, so
 	// a route reads as the path it actually serves ("/api/v1/cognify") rather than
@@ -250,7 +251,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	// computed router prefixes (`prefix=settings.API_V1_STR`) against the
 	// repository's string constants first, so composing joins real prefixes onto
 	// real leaves. Unresolved routes are dropped after composing.
-	consts := newConstResolver(routerTopos, fileModules, layout, buildReexportIndex(allFacts, layout))
+	consts := newConstResolver(routerTopos, fileModules, layout, buildReexportIndex(allFacts, layout, nil))
 	resolveRoutePaths(allFacts, routerTopos, consts)
 	resolveRouterPrefixes(routerTopos, consts)
 	allFacts = composeRouterPrefixes(allFacts, routerTopos, fileModules, layout)
@@ -268,17 +269,12 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	ioclosure.PropagateWith(allFacts, ioclosure.Options{Declared: structuralImplementers(allFacts)})
 
 	exported := map[string]map[string]string{}
-	for _, r := range perFileFacts {
-		if r.idx == nil {
-			continue
+	for alias, class := range idx.exported {
+		dir := factpath.Dir(alias)
+		if exported[dir] == nil {
+			exported[dir] = map[string]string{}
 		}
-		for alias, class := range r.idx.exported {
-			dir := factpath.Dir(alias)
-			if exported[dir] == nil {
-				exported[dir] = map[string]string{}
-			}
-			exported[dir][strings.TrimPrefix(alias, dir+"/")] = class
-		}
+		exported[dir][strings.TrimPrefix(alias, dir+"/")] = class
 	}
 	for dir := range modules {
 		props := map[string]any{"language": "python"}
@@ -304,7 +300,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 
 	allFacts = sqltables.Link(allFacts, modules)
 
-	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, allFacts, idx.classAliases, imported)...)
+	allFacts = append(allFacts, extractConfiguredPythonRefs(ctx, repoPath, files, pyFiles, layout, allFacts, idx.exported, imported)...)
 
 	// What the notebooks call, resolved against the production modules.
 	var notebooks []string
@@ -314,11 +310,11 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 		}
 	}
 	if len(notebooks) > 0 {
-		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, refsFromNotebook, known)...)
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, notebooks, files, layout, refsFromNotebook, known)...)
 		allFacts = append(allFacts, notebookTableReads(ctx, repoPath, notebooks)...)
 	}
 	if pyTests := pythonFiles(testFiles); len(pyTests) > 0 {
-		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, pyTests, files, readPyTest, known)...)
+		allFacts = append(allFacts, resolvedRefs(ctx, repoPath, pyTests, files, layout, readPyTest, known)...)
 	}
 	return bindPythonImportFiles(allFacts), nil
 }

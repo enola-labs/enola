@@ -53,6 +53,10 @@ and calls resolve separately. A directory with its own `pyproject.toml`, `setup.
 `setup.cfg` is a project: a file outside it reaches its packages and the modules at its
 root, `src/`, `lib/` or `python/`, and not a bare module deeper inside, so a plugin's
 `provider/acme.py` is not what `import acme` means in the project beside it.
+A `src/` that holds an `__init__.py` by mistake is still where imports start:
+`from shop.pay import Pay` is `src/shop/pay.py`, at the repository's root or beside a
+project file. Not when code of that project imports `src` itself, and a name the project
+declares as a dependency stays the library's.
 An import inside a function binds its name in that function. Another function reads the
 name only when nothing else in the file binds it and every function importing it means the
 same thing, which is how a lazily loaded module-level name works. `import a.b` is used as
@@ -148,7 +152,9 @@ or local, `self.x` and a call with a return annotation, a receiver is typed when
   relatively, `from .base import registry`) or reached through its module
   (`base.registry.get_one()`). A method its type inherits binds to the base class's. A name the module binds anywhere else (in a
   block, a loop, a tuple, an import, a def, or a function's `global` write) keeps only
-  an annotated type, and one a parameter or local hides has none;
+  an annotated type. One a parameter or local hides has none, unless the local is handed
+  the import under its own name (`apps = model._meta.apps`, `getattr(mod, "apps")`) or a
+  call in the file passes the import to that parameter;
 - an attribute or property of a typed value (`h.client.fetch()`, `h.repo.get_one()` with
   `h: Holder`), by what the class declares it holds there, up to three attributes deep.
   An attribute assigned two types has none, and one read through the class itself
@@ -182,7 +188,9 @@ relative imports and re-exports included), then the file's own definitions. At m
 level, and through a module (`pkg.cart.Cart()`), the edge is a `calls` edge. A class from
 outside the repository, or a name nothing binds (a star import), keeps the name as written
 and links to nothing: it is not guessed from the short name. A name a parameter or local
-hides has no edge.
+hides has no edge. A module-level `OldError = MoneyError` names the class: constructing,
+calling, extending or patching `OldError`, there or in a module that imports it, links
+`MoneyError`, under the rules of an alias in a [node contract](#callable-values-and-configured-entry-points).
 
 A class picked at runtime from a dict of classes is every class the dict holds:
 
@@ -365,11 +373,11 @@ A node contract may declare its handler by separate keys of one mapping instead 
 `module:Class` notation: `handler: {module, class}`, `handler: {module, name}` or
 `handler_routing.handlers[].handler: {module, name}`. The contract `calls`
 `module.class` when that is a symbol in the snapshot, one edge per distinct class. A
-class named by a module-level alias of the same module (`HandlerOld = HandlerNew`,
-assigned once) links the class it binds, with that class as `target`; an alias of an
-imported class does not resolve. A class the module only imports, through any chain of
-modules, is the class that declares it, unless the module assigns that name as well. Nor does an alias anything else may rebind: a `del`, an
-import, a tuple, loop, `with` or conditional target, a `global` write or a later star
+class named by a module-level alias (`HandlerOld = HandlerNew`, assigned once) links the
+class it binds, declared or imported there, with that class as `target`. A class the
+module only imports, through any chain of modules, is the class that declares it, unless
+the module assigns that name as well. An alias does not resolve when anything else may
+rebind it: a `del`, an import, a tuple, loop, `with` or conditional target, a `global` write or a later star
 import naming it, or a class name bound by more than one statement before the alias.
 Keys are paired only within one mapping, and the same keys under any other mapping
 (`input_model`, for example) name no handler. Every such mapping is recorded in the
@@ -428,7 +436,8 @@ a table name that is a parameter, a local variable, a constant of another file o
 longer name (`events_{day}`), and queries built by `.format()` or a query builder. A
 function that only defines a table (`CREATE`, `ALTER`) has the relation and neither list.
 No table either: the copy a migration makes to rebuild one (`CREATE TABLE temporary_task`,
-later `RENAME TO task`), a role after `REVOKE`, the changed rows of a trigger, and the
+later `RENAME TO task`), a role after `REVOKE`, the changed rows of a trigger (named in the SQL, or by a
+`referencingNewTableAs` option in TypeScript), and the
 system catalogs of PostgreSQL, MySQL, SQLite and Oracle.
 Tests and notebooks are not read for this.
 

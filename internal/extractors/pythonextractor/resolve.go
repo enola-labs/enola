@@ -100,6 +100,7 @@ type pyKnown struct {
 	attrOwner map[string]string
 	classes   map[string]bool
 	functions map[string]bool
+	aliases   map[string]string // see pySymbolIndex.exported
 }
 
 // resolveCallTargetsWith resolves call targets as above. idx, when not nil, is the
@@ -118,7 +119,14 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 	}
 	fileIdx := buildSuffixIndex(fileModules, layout)
 	topPkgs := importableRoots(fileModules, layout)
-	reexports := buildReexportIndex(allFacts, layout)
+	var aliases map[string]string
+	switch {
+	case idx != nil:
+		aliases = idx.exported
+	case prior != nil:
+		aliases = prior.aliases
+	}
+	reexports := buildReexportIndex(allFacts, layout, aliases)
 
 	// Every symbol name in the snapshot, so a class-qualified chain can only bind to
 	// a name that really exists (see resolveDottedTarget step 3).
@@ -384,7 +392,7 @@ func resolveCallTargetsWith(allFacts []facts.Fact, fileModules map[string]bool, 
 			lib.mark(f)
 		}
 	}
-	return &pyKnown{symbols: symbols, attrOwner: attrOwner, classes: classes, functions: functions}
+	return &pyKnown{symbols: symbols, attrOwner: attrOwner, classes: classes, functions: functions, aliases: aliases}
 }
 
 // outsideRef is the facts.PropOutsideRefs entry of a reference that leaves the
@@ -549,10 +557,10 @@ func pyLibraryTarget(written, resolved string) string {
 // inLoopCallProps are the props that repeat a function's call targets.
 var inLoopCallProps = []string{"calls_in_loop", "calls_in_scaling_loop", "calls_on_loop_element"}
 
-func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout) {
+func resolveImplementsTargets(allFacts []facts.Fact, fileModules map[string]bool, layout *pyLayout, aliases map[string]string) {
 	fileIdx := buildSuffixIndex(fileModules, layout)
 	topPkgs := importableRoots(fileModules, layout)
-	reexports := buildReexportIndex(allFacts, layout)
+	reexports := buildReexportIndex(allFacts, layout, aliases)
 	symbols := make(map[string]bool)
 	byShortName := make(map[string][]string)
 	importedByFile := make(map[string]map[string]string)
@@ -714,6 +722,9 @@ type reexportIndex struct {
 	files map[string]bool
 	// dirsOnDisk are the repository's directories (see pyLayout).
 	dirsOnDisk map[string]bool
+	// aliases maps a module's `Alias = Class` name ("pkg/mod.Alias") to the class as the
+	// module knows it ("pkg/mod.Class", which follow takes to where it is declared).
+	aliases map[string]string
 }
 
 // buildReexportIndex reads the re-export data the walker already emits on every
@@ -726,7 +737,10 @@ type reexportIndex struct {
 // rather than resolved arbitrarily: binding a call to the wrong definition would
 // fabricate an edge, and a missing edge is the safer error (the same rule the
 // dotted/bare-name paths follow).
-func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
+//
+// exported are the class aliases of the modules (pySymbolIndex.exported), nil for a
+// caller that looks no class up.
+func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout, exported map[string]string) reexportIndex {
 	byDir := map[string]map[string]string{}
 	ambiguous := map[string]bool{}
 
@@ -810,13 +824,33 @@ func buildReexportIndex(allFacts []facts.Fact, layout *pyLayout) reexportIndex {
 		byDir[dir][name] = module
 	}
 
+	aliases := make(map[string]string, len(exported))
+	for alias, class := range exported {
+		slash := strings.LastIndexByte(alias, '/')
+		dot := slash + 1 + strings.IndexByte(alias[slash+1:], '.')
+		module, name := alias[:dot], alias[dot+1:]
+		aliases[alias] = module + "." + class
+		if !isInitFile(module + ".py") {
+			continue
+		}
+		// The package binds the alias, and may import the class it stands for.
+		dir := fileDir(module)
+		if from := byDir[dir][class]; from != "" {
+			aliases[alias] = from + "." + class
+		}
+		if byDir[dir] == nil {
+			byDir[dir] = map[string]string{}
+		}
+		byDir[dir][name] = module
+	}
+
 	dirs := make(map[string]bool, len(byDir))
 	for d := range byDir {
 		if len(byDir[d]) > 0 {
 			dirs[d] = true
 		}
 	}
-	r := reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout)}
+	r := reexportIndex{byDir: byDir, byModule: moduleImports(allFacts), dirs: buildSuffixIndex(dirs, layout), aliases: aliases}
 	if layout != nil {
 		r.files, r.dirsOnDisk = layout.modules, layout.dirs
 	}
@@ -1039,6 +1073,10 @@ func (r reexportIndex) follow(target string, symbols map[string]bool) string {
 		}
 		dot += slash + 1
 		name := firstSeg(at[dot+1:])
+		if class := r.aliases[at[:dot+1+len(name)]]; class != "" {
+			at = class + at[dot+1+len(name):]
+			continue
+		}
 		if imported := r.byModule[at[:dot]][name]; imported != "" {
 			at = imported + at[dot+1+len(name):]
 			continue
@@ -1048,6 +1086,29 @@ func (r reexportIndex) follow(target string, symbols map[string]bool) string {
 			return target
 		}
 		at = mod + at[dot:]
+	}
+	return target
+}
+
+// aliased takes a target named through a module's class alias (`pkg/mod.Alias`, or a
+// member of it) to the class, and returns any other target unchanged.
+func (r reexportIndex) aliased(target string, symbols map[string]bool) string {
+	if len(r.aliases) == 0 || symbols[target] {
+		return target
+	}
+	slash := strings.LastIndexByte(target, '/')
+	dot := strings.IndexByte(target[slash+1:], '.')
+	if dot < 0 {
+		return target
+	}
+	dot += slash + 1
+	class := r.aliases[target[:dot+1+len(firstSeg(target[dot+1:]))]]
+	if class == "" {
+		return target
+	}
+	followed := class + target[dot+1+len(firstSeg(target[dot+1:])):]
+	if followed = r.follow(followed, symbols); symbols[followed] {
+		return followed
 	}
 	return target
 }
@@ -1137,7 +1198,7 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 		confirmed := strings.IndexByte(symbolPath, '.') < 0 // single segment: legacy shape
 
 		if dir := resolveModuleExact(prefix, fileIdx, topPkgs, importerDir); dir != "" {
-			cand := dir + "." + symbolPath
+			cand := reexports.aliased(dir+"."+symbolPath, symbols)
 			switch {
 			case symbols[cand]:
 				return cand, true
@@ -1150,7 +1211,7 @@ func resolveDottedTarget(dotted string, fileIdx suffixIndex, topPkgs map[string]
 		// The prefix may name a PACKAGE whose __init__.py re-exports the symbol; bind
 		// to the module that actually defines it.
 		if mod := reexports.lookup(prefix, firstSeg(symbolPath), topPkgs, importerDir); mod != "" {
-			if cand := mod + "." + symbolPath; confirmed || symbols[cand] {
+			if cand := reexports.aliased(mod+"."+symbolPath, symbols); confirmed || symbols[cand] {
 				return cand, true
 			}
 		}
@@ -1180,7 +1241,7 @@ type suffixIndex struct {
 // insidePackage reports whether dir or any directory above it is a package.
 func (idx suffixIndex) insidePackage(dir string) bool {
 	for d := dir; d != ""; {
-		if idx.layout.isPackage(d) {
+		if idx.layout.isPackage(d) && idx.layout.sourceRoots[d] == nil {
 			return true
 		}
 		i := strings.LastIndexByte(d, '/')
@@ -1206,6 +1267,9 @@ type pyLayout struct {
 	modules map[string]bool
 	// dirs are the directories that hold a file, at any depth.
 	dirs map[string]bool
+	// sourceRoots are packages whose names imports start from all the same, with those
+	// names (see findSourceRoots).
+	sourceRoots map[string]map[string]bool
 }
 
 // pyProjectFiles make their directory a project that is installed as one unit.
@@ -1249,7 +1313,7 @@ func (l *pyLayout) installedPackage(dir string) string {
 	if i := strings.LastIndexByte(dir, '/'); i >= 0 {
 		root, name = dir[:i], dir[i+1:]
 	}
-	if !l.packages[dir] || dir == "" || dir == "." || l.packages[root] || ownUsePackages[name] {
+	if !l.packages[dir] || dir == "" || dir == "." || !l.startsImport(root, name) || ownUsePackages[name] {
 		return ""
 	}
 	if !installRoots[strings.TrimPrefix(strings.TrimPrefix(root, l.projectOf(root)), "/")] {
@@ -1354,7 +1418,7 @@ func buildSuffixIndex(modules map[string]bool, layout *pyLayout) suffixIndex {
 		for i := range segs {
 			// i == 0 is the full repo-relative path, always addressable. Beyond that,
 			// the match starts at segs[i], so segs[:i] must not be a package.
-			if i > 0 && layout.isPackage(strings.Join(segs[:i], "/")) {
+			if i > 0 && !layout.startsImport(strings.Join(segs[:i], "/"), segs[i]) {
 				continue
 			}
 			key := strings.Join(segs[i:], ".")
@@ -1408,7 +1472,7 @@ func importableRoots(modules map[string]bool, layout *pyLayout) map[string]bool 
 			// the first package parent instead classified all of them external, which
 			// is how a whole analysis package read as dead. buildSuffixIndex applies
 			// the identical rule per position; the two must agree.
-			if i > 0 && layout.isPackage(strings.Join(segs[:i], "/")) {
+			if i > 0 && !layout.startsImport(strings.Join(segs[:i], "/"), segs[i]) {
 				continue
 			}
 			roots[s] = true

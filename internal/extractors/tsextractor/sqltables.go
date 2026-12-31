@@ -49,6 +49,7 @@ type sqlScope struct {
 // addSQLTables adds to a file's facts the tables its queries name, and records on each
 // function the ones it uses.
 func addSQLTables(kinds *tsutil.KindTable, root *sitter.Node, src []byte, relFile, dir string, ff []facts.Fact) []facts.Fact {
+	sqltables.NoteRowNames(ff, src)
 	if !sqltables.MayHold(src) {
 		return ff
 	}

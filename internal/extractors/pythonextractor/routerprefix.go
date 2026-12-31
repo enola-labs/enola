@@ -462,7 +462,7 @@ func composeRouterPrefixes(allFacts []facts.Fact, topos []pyRouterTopology, file
 	// A router imported through a package __init__ now resolves by its dotted path
 	// rather than only via the unique-bare-name fallback below, so a re-exported
 	// router whose short name is not repo-wide unique still finds its group.
-	reexports := buildReexportIndex(allFacts, layout)
+	reexports := buildReexportIndex(allFacts, layout, nil)
 
 	// `router = build_router()` makes the variable another name for the factory's
 	// group. Only an alias whose factory resolves to a known group is kept, and a
