@@ -114,6 +114,7 @@ var versionCoverage = map[int][]string{
 	1033: {"TestContractHandlerNamingARebindingAliasStaysUnresolved"},
 	1034: {"TestFileRoutes_SvelteKitQueryMethod", "TestExtractHTTPClientFacts_QueryMethod"},
 	1035: {"TestJavaKafkaTopics", "TestKotlinKafkaTopics", "TestCSharpKafkaTopics", "TestPythonKafkaTopics"},
+	1036: {"TestKafkaGoClientTopics", "TestKafkaTopicHeldByAnotherPackage", "TestJavaKafkaStreamsTopics", "TestJavaSpringPropertyTopics", "TestKotlinKafkaStreamsTopics", "TestKotlinSpringPropertyTopics", "TestPropertiesResolve", "TestContractHandlerNamingARebindingAliasStaysUnresolved"},
 	1027: {"TestPyFixtures", "TestPyPatchedPathsAreNamed", "TestContractHandlerImportedByItsModule"},
 	1017: {"TestBindBases_ByWhereTheFileTakesTheBase", "TestViteRegexAliasKeepsTheReplacementsSlash"},
 	971:  {"TestRetrofit_JavaInterfaceRoutes", "TestRetrofit_JavaBuilderBaseURL", "TestRetrofitBaseURL_JavaBuilder", "TestRetrofitBaseURL_LiteralHostTagsExternal", "TestRetrofitBaseURL_HostUncertainStaysUntagged"},

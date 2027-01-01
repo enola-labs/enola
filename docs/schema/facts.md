@@ -362,6 +362,8 @@ only files of a project that styles with Tailwind are read, a config's `prefix`
   operation beside it).
 - `topic_from`: `env_default` when the call names the topic by an environment variable
   whose default the source states. The name is the default, so a deployment may use another.
+  `property` when a Spring configuration file of the module gives the name, and
+  `property_default` when none does and the placeholder states a default.
 - A topic is joined by `name`. Each declaration or call site of one topic is a fact of
   its own, so where a repository holds several for a name, a `publishes` or `subscribes`
   relation to it carries no `target_id` ([Relation target resolution](#relation-target-resolution)).

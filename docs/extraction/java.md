@@ -157,12 +157,21 @@ Read in a file that imports Spring for Apache Kafka or Kafka's own client:
 - `send(topic, …)` on a field, parameter or local declared as a `KafkaTemplate` or one of
   its kinds, and `new ProducerRecord<>(topic, …)`.
 - `subscribe(…)` on a `Consumer` or `KafkaConsumer`.
+- Kafka Streams: `stream`, `table` and `globalTable` of a `StreamsBuilder` subscribe, `to`
+  and `through` on the stream they give publish. The line is that of the method in the chain.
 
 The name is a literal, a constant (of another file too), a local given one value, or a list
 of those. An environment variable's or system property's default counts and is marked
-`topic_from` `env_default`. A topic that is passed in, a `${placeholder}` and a constant the
-repository does not declare name nothing, so they are no fact. Kafka Streams topologies and
-test sources are not read.
+`topic_from` `env_default`.
+
+A Spring placeholder, in the annotation or in the `@Value` of a field or parameter that is
+sent to, is looked up in the `application` and `bootstrap` files of the module's
+`src/main/resources` and marked `topic_from` `property`. One they do not set has the
+placeholder's own default, marked `property_default`. One that files or profiles give
+different values names nothing.
+
+A topic that is passed in and a constant the repository does not declare name nothing
+either, so they are no fact. Test sources are not read.
 
 ## Method references, a call written as a value
 
