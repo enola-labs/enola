@@ -53,3 +53,32 @@ func TestFreshnessBanner_NewSnapshotIsNotServedTheOldBanner(t *testing.T) {
 		t.Errorf("a graph loaded a moment ago got the previous graph's banner: %q", b)
 	}
 }
+
+// A rebuild in the same second over unchanged files keeps the id and the time, so
+// neither tells the two graphs apart.
+func TestFreshnessBanner_RebuildWithTheSameIDAndTimeRecomputes(t *testing.T) {
+	testpath.SetHome(t, t.TempDir())
+	eng, err := engine.New(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{eng: eng}
+	dir := writeRestorable(t, "same", time.Now())
+	if err := eng.RestoreFromDir(dir, nil, "r"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.freshnessBanner()
+	const stale = "memoized before the rebuild"
+	s.freshBanner = stale
+	if b := s.freshnessBanner(); b != stale {
+		t.Fatalf("the memo must serve the graph it was computed for, got %q", b)
+	}
+
+	if err := eng.RestoreFromDir(dir, nil, "r"); err != nil {
+		t.Fatal(err)
+	}
+	if b := s.freshnessBanner(); b != "" {
+		t.Errorf("a rebuilt graph got the previous graph's banner: %q", b)
+	}
+}

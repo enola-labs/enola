@@ -9,9 +9,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/updatecheck"
 	"github.com/enola-labs/enola/internal/version"
 	"github.com/enola-labs/enola/pkg/plan"
@@ -78,7 +80,7 @@ type Server struct {
 	freshMu     sync.Mutex
 	freshBanner string
 	freshAt     time.Time
-	freshFor    string
+	freshFor    weak.Pointer[facts.Snapshot]
 
 	// reload restores the workspace's graph from disk and returns its corpus, the
 	// same way startup does. Set by the bootstrap that knows how to restore; nil

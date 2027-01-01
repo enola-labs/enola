@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/enola-labs/enola/internal/engine"
 	"github.com/enola-labs/enola/internal/facts"
@@ -507,13 +508,11 @@ func (s *Server) freshnessBanner() string {
 	return banner
 }
 
-// freshnessKey names the loaded snapshot by id and time: a rerun over unchanged inputs
-// keeps its id but is a day younger.
-func (s *Server) freshnessKey() string {
-	if snap := s.eng.Snapshot(); snap != nil {
-		return snap.Meta.SnapshotID + "@" + snap.Meta.GeneratedAt
-	}
-	return ""
+// freshnessKey names the published snapshot itself: every publication is a new one,
+// while its id and its time to the second both survive a rebuild made at once. Weak,
+// so the memo does not keep a replaced graph in memory.
+func (s *Server) freshnessKey() weak.Pointer[facts.Snapshot] {
+	return weak.Make(s.eng.Snapshot())
 }
 
 // updateMiddleware attaches a one-time notice that a newer enola exists.
