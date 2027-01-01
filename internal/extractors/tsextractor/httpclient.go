@@ -121,7 +121,7 @@ var urlPropertyIdent = regexp.MustCompile(`\burl\s*:\s*([A-Za-z_$][\w$]*)\s*[,}]
 // requestVerbProperty extracts the verb of a request-options object from its
 // `type:`/`method:` property. The value may be an HTTP verb or an action verb
 // (query/post/put/delete); mapClientVerb reconciles both.
-var requestVerbProperty = regexp.MustCompile(`\b(?:type|method)\s*:\s*['"]([A-Za-z]+)['"]`)
+var requestVerbProperty = regexp.MustCompile(`\b(type|method)\s*:\s*['"]([A-Za-z]+)['"]`)
 
 // requestPayloadKey marks an object literal as an HTTP request descriptor by a
 // request-payload sibling key (not a verb). Requiring one of these — or a
@@ -515,7 +515,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 		method := "GET"
 		haveVerb := false
 		if vm := requestVerbProperty.FindSubmatch(window); vm != nil {
-			if v := mapClientVerb(string(vm[1])); v != "" {
+			if v := mapRequestVerb(string(vm[1]), string(vm[2])); v != "" {
 				method = v
 				haveVerb = true
 			}
@@ -549,7 +549,7 @@ func extractHTTPClientFactsWith(src []byte, relFile string, instances map[string
 		method := facts.MethodAny
 		haveVerb := false
 		if vm := requestVerbProperty.FindSubmatch(window); vm != nil {
-			if v := mapClientVerb(string(vm[1])); v != "" {
+			if v := mapRequestVerb(string(vm[1]), string(vm[2])); v != "" {
 				method = v
 				haveVerb = true
 			}
@@ -678,6 +678,15 @@ right:
 		return nil
 	}
 	return src[open : shut+1]
+}
+
+// A method property names an HTTP method, while type: query is an action
+// shorthand used by some request descriptors for GET.
+func mapRequestVerb(property, token string) string {
+	if property == "method" && strings.EqualFold(token, "QUERY") {
+		return "QUERY"
+	}
+	return mapClientVerb(token)
 }
 
 // mapClientVerb maps a request-descriptor verb token to an HTTP method. Standard

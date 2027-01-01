@@ -519,7 +519,7 @@ func (e *TSExtractor) frameworkPasses(kinds *tsutil.KindTable, root *sitter.Node
 		if routeFact := detectSvelteKitRoute(relFile); routeFact != nil {
 			names := reexportedNames(kinds, root, ctx)
 			var verbs []string
-			for _, export := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "fallback"} {
+			for _, export := range svelteKitServerExports {
 				if e, ok := names[export]; ok {
 					verbs = append(verbs, svelteKitServerMethod(export)+"\x00"+e[0]+"\x00"+e[1])
 				}
@@ -2156,15 +2156,18 @@ func isSvelteKitServerFile(relFile string) bool {
 	return isUnderRoutesDir(relFile) && svelteKitFileBasename(relFile) == "+server"
 }
 
+// SvelteKit serves QUERY in addition to the Next.js App Router verbs.
+var svelteKitServerExports = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY", "fallback"}
+
 // svelteKitServerMethod is the method a +server export serves: its verb, or
 // facts.MethodAny for fallback, which SvelteKit calls for every method the file
 // exports no handler for. "" for any other export.
 func svelteKitServerMethod(export string) string {
-	switch {
-	case reactHTTPMethods[export]:
-		return export
-	case export == "fallback":
+	if export == "fallback" {
 		return facts.MethodAny
+	}
+	if slices.Contains(svelteKitServerExports, export) {
+		return export
 	}
 	return ""
 }

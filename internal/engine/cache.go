@@ -5056,8 +5056,10 @@ import (
 // no table.
 // v1033: a Python class alias that a match capture, a := in a header or a global
 // write of the class may rebind no longer resolves.
-// v1034: Kafka topics named by Java, Kotlin, C# and Python client calls (kafkatopics).
-const cacheVersion = "v1034"
+// v1034: TypeScript: SvelteKit QUERY exports serve routes and explicit QUERY HTTP
+// client methods stay QUERY instead of being mistaken for GET action descriptors.
+// v1035: Kafka topics named by Java, Kotlin, C# and Python client calls (kafkatopics).
+const cacheVersion = "v1035"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //
