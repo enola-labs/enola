@@ -151,3 +151,18 @@ func TestGraphLaws_ValidationNamesTheMissingKey(t *testing.T) {
 		t.Fatalf("problems = %v", problems)
 	}
 }
+
+func TestGraphLaws_HandlesAcceptsQueryAndRefusesTypos(t *testing.T) {
+	d := &Declaration{
+		Components: []ConstraintComponent{{Name: "endpoints", Handles: []string{"QUERY"}, Kind: "symbol"}},
+		Rules:      []ConstraintRule{{ID: "r", Cap: "endpoints", MaxMembers: 1, Because: "x"}},
+	}
+	if problems := d.Problems(); len(problems) != 0 {
+		t.Fatalf("handles [QUERY] must be accepted: %v", problems)
+	}
+	d.Components[0].Handles = []string{"PSOT"}
+	problems := d.Problems()
+	if len(problems) != 1 || !strings.Contains(problems[0], `handles "PSOT" is not an HTTP method`) || !strings.Contains(problems[0], "QUERY") {
+		t.Fatalf("a misspelled method must still be refused with the accepted list: %v", problems)
+	}
+}

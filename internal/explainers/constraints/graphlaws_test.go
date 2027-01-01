@@ -236,3 +236,17 @@ func TestHandles_SelectsTheCodeBehindMutatingRoutes(t *testing.T) {
 		t.Fatalf("handles admits the POST handler and not the GET one, got %v", members)
 	}
 }
+
+func TestHandles_AcceptsAQueryRoute(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(
+		facts.Fact{Kind: facts.KindIntent, Name: "component: endpoints", File: "wiki/p.md",
+			Props: map[string]any{"intent_kind": "component", "component": "endpoints", "match": "app.py", "handles": "QUERY", "source": "wiki/p.md"}},
+		facts.Fact{Kind: facts.KindRoute, Name: "/search", File: "app.py", Repo: "app", Props: map[string]any{"method": "QUERY"}, Relations: []facts.Relation{{Kind: facts.RelHandledBy, Target: "app.search"}}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app.search", File: "app.py", Repo: "app", Props: map[string]any{"symbol_kind": "function", "language": "python"}},
+	)
+	members, _ := resolveMembership(store, decodeComponent(store.ByName("component: endpoints")[0]))
+	if !members["app.search"] {
+		t.Fatalf("handles QUERY admits the QUERY route's handler, got %v", members)
+	}
+}
