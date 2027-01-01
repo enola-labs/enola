@@ -3,6 +3,7 @@ package goextractor
 import (
 	"go/ast"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -25,7 +26,7 @@ import (
 // Both anchor on an explicit "topic" marker (field-name suffix / env-key substring),
 // so an in-process event bus — whose Subscribe takes a Go event symbol, not a topic
 // string — never produces a fact here, and is thereby excluded by construction.
-func extractKafkaFacts(fset *token.FileSet, f *ast.File, relFile, pkgDir string) []facts.Fact {
+func extractKafkaFacts(fset *token.FileSet, f *ast.File, relFile, pkgDir string, names *topicNames) []facts.Fact {
 	var out []facts.Fact
 	seen := map[string]bool{}
 
@@ -74,7 +75,7 @@ func extractKafkaFacts(fset *token.FileSet, f *ast.File, relFile, pkgDir string)
 		return true
 	})
 
-	out = append(out, extractKafkaOperationFacts(fset, f, relFile, pkgDir)...)
+	out = append(out, extractKafkaOperationFacts(fset, f, relFile, pkgDir, names)...)
 	return out
 }
 
@@ -132,29 +133,17 @@ func namespacedTopic(topic string) bool {
 // extractKafkaOperationFacts recognizes conservative Kafka call-site shapes. The
 // whole pass is gated by an imported Kafka client package, which keeps identically
 // named in-process Publish/Subscribe methods out of the architecture graph.
-func extractKafkaOperationFacts(fset *token.FileSet, f *ast.File, relFile, pkgDir string) []facts.Fact {
+func extractKafkaOperationFacts(fset *token.FileSet, f *ast.File, relFile, pkgDir string, names *topicNames) []facts.Fact {
 	if devUtility(f, relFile) {
 		return nil
 	}
 	client := importsKafkaClient(f)
-	packageBindings := kafkaPackageStringBindings(f)
+	known := names.inFile(pkgDir, f)
+	maps.Copy(known, kafkaPackageStringBindings(f))
 	seen := map[string]bool{}
 	var out []facts.Fact
-	for _, decl := range f.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		bindings := make(map[string]string, len(packageBindings))
-		for name, value := range packageBindings {
-			bindings[name] = value
-		}
-		collectKafkaStringBindings(fn.Body, bindings)
+	kafkaFuncs(f, pkgDir, known, func(fn *ast.FuncDecl, symbol string, bindings map[string]string) {
 		carriers := collectTopicCarriers(fn.Body, bindings, nil, true)
-		symbol := pkgDir + "." + fn.Name.Name
-		if fn.Recv != nil && len(fn.Recv.List) > 0 {
-			symbol = pkgDir + "." + typeExprToString(fn.Recv.List[0].Type) + "." + fn.Name.Name
-		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -189,20 +178,29 @@ func extractKafkaOperationFacts(fset *token.FileSet, f *ast.File, relFile, pkgDi
 				return true
 			}
 			seen[key] = true
-			out = append(out, facts.Fact{
-				Kind: facts.KindStorage, Name: topic, File: relFile, Line: line,
-				Props: map[string]any{
-					"storage_kind": facts.StorageKindTopic, facts.PropMessaging: "kafka",
-					facts.PropMessagingRole: role, facts.PropMessagingOperation: operation,
-					facts.PropSource: facts.MessagingSourceGoKafkaCall,
-					"language":       "go", "code_symbol": symbol, "call": name,
-				},
-				Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: pkgDir}},
-			})
+			out = append(out, kafkaCallFact(topic, operation, role, name, symbol, relFile, pkgDir, line))
 			return true
 		})
-	}
+	})
 	return out
+}
+
+// kafkaCallFact is the fact of a topic a call publishes or subscribes to.
+func kafkaCallFact(topic, operation, role, call, symbol, relFile, pkgDir string, line int) facts.Fact {
+	topic, env := strings.CutSuffix(topic, envTopic)
+	props := map[string]any{
+		"storage_kind": facts.StorageKindTopic, facts.PropMessaging: "kafka",
+		facts.PropMessagingRole: role, facts.PropMessagingOperation: operation,
+		facts.PropSource: facts.MessagingSourceGoKafkaCall,
+		"language":       "go", "code_symbol": symbol, "call": call,
+	}
+	if env {
+		props["topic_from"] = "env_default"
+	}
+	return facts.Fact{
+		Kind: facts.KindStorage, Name: topic, File: relFile, Line: line, Props: props,
+		Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: pkgDir}},
+	}
 }
 
 // collectTopicCarriers maps each local variable that holds a value carrying a topic
@@ -319,25 +317,48 @@ func kafkaPackageStringBindings(f *ast.File) map[string]string {
 	return out
 }
 
+// collectKafkaStringBindings adds the strings a function gives its locals. A local hides a
+// name of the package, and one given two strings has neither.
 func collectKafkaStringBindings(root ast.Node, out map[string]string) {
-	ambiguous := map[string]bool{}
+	local, ambiguous := map[string]bool{}, map[string]bool{}
+	bind := func(name, value string, declares bool) {
+		switch {
+		case ambiguous[name]:
+		case declares && !local[name]:
+			local[name] = true
+			delete(out, name)
+			if value != "" {
+				out[name] = value
+			}
+		case value == "":
+		case out[name] != "":
+			delete(out, name)
+			ambiguous[name] = true
+		default:
+			out[name] = value
+		}
+	}
 	ast.Inspect(root, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.ValueSpec:
-			collectKafkaValueSpec(node, out)
+			for i, name := range node.Names {
+				value := ""
+				if i < len(node.Values) {
+					value = kafkaTopicExpr(node.Values[i], out)
+				}
+				bind(name.Name, value, true)
+			}
 		case *ast.AssignStmt:
 			for i, lhs := range node.Lhs {
 				id, ok := lhs.(*ast.Ident)
-				if ok && i < len(node.Rhs) && !ambiguous[id.Name] {
-					if value := kafkaTopicExpr(node.Rhs[i], out); value != "" {
-						if _, exists := out[id.Name]; exists {
-							delete(out, id.Name)
-							ambiguous[id.Name] = true
-						} else {
-							out[id.Name] = value
-						}
-					}
+				if !ok {
+					continue
 				}
+				value := ""
+				if len(node.Lhs) == len(node.Rhs) {
+					value = kafkaTopicExpr(node.Rhs[i], out)
+				}
+				bind(id.Name, value, node.Tok == token.DEFINE)
 			}
 		}
 		return true
@@ -403,15 +424,20 @@ func kafkaTopicExpr(expr ast.Expr, bindings map[string]string) string {
 	if id, ok := expr.(*ast.Ident); ok {
 		return bindings[id.Name]
 	}
+	if sel, ok := expr.(*ast.SelectorExpr); ok {
+		return bindings[typeExprToString(sel)]
+	}
 	if call, ok := expr.(*ast.CallExpr); ok {
 		if value, ok := envGetTopicDefault(call); ok {
 			return value
 		}
+		return callTopic(call, bindings)
 	}
 	return ""
 }
 
 func plausibleKafkaTopic(topic string) bool {
+	topic = strings.TrimSuffix(topic, envTopic)
 	topic = strings.TrimSpace(topic)
 	return topic != "" && len(topic) <= 249 && !strings.ContainsAny(topic, " /\\:?#")
 }
@@ -476,7 +502,7 @@ var kafkaProducerTypeWords = []string{"Producer", "Publisher", "Writer"}
 // parameter and either set a consumer-group field (consumer) or be a type named as
 // a producer, publisher or writer (producer). A Topic field alone stays unread,
 // since an in-process bus can have one too.
-func extractKafkaConstructorFacts(fset *token.FileSet, pp *parsedPkg, pkgDir string) []facts.Fact {
+func extractKafkaConstructorFacts(fset *token.FileSet, pp *parsedPkg, pkgDir string, names *topicNames) []facts.Fact {
 	ctors := collectKafkaTopicCtors(pp.parsedFiles)
 	if len(ctors) == 0 {
 		return nil
@@ -494,20 +520,9 @@ func extractKafkaConstructorFacts(fset *token.FileSet, pp *parsedPkg, pkgDir str
 			continue
 		}
 		seen := map[string]bool{}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
-			}
-			bindings := make(map[string]string, len(pkgBindings))
-			for name, value := range pkgBindings {
-				bindings[name] = value
-			}
-			collectKafkaStringBindings(fn.Body, bindings)
-			symbol := pkgDir + "." + fn.Name.Name
-			if fn.Recv != nil && len(fn.Recv.List) > 0 {
-				symbol = pkgDir + "." + typeExprToString(fn.Recv.List[0].Type) + "." + fn.Name.Name
-			}
+		known := names.inFile(pkgDir, f)
+		maps.Copy(known, pkgBindings)
+		kafkaFuncs(f, pkgDir, known, func(fn *ast.FuncDecl, symbol string, bindings map[string]string) {
 			carriers := collectTopicCarriers(fn.Body, bindings, ctors, false)
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -541,19 +556,10 @@ func extractKafkaConstructorFacts(fset *token.FileSet, pp *parsedPkg, pkgDir str
 					return true
 				}
 				seen[key] = true
-				out = append(out, facts.Fact{
-					Kind: facts.KindStorage, Name: topic, File: relFile, Line: line,
-					Props: map[string]any{
-						"storage_kind": facts.StorageKindTopic, facts.PropMessaging: "kafka",
-						facts.PropMessagingRole: ctor.role, facts.PropMessagingOperation: ctor.operation,
-						facts.PropSource: facts.MessagingSourceGoKafkaCall,
-						"language":       "go", "code_symbol": symbol, "call": name,
-					},
-					Relations: []facts.Relation{{Kind: facts.RelDeclares, Target: pkgDir}},
-				})
+				out = append(out, kafkaCallFact(topic, ctor.operation, ctor.role, name, symbol, relFile, pkgDir, line))
 				return true
 			})
-		}
+		})
 	}
 	return out
 }
@@ -700,7 +706,7 @@ func subscriptionLiteral(call *ast.CallExpr, bindings map[string]string) (string
 					values = append(values, v)
 				}
 			}
-		} else if v := kafkaTopicExpr(arg, bindings); v != "" {
+		} else if v := kafkaTopicExpr(arg, bindings); v != "" && !strings.HasSuffix(v, envTopic) {
 			values = append(values, v)
 		}
 		for _, v := range values {
