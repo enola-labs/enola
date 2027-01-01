@@ -95,6 +95,8 @@ type pyRouterTopology struct {
 	paths   []pyPathRef
 	consts  []pyConst
 	kafka   *pyKafka
+	// assigned are the constants the file assigns as attributes (assignedAttributes).
+	assigned []string
 }
 
 // routerGroupKey maps the receiver of a route decorator (`@router.get`) to the

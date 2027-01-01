@@ -79,6 +79,17 @@ type kafkaScan struct {
 	uses    bool            // the file imports a client library
 	out     pyKafka
 	current *pyFunction
+	root    *sitter.Node
+	bound   *pyBindings // see bindings
+}
+
+// bindings are the names the file binds at module level.
+func (s *kafkaScan) bindings() *pyBindings {
+	if s.bound == nil {
+		b := pyModuleBindings(s.root, s.src)
+		s.bound = &b
+	}
+	return s.bound
 }
 
 // pyFunction is a function being walked: its names, and the value of each one bound once.
@@ -105,7 +116,7 @@ func collectKafka(root *sitter.Node, src []byte, relFile, module string, imports
 	}
 	s := &kafkaScan{
 		sqlScan: &sqlScan{src: src, consts: map[string]*sitter.Node{}},
-		module:  module, imports: imports,
+		module:  module, imports: imports, root: root,
 		classes: map[string]string{}, clients: map[string]string{}, attrs: map[string]*pyLocal{}, made: map[string]bool{},
 	}
 	s.out.consts = collectConstsWith(root, src, module, imports, s.env)
@@ -468,7 +479,7 @@ func (s *kafkaScan) valueOf(n *sitter.Node, class string) *pyLocal {
 			return nil
 		}
 	}
-	if value := s.consts[name]; value != nil {
+	if value := s.consts[name]; value != nil && len(s.bindings().at[name]) == 1 && !s.bindings().global[name] {
 		return &pyLocal{value: value}
 	}
 	return nil
@@ -514,6 +525,9 @@ func (s *kafkaScan) ref(name, class string) string {
 		}
 		return ""
 	}
+	if _, imported := s.imports[head]; imported && s.consts[head] != nil {
+		return "" // imported and assigned
+	}
 	return constRefKey(name, s.module, s.imports)
 }
 
@@ -536,7 +550,7 @@ func (s *kafkaScan) local(id string, value *pyLocal, class string) string {
 }
 
 // composeKafkaTopics names the topics of every client call and returns their facts.
-func composeKafkaTopics(allFacts []facts.Fact, topos []pyRouterTopology, resolver func([]pyRouterTopology) *constResolver) []facts.Fact {
+func composeKafkaTopics(repoPath string, allFacts []facts.Fact, topos []pyRouterTopology, resolver func([]pyRouterTopology) *constResolver) []facts.Fact {
 	files := map[string][]facts.Fact{}
 	for i := range topos {
 		if k := topos[i].kafka; k != nil && len(k.calls) > 0 {
@@ -559,6 +573,15 @@ func composeKafkaTopics(allFacts []facts.Fact, topos []pyRouterTopology, resolve
 		}
 	}
 	r := resolver(named)
+	settled := &settledNames{repoPath: repoPath, files: map[string]*fileBindings{}, written: map[string]bool{}}
+	for i := range topos {
+		for _, key := range topos[i].assigned {
+			if d, ok := r.lookup(key, fileDir(topos[i].relFile)); ok {
+				settled.written[d.key] = true
+			}
+		}
+	}
+	r.trust = settled.trust
 	var out []facts.Fact
 	for i := range topos {
 		k, relFile := topos[i].kafka, topos[i].relFile

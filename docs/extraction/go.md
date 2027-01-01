@@ -319,7 +319,8 @@ symbol. Ambiguous contracts are left unbound. The import gate prevents an in-pro
 event bus with methods named `Publish` or `Subscribe` from being mistaken for Kafka.
 
 The topic may be a constant or a once-assigned variable of the same package or of another
-package of the repository, and a local of the same name hides it. Clients that are given
+package of the repository. One that any package writes or takes the address of names nothing,
+and a local of the same name hides it. Clients that are given
 their topic when they are made are read too: `Reader`, `ConsumerGroup` and `Writer` of
 segmentio/kafka-go, and the topic of a `sarama.ProducerMessage`. A reader subscribes in the
 function that reads from it and a writer publishes in the one that writes, also through a

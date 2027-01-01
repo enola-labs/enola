@@ -20,6 +20,8 @@ import (
 const (
 	propRefs   = "topic_refs"
 	propConsts = "topic_constants"
+	// propAssigned holds, on a file's first fact, the constants the file assigns.
+	propAssigned = "topic_assigned"
 	// propSpring marks a topic whose name is still a Spring placeholder.
 	propSpring = "topic_placeholder"
 )
@@ -156,20 +158,37 @@ func SetConstants(symbols []facts.Fact, consts map[string]string) {
 	}
 }
 
+// SetAssigned records the full names of the constants a file assigns. What such a one holds
+// is then not what its declaration says.
+func SetAssigned(symbols []facts.Fact, names []string) {
+	names = slices.DeleteFunc(names, func(name string) bool { return !AboutTopics(name) })
+	if len(symbols) > 0 && len(names) > 0 {
+		symbols[0].SetProp(propAssigned, names)
+	}
+}
+
 // Link names the topics written as a constant of another file, and drops the calls whose
 // constant the repository does not declare. properties, if any, give the topics named by a
 // Spring placeholder.
 func Link(ff []facts.Fact, properties *Properties) []facts.Fact {
 	consts, pending := map[string]string{}, false
+	var assigned []string
 	for i := range ff {
 		if found, ok := ff[i].PropAny(propConsts).(map[string]string); ok {
 			ff[i].DelProp(propConsts)
 			maps.Copy(consts, found)
 		}
+		if names, ok := ff[i].PropAny(propAssigned).([]string); ok {
+			ff[i].DelProp(propAssigned)
+			assigned = append(assigned, names...)
+		}
 		pending = pending || ff[i].Kind == facts.KindStorage && (len(ff[i].PropStrings(propRefs)) > 0 || ff[i].PropBool(propSpring))
 	}
 	if !pending {
 		return ff
+	}
+	for _, name := range assigned {
+		delete(consts, name)
 	}
 	out := ff[:0]
 	for i := range ff {

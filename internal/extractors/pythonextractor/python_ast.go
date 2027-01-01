@@ -104,6 +104,9 @@ func extractFileIndexed(src []byte, relFile string, isDjango, isFlask, isFastAPI
 	topo.paths = w.pathRefs
 	topo.consts = collectConsts(root, src, module, imports)
 	topo.kafka = collectKafka(root, src, relFile, module, imports)
+	if !facts.IsTestPath(relFile) {
+		topo.assigned = assignedAttributes(src, module, imports)
+	}
 	local.globals = collectGlobalTypes(root, src, module, imports)
 	local.returns = collectReturnTypes(root, src, module, factpath.Dir(relFile), imports)
 	out := addSQLTables(root, src, relFile, w.dir, w.out)

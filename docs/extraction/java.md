@@ -170,8 +170,8 @@ sent to, is looked up in the `application` and `bootstrap` files of the module's
 placeholder's own default, marked `property_default`. One that files or profiles give
 different values names nothing.
 
-A topic that is passed in and a constant the repository does not declare name nothing
-either, so they are no fact. Test sources are not read.
+A topic that is passed in, a field that is assigned again and a constant the repository does
+not declare name nothing either, so they are no fact. Test sources are not read.
 
 ## Method references, a call written as a value
 

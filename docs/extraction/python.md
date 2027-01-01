@@ -545,7 +545,9 @@ in a file that imports a client, one called a producer or consumer. The topic is
 a computed route path: literals, f-strings and sums of constants, constants of other modules,
 the declared defaults of a settings class. A local or an attribute of `self` counts when it is
 assigned once. The default of `os.getenv("TOPIC", "orders")` is marked `topic_from`
-`env_default`. A parameter names nothing.
+`env_default`, and so is a literal given when the variable is not set. A parameter names
+nothing, nor does a name that is bound again: by a second assignment, a loop, `global` in a
+function or `names.TOPIC = …` in another file.
 
 ## Jupyter notebooks
 

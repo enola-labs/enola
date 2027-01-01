@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -14,10 +15,11 @@ type topicNames struct {
 	mods     goModules
 	pkgNames map[string]string
 	read     map[string]map[string]string
+	written  map[string]map[string]bool
 }
 
 func newTopicNames(pkgs map[string]*parsedPkg, mods goModules, pkgNames map[string]string) *topicNames {
-	return &topicNames{pkgs: pkgs, mods: mods, pkgNames: pkgNames, read: map[string]map[string]string{}}
+	return &topicNames{pkgs: pkgs, mods: mods, pkgNames: pkgNames, read: map[string]map[string]string{}, written: map[string]map[string]bool{}}
 }
 
 // envTopic marks a bound string that is what an environment variable falls back to. No
@@ -43,8 +45,36 @@ func (t *topicNames) inFile(pkg string, f *ast.File) map[string]string {
 			continue
 		}
 		for name, value := range t.of(path) {
-			if ast.IsExported(name) {
+			if ast.IsExported(name) && !t.writtenElsewhere(path)[name] {
 				out[alias+"."+name] = value
+			}
+		}
+	}
+	return out
+}
+
+// writtenElsewhere are the variables of a package that another package writes or takes the
+// address of.
+func (t *topicNames) writtenElsewhere(pkg string) map[string]bool {
+	if out, ok := t.written[pkg]; ok {
+		return out
+	}
+	out := map[string]bool{}
+	t.written[pkg] = out
+	for _, pp := range t.pkgs {
+		for rel, f := range pp.fileMap {
+			if f == nil || isGoTestFile(rel) || !slices.ContainsFunc(f.Imports, func(i *ast.ImportSpec) bool { return strings.Trim(i.Path.Value, `"`) == pkg }) {
+				continue
+			}
+			for alias, path := range buildFileImports(f, t.mods, t.pkgNames) {
+				if path != pkg {
+					continue
+				}
+				for _, name := range reassigned(f) {
+					if of, name, ok := strings.Cut(name, "."); ok && of == alias {
+						out[name] = true
+					}
+				}
 			}
 		}
 	}
@@ -106,12 +136,17 @@ func packageStrings(f *ast.File, known map[string]string) map[string]string {
 }
 
 // reassigned lists the names a file's functions write or take the address of, a flag's
-// variable among them.
+// variable among them. One of another package is `alias.Name`.
 func reassigned(f *ast.File) []string {
 	var out []string
 	note := func(e ast.Expr) {
-		if id, ok := e.(*ast.Ident); ok {
-			out = append(out, id.Name)
+		switch e := e.(type) {
+		case *ast.Ident:
+			out = append(out, e.Name)
+		case *ast.SelectorExpr:
+			if of, ok := e.X.(*ast.Ident); ok {
+				out = append(out, of.Name+"."+e.Sel.Name)
+			}
 		}
 	}
 	for _, decl := range f.Decls {

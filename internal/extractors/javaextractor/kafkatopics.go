@@ -54,13 +54,35 @@ func (w *astWalker) addKafkaTopics(root *sitter.Node) {
 		}
 	}
 	kafkatopics.SetConstants(w.out, consts)
-	if !client || jvmsrc.IsTestSource(w.relFile) || facts.IsTestPath(w.relFile) {
+	if jvmsrc.IsTestSource(w.relFile) || facts.IsTestPath(w.relFile) {
+		return
+	}
+	kafkatopics.SetAssigned(w.out, s.assignedElsewhere(root, nil))
+	if !client {
 		return
 	}
 	s.collectTypes(root)
 	s.collectValues(root)
 	s.walk(root, sqlScope{})
 	w.out = append(w.out, kafkatopics.Facts(w.out, s.calls, w.relFile, w.dir, "java")...)
+}
+
+// assignedElsewhere lists the full names the file's assignments to a field of another
+// class may mean.
+func (s *kafkaScan) assignedElsewhere(n *sitter.Node, out []string) []string {
+	if kindOf(n) == "assignment_expression" {
+		left := n.ChildByFieldName("left")
+		if k := kindOf(left); k == "field_access" || k == "identifier" {
+			name := nodeText(left, s.src)
+			if _, imported := s.jvm.Imported(name); (k == "field_access" || imported) && !strings.HasPrefix(name, "this.") {
+				out = append(out, s.jvm.Refs(name)...)
+			}
+		}
+	}
+	for i := range n.NamedChildCount() {
+		out = s.assignedElsewhere(n.NamedChild(i), out)
+	}
+	return out
 }
 
 func (s *kafkaScan) collectTypes(n *sitter.Node) {

@@ -177,3 +177,36 @@ var _ kafka.Message
 		t.Errorf("sites = %q, want %q", got, want)
 	}
 }
+
+func TestKafkaTopicWrittenByAnotherPackage(t *testing.T) {
+	got := kafkaSites(t, map[string]string{
+		"bus/bus.go": "package bus\n\nvar Orders = \"orders\"\nvar Refunds = \"refunds\"\nvar Audit = \"audit\"\n",
+		"cmd/main.go": `package main
+
+import (
+	"flag"
+
+	"ex.com/shop/bus"
+)
+
+func main() {
+	bus.Orders = "other"
+	flag.StringVar(&bus.Audit, "audit", bus.Audit, "")
+}
+`,
+		"a.go": `package shop
+
+import (
+	"ex.com/shop/bus"
+	"github.com/IBM/sarama"
+)
+
+func orders(p sarama.SyncProducer)  { p.SendMessage(&sarama.ProducerMessage{Topic: bus.Orders}) }
+func refunds(p sarama.SyncProducer) { p.SendMessage(&sarama.ProducerMessage{Topic: bus.Refunds}) }
+func audit(p sarama.SyncProducer)   { p.SendMessage(&sarama.ProducerMessage{Topic: bus.Audit}) }
+`,
+	})
+	if want := []string{"publish refunds ex.com/shop.refunds"}; !slices.Equal(got, want) {
+		t.Errorf("sites = %q, want %q", got, want)
+	}
+}

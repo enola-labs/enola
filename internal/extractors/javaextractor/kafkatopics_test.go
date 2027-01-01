@@ -264,3 +264,31 @@ class L { @Value("${topic.out}") String t; void send(KafkaTemplate<String, Strin
 		t.Error("a changed application.yaml leaves the cached topics in place")
 	}
 }
+
+func TestJavaKafkaTopicAssignedInAnotherFile(t *testing.T) {
+	files := map[string]string{
+		"src/main/java/app/Topics.java": `package app;
+public class Topics {
+  public static String ORDERS = "orders";
+  public static String REFUNDS = "refunds";
+}
+`,
+		"src/main/java/app/Setup.java": `package app;
+class Setup {
+  void init(String name) { Topics.ORDERS = name; }
+}
+`,
+		"src/main/java/app/Sender.java": `package app;
+import org.springframework.kafka.core.KafkaTemplate;
+class Sender {
+  private KafkaTemplate<String, String> template;
+  void orders() { template.send(Topics.ORDERS, "x"); }
+  void refunds() { template.send(Topics.REFUNDS, "x"); }
+}
+`,
+	}
+	want := []string{"publish refunds src/main/java/app.Sender.refunds"}
+	if got := topicSites(extractAll(t, files)); !slices.Equal(got, want) {
+		t.Errorf("topics = %q, want %q", got, want)
+	}
+}
