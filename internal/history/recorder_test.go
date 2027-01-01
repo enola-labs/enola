@@ -79,3 +79,38 @@ func TestSummarize_IdenticalFactsAreNotStreamed(t *testing.T) {
 		t.Fatalf("changed facts: added = %d, want 1", s.FactsAdded)
 	}
 }
+
+// A cycle that only lost a member is neither a new finding nor a resolved one in the
+// log, as it is neither in `enola check`.
+func TestSummarize_ShrunkCycleIsNeitherNewNorResolved(t *testing.T) {
+	module := func(name string, imports ...string) facts.Fact {
+		f := facts.Fact{Kind: facts.KindModule, Name: name, File: name + "/x.go"}
+		for _, target := range imports {
+			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImports, Target: target})
+		}
+		return f
+	}
+	cycle := func(members ...string) []facts.Insight {
+		in := facts.Insight{Source: "cycles", Title: "Cyclic dependency detected"}
+		for _, m := range members {
+			in.Evidence = append(in.Evidence, facts.Evidence{Fact: m})
+		}
+		return []facts.Insight{in}
+	}
+	previous := &previousSide{
+		facts:    diff.SliceSource([]facts.Fact{module("a", "b"), module("b", "c"), module("c", "a", "d"), module("d", "a")}),
+		insights: cycle("a", "b", "c", "d"),
+	}
+	current := &facts.Snapshot{
+		Facts:    []facts.Fact{module("a", "b"), module("b", "c"), module("c", "a")},
+		Insights: cycle("a", "b", "c"),
+	}
+
+	s := summarize(current, previous)
+	if s.FindingsNew != 0 || s.FindingsResolved != 0 {
+		t.Fatalf("new = %d, resolved = %d, want 0 and 0", s.FindingsNew, s.FindingsResolved)
+	}
+	if s.FactsRemoved != 1 {
+		t.Fatalf("facts removed = %d, want module d", s.FactsRemoved)
+	}
+}
