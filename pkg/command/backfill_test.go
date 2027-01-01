@@ -124,6 +124,16 @@ func TestSummarizeAgainst_ReportsTheDelta(t *testing.T) {
 	}
 }
 
+// A backfilled revision counts an altered finding as the live recorder does.
+func TestSummarizeAgainst_CountsChangedFindings(t *testing.T) {
+	prev := &facts.Snapshot{Insights: []facts.Insight{{Source: "layers", Title: "x", Description: "before"}}}
+	cur := &facts.Snapshot{Insights: []facts.Insight{{Source: "layers", Title: "x", Description: "after"}}}
+	s := summarizeAgainst(prev, cur)
+	if s.FindingsNew != 0 || s.FindingsResolved != 0 || s.FindingsChanged != 1 {
+		t.Errorf("new = %d, resolved = %d, changed = %d, want 0, 0 and 1", s.FindingsNew, s.FindingsResolved, s.FindingsChanged)
+	}
+}
+
 // A backfilled entry is stamped with the COMMIT's time, not the moment the backfill ran.
 // Stamping the run time collapses every revision into one instant: nothing orders, --since
 // filters all-or-nothing, and the timeline describes when somebody typed a command rather
