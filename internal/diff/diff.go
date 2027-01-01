@@ -576,7 +576,9 @@ func ComputeChanged(baseline, current *facts.Snapshot, changedFiles []string) *S
 
 	// A cycle that only lost members keeps its identity: pair the smaller new cycle
 	// with the larger resolved one before anything reads either list.
-	reconcileShrunkenCycles(d, curFacts)
+	var shrunk []InsightChange
+	d.FindingsNew, d.FindingsResolved, shrunk = reconcileShrunkenCycles(d.FindingsNew, d.FindingsResolved, curFacts, d.EdgesAdded)
+	d.FindingsChanged = append(d.FindingsChanged, shrunk...)
 
 	// Derived from the pair rather than read from either snapshot: see lostCallerFindings.
 	d.FindingsNew = append(d.FindingsNew, lostCallerFindings(d, baseline, current)...)
@@ -1394,11 +1396,13 @@ func addedImportBetween(imports [][2]string, members map[string]struct{}) bool {
 // reconcileShrunkenCycles pairs a new cycle with a resolved cycle whose members are a
 // strict superset, so a cycle that only lost members is reported as altered rather than
 // as a new regression plus a resolution. A cycle that gained a member, or one a new edge
-// holds together, stays new.
-func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
+// holds together, stays new. It returns the findings still new, those still resolved, and
+// the pairs. Compute and ClassifyFindings both go through it, so `enola check` and
+// `enola log` cannot count one change differently.
+func reconcileShrunkenCycles(appeared, cleared []facts.Insight, curFacts []facts.Fact, edgesAdded []Edge) (newRest, resolvedRest []facts.Insight, shrunk []InsightChange) {
 	newCycles := make([]facts.Insight, 0)
-	newRest := make([]facts.Insight, 0, len(d.FindingsNew))
-	for _, in := range d.FindingsNew {
+	newRest = make([]facts.Insight, 0, len(appeared))
+	for _, in := range appeared {
 		if in.Source == "cycles" {
 			newCycles = append(newCycles, in)
 		} else {
@@ -1406,8 +1410,8 @@ func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 		}
 	}
 	resolvedCycles := make([]facts.Insight, 0)
-	resolvedRest := make([]facts.Insight, 0, len(d.FindingsResolved))
-	for _, in := range d.FindingsResolved {
+	resolvedRest = make([]facts.Insight, 0, len(cleared))
+	for _, in := range cleared {
 		if in.Source == "cycles" {
 			resolvedCycles = append(resolvedCycles, in)
 		} else {
@@ -1415,11 +1419,11 @@ func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 		}
 	}
 	if len(newCycles) == 0 || len(resolvedCycles) == 0 {
-		return
+		return appeared, cleared, nil
 	}
 	// Only a shrunk cycle can pair, so resolve the added edges' modules lazily — every
 	// other diff pays nothing for the module graph.
-	imports := addedImports(curFacts, d.EdgesAdded)
+	imports := addedImports(curFacts, edgesAdded)
 	used := make([]bool, len(resolvedCycles))
 	for _, cur := range newCycles {
 		members := CycleMembers(cur)
@@ -1433,7 +1437,7 @@ func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 				continue
 			}
 			used[j] = true
-			d.FindingsChanged = append(d.FindingsChanged, InsightChange{Before: base, After: cur})
+			shrunk = append(shrunk, InsightChange{Before: base, After: cur})
 			paired = true
 			break
 		}
@@ -1446,8 +1450,7 @@ func reconcileShrunkenCycles(d *SnapshotDiff, curFacts []facts.Fact) {
 			resolvedRest = append(resolvedRest, base)
 		}
 	}
-	d.FindingsNew = newRest
-	d.FindingsResolved = resolvedRest
+	return newRest, resolvedRest, shrunk
 }
 
 // --- helpers ---

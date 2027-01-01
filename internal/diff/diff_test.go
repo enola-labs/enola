@@ -1165,8 +1165,63 @@ func TestClassifyFindings_CycleTouchedBelowItsMembers(t *testing.T) {
 		"app/a": 1, "app/a/core": 1, "app/b/core.run": 1, "x -> app/a/core": 1, "app/b/core -> y": 1,
 		"app/abc/core": 0, "app": 0, "lib/app/a": 0,
 	} {
-		if got := ClassifyFindings(nil, cur, map[string]struct{}{touched: {}}).New; got != want {
+		counts := &Counts{TouchedNames: map[string]struct{}{touched: {}}}
+		if got := ClassifyFindings(nil, cur, nil, counts).New; got != want {
 			t.Errorf("touched %q: new = %d, want %d", touched, got, want)
 		}
+	}
+}
+
+// TestClassifyFindings_ShrunkCycle: the history summary counts a cycle that only lost a
+// member as altered, as Compute does, and every other pair of cycles as new and resolved.
+func TestClassifyFindings_ShrunkCycle(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		base, cur *facts.Snapshot
+		want      FindingCounts
+	}{
+		{
+			"lost a member",
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "d", "a"), mod("d", "d.go", "a")},
+				[]facts.Insight{cycleInsight("a", "b", "c", "d")}),
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "a")},
+				[]facts.Insight{cycleInsight("a", "b", "c")}),
+			FindingCounts{Changed: 1},
+		},
+		{
+			"lost a member and held together by a new import",
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "d"), mod("d", "d.go", "a")},
+				[]facts.Insight{cycleInsight("a", "b", "c", "d")}),
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "a")},
+				[]facts.Insight{cycleInsight("a", "b", "c")}),
+			FindingCounts{New: 1, Resolved: 1},
+		},
+		{
+			"gained a member",
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "a")},
+				[]facts.Insight{cycleInsight("a", "b", "c")}),
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "c"), mod("c", "c.go", "d", "a"), mod("d", "d.go", "a")},
+				[]facts.Insight{cycleInsight("a", "b", "c", "d")}),
+			FindingCounts{New: 1, Resolved: 1},
+		},
+		{
+			"an unrelated new cycle beside a resolved one",
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go", "a"), mod("x", "x.go", "y"), mod("y", "y.go")},
+				[]facts.Insight{cycleInsight("a", "b")}),
+			snap([]facts.Fact{mod("a", "a.go", "b"), mod("b", "b.go"), mod("x", "x.go", "y"), mod("y", "y.go", "x")},
+				[]facts.Insight{cycleInsight("x", "y")}),
+			FindingCounts{New: 1, Resolved: 1},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			counts := CountSnapshots(tc.base.Facts, tc.cur.Facts)
+			if got := ClassifyFindings(tc.base.Insights, tc.cur.Insights, tc.cur.Facts, counts); got != tc.want {
+				t.Errorf("ClassifyFindings = %+v, want %+v", got, tc.want)
+			}
+			d := Compute(tc.base, tc.cur)
+			if got := (FindingCounts{New: len(d.FindingsNew), Resolved: len(d.FindingsResolved), Changed: len(d.FindingsChanged)}); got != tc.want {
+				t.Errorf("Compute = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }

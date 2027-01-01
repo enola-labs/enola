@@ -45,6 +45,11 @@ type Counts struct {
 	// affordable here: a warm re-snapshot of an untouched tree produces an empty set
 	// and skips the pass that fills it.
 	TouchedNames map[string]struct{}
+
+	// ImportsAdded are the added edges that are imports, which ClassifyFindings needs to
+	// tell a cycle that only shrank from one a new import holds together. Bounded by the
+	// change, like TouchedNames. An edge several facts carry is listed once per fact.
+	ImportsAdded []Edge
 }
 
 // FactSource yields every fact of one snapshot, once per call to iterate. It is
@@ -392,10 +397,11 @@ func collectSetDelta(base, cur []uint64, out map[uint64]bool) {
 	}
 }
 
-// resolveNames fills TouchedNames by revisiting both sources for just the identities
-// and edges that moved. factKey embeds the fact's Name, so whichever side holds a
-// changed key yields the same name Compute would have taken from the delta.
-func resolveNames(c *Counts, d *movedSet, sources ...FactSource) error {
+// resolveNames fills TouchedNames and ImportsAdded by revisiting both sources for just
+// the identities and edges that moved. factKey embeds the fact's Name, so whichever side
+// holds a changed key yields the same name Compute would have taken from the delta. A
+// moved edge the current side holds is an added one.
+func resolveNames(c *Counts, d *movedSet, baseSrc, curSrc FactSource) error {
 	c.TouchedNames = map[string]struct{}{}
 	if d.empty() {
 		return nil
@@ -405,7 +411,8 @@ func resolveNames(c *Counts, d *movedSet, sources ...FactSource) error {
 			c.TouchedNames[n] = struct{}{}
 		}
 	}
-	for _, src := range sources {
+	for i, src := range []FactSource{baseSrc, curSrc} {
+		isCurrent := i == 1
 		err := src(func(f facts.Fact) error {
 			if d.keys[hash64(factKey(f))] {
 				add(f.Name)
@@ -414,10 +421,13 @@ func resolveNames(c *Counts, d *movedSet, sources ...FactSource) error {
 				return nil
 			}
 			for _, r := range f.Relations {
-				h := hash64(edgeKey(Edge{Source: f.Name, Kind: r.Kind, Target: r.Target, Repo: f.Repo}))
-				if d.edges[h] {
+				e := Edge{Source: f.Name, Kind: r.Kind, Target: r.Target, Repo: f.Repo}
+				if d.edges[hash64(edgeKey(e))] {
 					add(f.Name)
 					add(r.Target)
+					if isCurrent && e.Kind == facts.RelImports {
+						c.ImportsAdded = append(c.ImportsAdded, e)
+					}
 				}
 			}
 			return nil
@@ -467,16 +477,18 @@ type FindingCounts struct {
 	Changed  int
 }
 
-// ClassifyFindings counts appeared/cleared/altered findings, given the set of names
-// the change structurally touched.
+// ClassifyFindings counts appeared/cleared/altered findings, given the current facts and
+// the counts of the change, which hold the names it touched and the imports it added.
 //
 // It is the same grouping and the same attribution Compute applies — findings collide
-// under one identity and are paired positionally, and an appearance only counts as a
-// regression if the change touched something the finding cites. It is separated out so
-// the history summary can reuse it without materialising the fact delta that Compute
-// derives `touched` from; CountAgainstJSONL produces that set directly.
-func ClassifyFindings(baseline, current []facts.Insight, touched map[string]struct{}) FindingCounts {
+// under one identity and are paired positionally, an appearance only counts as a
+// regression if the change touched something the finding cites, and a cycle that only
+// lost members is altered. It is separated out so the history summary can reuse it
+// without materialising the fact delta that Compute derives those inputs from;
+// CountFacts produces them directly.
+func ClassifyFindings(baseline, current []facts.Insight, curFacts []facts.Fact, counts *Counts) FindingCounts {
 	var fc FindingCounts
+	var appeared, cleared []facts.Insight
 	baseFind := groupInsightsByKey(baseline)
 	curFind := groupInsightsByKey(current)
 
@@ -484,8 +496,8 @@ func ClassifyFindings(baseline, current []facts.Insight, touched map[string]stru
 		baseGroup := baseFind[k]
 		for i, in := range curGroup {
 			if i >= len(baseGroup) {
-				if findingHasStructuralCause(in, touched) {
-					fc.New++
+				if findingHasStructuralCause(in, counts.TouchedNames) {
+					appeared = append(appeared, in)
 				}
 				continue
 			}
@@ -497,10 +509,14 @@ func ClassifyFindings(baseline, current []facts.Insight, touched map[string]stru
 	for k, baseGroup := range baseFind {
 		curGroup := curFind[k]
 		for i := len(curGroup); i < len(baseGroup); i++ {
-			if findingHasStructuralCause(baseGroup[i], touched) {
-				fc.Resolved++
+			if findingHasStructuralCause(baseGroup[i], counts.TouchedNames) {
+				cleared = append(cleared, baseGroup[i])
 			}
 		}
 	}
+	appeared, cleared, shrunk := reconcileShrunkenCycles(appeared, cleared, curFacts, counts.ImportsAdded)
+	fc.New = len(appeared)
+	fc.Resolved = len(cleared)
+	fc.Changed += len(shrunk)
 	return fc
 }

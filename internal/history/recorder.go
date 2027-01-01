@@ -378,7 +378,7 @@ func summarize(current *facts.Snapshot, previous *previousSide) pkghistory.Summa
 	// The structural-cause buckets only. The incidental ones exist precisely because a
 	// finding can appear without this change causing it, and a log line is the last place
 	// that distinction should be dropped.
-	findings := diff.ClassifyFindings(previous.insights, current.Insights, counts.TouchedNames)
+	findings := diff.ClassifyFindings(previous.insights, current.Insights, current.Facts, counts)
 	s.FindingsNew = findings.New
 	s.FindingsResolved = findings.Resolved
 	// Not simply !Comparable: elapsed time between two revisions is the normal shape of a
