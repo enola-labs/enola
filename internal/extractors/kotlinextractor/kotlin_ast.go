@@ -43,6 +43,7 @@ func withTree(src []byte, relFile string, isAndroid bool, sourceRoot, basePackag
 		declaredNames: declaredNames,
 	}
 	w.walkSourceFile(root)
+	w.addKafkaTopics(root)
 	use(root, w.out)
 }
 

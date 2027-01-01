@@ -50,6 +50,18 @@ func TestExplainMessagingCoverage(t *testing.T) {
 	}
 }
 
+func TestExplainWithoutASpecificationAsksForNone(t *testing.T) {
+	store := facts.NewStore()
+	store.Add(facts.Fact{Kind: facts.KindStorage, Name: "orders", File: "events.ts", Repo: "orders", Props: map[string]any{
+		facts.PropMessagingContractStatus: facts.MessagingContractStatusUndeclared,
+		facts.PropMessagingOperation:      facts.MessagingOperationPublish,
+	}})
+	got, err := New().Explain(context.Background(), store)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 func TestExplainFlagsConflictingContracts(t *testing.T) {
 	store := facts.NewStore()
 	store.Add(

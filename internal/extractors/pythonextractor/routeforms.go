@@ -452,6 +452,12 @@ func (w *pyWalker) walkGuardedRoutes(node *sitter.Node) {
 // level. Function bodies are skipped: a local is not importable, and a value
 // computed at call time is not a constant.
 func collectConsts(root *sitter.Node, src []byte, module string, importMap map[string]string) []pyConst {
+	return collectConstsWith(root, src, module, importMap, nil)
+}
+
+// collectConstsWith is collectConsts, with env reading a call as the environment
+// variable's default it names. Such a value is marked with envDefaultMark.
+func collectConstsWith(root *sitter.Node, src []byte, module string, importMap map[string]string, env func(call *sitter.Node) *sitter.Node) []pyConst {
 	var out []pyConst
 	var walk func(n *sitter.Node, classPath string)
 	walk = func(n *sitter.Node, classPath string) {
@@ -474,6 +480,12 @@ func collectConsts(root *sitter.Node, src []byte, module string, importMap map[s
 				if left == nil || right == nil || kindOf(left) != "identifier" {
 					continue
 				}
+				var mark []pyPathPart
+				if kindOf(right) == "call" && env != nil {
+					if value := env(right); value != nil {
+						right, mark = value, []pyPathPart{{lit: envDefaultMark}}
+					}
+				}
 				switch kindOf(right) {
 				case "string", "concatenated_string", "binary_operator", "identifier", "attribute", "parenthesized_expression":
 				default:
@@ -490,7 +502,7 @@ func collectConsts(root *sitter.Node, src []byte, module string, importMap map[s
 					return constRefKey(name, module, importMap)
 				}
 				if parts, ok := pathTemplate(right, src, ref); ok {
-					out = append(out, pyConst{key: module + "." + classPath + pyText(left, src), parts: parts})
+					out = append(out, pyConst{key: module + "." + classPath + pyText(left, src), parts: append(mark, parts...)})
 				}
 				continue
 			case "if_statement", "try_statement", "block", "else_clause", "elif_clause", "except_clause", "finally_clause":

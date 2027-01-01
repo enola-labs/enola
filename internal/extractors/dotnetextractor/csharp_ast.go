@@ -88,6 +88,7 @@ func extractFileASTFull(src []byte, relFile string) ([]facts.Fact, aspnetScaffol
 		w.scaffold.inactive = map[string]inactiveScope{relFile: {usings, namespaces}}
 	}
 	w.scaffold.conventional, w.scaffold.conventionalSkipped = collectConventionalRoutes(root, src, relFile, w.dir)
+	w.addKafkaTopics(root)
 	return w.out, w.scaffold
 }
 

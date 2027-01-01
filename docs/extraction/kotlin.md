@@ -170,6 +170,13 @@ as in [Java](java.md#methods-spring-calls), annotation classes that carry an ent
 annotation included. A stereotype counts only when it is imported from
 `org.springframework`.
 
+## Kafka topics
+
+`@KafkaListener(topics = ["orders"])`, `template.send(Topics.ORDERS, …)`,
+`ProducerRecord("orders", …)` and `consumer.subscribe(listOf("orders"))` are read by the rules
+of [Java](java.md#kafka-topics), string templates over constants included, and inside `use`,
+`also`, `let`, `apply` and `run` on a consumer.
+
 ## Loops and recursion
 
 ```

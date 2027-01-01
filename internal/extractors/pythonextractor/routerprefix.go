@@ -94,6 +94,7 @@ type pyRouterTopology struct {
 	aliases []pyRouterAlias
 	paths   []pyPathRef
 	consts  []pyConst
+	kafka   *pyKafka
 }
 
 // routerGroupKey maps the receiver of a route decorator (`@router.get`) to the

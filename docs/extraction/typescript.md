@@ -991,7 +991,8 @@ Files importing KafkaJS, node-rdkafka, or kafka-node emit directional topic fact
 for KafkaJS `producer.send({ topic })` and `consumer.subscribe({ topic })`, and for
 node-rdkafka-style `producer.produce(topic, ...)`. Topics may be string literals,
 static template literals, or immutable file-local `const` bindings. Each fact carries
-the enclosing function or class-method symbol and can bind to a unique AsyncAPI
+the enclosing function or class-method symbol, which `publishes` or `subscribes` to the
+topic, and can bind to a unique AsyncAPI
 operation with the same topic and publish/subscribe direction.
 
 The package-import gate keeps unrelated event buses and WebSocket APIs with methods

@@ -1,5 +1,5 @@
 {
-  "cache_version": "v1034",
+  "cache_version": "v1035",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -11,7 +11,7 @@
     },
     "asyncapi_multirepo": {
       "input": "abb6e53abb522eda2398e7334da5c22f8dc493c9932d0d32e229e08b69402e42",
-      "facts": "ccbf79257f0eb43148ce73c1ab5740136b24c11785331b1fa5ee14a98059f5b7"
+      "facts": "6724c73c62f73c4f6dcaf17bed0b47604f6f4a34ae5c166a281f902a8243504d"
     },
     "contract_topics_multirepo": {
       "input": "40c6b13b982d1a4cb461458000889e90a77701ac44d349284c825e561c87c2b0",
@@ -100,6 +100,10 @@
     "k8s_sample": {
       "input": "556d83f0ceae0305758b6743d25e55d5af85ba791627409d9acb384708c22fa5",
       "facts": "14047129695c7f405ee3c53cf24066616738ce5153063d7702b442811f413885"
+    },
+    "kafka_topics_multirepo": {
+      "input": "d885daf18c8ac29d1768ef3a786695d2177f316ca8ec584335203ce039669479",
+      "facts": "8286fcf0558fce339f0f7af6e85c6b33ba3fb47b7d08d9225d8786d0f507ac29"
     },
     "kotlin_sample": {
       "input": "b3eb473a58a77f53c625d456e00cf9dd09c00a787c7ae35fc7b476195fdbfc41",

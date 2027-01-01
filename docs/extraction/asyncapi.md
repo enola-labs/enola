@@ -82,8 +82,8 @@ would manufacture contract coverage that does not exist.
 The `messaging-coverage` explainer turns binding verdicts into three actionable
 findings, available through `query_insights(explainer="messaging-coverage")`:
 
-- A static Go or TypeScript Kafka call with no matching AsyncAPI operation is an
-  **undeclared messaging operation** (confidence 0.9).
+- A static Kafka call with no matching AsyncAPI operation is an **undeclared messaging
+  operation** (confidence 0.9), when one of the loaded repositories holds a specification.
 - An AsyncAPI operation with no detected supported implementation is an
   **unimplemented contract candidate** (confidence 0.65).
 - Two specs declaring the same channel, operation and protocol with different

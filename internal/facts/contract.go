@@ -81,12 +81,17 @@ const (
 // does not ask for an AsyncAPI operation beside it.
 const SourceNodeContract = "node-contract"
 
+// MessagingSourceKafkaCall is the source of a topic a Kafka client call names, in a
+// language read through extractors/kafkatopics: `java-kafka-call`.
+func MessagingSourceKafkaCall(language string) string { return language + "-kafka-call" }
+
 // IsMessagingCodeSource is the central registry of extractor sources that may
 // implement a messaging contract. New language integrations extend this one
 // boundary instead of teaching every binder and explainer their source names.
 func IsMessagingCodeSource(source string) bool {
 	switch source {
-	case MessagingSourceGoKafkaCall, MessagingSourceTSKafkaCall, MessagingSourceRubyCall:
+	case MessagingSourceGoKafkaCall, MessagingSourceTSKafkaCall, MessagingSourceRubyCall,
+		"java-kafka-call", "kotlin-kafka-call", "csharp-kafka-call", "python-kafka-call":
 		return true
 	default:
 		return false
