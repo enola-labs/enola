@@ -80,6 +80,81 @@ func TestCompute_RemovedMemberOfViolatedGroupIsResolved(t *testing.T) {
 	}
 }
 
+// violating is a snapshot in which each {source, target} import breaks the same layer
+// pair, so every finding shares one title.
+func violating(imports ...[2]string) *facts.Snapshot {
+	targets := map[string][]string{}
+	var ins []facts.Insight
+	for _, imp := range imports {
+		targets[imp[0]] = append(targets[imp[0]], imp[1])
+		ins = append(ins, layerViolation(imp[0], imp[1]))
+	}
+	return snap([]facts.Fact{
+		mod("store/cache", "store/cache/c.go", targets["store/cache"]...),
+		mod("store/legacy", "store/legacy.go", targets["store/legacy"]...),
+		mod("notify", "notify/n.go"), mod("queue", "queue/q.go"), mod("web", "web/w.go"), mod("zone", "zone/z.go"),
+	}, ins)
+}
+
+// The history summary pairs same-titled findings as Compute does. It used to pair them by
+// position alone, so removing the first of four counted three changed and none resolved.
+func TestClassifyFindings_SameTitledFindingsPairByEvidence(t *testing.T) {
+	// Listed in group order: cacheNotify sorts first, legacyZone last.
+	cacheNotify := [2]string{"store/cache", "notify"}
+	legacyNotify := [2]string{"store/legacy", "notify"}
+	legacyQueue := [2]string{"store/legacy", "queue"}
+	legacyWeb := [2]string{"store/legacy", "web"}
+	legacyZone := [2]string{"store/legacy", "zone"}
+
+	for _, tc := range []struct {
+		name      string
+		base, cur *facts.Snapshot
+		want      FindingCounts
+	}{
+		{
+			"first of four removed",
+			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
+			violating(legacyNotify, legacyQueue, legacyWeb),
+			FindingCounts{Resolved: 1},
+		},
+		{
+			"one added in front",
+			violating(legacyNotify, legacyQueue, legacyWeb),
+			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
+			FindingCounts{New: 1},
+		},
+		{
+			"first one's evidence moved to the end",
+			violating(legacyNotify, legacyQueue, legacyWeb),
+			violating(legacyQueue, legacyWeb, legacyZone),
+			FindingCounts{Changed: 1},
+		},
+		{
+			"reordered",
+			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
+			violating(legacyWeb, legacyQueue, legacyNotify, cacheNotify),
+			FindingCounts{},
+		},
+		{
+			"all removed",
+			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
+			violating(),
+			FindingCounts{Resolved: 4},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			counts := CountSnapshots(tc.base.Facts, tc.cur.Facts)
+			if got := ClassifyFindings(tc.base.Insights, tc.cur.Insights, tc.cur.Facts, counts); got != tc.want {
+				t.Errorf("ClassifyFindings = %+v, want %+v", got, tc.want)
+			}
+			d := Compute(tc.base, tc.cur)
+			if got := (FindingCounts{New: len(d.FindingsNew), Resolved: len(d.FindingsResolved), Changed: len(d.FindingsChanged)}); got != tc.want {
+				t.Errorf("Compute = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPairInsightGroup(t *testing.T) {
 	a, b, c := layerViolation("a"), layerViolation("b"), layerViolation("c")
 	cases := []struct {
