@@ -168,13 +168,17 @@ type Summary struct {
 	EdgesAdded     int `json:"edges_added,omitempty"`
 	EdgesRemoved   int `json:"edges_removed,omitempty"`
 
-	// Findings counted here are the STRUCTURAL-CAUSE buckets only (diff.FindingsNew /
+	// New and resolved findings are the STRUCTURAL-CAUSE buckets only (diff.FindingsNew /
 	// FindingsResolved). The incidental buckets — findings that moved because a
 	// statistical threshold drifted or a top-N list re-ranked — are deliberately left
 	// out: a log line that reports them reads as "this change caused a regression" for a
 	// change that caused nothing.
 	FindingsNew      int `json:"findings_new,omitempty"`
 	FindingsResolved int `json:"findings_resolved,omitempty"`
+	// FindingsChanged is findings present on both sides whose content differs, a cycle
+	// that only lost members among them (diff.FindingsChanged). Revisions recorded before
+	// it existed do not carry it.
+	FindingsChanged int `json:"findings_changed,omitempty"`
 
 	// ByKind is the NET fact delta per kind (added minus removed), for `--stat`.
 	ByKind map[string]int `json:"by_kind,omitempty"`
@@ -205,7 +209,7 @@ type Summary struct {
 func (s Summary) Empty() bool {
 	return s.FactsAdded == 0 && s.FactsRemoved == 0 && s.FactsChanged == 0 && s.FactsRewritten == 0 &&
 		s.EdgesAdded == 0 && s.EdgesRemoved == 0 &&
-		s.FindingsNew == 0 && s.FindingsResolved == 0
+		s.FindingsNew == 0 && s.FindingsResolved == 0 && s.FindingsChanged == 0
 }
 
 // Headline is the one-line description of a revision, for `log --oneline`.
@@ -227,6 +231,9 @@ func (s Summary) Headline() string {
 	}
 	if s.FindingsResolved > 0 {
 		parts = append(parts, fmt.Sprintf("%d resolved", s.FindingsResolved))
+	}
+	if s.FindingsChanged > 0 {
+		parts = append(parts, fmt.Sprintf("%d changed finding%s", s.FindingsChanged, plural(s.FindingsChanged)))
 	}
 	if f := signed(s.FactsAdded, s.FactsRemoved); f != "" {
 		parts = append(parts, f+" facts")

@@ -50,6 +50,9 @@ Agents reach the same two questions through `architecture_history` and `architec
 `inner_hash`, `decl_hash` or `doc`). A line that moved is neither. Revisions recorded before
 enola counted rewrites apart include them in `~N changed`.
 
+`N changed findings` counts findings present before and after whose content differs, such as a
+cycle that only lost a member. Revisions recorded before enola counted them do not show it.
+
 `show --json` and `diff --json` give every fact its `id`, the one in `facts.jsonl`, and list
 rewrites under `facts_rewritten`: each with its `id`, what changed (`signature`, `body`,
 `code` when the two cannot be told apart, `doc`) and both sides' hashes.

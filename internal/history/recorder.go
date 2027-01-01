@@ -375,12 +375,13 @@ func summarize(current *facts.Snapshot, previous *previousSide) pkghistory.Summa
 	s.FactsRewritten = counts.FactsRewritten
 	s.EdgesAdded = counts.EdgesAdded
 	s.EdgesRemoved = counts.EdgesRemoved
-	// The structural-cause buckets only. The incidental ones exist precisely because a
-	// finding can appear without this change causing it, and a log line is the last place
-	// that distinction should be dropped.
+	// New and resolved are the structural-cause buckets only. The incidental ones exist
+	// precisely because a finding can appear without this change causing it, and a log
+	// line is the last place that distinction should be dropped.
 	findings := diff.ClassifyFindings(previous.insights, current.Insights, current.Facts, counts)
 	s.FindingsNew = findings.New
 	s.FindingsResolved = findings.Resolved
+	s.FindingsChanged = findings.Changed
 	// Not simply !Comparable: elapsed time between two revisions is the normal shape of a
 	// timeline, and flagging it would mark most of a release-sampled history as suspect.
 	s.Incomparable = diff.CompareMeta(previous.meta, current.Meta).InvalidatesDelta()

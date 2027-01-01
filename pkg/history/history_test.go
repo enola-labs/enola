@@ -1,6 +1,7 @@
 package history
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -103,6 +104,26 @@ func TestHeadline(t *testing.T) {
 			Summary{FactsAdded: 3, FactsRemoved: 2, FactsChanged: 1},
 			"+3/-2 facts · ~1 changed",
 		},
+		{
+			"one changed finding",
+			Summary{FindingsChanged: 1},
+			"1 changed finding",
+		},
+		{
+			"several changed findings",
+			Summary{FindingsChanged: 2},
+			"2 changed findings",
+		},
+		{
+			"no changed findings",
+			Summary{FindingsNew: 1, FindingsResolved: 2, FactsChanged: 3},
+			"1 new finding · 2 resolved · ~3 changed",
+		},
+		{
+			"changed findings follow new and resolved, and precede facts",
+			Summary{FindingsNew: 1, FindingsResolved: 2, FindingsChanged: 1, FactsRemoved: 1, FactsChanged: 3},
+			"1 new finding · 2 resolved · 1 changed finding · -1 facts · ~3 changed",
+		},
 	} {
 		if got := tc.s.Headline(); got != tc.want {
 			t.Errorf("%s: Headline() = %q, want %q", tc.name, got, tc.want)
@@ -147,6 +168,32 @@ func TestSummary_Empty(t *testing.T) {
 	}
 	if (Summary{FactsChanged: 1}).Empty() {
 		t.Error("a changed fact is a change")
+	}
+	if (Summary{FindingsChanged: 1}).Empty() {
+		t.Error("a changed finding is a change")
+	}
+}
+
+// A log line written before findings_changed existed reads as it always did, and a
+// summary with no changed findings is still written without the key.
+func TestSummary_RecordedBeforeFindingsChanged(t *testing.T) {
+	const old = `{"facts_added":4,"findings_new":1,"findings_resolved":2,"fact_count":23,"insight_count":6}`
+	var s Summary
+	if err := json.Unmarshal([]byte(old), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.FindingsNew != 1 || s.FindingsResolved != 2 || s.FindingsChanged != 0 {
+		t.Errorf("new = %d, resolved = %d, changed = %d, want 1, 2 and 0", s.FindingsNew, s.FindingsResolved, s.FindingsChanged)
+	}
+	if got, want := s.Headline(), "1 new finding · 2 resolved · +4 facts"; got != want {
+		t.Errorf("Headline() = %q, want %q", got, want)
+	}
+	out, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != old {
+		t.Errorf("re-encoded as %s, want %s", out, old)
 	}
 }
 

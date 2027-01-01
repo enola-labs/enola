@@ -80,8 +80,8 @@ func TestSummarize_IdenticalFactsAreNotStreamed(t *testing.T) {
 	}
 }
 
-// A cycle that only lost a member is neither a new finding nor a resolved one in the
-// log, as it is neither in `enola check`.
+// A cycle that only lost a member is a changed finding in the log, neither new nor
+// resolved, as it is in `enola check`.
 func TestSummarize_ShrunkCycleIsNeitherNewNorResolved(t *testing.T) {
 	module := func(name string, imports ...string) facts.Fact {
 		f := facts.Fact{Kind: facts.KindModule, Name: name, File: name + "/x.go"}
@@ -109,6 +109,9 @@ func TestSummarize_ShrunkCycleIsNeitherNewNorResolved(t *testing.T) {
 	s := summarize(current, previous)
 	if s.FindingsNew != 0 || s.FindingsResolved != 0 {
 		t.Fatalf("new = %d, resolved = %d, want 0 and 0", s.FindingsNew, s.FindingsResolved)
+	}
+	if s.FindingsChanged != 1 {
+		t.Fatalf("changed = %d, want the shrunken cycle", s.FindingsChanged)
 	}
 	if s.FactsRemoved != 1 {
 		t.Fatalf("facts removed = %d, want module d", s.FactsRemoved)
