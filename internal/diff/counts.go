@@ -481,7 +481,7 @@ type FindingCounts struct {
 // the counts of the change, which hold the names it touched and the imports it added.
 //
 // It is the same grouping and the same attribution Compute applies — findings collide
-// under one identity and are paired positionally, an appearance only counts as a
+// under one identity and are paired by pairInsightGroup, an appearance only counts as a
 // regression if the change touched something the finding cites, and a cycle that only
 // lost members is altered. It is separated out so the history summary can reuse it
 // without materialising the fact delta that Compute derives those inputs from;
@@ -492,23 +492,29 @@ func ClassifyFindings(baseline, current []facts.Insight, curFacts []facts.Fact, 
 	baseFind := groupInsightsByKey(baseline)
 	curFind := groupInsightsByKey(current)
 
+	pairings := make(map[string]groupPairing, len(curFind))
 	for k, curGroup := range curFind {
 		baseGroup := baseFind[k]
+		p := pairInsightGroup(baseGroup, curGroup)
+		pairings[k] = p
 		for i, in := range curGroup {
-			if i >= len(baseGroup) {
+			if p.curToBase[i] < 0 {
 				if findingHasStructuralCause(in, counts.TouchedNames) {
 					appeared = append(appeared, in)
 				}
 				continue
 			}
-			if insightChanged(baseGroup[i], in) {
+			if insightChanged(baseGroup[p.curToBase[i]], in) {
 				fc.Changed++
 			}
 		}
 	}
 	for k, baseGroup := range baseFind {
-		curGroup := curFind[k]
-		for i := len(curGroup); i < len(baseGroup); i++ {
+		p, ok := pairings[k]
+		if !ok {
+			p = pairInsightGroup(baseGroup, nil)
+		}
+		for _, i := range p.unpairedBase {
 			if findingHasStructuralCause(baseGroup[i], counts.TouchedNames) {
 				cleared = append(cleared, baseGroup[i])
 			}
