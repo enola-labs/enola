@@ -12,6 +12,7 @@ import (
 
 	"github.com/enola-labs/enola/internal/config"
 	"github.com/enola-labs/enola/internal/engine"
+	"github.com/enola-labs/enola/internal/facts"
 	"github.com/enola-labs/enola/internal/updatecheck"
 	"github.com/enola-labs/enola/internal/version"
 	"github.com/enola-labs/enola/pkg/plan"
@@ -72,13 +73,15 @@ type Server struct {
 
 	// Freshness-banner cache. freshnessBanner() shells out to git per repo, so the
 	// result is memoized for freshTTL to keep that cost off the hot path of
-	// back-to-back read tools. freshFor is the snapshot it was computed for: a banner
-	// about the graph served before generate_snapshot is not about this one. Guarded
-	// by freshMu.
+	// back-to-back read tools. freshFor is the key of the snapshot it was computed
+	// for and freshSnap is that snapshot itself: a rebuild publishes a new one, so
+	// identity catches a rerun whose id and generated_at are unchanged, which is
+	// what a second build in the same wall-clock second produces. Guarded by freshMu.
 	freshMu     sync.Mutex
 	freshBanner string
 	freshAt     time.Time
 	freshFor    string
+	freshSnap   *facts.Snapshot
 
 	// reload restores the workspace's graph from disk and returns its corpus, the
 	// same way startup does. Set by the bootstrap that knows how to restore; nil
