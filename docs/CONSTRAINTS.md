@@ -1158,7 +1158,9 @@ never reads as compliance.
   members a route with one of those methods reaches through `handled_by`,
   so `require_edge` states "a mutating action reaches a policy" with
   nothing new. Ruby: `part :mutating_actions, files: "app/controllers/**",
-  handles: [:post, :put, :patch, :delete]`.
+  handles: [:post, :put, :patch, :delete]`. The accepted methods are `GET`,
+  `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, `QUERY` and `ANY`;
+  any other is refused with that list, so a typo does not pass as a method.
 - `cap_runtime: <component>` with `metric: queries` and `max: N` reads the
   `runtime-queries:` frames a runtime capture measured for files inside
   the component and names every frame over the budget. A snapshot with no
