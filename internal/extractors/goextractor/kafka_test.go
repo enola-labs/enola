@@ -16,7 +16,7 @@ func kafkaTopics(t *testing.T, src string) map[string]facts.Fact {
 		t.Fatalf("parse: %v", err)
 	}
 	byName := map[string]facts.Fact{}
-	for _, ff := range extractKafkaFacts(fset, f, "internal/config/config.go", "internal/config") {
+	for _, ff := range extractKafkaFacts(fset, f, "internal/config/config.go", "internal/config", nil) {
 		if ff.Kind == facts.KindStorage && ff.Props["storage_kind"] == facts.StorageKindTopic {
 			byName[ff.Name] = ff
 		}
@@ -112,7 +112,7 @@ func (h *Handler) wire(bus *Client) {
 		t.Fatal(err)
 	}
 	var operations []facts.Fact
-	for _, fact := range extractKafkaFacts(fset, f, "app/events.go", "app") {
+	for _, fact := range extractKafkaFacts(fset, f, "app/events.go", "app", nil) {
 		if fact.PropString(facts.PropSource) == facts.MessagingSourceGoKafkaCall {
 			operations = append(operations, fact)
 		}
@@ -169,7 +169,7 @@ var _ kafka.Message
 		t.Fatal(err)
 	}
 	got := map[string]string{}
-	for _, fact := range extractKafkaFacts(fset, f, "events.go", ".") {
+	for _, fact := range extractKafkaFacts(fset, f, "events.go", ".", nil) {
 		if fact.PropString(facts.PropSource) == facts.MessagingSourceGoKafkaCall {
 			got[fact.Name] = fact.PropString("code_symbol")
 		}

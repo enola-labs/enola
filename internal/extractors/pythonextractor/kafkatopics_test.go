@@ -160,3 +160,51 @@ def test_send():
 		t.Errorf("topics:\n got %q\nwant %q", got, want)
 	}
 }
+
+func TestPythonKafkaTopicNameSetMoreThanOnce(t *testing.T) {
+	const send = `from aiokafka import AIOKafkaProducer
+from app import names
+
+class Sender:
+    def __init__(self, producer: AIOKafkaProducer):
+        self.producer = producer
+    async def go(self):
+        await self.producer.send(names.T, b"")
+`
+	const sent, fromEnv = "publish orders app/send.Sender.go", "publish orders app/send.Sender.go env_default"
+	cases := []struct{ name, names, other, send, want string }{
+		{"once", "T = \"orders\"\n", "", send, sent},
+		{"twice", "T = \"first\"\nT = \"orders\"\n", "", send, ""},
+		{"global in a function", "T = \"orders\"\ndef set():\n    global T\n    T = \"other\"\n", "", send, ""},
+		{"global that is only read", "T = \"orders\"\ndef get():\n    global T\n    return T\n", "", send, sent},
+		{"a local of a function", "T = \"orders\"\ndef get():\n    T = \"other\"\n    return T\n", "", send, sent},
+		{"in a branch", "T = \"orders\"\nif DEBUG:\n    T = \"other\"\n", "", send, ""},
+		{"added to", "T = \"orders\"\nT += \".v1\"\n", "", send, ""},
+		{"a loop", "T = \"orders\"\nfor T in (\"a\", \"b\"):\n    pass\n", "", send, ""},
+		{"annotation first", "T: str\nT = \"orders\"\n", "", send, sent},
+		{"a part set twice", "P = \"a\"\nP = \"b\"\nT = P + \".orders\"\n", "", send, ""},
+		{"environment without a default", "import os\nT = os.getenv(\"T\")\nif not T:\n    T = \"orders\"\n", "", send, fromEnv},
+		{"environment or an exception", "import os\ntry:\n    T = os.environ[\"T\"]\nexcept KeyError:\n    T = \"orders\"\n", "", send, fromEnv},
+		{"assigned by another module", "T = \"orders\"\n", "from app import names\ndef set():\n    names.T = \"other\"\n", send, ""},
+		{"compared by another module", "T = \"orders\"\n", "from app import names\ndef same(x):\n    return (\n        names.T == x\n    )\n", send, sent},
+		{"class attribute", "class Topics:\n    T = \"orders\"\n", "", strings.ReplaceAll(send, "names.T", "names.Topics.T"), sent},
+		{"class attribute twice", "class Topics:\n    T = \"orders\"\n    T = \"other\"\n", "", strings.ReplaceAll(send, "names.T", "names.Topics.T"), ""},
+		{"class attribute assigned on the class", "class Topics:\n    T = \"orders\"\n\nTopics.T = \"other\"\n", "", strings.ReplaceAll(send, "names.T", "names.Topics.T"), ""},
+		{"instance", "class Settings:\n    topic: str = \"orders\"\n\nsettings = Settings()\n", "", strings.ReplaceAll(send, "names.T", "names.settings.topic"), sent},
+		{"instance set twice", "class Settings:\n    topic: str = \"orders\"\n\nsettings = Settings()\nsettings = load()\n", "", strings.ReplaceAll(send, "names.T", "names.settings.topic"), ""},
+		{"twice in the sender's file", "", "", strings.Replace(strings.ReplaceAll(send, "names.T", "T"), "\nclass", "T = \"orders\"\nT = \"other\"\n\nclass", 1), ""},
+		{"imported and assigned", "T = \"orders\"\n", "", strings.Replace(strings.ReplaceAll(send, "names.T", "T"), "import names\n", "import names\nfrom app.names import T\nT = \"other\"\n", 1), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := topicSites(extractRepo(t, map[string]string{"app/__init__.py": "", "app/names.py": c.names, "app/other.py": c.other, "app/send.py": c.send}))
+			var want []string
+			if c.want != "" {
+				want = []string{c.want}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("topics = %q, want %q", got, want)
+			}
+		})
+	}
+}

@@ -131,10 +131,10 @@ func main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := extractKafkaOperationFacts(fset, f, "tools/local-publisher/main.go", "tools/local-publisher"); len(got) != 0 {
+	if got := extractKafkaOperationFacts(fset, f, "tools/local-publisher/main.go", "tools/local-publisher", nil); len(got) != 0 {
 		t.Fatalf("a local publishing tool emitted %+v", got)
 	}
-	if got := extractKafkaOperationFacts(fset, f, "cmd/publisher/main.go", "cmd/publisher"); len(got) != 1 {
+	if got := extractKafkaOperationFacts(fset, f, "cmd/publisher/main.go", "cmd/publisher", nil); len(got) != 1 {
 		t.Fatalf("a service main must still publish, got %+v", got)
 	}
 }

@@ -299,7 +299,7 @@ func (e *PythonExtractor) extract(ctx context.Context, repoPath string, files, t
 	}
 
 	allFacts = sqltables.Link(allFacts, modules)
-	allFacts = append(allFacts, composeKafkaTopics(allFacts, routerTopos, func(topos []pyRouterTopology) *constResolver {
+	allFacts = append(allFacts, composeKafkaTopics(repoPath, allFacts, routerTopos, func(topos []pyRouterTopology) *constResolver {
 		return newConstResolver(topos, fileModules, layout, buildReexportIndex(allFacts, layout, nil))
 	})...)
 

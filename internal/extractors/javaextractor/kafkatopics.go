@@ -16,6 +16,7 @@ import (
 //	kafkaTemplate.send("orders", key, order);             // publishes
 //	new ProducerRecord<>(Topics.ORDERS, order)            // publishes
 //	consumer.subscribe(List.of("orders"));                // subscribes
+//	builder.stream("orders").to("audit");                 // Kafka Streams: both
 
 // kafkaScan finds the client calls of one file. The strings are read as the table scan
 // reads its queries.
@@ -27,6 +28,8 @@ type kafkaScan struct {
 	types map[string]string
 	// locals are the values of the locals around the walk that are given one once.
 	locals map[string]*sitter.Node
+	// values are the texts of the @Value annotations of the names in reach.
+	values map[string]string
 	calls  []kafkatopics.Call
 }
 
@@ -51,12 +54,35 @@ func (w *astWalker) addKafkaTopics(root *sitter.Node) {
 		}
 	}
 	kafkatopics.SetConstants(w.out, consts)
-	if !client || jvmsrc.IsTestSource(w.relFile) || facts.IsTestPath(w.relFile) {
+	if jvmsrc.IsTestSource(w.relFile) || facts.IsTestPath(w.relFile) {
+		return
+	}
+	kafkatopics.SetAssigned(w.out, s.assignedElsewhere(root, nil))
+	if !client {
 		return
 	}
 	s.collectTypes(root)
+	s.collectValues(root)
 	s.walk(root, sqlScope{})
 	w.out = append(w.out, kafkatopics.Facts(w.out, s.calls, w.relFile, w.dir, "java")...)
+}
+
+// assignedElsewhere lists the full names the file's assignments to a field of another
+// class may mean.
+func (s *kafkaScan) assignedElsewhere(n *sitter.Node, out []string) []string {
+	if kindOf(n) == "assignment_expression" {
+		left := n.ChildByFieldName("left")
+		if k := kindOf(left); k == "field_access" || k == "identifier" {
+			name := nodeText(left, s.src)
+			if _, imported := s.jvm.Imported(name); (k == "field_access" || imported) && !strings.HasPrefix(name, "this.") {
+				out = append(out, s.jvm.Refs(name)...)
+			}
+		}
+	}
+	for i := range n.NamedChildCount() {
+		out = s.assignedElsewhere(n.NamedChild(i), out)
+	}
+	return out
 }
 
 func (s *kafkaScan) collectTypes(n *sitter.Node) {
@@ -84,6 +110,8 @@ func (s *kafkaScan) declare(name, typ *sitter.Node) {
 	if text == "var" {
 		if value := name.Parent().ChildByFieldName("value"); value != nil && kindOf(value) == "object_creation_expression" {
 			s.declare(name, value.ChildByFieldName("type"))
+		} else if value != nil && s.onStream(value) {
+			kafkatopics.AddType(s.types, nodeText(name, s.src), kafkatopics.StreamBuilt)
 		}
 		return
 	}
@@ -112,7 +140,11 @@ func (s *kafkaScan) walk(n *sitter.Node, at sqlScope) {
 			s.locals = map[string]*sitter.Node{}
 		}
 		s.noteLocals(n, map[string]bool{})
-		defer func() { s.locals = outer }()
+		fields := s.values
+		s.values = maps.Clone(fields)
+		maps.DeleteFunc(s.values, func(name, _ string) bool { return bound[name] })
+		maps.Copy(s.values, s.parameterValues(n))
+		defer func() { s.locals, s.values = outer, fields }()
 	case "class_declaration":
 		s.classListener(n, at)
 		at = sqlScope{types: s.inType(n, at.types)}
@@ -188,6 +220,134 @@ func (s *kafkaScan) invocation(n *sitter.Node, at sqlScope, line int) {
 		s.named(args[0], at, true, method, line)
 	case method == "subscribe" && s.jvm.Receives(typ):
 		s.named(args[0], at, false, method, line)
+	case s.jvm.StreamSource(s.typeOf(object), method):
+		s.named(args[0], at, false, method, int(name.StartPosition().Row)+1)
+	case kafkatopics.StreamSink(method) && s.onStream(object):
+		s.named(args[0], at, true, method, int(name.StartPosition().Row)+1)
+	}
+}
+
+// typeOf is the type of a receiver that is a name or is made on the spot.
+func (s *kafkaScan) typeOf(n *sitter.Node) string {
+	switch kindOf(n) {
+	case "identifier", "field_access":
+		return s.types[strings.TrimPrefix(nodeText(n, s.src), "this.")]
+	case "object_creation_expression":
+		if typ := n.ChildByFieldName("type"); typ != nil {
+			name, _, _ := strings.Cut(nodeText(typ, s.src), "<")
+			return lastTypeComponent(name)
+		}
+	}
+	return ""
+}
+
+// onStream says whether a chain of calls begins at the Kafka Streams DSL.
+func (s *kafkaScan) onStream(n *sitter.Node) bool {
+	for n != nil {
+		switch kindOf(n) {
+		case "method_invocation":
+			n = n.ChildByFieldName("object")
+		case "array_access", "parenthesized_expression":
+			n = n.NamedChild(0)
+		default:
+			return s.jvm.Streams(s.typeOf(n))
+		}
+	}
+	return false
+}
+
+// valueText is the text of a declaration's @Value.
+func (s *kafkaScan) valueText(decl *sitter.Node) string {
+	modifiers := findChildByKind(decl, "modifiers")
+	if modifiers == nil {
+		return ""
+	}
+	for i := range modifiers.NamedChildCount() {
+		a := modifiers.NamedChild(i)
+		if kindOf(a) != "annotation" || annotationSimpleName(a, s.src) != "Value" {
+			continue
+		}
+		args := findChildByKind(a, "annotation_argument_list")
+		if args == nil || args.NamedChildCount() != 1 {
+			return ""
+		}
+		value := args.NamedChild(0)
+		if kindOf(value) == "element_value_pair" {
+			value = value.ChildByFieldName("value")
+		}
+		if text := s.text(value, sqlScope{}); kafkatopics.HasPlaceholder(text) {
+			return text
+		}
+	}
+	return ""
+}
+
+// parameterValues are the texts of the @Value annotations of a method's parameters.
+func (s *kafkaScan) parameterValues(method *sitter.Node) map[string]string {
+	out := map[string]string{}
+	params := method.ChildByFieldName("parameters")
+	if params == nil || !s.jvm.SpringValue() {
+		return out
+	}
+	for i := range params.NamedChildCount() {
+		p := params.NamedChild(i)
+		if name := p.ChildByFieldName("name"); name != nil {
+			if text := s.valueText(p); text != "" {
+				out[nodeText(name, s.src)] = text
+			}
+		}
+	}
+	return out
+}
+
+// collectValues finds the fields that a @Value gives a property, itself or through a
+// constructor's parameter. A field of a name the file declares twice, or given anything
+// else too, is left out.
+func (s *kafkaScan) collectValues(root *sitter.Node) {
+	s.values = map[string]string{}
+	if !s.jvm.SpringValue() {
+		return
+	}
+	declared, given := map[string]int{}, map[string]int{}
+	var find func(n *sitter.Node, params map[string]string)
+	find = func(n *sitter.Node, params map[string]string) {
+		switch kindOf(n) {
+		case "field_declaration":
+			text := s.valueText(n)
+			for i := range n.NamedChildCount() {
+				if d := n.NamedChild(i); kindOf(d) == "variable_declarator" {
+					name := nodeText(d.ChildByFieldName("name"), s.src)
+					declared[name]++
+					if text != "" {
+						given[name]++
+						s.values[name] = text
+					} else if d.ChildByFieldName("value") != nil {
+						given[name]++
+					}
+				}
+			}
+		case "constructor_declaration", "method_declaration":
+			params = s.parameterValues(n)
+		case "assignment_expression":
+			left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
+			if left == nil || right == nil {
+				break
+			}
+			name := strings.TrimPrefix(nodeText(left, s.src), "this.")
+			given[name]++
+			if text := params[nodeText(right, s.src)]; text != "" {
+				s.values[name] = text
+			}
+		}
+		for i := range n.NamedChildCount() {
+			find(n.NamedChild(i), params)
+		}
+	}
+	find(root, nil)
+	for name := range s.values {
+		if declared[name] != 1 || given[name] != 1 {
+			delete(s.values, name)
+		}
 	}
 }
 
@@ -276,7 +436,7 @@ func (s *kafkaScan) partitions(n *sitter.Node, at sqlScope, line int) {
 
 // named records the topics an expression names.
 func (s *kafkaScan) named(n *sitter.Node, at sqlScope, publish bool, method string, line int) {
-	call := kafkatopics.Call{Publish: publish, Name: method, Line: line}
+	call := kafkatopics.Call{Publish: publish, Name: method, Line: line, Spring: method == "KafkaListener"}
 	switch kindOf(n) {
 	case "element_value_array_initializer", "array_initializer", "array_creation_expression":
 		for i := range n.NamedChildCount() {
@@ -292,6 +452,11 @@ func (s *kafkaScan) named(n *sitter.Node, at sqlScope, publish bool, method stri
 		}
 	case "identifier", "field_access":
 		name := nodeText(n, s.src)
+		if text := s.values[strings.TrimPrefix(name, "this.")]; text != "" {
+			call.Topic, call.Spring = text, true
+			s.calls = append(s.calls, call)
+			return
+		}
 		if value := s.locals[name]; value != nil && at.bound[name] && !s.resolving[name] {
 			s.resolving[name] = true
 			s.named(value, at, publish, method, line)

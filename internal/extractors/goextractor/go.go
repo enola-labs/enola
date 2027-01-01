@@ -298,6 +298,7 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	}
 
 	// Pass 3: extract facts per package using the global field types.
+	topics := newTopicNames(parsedPkgs, mods, pkgNames)
 	for _, pkgDir := range pkgDirs {
 		pp := parsedPkgs[pkgDir]
 		select {
@@ -308,7 +309,7 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 		if pp.pkgName == "" {
 			continue
 		}
-		pkgFacts := e.extractPackage(fset, pkgDir, pp, mods, globalFieldTypes, callTypes, pkgNames, grpcStubs, routePrefixes)
+		pkgFacts := e.extractPackage(fset, pkgDir, pp, mods, globalFieldTypes, callTypes, pkgNames, grpcStubs, routePrefixes, topics)
 		allFacts = append(allFacts, pkgFacts...)
 	}
 
@@ -343,7 +344,7 @@ func (e *GoExtractor) Extract(ctx context.Context, repoPath string, files []stri
 	return allFacts, nil
 }
 
-func (e *GoExtractor) extractPackage(fset *token.FileSet, pkgDir string, pp *parsedPkg, mods goModules, fieldTypes map[string]string, callTypes callTypeTables, pkgNames map[string]string, grpcStubs *goGRPCStubIndex, routePrefixes routeIndex) []facts.Fact {
+func (e *GoExtractor) extractPackage(fset *token.FileSet, pkgDir string, pp *parsedPkg, mods goModules, fieldTypes map[string]string, callTypes callTypeTables, pkgNames map[string]string, grpcStubs *goGRPCStubIndex, routePrefixes routeIndex, topics *topicNames) []facts.Fact {
 	var result []facts.Fact
 
 	// Package-scoped map of top-level `var x = NewXxxClient(...)` bindings, so a
@@ -374,12 +375,13 @@ func (e *GoExtractor) extractPackage(fset *token.FileSet, pkgDir string, pp *par
 		if !ok {
 			continue
 		}
-		result = append(result, e.extractFile(fset, f, relFile, pkgDir, mods, fieldTypes, callTypes, pkgNames, grpcStubs, pkgVarClients, baseURLLits, routePrefixes, pkgFuncs, pkgScope, pkgConsts, strConsts)...)
+		result = append(result, e.extractFile(fset, f, relFile, pkgDir, mods, fieldTypes, callTypes, pkgNames, grpcStubs, pkgVarClients, baseURLLits, routePrefixes, pkgFuncs, pkgScope, pkgConsts, strConsts, topics)...)
 	}
 
 	// Kafka topics passed through a package constructor, whose declaration and
 	// callers are usually in different files of the package.
-	result = append(result, extractKafkaConstructorFacts(fset, pp, pkgDir)...)
+	result = append(result, extractKafkaConstructorFacts(fset, pp, pkgDir, topics)...)
+	result = append(result, extractKafkaClientFacts(fset, pp, pkgDir, topics, result)...)
 
 	moduleFact := facts.Fact{
 		Kind: facts.KindModule,
@@ -468,7 +470,7 @@ func isDocGo(rel string) bool {
 	return rel == "doc.go" || strings.HasSuffix(rel, "/doc.go")
 }
 
-func (e *GoExtractor) extractFile(fset *token.FileSet, f *ast.File, relFile, pkgDir string, mods goModules, fieldTypes map[string]string, callTypes callTypeTables, pkgNames map[string]string, grpcStubs *goGRPCStubIndex, pkgVarClients map[string]string, baseURLLits map[string][]string, routePrefixes routeIndex, pkgFuncs, pkgScope, pkgConsts map[string]bool, strConsts map[string]string) []facts.Fact {
+func (e *GoExtractor) extractFile(fset *token.FileSet, f *ast.File, relFile, pkgDir string, mods goModules, fieldTypes map[string]string, callTypes callTypeTables, pkgNames map[string]string, grpcStubs *goGRPCStubIndex, pkgVarClients map[string]string, baseURLLits map[string][]string, routePrefixes routeIndex, pkgFuncs, pkgScope, pkgConsts map[string]bool, strConsts map[string]string, topics *topicNames) []facts.Fact {
 	var result []facts.Fact
 
 	// Build per-file import alias map for call resolution.
@@ -545,7 +547,7 @@ func (e *GoExtractor) extractFile(fset *token.FileSet, f *ast.File, relFile, pkg
 	}
 
 	// Extract Kafka topic references (produced/consumed), for async cross-repo links
-	result = append(result, extractKafkaFacts(fset, f, relFile, pkgDir)...)
+	result = append(result, extractKafkaFacts(fset, f, relFile, pkgDir, topics)...)
 
 	facts.AttachNested(result, relFile, nestedFuncs(fset, f))
 	return result

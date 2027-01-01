@@ -174,7 +174,8 @@ annotation included. A stereotype counts only when it is imported from
 
 `@KafkaListener(topics = ["orders"])`, `template.send(Topics.ORDERS, …)`,
 `ProducerRecord("orders", …)` and `consumer.subscribe(listOf("orders"))` are read by the rules
-of [Java](java.md#kafka-topics), string templates over constants included, and inside `use`,
+of [Java](java.md#kafka-topics), with Kafka Streams and Spring properties
+(`"\${orders.topic}"`), string templates over constants included, and inside `use`,
 `also`, `let`, `apply` and `run` on a consumer.
 
 ## Loops and recursion

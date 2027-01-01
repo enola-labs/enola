@@ -558,11 +558,15 @@ type constResolver struct {
 	reexports reexportIndex
 	memo      map[string]string
 	failed    map[string]bool
+	// trust, if set, says whether a constant's value may be used, and marks it.
+	trust func(d constDef) (mark string, ok bool)
 }
 
 type constDef struct {
 	parts []pyPathPart
 	dir   string // defining file's directory, for its own relative refs
+	key   string // as its file declares it
+	file  string
 }
 
 func newConstResolver(topos []pyRouterTopology, fileModules map[string]bool, layout *pyLayout, reexports reexportIndex) *constResolver {
@@ -585,7 +589,7 @@ func newConstResolver(topos []pyRouterTopology, fileModules map[string]bool, lay
 	for i := range topos {
 		dir := fileDir(topos[i].relFile)
 		for _, c := range topos[i].consts {
-			d := constDef{parts: c.parts, dir: dir}
+			d := constDef{parts: c.parts, dir: dir, key: c.key, file: topos[i].relFile}
 			add(c.key, d)
 			// A package's constants are imported as pkg.NAME, not pkg.__init__.NAME.
 			if mod, name, ok := splitConstKey(c.key); ok && strings.HasSuffix(mod, "/__init__") {
@@ -648,11 +652,19 @@ func (r *constResolver) renderDepth(parts []pyPathPart, dir string, depth int) (
 			r.failed[memoKey] = true
 			return "", false
 		}
-		v, ok := r.renderDepth(c.parts, c.dir, depth+1)
+		mark := ""
+		if r.trust != nil {
+			mark, ok = r.trust(c)
+		}
+		v := ""
+		if ok {
+			v, ok = r.renderDepth(c.parts, c.dir, depth+1)
+		}
 		if !ok {
 			r.failed[memoKey] = true
 			return "", false
 		}
+		v = mark + v
 		r.memo[memoKey] = v
 		b.WriteString(v)
 	}

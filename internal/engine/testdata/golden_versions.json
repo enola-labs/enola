@@ -1,5 +1,5 @@
 {
-  "cache_version": "v1035",
+  "cache_version": "v1036",
   "goldens": {
     "ansible_sample": {
       "input": "8a603c579ac747cd39c8d553c4d33b4d6a2597be9829f329341b586a21f758dc",
@@ -102,8 +102,8 @@
       "facts": "14047129695c7f405ee3c53cf24066616738ce5153063d7702b442811f413885"
     },
     "kafka_topics_multirepo": {
-      "input": "d885daf18c8ac29d1768ef3a786695d2177f316ca8ec584335203ce039669479",
-      "facts": "8286fcf0558fce339f0f7af6e85c6b33ba3fb47b7d08d9225d8786d0f507ac29"
+      "input": "59eff86a45ead94c5408766a10b1ff2a75743eb60fa8a1ff6f9b7f30b33a669e",
+      "facts": "3e89327efb09ba54a3cec75820abd6180f0dadd13e283b3a82dc03ddc5de1683"
     },
     "kotlin_sample": {
       "input": "b3eb473a58a77f53c625d456e00cf9dd09c00a787c7ae35fc7b476195fdbfc41",

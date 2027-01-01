@@ -178,7 +178,7 @@ func (e *CSharpExtractor) Extract(ctx context.Context, repoPath string, files []
 		noteModule(csFiles[i], "csharp")
 	}
 	// Before the halves of a partial type merge, which would lose the constants noted on one.
-	allFacts = kafkatopics.Link(allFacts)
+	allFacts = kafkatopics.Link(allFacts, nil)
 	if skipped := len(csFiles) - parsed; skipped > 0 {
 		log.Printf("[dotnet-extractor] skipped %d generated file(s) of %d", skipped, len(csFiles))
 	}

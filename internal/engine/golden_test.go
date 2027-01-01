@@ -304,7 +304,7 @@ var fixtures = []fixture{
 	// and the worker publishes one the C# consumer reads by an environment variable's
 	// default. Each side is linked to the function that sends or receives. A topic passed
 	// in, and one configuration names, are no fact.
-	{name: "kafka_topics_multirepo", subRepos: []string{"orders", "billing", "shipping", "audit"}},
+	{name: "kafka_topics_multirepo", subRepos: []string{"orders", "billing", "shipping", "audit", "pricing"}},
 	{name: "py_grpc_multirepo", subRepos: []string{"server", "client"}},
 	// A FastAPI backend with its own frontend, beside an API-compatible rewrite
 	// that also publishes npm packages under an @acme scope. Pins v133 end-to-end,

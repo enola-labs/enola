@@ -679,6 +679,19 @@ func TestContractHandlerNamingARebindingAliasStaysUnresolved(t *testing.T) {
 		{"parameter name", "Alias = Shield\ndef build(Alias, Shield=None):\n    pass\n", "pkg/ops.Shield"},
 		{"global write of the class", "def reset():\n    global Shield\n    Shield = Other\nreset()\nAlias = Shield\n", ""},
 		{"function local", "def build():\n    Alias = Other\nAlias = Shield\n", "pkg/ops.Shield"},
+		{"global read", "Alias = Shield\ndef build():\n    global Alias, Shield\n    return Alias, Shield\n", "pkg/ops.Shield"},
+		{"global write in a nested function", "Alias = Shield\ndef build():\n    def reset():\n        global Alias\n        for Alias in (Other,):\n            pass\n", ""},
+		{"global del", "Alias = Shield\ndef reset():\n    global Alias\n    del Alias\n", ""},
+		{"global import", "Alias = Shield\ndef reset():\n    global Alias\n    from pkg.remote import Away as Alias\n", ""},
+		{"global capture", "Alias = Shield\ndef reset(x):\n    global Alias\n    match x:\n        case Alias:\n            pass\n", ""},
+		{"global walrus in a comprehension", "Alias = Shield\ndef reset():\n    global Alias\n    return [Alias := Other for _ in (1,)]\n", ""},
+		{"global class", "Alias = Shield\ndef reset():\n    global Alias\n    class Alias:\n        pass\n", ""},
+		{"global write in a class body", "class K:\n    global Shield\n    Shield = Other\nAlias = Shield\n", ""},
+		{"annotation before", "Alias: type\nAlias = Shield\n", "pkg/ops.Shield"},
+		{"annotation after", "Alias = Shield\nAlias: type\n", "pkg/ops.Shield"},
+		{"annotation of the class", "Shield: type\nAlias = Shield\n", "pkg/ops.Shield"},
+		{"walrus in an annotation", "Alias = Shield\nflag: (Alias := Other)\n", ""},
+		{"annotated assignment", "Alias = Shield\nAlias: type = Other\n", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -131,7 +131,7 @@ func (e *JavaExtractor) Extract(ctx context.Context, repoPath string, files []st
 	resolveTypedCalls(allFacts, typeIndex, packageDirs)
 	sqltables.LinkConstants(allFacts)
 	allFacts = sqltables.Link(allFacts, modules)
-	allFacts = kafkatopics.Link(allFacts)
+	allFacts = kafkatopics.Link(allFacts, kafkatopics.NewProperties(repoPath, files))
 
 	// After the targets are canonical: the closure follows calls edges by name. The
 	// walker marks only the round-trip itself (a repository or client method), and
@@ -361,9 +361,10 @@ func (e *JavaExtractor) OwnsFile(relFile string) bool { return isJavaFile(relFil
 // extractor's cache. A .kt file may also hold the Retrofit builder of a Java
 // interface, and a Gradle build script the BuildConfig field its base URL reads. Scala matters here in practice, not only in principle —
 // apache/spark and apache/pekko both hold hundreds of .java files beside their
-// Scala sources, in the same packages.
+// Scala sources, in the same packages. A Spring configuration file gives the topics
+// that placeholders name.
 func (e *JavaExtractor) AffectsKey(relFile string) bool {
-	if retrofit.IsBuildScript(relFile) {
+	if retrofit.IsBuildScript(relFile) || jvmsrc.SpringConfigFile(relFile) {
 		return true
 	}
 	l := strings.ToLower(relFile)

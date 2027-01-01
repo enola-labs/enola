@@ -384,11 +384,13 @@ func exportedAliases(root *sitter.Node, src []byte, defined map[string]bool) map
 
 // pyBindings are the names a module binds at module level: at holds, per name, the
 // index of the top-level statement of each binding, wildcard the statements of each
-// `from m import *`, and global the names a function or method declares global.
+// `from m import *`, and global the names a function or method declares global and may
+// bind. everyScope reads function and class bodies like the module's own statements.
 type pyBindings struct {
-	at       map[string][]int
-	wildcard []int
-	global   map[string]bool
+	at         map[string][]int
+	wildcard   []int
+	global     map[string]bool
+	everyScope bool
 }
 
 func (b pyBindings) wildcardAfter(stmt int) bool {
@@ -435,12 +437,18 @@ func (b *pyBindings) walk(n *sitter.Node, src []byte, stmt int) {
 	switch kindOf(n) {
 	case "function_definition", "class_definition":
 		b.bind(n.ChildByFieldName("name"), src, stmt)
+		if b.everyScope {
+			break
+		}
 		b.walk(n.ChildByFieldName("parameters"), src, stmt)
 		b.walk(n.ChildByFieldName("return_type"), src, stmt)
 		b.walk(n.ChildByFieldName("superclasses"), src, stmt)
 		b.globals(n.ChildByFieldName("body"), src)
 		return
 	case "lambda":
+		if b.everyScope {
+			break
+		}
 		b.walk(n.ChildByFieldName("parameters"), src, stmt)
 		return
 	case "case_pattern":
@@ -457,7 +465,10 @@ func (b *pyBindings) walk(n *sitter.Node, src []byte, stmt int) {
 		}
 		return
 	case "assignment", "augmented_assignment", "for_statement":
-		b.bind(n.ChildByFieldName("left"), src, stmt)
+		// `Alias: type` declares a type and binds nothing. The annotation still runs.
+		if kindOf(n) != "assignment" || n.ChildByFieldName("right") != nil {
+			b.bind(n.ChildByFieldName("left"), src, stmt)
+		}
 	case "named_expression":
 		b.bind(n.ChildByFieldName("name"), src, stmt)
 	case "as_pattern":
@@ -499,20 +510,35 @@ func (b *pyBindings) captures(n *sitter.Node, src []byte, stmt int) {
 	}
 }
 
-// globals records the names a `global` statement anywhere under n declares.
+// globals records the names that the code under n declares global and binds somewhere: a
+// function that only reads one leaves it alone. Which function binds it is not asked, so a
+// local of the same name in another one counts too.
 func (b *pyBindings) globals(n *sitter.Node, src []byte) {
-	if n == nil {
+	declared := declaredGlobal(n, src, nil)
+	if len(declared) == 0 {
 		return
 	}
-	if kindOf(n) == "global_statement" {
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			if c := n.NamedChild(i); kindOf(c) == "identifier" {
-				b.global[pyText(c, src)] = true
-			}
+	in := pyBindings{at: map[string][]int{}, everyScope: true}
+	in.walk(n, src, 0)
+	for _, name := range declared {
+		if len(in.at[name]) > 0 {
+			b.global[name] = true
 		}
-		return
 	}
+}
+
+func declaredGlobal(n *sitter.Node, src []byte, out []string) []string {
+	if n == nil {
+		return out
+	}
+	named := kindOf(n) == "global_statement"
 	for i := uint(0); i < n.NamedChildCount(); i++ {
-		b.globals(n.NamedChild(i), src)
+		c := n.NamedChild(i)
+		if named && kindOf(c) == "identifier" {
+			out = append(out, pyText(c, src))
+		} else if !named {
+			out = declaredGlobal(c, src, out)
+		}
 	}
+	return out
 }

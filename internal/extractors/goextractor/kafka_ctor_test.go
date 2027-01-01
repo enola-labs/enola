@@ -29,7 +29,7 @@ func kafkaCtorTopics(t *testing.T, files map[string]string) map[string]facts.Fac
 		pp.fileMap[name] = f
 	}
 	byName := map[string]facts.Fact{}
-	for _, f := range extractKafkaConstructorFacts(fset, pp, "internal/consumers") {
+	for _, f := range extractKafkaConstructorFacts(fset, pp, "internal/consumers", nil) {
 		byName[f.Name] = f
 	}
 	return byName
