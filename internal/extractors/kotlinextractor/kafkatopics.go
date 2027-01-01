@@ -18,6 +18,7 @@ import (
 //	kafkaTemplate.send("orders", key, order)              // publishes
 //	ProducerRecord(Topics.ORDERS, order)                  // publishes
 //	consumer.subscribe(listOf("orders"))                  // subscribes
+//	builder.stream<K, V>("orders").to("audit")            // Kafka Streams: both
 
 // kafkaScan finds the client calls of one file.
 type kafkaScan struct {
@@ -30,7 +31,10 @@ type kafkaScan struct {
 	// types are the declared types of the file's properties, parameters and locals by
 	// name, parted by "|" for a name declared with more than one.
 	types map[string]string
-	calls []kafkatopics.Call
+	// values are the texts of the @Value annotations of the file's properties. A name
+	// with two has "".
+	values map[string]string
+	calls  []kafkatopics.Call
 	// env is set when text took the default of an environment variable.
 	env bool
 }
@@ -41,6 +45,8 @@ type kafkaScope struct {
 	locals map[string]*sitter.Node // a parameter or a `var` is nil
 	// it and this are the client types a scope function's lambda is called on.
 	it, this string
+	// values are the texts of the @Value annotations of the parameters around.
+	values map[string]string
 }
 
 // addKafkaTopics adds to the file's facts the topics its client calls name, and records
@@ -53,6 +59,7 @@ func (w *astWalker) addKafkaTopics(root *sitter.Node) {
 	s := &kafkaScan{
 		src: w.src, jvm: kafkatopics.NewJVM(w.src),
 		consts: map[string]*sitter.Node{}, resolving: map[string]bool{}, types: map[string]string{},
+		values: map[string]string{},
 	}
 	s.collect(root, nil, false)
 	consts := map[string]string{}
@@ -124,6 +131,9 @@ func (s *kafkaScan) collect(n *sitter.Node, types []string, local bool) {
 		if n.NamedChildCount() > 0 {
 			s.declare(ktFirstIdentifier(n, s.src), lastTypeIdentifier(firstTypeChild(n), s.src))
 		}
+		if kindOf(n) == "class_parameter" {
+			s.noteValue(ktFirstIdentifier(n, s.src), n)
+		}
 	case "property_declaration":
 		name, value, val := ktProperty(n, s.src)
 		typ := ""
@@ -133,7 +143,13 @@ func (s *kafkaScan) collect(n *sitter.Node, types []string, local bool) {
 		if typ == "" {
 			typ = s.built(value)
 		}
+		if typ == "" && value != nil && s.onStream(value, kafkaScope{}) {
+			typ = kafkatopics.StreamBuilt
+		}
 		s.declare(name, typ)
+		if !local {
+			s.noteValue(name, n)
+		}
 		if !local && val && value != nil {
 			full := strings.Join(append(slices.Clip(types), name), ".")
 			s.consts[full] = value
@@ -142,6 +158,77 @@ func (s *kafkaScan) collect(n *sitter.Node, types []string, local bool) {
 	for i := range n.NamedChildCount() {
 		s.collect(n.NamedChild(i), types, local)
 	}
+}
+
+// noteValue records the text of a property's @Value.
+func (s *kafkaScan) noteValue(name string, decl *sitter.Node) {
+	text := s.valueText(findChildByKind(decl, "modifiers"))
+	if old, again := s.values[name]; again && old != text {
+		text = ""
+	}
+	s.values[name] = text
+}
+
+func (s *kafkaScan) valueText(modifiers *sitter.Node) string {
+	if modifiers == nil || !s.jvm.SpringValue() {
+		return ""
+	}
+	for _, a := range parseKtAnnotations(modifiers, s.src) {
+		if a.name != "Value" {
+			continue
+		}
+		value := a.named["value"]
+		if len(a.positional) > 0 {
+			value = a.positional[0]
+		}
+		if value != nil {
+			if text, ok := s.text(value, kafkaScope{}); ok && kafkatopics.HasPlaceholder(text) {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+// parameterValues are the texts of the @Value annotations of a function's parameters.
+func (s *kafkaScan) parameterValues(fn *sitter.Node, outer map[string]string) map[string]string {
+	params := findChildByKind(fn, "function_value_parameters")
+	if params == nil {
+		return outer
+	}
+	out := maps.Clone(outer)
+	if out == nil {
+		out = map[string]string{}
+	}
+	text := ""
+	for i := range params.NamedChildCount() {
+		switch c := params.NamedChild(i); kindOf(c) {
+		case "parameter_modifiers":
+			text = s.valueText(c)
+		case "parameter":
+			out[ktFirstIdentifier(c, s.src)] = text
+			text = ""
+		}
+	}
+	return out
+}
+
+// onStream says whether a chain of calls begins at the Kafka Streams DSL.
+func (s *kafkaScan) onStream(n *sitter.Node, at kafkaScope) bool {
+	for {
+		on, method := s.callee(n)
+		if on == nil || method == "" {
+			break
+		}
+		n = on
+	}
+	typ := ""
+	if kindOf(n) == "call_expression" {
+		typ = s.built(n)
+	} else {
+		typ = s.typeOf(n, at)
+	}
+	return s.jvm.Streams(typ)
 }
 
 func ktFirstIdentifier(n *sitter.Node, src []byte) string {
@@ -186,13 +273,38 @@ func (s *kafkaScan) callee(n *sitter.Node) (on *sitter.Node, method string) {
 	if n == nil || kindOf(n) != "call_expression" || n.NamedChildCount() == 0 {
 		return nil, ""
 	}
-	switch f := n.NamedChild(0); {
-	case kotlinIsIdentifier(f):
+	f := n.NamedChild(0)
+	if kotlinIsIdentifier(f) {
 		return f, ""
-	case kindOf(f) == "navigation_expression" && f.NamedChildCount() == 2 && kotlinIsIdentifier(f.NamedChild(1)):
-		return f.NamedChild(0), nodeText(f.NamedChild(1), s.src)
+	}
+	if on, name := ktMember(f); name != nil {
+		return on, nodeText(name, s.src)
 	}
 	return nil, ""
+}
+
+// ktMember splits `receiver.name`. A comment between the two, in a chain written over
+// several lines, is a child as well.
+func ktMember(n *sitter.Node) (on, name *sitter.Node) {
+	if kindOf(n) != "navigation_expression" {
+		return nil, nil
+	}
+	parts := 0
+	for i := range n.NamedChildCount() {
+		c := n.NamedChild(i)
+		if k := kindOf(c); k == "line_comment" || k == "block_comment" {
+			continue
+		}
+		if parts++; parts == 1 {
+			on = c
+		} else {
+			name = c
+		}
+	}
+	if parts != 2 || !kotlinIsIdentifier(name) {
+		return nil, nil
+	}
+	return on, name
 }
 
 func (s *kafkaScan) arguments(call *sitter.Node) []*sitter.Node {
@@ -235,6 +347,7 @@ func (s *kafkaScan) walk(n *sitter.Node, at kafkaScope) {
 		if kind == "function_declaration" {
 			s.listener(n, n, at)
 		}
+		at.values = s.parameterValues(n, at.values)
 		at.locals = maps.Clone(at.locals)
 		if at.locals == nil {
 			at.locals = map[string]*sitter.Node{}
@@ -320,7 +433,20 @@ func (s *kafkaScan) call(n *sitter.Node, at kafkaScope, line int) {
 		s.named(args[0], at, true, method, line)
 	case method == "subscribe" && s.jvm.Receives(typ):
 		s.named(args[0], at, false, method, line)
+	case s.jvm.StreamSource(typ, method):
+		s.named(args[0], at, false, method, s.nameLine(n))
+	case kafkatopics.StreamSink(method) && s.onStream(on, at):
+		s.named(args[0], at, true, method, s.nameLine(n))
 	}
+}
+
+// nameLine is the line of the method a call names, in a chain written over several.
+func (s *kafkaScan) nameLine(call *sitter.Node) int {
+	f := call.NamedChild(0)
+	if _, name := ktMember(f); name != nil {
+		f = name
+	}
+	return int(f.StartPosition().Row) + 1
 }
 
 // listener reads the topics of decl's @KafkaListener. Messages arrive at method.
@@ -392,7 +518,12 @@ func (s *kafkaScan) named(n *sitter.Node, at kafkaScope, publish bool, method st
 			return
 		}
 	}
-	call := kafkatopics.Call{Publish: publish, Name: method, Line: line}
+	call := kafkatopics.Call{Publish: publish, Name: method, Line: line, Spring: method == "KafkaListener"}
+	if text := s.valueAt(nodeText(n, s.src), at); text != "" {
+		call.Topic, call.Spring = text, true
+		s.calls = append(s.calls, call)
+		return
+	}
 	switch kindOf(n) {
 	case "collection_literal":
 		for i := range n.NamedChildCount() {
@@ -418,6 +549,15 @@ func (s *kafkaScan) named(n *sitter.Node, at kafkaScope, publish bool, method st
 		call.Refs = s.jvm.Refs(name)
 	}
 	s.calls = append(s.calls, call)
+}
+
+// valueAt is the text of the @Value of a name.
+func (s *kafkaScan) valueAt(name string, at kafkaScope) string {
+	own, field := strings.CutPrefix(name, "this.")
+	if _, local := at.locals[name]; local && !field {
+		return at.values[name]
+	}
+	return s.values[own]
 }
 
 // foreign is the name of a constant the file does not declare.
@@ -485,8 +625,12 @@ func (s *kafkaScan) template(n *sitter.Node, at kafkaScope) (string, bool) {
 	}
 	for i := range n.NamedChildCount() {
 		part := n.NamedChild(i)
-		if kindOf(part) != "interpolation" {
-			run.WriteString(nodeText(part, s.src))
+		if text := nodeText(part, s.src); text == `\$` {
+			flush()
+			out.WriteString("$")
+			continue
+		} else if kindOf(part) != "interpolation" {
+			run.WriteString(text)
 			continue
 		}
 		flush()

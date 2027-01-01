@@ -32,13 +32,13 @@ func RegistrationFile(relFile string) bool {
 }
 
 func springRegistrationFile(relFile string) bool {
-	return springFactoriesFile(relFile) || springConfigFile(relFile) ||
+	return springFactoriesFile(relFile) || SpringConfigFile(relFile) ||
 		strings.Contains(relFile, "META-INF/spring/") && strings.HasSuffix(relFile, ".imports")
 }
 
-// springConfigFile reports whether a file is a Spring Boot configuration file:
+// SpringConfigFile reports whether a file is a Spring Boot configuration file:
 // application or bootstrap, with or without a profile, as properties or YAML.
-func springConfigFile(relFile string) bool {
+func SpringConfigFile(relFile string) bool {
 	base := relFile[strings.LastIndexByte(relFile, '/')+1:]
 	ext := filepath.Ext(base)
 	switch ext {
@@ -130,7 +130,7 @@ func RegisteredClasses(relFile string, src []byte) []string {
 			out = append(out, name)
 		}
 	}
-	if springConfigFile(relFile) {
+	if SpringConfigFile(relFile) {
 		for _, value := range configValues(relFile, string(src)) {
 			for _, item := range strings.Split(strings.Trim(value, "[] "), ",") {
 				item = strings.Trim(strings.TrimSpace(item), `"'`)
@@ -195,6 +195,15 @@ func configValues(relFile, src string) []string {
 		}
 	}
 	return out
+}
+
+// EachProperty visits the keys and values of a properties file.
+func EachProperty(src string, visit func(key, value string)) {
+	for _, line := range propertyLines(src) {
+		if i := strings.IndexAny(line, "=:"); i > 0 {
+			visit(strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+1:]))
+		}
+	}
 }
 
 // propertyLines returns the logical lines of a properties file: comments and blank

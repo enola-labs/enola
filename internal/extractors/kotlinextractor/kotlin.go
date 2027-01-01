@@ -185,7 +185,7 @@ func (e *KotlinExtractor) Extract(ctx context.Context, repoPath string, files []
 	resolveOperatorUses(allFacts) // operators.go
 	resolveCapitalCalls(allFacts)
 	resolveValueRefs(allFacts)
-	allFacts = kafkatopics.Link(allFacts)
+	allFacts = kafkatopics.Link(allFacts, kafkatopics.NewProperties(repoPath, files))
 	jvmsrc.ResolveSpringEntryMeta(allFacts) // after the annotation uses are names edges
 	// Classes named by their fully qualified name (namedclasses.go).
 	allFacts = append(allFacts, resolveNamedClasses(repoPath, files, packageDirs, allFacts)...)
@@ -256,6 +256,9 @@ func (e *KotlinExtractor) OwnsFile(relFile string) bool { return isKotlinFile(re
 func (e *KotlinExtractor) AffectsKey(relFile string) bool {
 	if isKtorConfigFile(relFile) {
 		return true // Ktor modules named in configuration (ktorconfig.go)
+	}
+	if jvmsrc.SpringConfigFile(relFile) {
+		return true // topics named by a property (kafkatopics.Properties)
 	}
 	if retrofit.IsBuildScript(relFile) {
 		return true // build config fields a Retrofit base URL reads (retrofit.JoinBaseURLs)

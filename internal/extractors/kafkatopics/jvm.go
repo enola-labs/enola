@@ -3,6 +3,7 @@ package kafkatopics
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -20,11 +21,11 @@ var (
 )
 
 // jvmPackages open the names of the clients read: Spring's and Kafka's own.
-var jvmPackages = [][]byte{[]byte("org.springframework.kafka"), []byte("org.apache.kafka.clients")}
+var jvmPackages = [][]byte{[]byte("org.springframework.kafka"), []byte("org.apache.kafka.clients"), []byte("org.apache.kafka.streams")}
 
 // UsesJVMClient says whether a file imports a client.
 func UsesJVMClient(src []byte) bool {
-	return bytes.Contains(src, jvmPackages[0]) || bytes.Contains(src, jvmPackages[1])
+	return slices.ContainsFunc(jvmPackages, func(pkg []byte) bool { return bytes.Contains(src, pkg) })
 }
 
 // MayHoldTopics is a cheap look at a file that may declare a constant for a topic.
@@ -135,6 +136,41 @@ func (j *JVM) Sends(types string) bool {
 // Receives reports a type whose subscribe takes the topics.
 func (j *JVM) Receives(types string) bool {
 	return j.all(types, func(simple string) bool { return simple == "KafkaConsumer" || simple == "Consumer" })
+}
+
+// StreamBuilt is the type given to what a chain of calls on a stream builder returns.
+const StreamBuilt = "KStream"
+
+var streamTypes = map[string]bool{
+	"StreamsBuilder": true, "KStream": true, "KTable": true, "GlobalKTable": true,
+	"KGroupedStream": true, "KGroupedTable": true, "CogroupedKStream": true,
+	"TimeWindowedKStream": true, "SessionWindowedKStream": true, "BranchedKStream": true,
+}
+
+// Streams reports a type of the Kafka Streams DSL: a `to` or `through` at the end of a
+// chain of calls on one publishes. A file need not import the type of a `var`.
+func (j *JVM) Streams(types string) bool {
+	for _, simple := range strings.Split(types, "|") {
+		if _, imported := j.imports[simple]; !streamTypes[simple] || imported && !j.Imports(simple) {
+			return false
+		}
+	}
+	return true
+}
+
+// StreamSource reports a call that reads topics into a topology.
+func (j *JVM) StreamSource(types, method string) bool {
+	return types == "StreamsBuilder" && j.Imports(types) && (method == "stream" || method == "table" || method == "globalTable")
+}
+
+// StreamSink reports a method that writes a stream to a topic.
+func StreamSink(method string) bool { return method == "to" || method == "through" }
+
+// SpringValue reports whether the file's @Value is Spring's, not Lombok's.
+func (j *JVM) SpringValue() bool {
+	const pkg = "org.springframework.beans.factory.annotation"
+	full, ok := j.imports["Value"]
+	return full == pkg+".Value" || !ok && slices.Contains(j.wildcards, pkg)
 }
 
 // CollectionCalls build a collection of topics from their arguments.

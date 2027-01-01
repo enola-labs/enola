@@ -2,8 +2,8 @@
 // same rules for every language whose extractor finds the calls: a topic fact per call
 // site, with its direction and the symbol around it. The topic-calls binder links the two.
 //
-// A topic is only recorded when the source states its name: a literal, or a constant of
-// the repository. One read from configuration or passed in names nothing.
+// A topic is only recorded when the repository states its name: a literal, a constant, or
+// a property its Spring configuration sets. One passed in names nothing.
 package kafkatopics
 
 import (
@@ -20,6 +20,8 @@ import (
 const (
 	propRefs   = "topic_refs"
 	propConsts = "topic_constants"
+	// propSpring marks a topic whose name is still a Spring placeholder.
+	propSpring = "topic_placeholder"
 )
 
 // Call is a client call that names a topic.
@@ -30,7 +32,9 @@ type Call struct {
 	EnvDefault bool
 	// Refs are the full names the constant holding the topic may have, best first, when
 	// the file does not declare it.
-	Refs    []string
+	Refs []string
+	// Spring says that Spring reads Topic, so a placeholder in it is a property.
+	Spring  bool
 	Publish bool
 	Name    string // the method or annotation
 	Line    int
@@ -45,7 +49,7 @@ var legal = regexp.MustCompile(`^[A-Za-z0-9._-]{1,249}$`)
 const envPrefix = "env:"
 
 // propTopicFrom says where a topic's name came from when that is a weaker claim than a
-// constant: the default of an environment variable.
+// constant: the default of an environment variable, or a Spring property (spring.go).
 const (
 	propTopicFrom = "topic_from"
 	topicFromEnv  = "env_default"
@@ -83,7 +87,8 @@ func Facts(symbols []facts.Fact, calls []Call, path, dir, language string) []fac
 	var out []facts.Fact
 	for _, c := range calls {
 		name := c.Topic
-		if !Legal(name) {
+		placeholder := c.Spring && HasPlaceholder(name)
+		if !placeholder && !Legal(name) {
 			if name != "" || len(c.Refs) == 0 {
 				continue
 			}
@@ -108,6 +113,8 @@ func Facts(symbols []facts.Fact, calls []Call, path, dir, language string) []fac
 			props["code_symbol"] = symbol
 		}
 		switch {
+		case placeholder:
+			props[propSpring] = true
 		case c.Topic == "":
 			props[propRefs] = c.Refs
 		case c.EnvDefault:
@@ -140,7 +147,7 @@ func symbolAt(symbols []facts.Fact, line int) string {
 func SetConstants(symbols []facts.Fact, consts map[string]string) {
 	kept := map[string]string{}
 	for name, value := range consts {
-		if AboutTopics(name) && Legal(strings.TrimPrefix(value, envPrefix)) {
+		if AboutTopics(name) && (Legal(strings.TrimPrefix(value, envPrefix)) || HasPlaceholder(value)) {
 			kept[name] = value
 		}
 	}
@@ -150,15 +157,16 @@ func SetConstants(symbols []facts.Fact, consts map[string]string) {
 }
 
 // Link names the topics written as a constant of another file, and drops the calls whose
-// constant the repository does not declare.
-func Link(ff []facts.Fact) []facts.Fact {
+// constant the repository does not declare. properties, if any, give the topics named by a
+// Spring placeholder.
+func Link(ff []facts.Fact, properties *Properties) []facts.Fact {
 	consts, pending := map[string]string{}, false
 	for i := range ff {
 		if found, ok := ff[i].PropAny(propConsts).(map[string]string); ok {
 			ff[i].DelProp(propConsts)
 			maps.Copy(consts, found)
 		}
-		pending = pending || ff[i].Kind == facts.KindStorage && len(ff[i].PropStrings(propRefs)) > 0
+		pending = pending || ff[i].Kind == facts.KindStorage && (len(ff[i].PropStrings(propRefs)) > 0 || ff[i].PropBool(propSpring))
 	}
 	if !pending {
 		return ff
@@ -180,6 +188,15 @@ func Link(ff []facts.Fact) []facts.Fact {
 			if env {
 				ff[i].SetProp(propTopicFrom, topicFromEnv)
 			}
+		}
+		if ff[i].Kind == facts.KindStorage && (ff[i].PropBool(propSpring) || len(refs) > 0 && HasPlaceholder(ff[i].Name)) {
+			name, from, ok := properties.Resolve(ff[i].Name, ff[i].File)
+			if !ok || !Legal(name) {
+				continue
+			}
+			ff[i].Name = name
+			ff[i].DelProp(propSpring)
+			ff[i].SetProp(propTopicFrom, from)
 		}
 		out = append(out, ff[i])
 	}
