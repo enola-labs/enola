@@ -819,10 +819,10 @@ func TestAnalyze_MultiTargetErrorsAndFileDirSeeds(t *testing.T) {
 	s := facts.NewStore()
 	s.Add(
 		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
-		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/b.Beta", File: "pkg/b/b.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
-		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/b.Gamma", File: "pkg/b/b2.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "beta.Beta", File: "pkg/b/b.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "beta.Gamma", File: "pkg/b/b2.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
 		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
-			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}, {Kind: facts.RelCalls, Target: "pkg/b.Beta"}}},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}, {Kind: facts.RelCalls, Target: "beta.Beta"}}},
 	)
 	s.BuildGraph()
 	r := resolve.Resolver{Store: s}
