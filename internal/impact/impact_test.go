@@ -851,12 +851,12 @@ func TestAnalyze_MultiTargetAmbiguousStopsBeforeWalking(t *testing.T) {
 		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
 		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
 			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}}},
-		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x1.dup", File: "pkg/x1/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
-		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x2.dup", File: "pkg/x2/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
-		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x3.dup", File: "pkg/x3/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x1.dup", Repo: "r1", File: "pkg/x1/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app.dup", Repo: "r1", File: "app/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app.dup", Repo: "r2", File: "app/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
 	)
 	s.BuildGraph()
-	report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg/a.Alpha", "dup"}})
+	report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg/a.Alpha", "app.dup"}})
 	if err != nil {
 		t.Fatal(err)
 	}
