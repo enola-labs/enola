@@ -191,3 +191,65 @@ end
 		}
 	}
 }
+
+// An inherited class method called inside a loop resolves to the declaring class in
+// both the calls edge and the in-loop lists, while an overridden method keeps the
+// subclass name.
+func TestRubyCalls_InheritedClassMethodInLoop(t *testing.T) {
+	ff := extractRepo(t, map[string]string{
+		"Gemfile": `source "https://rubygems.org"
+`,
+		"app/base_logger.rb": `class BaseLogger
+  def self.debug(msg)
+    puts msg
+  end
+  def self.warn(msg)
+    puts msg
+  end
+end
+`,
+		"app/app_logger.rb": `class AppLogger < BaseLogger
+  def self.warn(msg)
+    super(msg)
+  end
+end
+`,
+		"app/worker.rb": `class Worker
+  def run(items)
+    items.each do |i|
+      AppLogger.debug(i)
+      AppLogger.warn(i)
+    end
+  end
+end
+`,
+	})
+	var worker *facts.Fact
+	for i := range ff {
+		if ff[i].Kind == facts.KindSymbol && ff[i].Name == "Worker#run" {
+			worker = &ff[i]
+			break
+		}
+	}
+	if worker == nil {
+		t.Fatal("Worker#run not found")
+	}
+	if !slices.ContainsFunc(worker.Relations, func(r facts.Relation) bool { return r.Kind == facts.RelCalls && r.Target == "BaseLogger.debug" }) {
+		t.Errorf("Worker#run calls %v, want BaseLogger.debug", worker.Relations)
+	}
+	if !slices.ContainsFunc(worker.Relations, func(r facts.Relation) bool { return r.Kind == facts.RelCalls && r.Target == "AppLogger.warn" }) {
+		t.Errorf("Worker#run calls %v, want AppLogger.warn", worker.Relations)
+	}
+	for _, prop := range []string{"calls_in_loop", "calls_in_scaling_loop"} {
+		got := worker.PropStrings(prop)
+		if !slices.Contains(got, "BaseLogger.debug") {
+			t.Errorf("%s = %v, want to contain BaseLogger.debug", prop, got)
+		}
+		if slices.Contains(got, "AppLogger.debug") {
+			t.Errorf("%s = %v, must NOT contain AppLogger.debug", prop, got)
+		}
+		if !slices.Contains(got, "AppLogger.warn") {
+			t.Errorf("%s = %v, want to contain AppLogger.warn (override)", prop, got)
+		}
+	}
+}

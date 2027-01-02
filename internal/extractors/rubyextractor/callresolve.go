@@ -59,13 +59,21 @@ func resolveRubyCalls(allFacts []facts.Fact, consts *constTable) {
 		seen := map[string]bool{}
 		inTest := facts.IsTestPath(f.File)
 		var named []string
+		var renames map[string]string
 		out := f.Relations[:0]
 		for _, r := range f.Relations {
 			if r.Kind == facts.RelCalls {
+				orig := r.Target
 				var class string
 				r.Target, class = ix.resolveCall(r.Target, owner, sep, at, inTest)
 				if class != "" && !slices.Contains(named, class) {
 					named = append(named, class)
+				}
+				if class != "" && r.Target != orig {
+					if renames == nil {
+						renames = map[string]string{}
+					}
+					renames[orig] = r.Target
 				}
 				if seen[r.Target] {
 					continue
@@ -88,11 +96,38 @@ func resolveRubyCalls(allFacts []facts.Fact, consts *constTable) {
 			}
 		}
 		f.Relations = out
+		if len(renames) > 0 {
+			renameInLoopProps(f, renames)
+		}
 		if len(named) > 0 {
 			f.SetProp(propNamedReceivers, named)
 		}
 	}
 	resolveTypedCalls(allFacts, ix)
+}
+
+// inLoopProps are the lists of calls made in a loop that must name the resolved
+// callee. calls_in_scaling_loop_depth runs parallel to calls_in_scaling_loop, so
+// entries are replaced in place to keep order and length aligned.
+var inLoopProps = []string{"calls_in_loop", "calls_in_scaling_loop", "calls_on_loop_element"}
+
+func renameInLoopProps(f *facts.Fact, to map[string]string) {
+	for _, key := range inLoopProps {
+		list := f.PropStrings(key)
+		if len(list) == 0 {
+			continue
+		}
+		changed := false
+		for i, c := range list {
+			if d, ok := to[c]; ok {
+				list[i] = d
+				changed = true
+			}
+		}
+		if changed {
+			f.SetProp(key, list)
+		}
+	}
 }
 
 // propSingletonBody marks a method of a `class << self` body. It does not leave the
