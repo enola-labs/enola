@@ -84,6 +84,13 @@ func appGateOutput(t *testing.T, extra map[string]string) string {
 	return strings.Join(out, "\n")
 }
 
+// appGateProject is a project.pbxproj with one native target of productType.
+func appGateProject(productType string) string {
+	return "// !$*UTF8*$!\n{\n\tobjects = {\n\t\tROOT = {\n\t\t\tisa = PBXProject;\n\t\t\ttargets = (\n\t\t\t\tAAAA,\n\t\t\t);\n\t\t};\n" +
+		"\t\tAAAA = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tname = Shop;\n" +
+		"\t\t\tproductType = \"" + productType + "\";\n\t\t};\n\t};\n\trootObject = ROOT;\n}\n"
+}
+
 // An app is recognized by the application target its project declares, so an app
 // whose Info.plist is generated and that has no asset catalog keeps its call-site
 // routes and its iOS component roles. A command-line tool target, or no project at
@@ -96,11 +103,6 @@ func TestAppTargetWithoutIOSMarkers(t *testing.T) {
 		"route DELETE api/v1/orders/{}",
 		"route GET api/v1/orders",
 	}, "\n")
-	pbxproj := func(productType string) string {
-		return "// !$*UTF8*$!\n{\n\tobjects = {\n\t\tROOT = {\n\t\t\tisa = PBXProject;\n\t\t\ttargets = (\n\t\t\t\tAAAA,\n\t\t\t);\n\t\t};\n" +
-			"\t\tAAAA = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tname = Shop;\n" +
-			"\t\t\tproductType = \"" + productType + "\";\n\t\t};\n\t};\n\trootObject = ROOT;\n}\n"
-	}
 	for name, tc := range map[string]struct {
 		extra map[string]string
 		want  string
@@ -110,7 +112,7 @@ func TestAppTargetWithoutIOSMarkers(t *testing.T) {
 				"    info:\n      path: App/Info.plist\n      properties:\n        UILaunchScreen: {}\n",
 		}, app},
 		"xcode project app": {map[string]string{
-			"Shop.xcodeproj/project.pbxproj": pbxproj("com.apple.product-type.application"),
+			"Shop.xcodeproj/project.pbxproj": appGateProject("com.apple.product-type.application"),
 		}, app},
 		"asset catalog": {map[string]string{
 			"App/Assets.xcassets/Contents.json": `{"info":{"author":"xcode","version":1}}`,
@@ -119,12 +121,60 @@ func TestAppTargetWithoutIOSMarkers(t *testing.T) {
 			"project.yml": "name: Shop\ntargets:\n  Shop:\n    type: tool\n    platform: macOS\n    sources: [App]\n",
 		}, ""},
 		"xcode project tool": {map[string]string{
-			"Shop.xcodeproj/project.pbxproj": pbxproj("com.apple.product-type.tool"),
+			"Shop.xcodeproj/project.pbxproj": appGateProject("com.apple.product-type.tool"),
 		}, ""},
 		"no project": {nil, ""},
 	} {
 		if got := appGateOutput(t, tc.extra); got != tc.want {
 			t.Errorf("%s:\n got\n%s\n want\n%s", name, got, tc.want)
+		}
+	}
+}
+
+// A target of a product type that is a variant of the application type (an iMessage
+// app, a watchOS 1 app) is an app; a command-line tool is not.
+func TestAppTargetOfAnApplicationVariant(t *testing.T) {
+	app := strings.Join([]string{
+		"App.OrdersView swiftui_view",
+		"App.OrdersViewModel viewmodel",
+		"App.ShopApp swiftui_app",
+		"route DELETE api/v1/orders/{}",
+		"route GET api/v1/orders",
+	}, "\n")
+	for productType, want := range map[string]string{
+		"com.apple.product-type.application":          app,
+		"com.apple.product-type.application.messages": app,
+		"com.apple.product-type.application.watchapp": app,
+		"com.apple.product-type.tool":                 "",
+	} {
+		got := appGateOutput(t, map[string]string{"Shop.xcodeproj/project.pbxproj": appGateProject(productType)})
+		if got != want {
+			t.Errorf("%s:\n got\n%s\n want\n%s", productType, got, want)
+		}
+	}
+}
+
+func TestXcodeTargetType(t *testing.T) {
+	for productType, want := range map[string]string{
+		"com.apple.product-type.application":            "application",
+		"com.apple.product-type.application.messages":   "application",
+		"com.apple.product-type.application.watchapp":   "application",
+		"com.apple.product-type.application.watchapp2":  "application",
+		"com.apple.product-type.applications":           "",
+		"com.apple.product-type.app-extension":          "app-extension",
+		"com.apple.product-type.app-extension.messages": "app-extension",
+		"com.apple.product-type.app-extensions":         "",
+		"com.apple.product-type.framework":              "framework",
+		"com.apple.product-type.framework.static":       "framework",
+		"com.apple.product-type.library.static":         "framework",
+		"com.apple.product-type.bundle.unit-test":       "bundle.unit-test",
+		"com.apple.product-type.bundle.ui-testing":      "bundle.ui-testing",
+		"com.apple.product-type.bundle":                 "",
+		"com.apple.product-type.tool":                   "",
+		"":                                              "",
+	} {
+		if got := xcodeTargetType(productType); got != want {
+			t.Errorf("xcodeTargetType(%q) = %q, want %q", productType, got, want)
 		}
 	}
 }
