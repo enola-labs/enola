@@ -844,3 +844,26 @@ func TestAnalyze_MultiTargetErrorsAndFileDirSeeds(t *testing.T) {
 		t.Errorf("TotalDependents = %d, want 1", report.TotalDependents)
 	}
 }
+
+func TestAnalyze_MultiTargetAmbiguousStopsBeforeWalking(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x1.dup", File: "pkg/x1/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x2.dup", File: "pkg/x2/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x3.dup", File: "pkg/x3/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+	)
+	s.BuildGraph()
+	report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg/a.Alpha", "dup"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Resolution == nil || report.Resolution.Matched != "" || !report.Resolution.Ambiguous {
+		t.Fatalf("Resolution = %+v, want ambiguous unmatched resolution", report.Resolution)
+	}
+	if report.TotalDependents != 0 || len(report.ByDepth) != 0 {
+		t.Errorf("expected no walk on ambiguous target, got total=%d byDepth=%v", report.TotalDependents, report.ByDepth)
+	}
+}
