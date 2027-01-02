@@ -867,3 +867,34 @@ func TestAnalyze_MultiTargetAmbiguousStopsBeforeWalking(t *testing.T) {
 		t.Errorf("expected no walk on ambiguous target, got total=%d byDepth=%v", report.TotalDependents, report.ByDepth)
 	}
 }
+
+func TestReport_TargetLines(t *testing.T) {
+	if got := (Report{}).TargetLines(); len(got) != 0 {
+		t.Fatalf("empty TargetLines = %v, want empty", got)
+	}
+	r := Report{
+		Targets: []TargetOrigin{
+			{Query: "pkg/a.Alpha", Target: "pkg/a.Alpha"},
+			{
+				Query:      "alpha",
+				Target:     "pkg/a.Alpha",
+				Seeds:      []string{"pkg/a.Alpha", "pkg/a.Beta"},
+				SeedKind:   SeedsFile,
+				Resolution: &resolve.NameResolution{Alternatives: []string{"pkg/b.Alpha"}},
+				Declarations: []facts.Declaration{
+					{Repo: "r1", File: "a.go", Line: 1},
+					{Repo: "r2", File: "b.go", Line: 2},
+				},
+			},
+		},
+	}
+	got := r.TargetLines()
+	if len(got) != 2 || got[0] != "pkg/a.Alpha" {
+		t.Fatalf("TargetLines = %q", got)
+	}
+	for _, want := range []string{`"alpha" → pkg/a.Alpha`, "(file, 2 symbols)", "; also matched: pkg/b.Alpha"} {
+		if !strings.Contains(got[1], want) {
+			t.Errorf("TargetLines[1] = %q, want substring %q", got[1], want)
+		}
+	}
+}
