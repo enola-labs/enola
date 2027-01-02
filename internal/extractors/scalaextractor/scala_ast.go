@@ -175,8 +175,14 @@ type astWalker struct {
 	// inference — and resolving it is what lets the I/O closure cross the
 	// constructor-injection boundary that essentially every Scala service is built
 	// on. Without it the edge is a bare short name and the closure stops dead at the
-	// first injected dependency.
+	// first injected dependency. A name bound without a known type maps to "", which
+	// hides an outer binding of that name.
 	localTypes []map[string]string
+
+	// fieldTypes is the localTypes frame of the innermost enclosing type: what
+	// `this.x` reads, whatever locals and parameters are named x. It is nil in the body
+	// of an anonymous class or a given, whose fields are not tracked.
+	fieldTypes map[string]string
 
 	// inDefBody is set while walking a def's body and cleared inside a type declared
 	// there, so a val is a local of the def or a member of the type.
@@ -344,6 +350,20 @@ func (w *astWalker) walk(n *sitter.Node) {
 	if n == nil {
 		return
 	}
+	switch kindOf(n) {
+	case "lambda_expression", "colon_argument", "case_clause":
+		defer w.pushBoundNames(n)()
+	case "block", "indented_block", "template_body", "with_template_body": // a local ends with its block
+		w.localTypes = append(w.localTypes, map[string]string{})
+		savedFields := w.fieldTypes
+		if isInstanceBody(n) {
+			w.fieldTypes = nil
+		}
+		defer func() {
+			w.localTypes = w.localTypes[:len(w.localTypes)-1]
+			w.fieldTypes = savedFields
+		}()
+	}
 	if name, ok := w.inlineHandlers[keyOf(n)]; ok {
 		w.handleInlineHandler(n, name)
 		return
@@ -482,6 +502,19 @@ func (w *astWalker) walk(n *sitter.Node) {
 	w.walkChildren(n)
 }
 
+// isInstanceBody reports whether n is the body of an anonymous class or a given, where
+// `this` is the new instance. An alias given's right-hand side is not one.
+func isInstanceBody(n *sitter.Node) bool {
+	switch kindOf(n) {
+	case "with_template_body":
+		return true
+	case "template_body":
+		p := n.Parent()
+		return p != nil && (kindOf(p) == "instance_expression" || kindOf(p) == "given_definition")
+	}
+	return false
+}
+
 // isBooleanOperator reports whether an infix expression's operator is a
 // short-circuiting boolean, which adds a branch. Scala spells them `&&`/`||` and
 // their symbolic aliases.
@@ -510,6 +543,10 @@ func (w *astWalker) isBooleanOperator(n *sitter.Node) bool {
 func (w *astWalker) handleFor(n *sitter.Node) {
 	w.m.decisions++
 
+	scope := map[string]string{}
+	w.localTypes = append(w.localTypes, scope)
+	defer func() { w.localTypes = w.localTypes[:len(w.localTypes)-1] }()
+
 	var body []*sitter.Node
 	for i := uint(0); i < n.ChildCount(); i++ {
 		c := n.Child(i)
@@ -517,7 +554,10 @@ func (w *astWalker) handleFor(n *sitter.Node) {
 			continue
 		}
 		if kindOf(c) == "enumerators" {
-			w.walk(c) // evaluated once, at the enclosing depth
+			// evaluated once, at the enclosing depth
+			for j := uint(0); j < c.NamedChildCount(); j++ {
+				w.walkEnumerator(c.NamedChild(j), scope)
+			}
 			continue
 		}
 		body = append(body, c)
@@ -526,6 +566,30 @@ func (w *astWalker) handleFor(n *sitter.Node) {
 	defer w.m.enterLoop(forExpressionScales(n))()
 	for _, c := range body {
 		w.walk(c)
+	}
+}
+
+// walkEnumerator walks one enumerator of a for-comprehension and adds the names its
+// pattern binds to scope once its expression is walked: in `s <- s.items` the second
+// s is still the outer one.
+func (w *astWalker) walkEnumerator(n *sitter.Node, scope map[string]string) {
+	if kindOf(n) != "enumerator" {
+		w.walk(n)
+		return
+	}
+	var pattern *sitter.Node
+	for i := uint(0); i < n.NamedChildCount(); i++ {
+		c := n.NamedChild(i)
+		w.walk(c)
+		switch kindOf(c) {
+		case "guard", "comment", "block_comment":
+			continue
+		}
+		if pattern == nil {
+			pattern = c
+			continue
+		}
+		w.bindPattern(pattern, scope)
 	}
 }
 
@@ -796,7 +860,9 @@ func (w *astWalker) memberTarget(recvNode *sitter.Node, receiver, member string)
 		}
 		// Not declared here, but maybe on a supertype: the inherited-calls binder
 		// looks it up through the type's bases and adds the edge only if one does.
-		w.noteMemberCall(member)
+		if receiver != "this" || w.fieldTypes != nil { // `this` may be an anonymous instance
+			w.noteMemberCall(member)
+		}
 	case isTypeName(receiver):
 		// An object or companion: `Registry.next()`, `WebHook.Create`. Offered
 		// qualified for the merge pass to bind against the declaring type.
@@ -804,10 +870,12 @@ func (w *astWalker) memberTarget(recvNode *sitter.Node, receiver, member string)
 	case recvNode != nil && kindOf(recvNode) == "field_expression" && w.thisField(recvNode) != "":
 		// `this.repo.save()`: the attribute's type, from the class's scope frame.
 		field := w.thisField(recvNode)
-		if typeName := w.lookupLocalType(field); typeName != "" && !strings.HasSuffix(typeName, callMark) {
+		if typeName := w.fieldTypes[field]; typeName != "" {
 			return w.resolveTypeName(typeName) + "." + member
 		}
-		w.noteMemberCall(field + "." + member)
+		if w.fieldTypes != nil { // else the binder would read the enclosing type's field
+			w.noteMemberCall(field + "." + member)
+		}
 	default:
 		// A binding whose type the source declares — a constructor parameter, a
 		// method parameter, an ascribed val. `repo.find(id)` with `repo: UserRepo`
@@ -815,7 +883,8 @@ func (w *astWalker) memberTarget(recvNode *sitter.Node, receiver, member string)
 		// value overrides, which is the honest answer rather than a guess: the
 		// implements edges say who else could serve it. A local holding a def's
 		// result, and a call on a call's result, are marked (factoryreturns.go).
-		if typeName := w.lookupLocalType(receiver); typeName != "" {
+		typeName, bound := w.lookupBinding(receiver)
+		if typeName != "" {
 			if strings.HasSuffix(typeName, callMark) {
 				return typeName + "." + member
 			}
@@ -826,7 +895,7 @@ func (w *astWalker) memberTarget(recvNode *sitter.Node, receiver, member string)
 				return t + "." + member
 			}
 		}
-		if receiver != "" && !isTypeName(receiver) {
+		if receiver != "" && !bound && !isTypeName(receiver) {
 			// Maybe an attribute a supertype declares, in another file.
 			w.noteMemberCall(receiver + "." + member)
 		}
@@ -877,15 +946,67 @@ func (w *astWalker) classValTypes(body *sitter.Node) map[string]string {
 // lookupLocalType returns the declared type of a binding visible at the current
 // scope, innermost first, or "" when the name is not one enola can type.
 func (w *astWalker) lookupLocalType(name string) string {
-	if name == "" {
-		return ""
-	}
+	t, _ := w.lookupBinding(name)
+	return t
+}
+
+// lookupBinding is lookupLocalType that also reports whether the name is bound, which
+// tells a local without a known type from a name no scope holds.
+func (w *astWalker) lookupBinding(name string) (string, bool) {
 	for i := len(w.localTypes) - 1; i >= 0; i-- {
 		if t, ok := w.localTypes[i][name]; ok {
-			return t
+			return t, true
 		}
 	}
-	return ""
+	return "", false
+}
+
+// pushBoundNames pushes a scope frame holding the names a lambda's parameters or a
+// case clause's pattern bind, without a type, and returns the pop.
+func (w *astWalker) pushBoundNames(n *sitter.Node) func() {
+	scope := map[string]string{}
+	for i := uint(0); i < n.ChildCount(); i++ {
+		c := n.Child(i)
+		k := kindOf(c)
+		if k == "=>" || k == "?=>" {
+			break
+		}
+		if k == "type_parameters" {
+			i++ // the first arrow of `[T] => (x: T) => …`
+			continue
+		}
+		w.bindPattern(c, scope)
+	}
+	w.localTypes = append(w.localTypes, scope)
+	return func() { w.localTypes = w.localTypes[:len(w.localTypes)-1] }
+}
+
+// bindPattern adds the names a pattern or a lambda's parameters bind to scope, without
+// a type: the element's type is not written down.
+func (w *astWalker) bindPattern(n *sitter.Node, scope map[string]string) {
+	if n == nil {
+		return
+	}
+	switch kindOf(n) {
+	case "identifier":
+		scope[w.text(n)] = ""
+	case "binding":
+		w.bindPattern(n.ChildByFieldName("name"), scope)
+	case "typed_pattern":
+		w.bindPattern(n.ChildByFieldName("pattern"), scope)
+	case "infix_pattern": // the operator can be an identifier
+		w.bindPattern(n.ChildByFieldName("left"), scope)
+		w.bindPattern(n.ChildByFieldName("right"), scope)
+	case "named_pattern": // `field = pattern`
+		if c := n.NamedChildCount(); c > 0 {
+			w.bindPattern(n.NamedChild(c-1), scope)
+		}
+	case "bindings", "alternative_pattern", "capture_pattern", "case_class_pattern",
+		"named_tuple_pattern", "repeat_pattern", "tuple_pattern":
+		for i := uint(0); i < n.NamedChildCount(); i++ {
+			w.bindPattern(n.NamedChild(i), scope)
+		}
+	}
 }
 
 // pushScope collects `name: Type` bindings from a declaration's parameter lists and
@@ -1380,9 +1501,12 @@ func (w *astWalker) handleTypeLike(n *sitter.Node, symbolKind string) {
 	if len(scope) > 0 {
 		w.out[idx].SetProp(facts.PropFieldTypes, maps.Clone(scope))
 	}
+	savedFields := w.fieldTypes
+	w.fieldTypes = scope
 	w.ownerStack = append(w.ownerStack, idx)
 	w.walkBodyAndParams(n)
 	w.ownerStack = w.ownerStack[:len(w.ownerStack)-1]
+	w.fieldTypes = savedFields
 	popScope()
 	w.memberStack = w.memberStack[:len(w.memberStack)-1]
 	w.typeStack = w.typeStack[:len(w.typeStack)-1]
