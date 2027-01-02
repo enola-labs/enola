@@ -1172,6 +1172,44 @@ func TestClassifyFindings_CycleTouchedBelowItsMembers(t *testing.T) {
 	}
 }
 
+// TestClassifyFindings_CountsOnlyDisplayedChanges: the history summary counts an altered
+// finding only when its title or printed confidence differs. Compute lists every one.
+func TestClassifyFindings_CountsOnlyDisplayedChanges(t *testing.T) {
+	before := facts.Insight{
+		Source: "god-class", Title: "High fan-in symbol: X (9 dependents)", Confidence: 0.7712,
+		Description: "9 symbols depend on X.", Evidence: []facts.Evidence{{Fact: "a"}},
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*facts.Insight)
+		want int
+	}{
+		{"evidence", func(in *facts.Insight) { in.Evidence = []facts.Evidence{{Fact: "b"}} }, 0},
+		{"description", func(in *facts.Insight) { in.Description = "10 symbols depend on X." }, 0},
+		{"confidence below the printed precision", func(in *facts.Insight) { in.Confidence = 0.7734 }, 0},
+		{"confidence", func(in *facts.Insight) { in.Confidence = 0.8 }, 1},
+		{"number in the title", func(in *facts.Insight) { in.Title = "High fan-in symbol: X (10 dependents)" }, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			after := before
+			tc.edit(&after)
+			base, cur := snap(nil, []facts.Insight{before}), snap(nil, []facts.Insight{after})
+
+			want := FindingCounts{Changed: tc.want}
+			if got := ClassifyFindings(base.Insights, cur.Insights, nil, &Counts{}); got != want {
+				t.Errorf("ClassifyFindings = %+v, want %+v", got, want)
+			}
+			d := Compute(base, cur)
+			if len(d.FindingsChanged) != 1 {
+				t.Fatalf("Compute listed %d altered findings, want 1", len(d.FindingsChanged))
+			}
+			if got := CountDisplayedChanges(d.FindingsChanged); got != tc.want {
+				t.Errorf("CountDisplayedChanges = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestClassifyFindings_ShrunkCycle: the history summary counts a cycle that only lost a
 // member as altered, as Compute does, and every other pair of cycles as new and resolved.
 func TestClassifyFindings_ShrunkCycle(t *testing.T) {

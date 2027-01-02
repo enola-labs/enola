@@ -110,36 +110,39 @@ func TestClassifyFindings_SameTitledFindingsPairByEvidence(t *testing.T) {
 		name      string
 		base, cur *facts.Snapshot
 		want      FindingCounts
+		// computeChanged is what Compute lists as altered: evidence that moved included,
+		// which the summary leaves out.
+		computeChanged int
 	}{
 		{
 			"first of four removed",
 			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
 			violating(legacyNotify, legacyQueue, legacyWeb),
-			FindingCounts{Resolved: 1},
+			FindingCounts{Resolved: 1}, 0,
 		},
 		{
 			"one added in front",
 			violating(legacyNotify, legacyQueue, legacyWeb),
 			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
-			FindingCounts{New: 1},
+			FindingCounts{New: 1}, 0,
 		},
 		{
 			"first one's evidence moved to the end",
 			violating(legacyNotify, legacyQueue, legacyWeb),
 			violating(legacyQueue, legacyWeb, legacyZone),
-			FindingCounts{Changed: 1},
+			FindingCounts{}, 1,
 		},
 		{
 			"reordered",
 			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
 			violating(legacyWeb, legacyQueue, legacyNotify, cacheNotify),
-			FindingCounts{},
+			FindingCounts{}, 0,
 		},
 		{
 			"all removed",
 			violating(cacheNotify, legacyNotify, legacyQueue, legacyWeb),
 			violating(),
-			FindingCounts{Resolved: 4},
+			FindingCounts{Resolved: 4}, 0,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -148,8 +151,10 @@ func TestClassifyFindings_SameTitledFindingsPairByEvidence(t *testing.T) {
 				t.Errorf("ClassifyFindings = %+v, want %+v", got, tc.want)
 			}
 			d := Compute(tc.base, tc.cur)
-			if got := (FindingCounts{New: len(d.FindingsNew), Resolved: len(d.FindingsResolved), Changed: len(d.FindingsChanged)}); got != tc.want {
-				t.Errorf("Compute = %+v, want %+v", got, tc.want)
+			want := tc.want
+			want.Changed = tc.computeChanged
+			if got := (FindingCounts{New: len(d.FindingsNew), Resolved: len(d.FindingsResolved), Changed: len(d.FindingsChanged)}); got != want {
+				t.Errorf("Compute = %+v, want %+v", got, want)
 			}
 		})
 	}
