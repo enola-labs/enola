@@ -65,6 +65,22 @@ var xcodeProductTypes = map[string]string{
 	"com.apple.product-type.bundle.ui-testing":                     "bundle.ui-testing",
 }
 
+// xcodeTargetType is the XcodeGen type name of an Xcode product type: the one
+// xcodeProductTypes lists, else that of the app or app extension it is a variant
+// of (`application.messages`). "" for any other product type.
+func xcodeTargetType(productType string) string {
+	if t, ok := xcodeProductTypes[productType]; ok {
+		return t
+	}
+	switch {
+	case strings.HasPrefix(productType, "com.apple.product-type.application."):
+		return "application"
+	case strings.HasPrefix(productType, "com.apple.product-type.app-extension."):
+		return "app-extension"
+	}
+	return ""
+}
+
 // findXcodeProjects returns the repo-relative .xcodeproj directories of the
 // repository: those a bounded walk finds, and those a workspace names. Dependency
 // and build directories are not walked.
@@ -297,7 +313,7 @@ func readPBXProject(xp *xcodeProject, root map[string]any, projDir string) {
 		if _, dup := xp.targets[name]; dup {
 			continue
 		}
-		t := xcodeTarget{Type: xcodeProductTypes[objs.str(id, "productType")]}
+		t := xcodeTarget{Type: xcodeTargetType(objs.str(id, "productType"))}
 		if t.Type == "" {
 			t.Type = objs.str(id, "productType")
 		}
