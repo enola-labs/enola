@@ -584,11 +584,11 @@ type endpointImpactArgs struct {
 
 type impactAnalysisArgs struct {
 	Target         string   `json:"target,omitempty" jsonschema:"The node being changed, substring match. Disambiguate with repo:, kind:, file: prefixes."`
-	Targets        []string `json:"targets,omitempty" jsonschema:"Several nodes changed together, each matched like target: the union of their dependents, each counted once."`
+	Targets        []string `json:"targets,omitempty" jsonschema:"Multiple targets; union of dependents."`
 	MaxDepth       int      `json:"max_depth,omitempty" jsonschema:"Hops of impact (1-10). Default 3. Bounds the symbol walk only: a package target lists every importer, at any depth."`
 	MaxNodes       int      `json:"max_nodes,omitempty" jsonschema:"Maximum impacted nodes (1-500). Default 200."`
 	IncludeForward bool     `json:"include_forward,omitempty" jsonschema:"Also show what the target depends on. Default false."`
-	OutputMode     string   `json:"output_mode,omitempty" jsonschema:"'summary' (DEFAULT, exact dependent count, breakdown by kind and depth, hotspot modules, cross-repo reach, cycle and layer insights touching the target), 'compact' (dependents by depth), or 'full' (raw JSON graph; can be VERY large). Escalate only when you need specific nodes."`
+	OutputMode     string   `json:"output_mode,omitempty" jsonschema:"'summary' (DEFAULT: counts, breakdown, hotspots, cross-repo reach, insights), 'compact' (by depth), or 'full' (raw JSON; very large)."`
 	MaxTokens      int      `json:"max_tokens,omitempty" jsonschema:"Approximate token cap on the output. Default: none."`
 	At             string   `json:"at,omitempty" jsonschema:"Answer against this recorded revision (commit, snapshot id, HEAD~N, ref)."`
 }

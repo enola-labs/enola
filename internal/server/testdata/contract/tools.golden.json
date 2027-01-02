@@ -456,7 +456,7 @@
           "type": "integer"
         },
         "output_mode": {
-          "description": "'summary' (DEFAULT, exact dependent count, breakdown by kind and depth, hotspot modules, cross-repo reach, cycle and layer insights touching the target), 'compact' (dependents by depth), or 'full' (raw JSON graph; can be VERY large). Escalate only when you need specific nodes.",
+          "description": "'summary' (DEFAULT: counts, breakdown, hotspots, cross-repo reach, insights), 'compact' (by depth), or 'full' (raw JSON; very large).",
           "type": "string"
         },
         "target": {
@@ -464,7 +464,7 @@
           "type": "string"
         },
         "targets": {
-          "description": "Several nodes changed together, each matched like target: the union of their dependents, each counted once.",
+          "description": "Multiple targets; union of dependents.",
           "items": {
             "type": "string"
           },
