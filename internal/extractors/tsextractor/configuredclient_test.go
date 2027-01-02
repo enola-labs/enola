@@ -262,6 +262,34 @@ func TestConfiguredClient_VerbDefaults(t *testing.T) {
 	}
 }
 
+// A method property names the HTTP method QUERY; a type property names the action
+// "query", a read. Neither client has a default verb, so GET can only come from the action.
+func TestConfiguredClient_QueryMethod(t *testing.T) {
+	specs := []clientspec.Spec{{
+		Name: "a", Language: "typescript", ReceiverTypes: []string{"ClientA"},
+		Methods: []clientspec.Method{{Name: "call", PathArg: intp(0), OptionsArg: intp(1)}},
+	}, {
+		Name: "b", Language: "typescript", ReceiverTypes: []string{"ClientB"},
+		Methods: []clientspec.Method{{Name: "call", PathArg: intp(0), OptionsArg: intp(1), VerbOption: "type"}},
+	}}
+	clientspec.Normalize(specs)
+	routes := configuredRoutes(extractWithClients(t, specs, map[string]string{
+		"src/svc.ts": `export class Svc {
+  constructor(private readonly a: ClientA, private readonly b: ClientB) {}
+  run() {
+    this.a.call("/v1/method", { method: "QUERY" });
+    this.b.call("/v1/action", { type: "query" });
+  }
+}
+`,
+	}))
+	for _, want := range []string{"QUERY /v1/method", "GET /v1/action"} {
+		if _, ok := routes[want]; !ok {
+			t.Errorf("missing %s; routes: %v", want, routeKeys(routes))
+		}
+	}
+}
+
 // Two connectors in one file, each with its own basePath. A repository-wide constant
 // table would see basePath bound twice and resolve neither; each class's own field is
 // the only value its `this.basePath` can mean.
