@@ -1,4 +1,4 @@
-// Package impact computes the blast radius of one node, for impact_analysis and enola impact.
+// Package impact computes the blast radius of one node or several, for impact_analysis and enola impact.
 package impact
 
 import (
@@ -17,7 +17,10 @@ import (
 
 // Request is one impact query; a zero bound means its default.
 type Request struct {
-	Target         string
+	Target string
+	// Targets are asked about together with Target: the report is the union of their
+	// radii, a dependent of several counted once.
+	Targets        []string
 	MaxDepth       int
 	MaxNodes       int
 	IncludeForward bool
@@ -38,6 +41,9 @@ type Report struct {
 	// namespace, or the symbols declared beneath a directory. SeedKind says which.
 	Seeds    []string `json:"seeds,omitempty"`
 	SeedKind string   `json:"seed_kind,omitempty"`
+	// Targets says what each target of a report about several stands for; Resolution,
+	// Seeds and SeedKind are then empty, and Target joins their names.
+	Targets []TargetOrigin `json:"targets,omitempty"`
 	// Packages counts the listed dependents per owning package, most first, when
 	// the repository declares packages with a manifest per directory.
 	Packages []PackageCount `json:"packages,omitempty"`
@@ -60,6 +66,17 @@ type Report struct {
 	// repository is counted in CrossRepoImpact.
 	Callers []endpoint.Caller `json:"callers,omitempty"`
 	facts.ImpactResult
+}
+
+// TargetOrigin is one target of a report about several, with what Report says of a
+// single one.
+type TargetOrigin struct {
+	Query        string                  `json:"query"`
+	Target       string                  `json:"target"`
+	Resolution   *resolve.NameResolution `json:"resolution,omitempty"`
+	Seeds        []string                `json:"seeds,omitempty"`
+	SeedKind     string                  `json:"seed_kind,omitempty"`
+	Declarations []facts.Declaration     `json:"target_declarations,omitempty"`
 }
 
 // Revision names a recorded revision.
@@ -107,7 +124,9 @@ var (
 	ErrNoGraph = errors.New("no graph available")
 )
 
-// Analyze resolves the target and walks its dependents. An ambiguous target returns candidates, not an error.
+// Analyze resolves the targets and walks their dependents. An ambiguous target returns
+// its candidates, not an error, and then nothing is walked for the others either: a
+// radius missing one target would read as the whole.
 func Analyze(r resolve.Resolver, req Request) (Report, error) {
 	report, err := analyze(r, req)
 	if err != nil || req.FindCallers == nil {
@@ -126,34 +145,173 @@ func analyze(r resolve.Resolver, req Request) (Report, error) {
 		return Report{}, ErrNoGraph
 	}
 
-	if req.Target == "" {
+	targets := requestedTargets(req)
+	if len(targets) == 0 {
 		return Report{}, errors.New("target is required")
 	}
+	origins := make([]origin, 0, len(targets))
+	for _, target := range targets {
+		o, err := originOf(r, graph, target)
+		if err != nil {
+			return Report{}, err
+		}
+		// Over threshold: refuse to guess; return resolution with empty results.
+		if o.resolution != nil && o.resolution.Matched == "" {
+			return Report{
+				Resolution: o.resolution,
+				ImpactResult: facts.ImpactResult{
+					Target:  target,
+					ByDepth: map[int][]facts.TraversalNode{},
+					Edges:   []facts.TraversalEdge{},
+				},
+			}, nil
+		}
+		origins = append(origins, o)
+	}
+
 	// A call through an interface reaches an implementation the graph has no edge
 	// to: impact crosses it as traverse does, so the callers of the interface method
 	// are dependents of every implementation it may run.
 	dispatch := InterfaceDispatch(store, graph)
+	var report Report
+	if len(origins) == 1 {
+		report = reportOne(graph, req, origins[0], dispatch)
+	} else {
+		report = reportUnion(graph, req, origins, dispatch)
+	}
 
-	targetName, res, err := r.NodeName(req.Target)
+	var endpointSeeds, modules []string
+	var packages map[string]int
+	for _, o := range origins {
+		endpointSeeds = append(endpointSeeds, o.endpointSeeds...)
+		if o.module != "" {
+			modules = append(modules, o.target)
+			if packages == nil {
+				packages = map[string]int{}
+			}
+			packages[o.module] = 0
+		}
+	}
+	if len(modules) > 0 {
+		report.Modules = moduleDependents(graph, modules)
+		for _, m := range report.Modules {
+			if _, isTarget := packages[m.Module]; !isTarget {
+				packages[m.Module] = m.Depth
+			}
+		}
+	}
+	return withEndpoints(store, withPackages(store, report), endpointSeeds, packages), nil
+}
+
+// requestedTargets is every target req names, in order, each once.
+func requestedTargets(req Request) []string {
+	var out []string
+	for _, target := range append([]string{req.Target}, req.Targets...) {
+		if target != "" && !slices.Contains(out, target) {
+			out = append(out, target)
+		}
+	}
+	return out
+}
+
+// reportOne walks back from one target.
+func reportOne(graph *facts.Graph, req Request, o origin, dispatch map[string][]string) Report {
+	report := Report{Resolution: o.resolution, Seeds: o.seeds, SeedKind: o.seedKind}
+	if o.direct {
+		dispatch = nil
+	}
+	if len(o.names) == 0 {
+		report.ImpactResult = graph.ImpactSetDispatching(o.target, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)
+	} else {
+		report.ImpactResult = graph.ImpactSetOfDispatching(o.target, o.names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)
+	}
+	return report
+}
+
+// reportUnion walks back from several targets at once. One walk, not one per target
+// merged: that is what counts a shared dependent once and applies max_nodes to the union.
+// A target that depends on another is a dependent like any other.
+func reportUnion(graph *facts.Graph, req Request, origins []origin, dispatch map[string][]string) Report {
+	var report Report
+	var labels []string
+	var groups [][]string
+	var direct []bool
+	var governing []facts.GoverningPage
+	governed := map[string]bool{}
+	for _, o := range origins {
+		report.Targets = append(report.Targets, TargetOrigin{
+			Query:        o.query,
+			Target:       o.target,
+			Resolution:   o.resolution,
+			Seeds:        o.seeds,
+			SeedKind:     o.seedKind,
+			Declarations: graph.DeclarationsOf(o.target),
+		})
+		labels = append(labels, o.target)
+		direct = append(direct, o.direct)
+		if len(o.names) == 0 {
+			groups = append(groups, []string{o.target})
+		} else {
+			groups = append(groups, o.names)
+		}
+		for _, page := range graph.GoverningIntent(o.target) {
+			if !governed[page.Page] {
+				governed[page.Page] = true
+				governing = append(governing, page)
+			}
+		}
+	}
+	report.ImpactResult = graph.ImpactUnionDispatching(strings.Join(labels, ", "), groups, direct, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)
+	// The joined name is no node, so the walk found no page governing it.
+	if len(governing) > 0 {
+		slices.SortFunc(governing, func(a, b facts.GoverningPage) int { return strings.Compare(a.Page, b.Page) })
+		report.GoverningIntent = governing
+		report.Summary += fmt.Sprintf(" — governed by %d intent page(s)", len(governing))
+	}
+	return report
+}
+
+// origin is what one target stands for: how it was resolved, and the nodes its
+// dependents are walked back from.
+type origin struct {
+	query string
+	// target is the name the report is under.
+	target     string
+	resolution *resolve.NameResolution
+	// names are walked back from together; empty when target is the one node.
+	names []string
+	// seeds are the names reported, as Report.Seeds.
+	seeds         []string
+	seedKind      string
+	endpointSeeds []string
+	// module is the module's name when target is the key of one with code of its own,
+	// whose importers are listed.
+	module string
+	// direct leaves interfaces uncrossed, as a Python file's walk does.
+	direct bool
+}
+
+// originOf resolves target. A target too ambiguous to pick comes back with the
+// candidates in its resolution and nothing to walk.
+func originOf(r resolve.Resolver, graph *facts.Graph, target string) (origin, error) {
+	store := r.Store
+	o := origin{query: target}
+	targetName, res, err := r.NodeName(target)
 	if err != nil {
 		// Nothing is named that. A path to a source file or a directory still says what was meant.
-		if file, seeds := declaredIn(r, req.Target); len(seeds) > 0 {
-			return withEndpoints(store, withPackages(store, Report{
-				Resolution:   &resolve.NameResolution{Query: req.Target, Matched: file},
-				Seeds:        seeds,
-				SeedKind:     SeedsFile,
-				ImpactResult: graph.ImpactSetOfDispatching(file, seeds, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
-			}), seeds, nil), nil
+		if file, seeds := declaredIn(r, target); len(seeds) > 0 {
+			o.target, o.resolution = file, &resolve.NameResolution{Query: target, Matched: file}
+			o.names = seeds
+			o.seeds, o.seedKind, o.endpointSeeds = seeds, SeedsFile, seeds
+			return o, nil
 		}
-		if dir, seeds, beside := declaredUnder(r, req.Target, "", false); len(seeds) > 0 {
-			return withEndpoints(store, withPackages(store, Report{
-				Resolution:   &resolve.NameResolution{Query: req.Target, Matched: dir},
-				Seeds:        seeds,
-				SeedKind:     SeedsDirectory,
-				ImpactResult: graph.ImpactSetOfDispatching(dir, append(seeds, beside...), req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
-			}), seeds, nil), nil
+		if dir, seeds, beside := declaredUnder(r, target, "", false); len(seeds) > 0 {
+			o.target, o.resolution = dir, &resolve.NameResolution{Query: target, Matched: dir}
+			o.names = append(seeds, beside...)
+			o.seeds, o.seedKind, o.endpointSeeds = seeds, SeedsDirectory, seeds
+			return o, nil
 		}
-		return Report{}, err
+		return origin{}, err
 	}
 	if targetName != "" {
 		canonical, normalization := canonicalTarget(store, targetName)
@@ -167,32 +325,22 @@ func analyze(r resolve.Resolver, req Request) (Report, error) {
 		}
 	}
 
-	// Over threshold: refuse to guess; return resolution with empty results.
+	o.resolution = res
 	if res != nil && res.Matched == "" {
-		return Report{
-			Resolution: res,
-			ImpactResult: facts.ImpactResult{
-				Target:  req.Target,
-				ByDepth: map[int][]facts.TraversalNode{},
-				Edges:   []facts.TraversalEdge{},
-			},
-		}, nil
+		return o, nil
 	}
 
 	// The node the query asked for: a name declared in several repositories is one
 	// node per repository, and a target scoped to one walks that one alone.
-	key := r.GraphKey(req.Target, targetName, res)
+	key := r.GraphKey(target, targetName, res)
 	keyRepo, _ := facts.SplitScoped(key)
 
 	// One method under several owners, an interface's and its implementations':
 	// the impact of any of them is the impact of the call that may reach each.
 	if res != nil && len(res.Family) > 1 {
-		return withEndpoints(store, withPackages(store, Report{
-			Resolution:   res,
-			Seeds:        res.Family,
-			SeedKind:     SeedsFamily,
-			ImpactResult: graph.ImpactSetOfDispatching(targetName, res.Family, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
-		}), res.Family, nil), nil
+		o.target, o.names = targetName, res.Family
+		o.seeds, o.seedKind, o.endpointSeeds = res.Family, SeedsFamily, res.Family
+		return o, nil
 	}
 
 	// Python import endpoints name the file itself. Keep its declarations in the
@@ -207,32 +355,25 @@ func analyze(r resolve.Resolver, req Request) (Report, error) {
 		}
 		slices.Sort(names)
 		names = slices.Compact(names)
-		return withEndpoints(store, withPackages(store, Report{
-			Resolution: res, Seeds: names, SeedKind: SeedsFile,
-			ImpactResult: graph.ImpactSetOf(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward),
-		}), names, nil), nil
+		o.target, o.names, o.direct = key, names, true
+		o.seeds, o.seedKind, o.endpointSeeds = names, SeedsFile, names
+		return o, nil
 	}
 
 	// A namespace is its nested constants, and a directory holding no code of its
 	// own is the code beneath it: walked as one node, either answers "nothing".
 	if seeds := nestedUnder(store, targetName); len(seeds) > 0 {
 		names := append([]string{targetName}, seeds...)
-		return withEndpoints(store, withPackages(store, Report{
-			Resolution:   res,
-			Seeds:        seeds,
-			SeedKind:     SeedsNamespace,
-			ImpactResult: graph.ImpactSetOfDispatching(targetName, names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
-		}), names, nil), nil
+		o.target, o.names = targetName, names
+		o.seeds, o.seedKind, o.endpointSeeds = seeds, SeedsNamespace, names
+		return o, nil
 	}
-	if repo, ok := directoryModule(store, targetName, keyRepo); ok {
+	repo, isModule := directoryModule(store, targetName, keyRepo)
+	if isModule {
 		if _, seeds, beside := declaredUnder(r, targetName, repo, true); len(seeds) > 0 {
-			names := append(append([]string{key}, seeds...), beside...)
-			return withEndpoints(store, withPackages(store, Report{
-				Resolution:   res,
-				Seeds:        seeds,
-				SeedKind:     SeedsDirectory,
-				ImpactResult: graph.ImpactSetOfDispatching(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch),
-			}), append([]string{key}, seeds...), nil), nil
+			o.target, o.names = key, append(append([]string{key}, seeds...), beside...)
+			o.seeds, o.seedKind, o.endpointSeeds = seeds, SeedsDirectory, append([]string{key}, seeds...)
+			return o, nil
 		}
 	}
 
@@ -241,27 +382,23 @@ func analyze(r resolve.Resolver, req Request) (Report, error) {
 	// package answered "who depends on me" with its own functions, and its importers
 	// were lost among their symbols. They are seeds instead, and the importing
 	// modules are listed by a walk of their own.
-	if repo, ok := directoryModule(store, targetName, keyRepo); ok {
+	if isModule {
 		if keyRepo == "" {
 			// The module's own repository, when its name is shared with others.
 			key = graph.KeyOf(&facts.Fact{Name: targetName, Repo: repo})
 		}
 		own, beside := ownSymbols(store, graph, targetName, repo)
-		names := append(append([]string{key}, own...), beside...)
-		report := Report{Resolution: res, ImpactResult: graph.ImpactSetOfDispatching(key, names, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)}
+		o.target, o.module = key, targetName
+		o.names = append(append([]string{key}, own...), beside...)
 		if len(own) > 0 {
-			report.Seeds, report.SeedKind = own, SeedsPackage
+			o.seeds, o.seedKind = own, SeedsPackage
 		}
-		report.Modules = moduleDependents(graph, key)
-		packages := map[string]int{targetName: 0}
-		for _, m := range report.Modules {
-			packages[m.Module] = m.Depth
-		}
-		return withEndpoints(store, withPackages(store, report), append([]string{key}, own...), packages), nil
+		o.endpointSeeds = append([]string{key}, own...)
+		return o, nil
 	}
 
-	result := graph.ImpactSetDispatching(key, req.MaxDepth, req.MaxNodes, req.IncludeForward, dispatch)
-	return withEndpoints(store, withPackages(store, Report{Resolution: res, ImpactResult: result}), graph.RollupSeeds(key), nil), nil
+	o.target, o.endpointSeeds = key, graph.RollupSeeds(key)
+	return o, nil
 }
 
 // withEndpoints fills in Endpoints, the served routes whose handlers the change
@@ -289,16 +426,24 @@ const maxModuleDependents = 2000
 // was silently missing from a list that read as complete.
 const maxModuleDepth = 20
 
-// moduleDependents lists the modules that import module, directly or transitively.
-func moduleDependents(graph *facts.Graph, module string) []ModuleDependent {
-	walk := graph.TraverseFrom([]string{module}, "reverse",
-		[]string{facts.RelImports, facts.RelDependsOn}, []string{facts.KindModule}, maxModuleDepth, maxModuleDependents)
+// moduleDependents lists the modules that import any of modules, directly or transitively,
+// each at its least depth. One of modules that imports another is listed.
+func moduleDependents(graph *facts.Graph, modules []string) []ModuleDependent {
 	var out []ModuleDependent
-	for _, n := range walk.Nodes {
-		if n.Depth == 0 || n.Name == module {
-			continue
+	for _, module := range modules {
+		walk := graph.TraverseFrom([]string{module}, "reverse",
+			[]string{facts.RelImports, facts.RelDependsOn}, []string{facts.KindModule}, maxModuleDepth, maxModuleDependents)
+		for _, n := range walk.Nodes {
+			if n.Depth == 0 || n.Name == module {
+				continue
+			}
+			i := slices.IndexFunc(out, func(m ModuleDependent) bool { return m.Module == n.Name && m.Repo == n.Repo })
+			if i < 0 {
+				out = append(out, ModuleDependent{Module: n.Name, Repo: n.Repo, Depth: n.Depth})
+			} else {
+				out[i].Depth = min(out[i].Depth, n.Depth)
+			}
 		}
-		out = append(out, ModuleDependent{Module: n.Name, Repo: n.Repo, Depth: n.Depth})
 	}
 	slices.SortFunc(out, func(a, b ModuleDependent) int {
 		if a.Depth != b.Depth {
@@ -574,6 +719,29 @@ func owningRoot(roots []string, file string) string {
 		}
 	}
 	return best
+}
+
+// TargetLines says what each target of a report about several was resolved to, one line
+// each; nil for a report about one. Shared by impact_analysis and enola impact.
+func (r Report) TargetLines() []string {
+	var out []string
+	for _, t := range r.Targets {
+		line := t.Target
+		if t.Query != t.Target {
+			line = fmt.Sprintf("%q → %s", t.Query, t.Target)
+		}
+		if len(t.Seeds) > 0 {
+			line += fmt.Sprintf(" (%s, %d symbols)", t.SeedKind, len(t.Seeds))
+		}
+		if t.Resolution != nil && len(t.Resolution.Alternatives) > 0 {
+			line += "; also matched: " + strings.Join(t.Resolution.Alternatives, ", ")
+		}
+		if note := SharedNameNote(t.Declarations); note != "" {
+			line += "; " + note
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // EndpointLines renders a report's endpoints for a text answer: a heading line, then

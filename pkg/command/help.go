@@ -195,6 +195,7 @@ var helpPages = map[string]helpPage{
 	"impact": {
 		examples: []cli.Example{
 			{Comment: "The blast radius of changing a symbol", Command: "enola impact SessionStore"},
+			{Comment: "Several symbols changed together, as one radius", Command: "enola impact SessionStore SessionCache"},
 			{Comment: "Name every dependent, two hops deep", Command: "enola impact --list --max-depth 2 SessionStore"},
 			{Comment: "Narrow an ambiguous target with a scope prefix", Command: "enola impact 'file:internal/auth SessionStore'"},
 			{Comment: "Also what the target itself depends on", Command: "enola impact --include-forward SessionStore"},

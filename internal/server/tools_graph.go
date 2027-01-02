@@ -377,6 +377,7 @@ func (s *Server) registerImpactAnalysisTool() {
 		}
 		report, err := impact.Analyze(resolver, impact.Request{
 			Target:         args.Target,
+			Targets:        args.Targets,
 			MaxDepth:       args.MaxDepth,
 			MaxNodes:       args.MaxNodes,
 			IncludeForward: args.IncludeForward,
@@ -396,9 +397,11 @@ func (s *Server) registerImpactAnalysisTool() {
 		var insights []facts.Insight
 		if recorded != nil {
 			report.Revision, note = recorded.revision, recorded.note
-			insights = insightsAbout(recorded.insights, report.Target)
+			insights = insightsOnTargets(report, func(target string) []facts.Insight {
+				return insightsAbout(recorded.insights, target)
+			})
 		} else {
-			insights = s.insightsFor(report.Target)
+			insights = insightsOnTargets(report, s.insightsFor)
 		}
 		mode := resolveOutputMode(args.OutputMode, modeSummary)
 		if wantsFullOutput(mode) {
@@ -409,6 +412,25 @@ func (s *Server) registerImpactAnalysisTool() {
 		}
 		return textResult(capTokens(note+renderImpactCompact(report), args.MaxTokens, false)), nil, nil
 	})
+}
+
+// insightsOnTargets is the insights about a report's target, or about any of its
+// targets when it has several, each once.
+func insightsOnTargets(report impact.Report, about func(string) []facts.Insight) []facts.Insight {
+	if len(report.Targets) == 0 {
+		return about(report.Target)
+	}
+	var out []facts.Insight
+	seen := map[string]bool{}
+	for _, t := range report.Targets {
+		for _, in := range about(t.Target) {
+			if key := in.Title + "\x00" + in.Description; !seen[key] {
+				seen[key] = true
+				out = append(out, in)
+			}
+		}
+	}
+	return out
 }
 
 // maxPathCandidates caps how many ranked candidates find_path considers per
@@ -561,13 +583,14 @@ type endpointImpactArgs struct {
 }
 
 type impactAnalysisArgs struct {
-	Target         string `json:"target" jsonschema:"The node being changed, substring match. Disambiguate with repo:, kind:, file: prefixes."`
-	MaxDepth       int    `json:"max_depth,omitempty" jsonschema:"Hops of impact (1-10). Default 3. Bounds the symbol walk only: a package target lists every importer, at any depth."`
-	MaxNodes       int    `json:"max_nodes,omitempty" jsonschema:"Maximum impacted nodes (1-500). Default 200."`
-	IncludeForward bool   `json:"include_forward,omitempty" jsonschema:"Also show what the target depends on. Default false."`
-	OutputMode     string `json:"output_mode,omitempty" jsonschema:"'summary' (DEFAULT, exact dependent count, breakdown by kind and depth, hotspot modules, cross-repo reach, cycle and layer insights touching the target), 'compact' (dependents by depth), or 'full' (raw JSON graph; can be VERY large). Escalate only when you need specific nodes."`
-	MaxTokens      int    `json:"max_tokens,omitempty" jsonschema:"Approximate token cap on the output. Default: none."`
-	At             string `json:"at,omitempty" jsonschema:"Answer against this recorded revision (commit, snapshot id, HEAD~N, ref)."`
+	Target         string   `json:"target,omitempty" jsonschema:"The node being changed, substring match. Disambiguate with repo:, kind:, file: prefixes."`
+	Targets        []string `json:"targets,omitempty" jsonschema:"Multiple targets; union of dependents."`
+	MaxDepth       int      `json:"max_depth,omitempty" jsonschema:"Hops of impact (1-10). Default 3. Bounds the symbol walk only: a package target lists every importer, at any depth."`
+	MaxNodes       int      `json:"max_nodes,omitempty" jsonschema:"Maximum impacted nodes (1-500). Default 200."`
+	IncludeForward bool     `json:"include_forward,omitempty" jsonschema:"Also show what the target depends on. Default false."`
+	OutputMode     string   `json:"output_mode,omitempty" jsonschema:"'summary' (DEFAULT: counts, breakdown, hotspots, cross-repo reach, insights), 'compact' (by depth), or 'full' (raw JSON; very large)."`
+	MaxTokens      int      `json:"max_tokens,omitempty" jsonschema:"Approximate token cap on the output. Default: none."`
+	At             string   `json:"at,omitempty" jsonschema:"Answer against this recorded revision (commit, snapshot id, HEAD~N, ref)."`
 }
 
 // compactPerDepthCap bounds how many nodes are listed per depth bucket in the
@@ -583,6 +606,14 @@ const compactPerDepthCap = 40
 // about several nodes at once (a source file, a namespace, a directory): the note
 // says what was walked back from instead.
 func writeImpactResolution(sb *strings.Builder, resp impactResponse) {
+	if lines := resp.TargetLines(); len(lines) > 0 {
+		fmt.Fprintf(sb, "> The union of %d targets, a dependent of several counted once:\n", len(lines))
+		for _, line := range lines {
+			fmt.Fprintf(sb, "> - %s\n", line)
+		}
+		sb.WriteString("\n")
+		return
+	}
 	n := len(resp.Seeds)
 	switch {
 	case n > 0 && resp.SeedKind == impact.SeedsNamespace:

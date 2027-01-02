@@ -3,6 +3,7 @@ package impact
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -443,6 +444,15 @@ func TestAnalyze_PackageListsImportersNotItsOwnSymbols(t *testing.T) {
 	if len(shallow.Modules) != 2 {
 		t.Errorf("max_depth 1 cut the package list: %v", shallow.Modules)
 	}
+
+	// A target importing another target is one of its importers.
+	both, err := Analyze(resolve.Resolver{Store: store}, Request{Targets: []string{"modules/uri", "services/migrations"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []ModuleDependent{{Module: "routers/web", Depth: 1}, {Module: "services/migrations", Depth: 1}}; !slices.Equal(both.Modules, want) {
+		t.Errorf("Modules of both = %v, want %v", both.Modules, want)
+	}
 	if report.SeedKind != SeedsPackage || !slices.Equal(report.Seeds, []string{"modules/uri.Open"}) {
 		t.Errorf("the package's own symbol should be a seed: kind=%q seeds=%v", report.SeedKind, report.Seeds)
 	}
@@ -538,6 +548,209 @@ func TestAnalyze_MethodOfSeveralInterfacesAnswersTheSameEveryTime(t *testing.T) 
 	}
 }
 
+// overlapStore is two symbols with three dependents each, two of them shared.
+func overlapStore() *facts.Store {
+	sym := func(name, file string, calls ...string) facts.Fact {
+		f := facts.Fact{Kind: facts.KindSymbol, Name: name, File: file, Line: 1,
+			Props: map[string]any{"symbol_kind": facts.SymbolFunc}}
+		for _, c := range calls {
+			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: c})
+		}
+		return f
+	}
+	s := facts.NewStore()
+	s.Add(
+		sym("pkg/a.Alpha", "pkg/a/a.go"),
+		sym("pkg/b.Beta", "pkg/b/b.go"),
+		sym("pkg/c.OnlyAlpha", "pkg/c/c.go", "pkg/a.Alpha"),
+		sym("pkg/c.OnlyBeta", "pkg/c/c.go", "pkg/b.Beta"),
+		sym("pkg/c.Both", "pkg/c/c.go", "pkg/a.Alpha", "pkg/b.Beta"),
+		sym("pkg/d.Top", "pkg/d/d.go", "pkg/c.Both"),
+	)
+	s.BuildGraph()
+	return s
+}
+
+func TestAnalyze_TargetsCountASharedDependentOnce(t *testing.T) {
+	r := resolve.Resolver{Store: overlapStore()}
+	for _, target := range []string{"pkg/a.Alpha", "pkg/b.Beta"} {
+		report, err := Analyze(r, Request{Target: target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.TotalDependents != 3 {
+			t.Fatalf("%s alone: total %d, want 3", target, report.TotalDependents)
+		}
+	}
+
+	report, err := Analyze(r, Request{Targets: []string{"pkg/a.Alpha", "pkg/b.Beta"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.TotalDependents != 4 {
+		t.Errorf("total = %d, want the union's 4", report.TotalDependents)
+	}
+	want := []string{"pkg/c.Both", "pkg/c.OnlyAlpha", "pkg/c.OnlyBeta", "pkg/d.Top"}
+	if got := dependentNames(report); !slices.Equal(got, want) {
+		t.Errorf("dependents = %v, want %v", got, want)
+	}
+	if len(report.Targets) != 2 || report.Targets[0].Target != "pkg/a.Alpha" || report.Targets[1].Target != "pkg/b.Beta" {
+		t.Errorf("targets = %+v, want Alpha and Beta", report.Targets)
+	}
+}
+
+// Beta calls Alpha, and each has a dependent in the other's repository: the union holds
+// Beta and both repositories, whichever target comes first.
+func TestAnalyze_TargetsThatDependOnEachOther(t *testing.T) {
+	sym := func(repo, name string, calls ...string) facts.Fact {
+		f := facts.Fact{Kind: facts.KindSymbol, Name: name, Repo: repo, File: repo + "/pkg/f.go", Line: 1,
+			Props: map[string]any{"symbol_kind": facts.SymbolFunc}}
+		for _, c := range calls {
+			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelCalls, Target: c})
+		}
+		return f
+	}
+	s := facts.NewStore()
+	s.Add(
+		sym("one", "pkg/a.Alpha"),
+		sym("two", "pkg/b.Beta", "pkg/a.Alpha"),
+		sym("one", "pkg/c.UsesBeta", "pkg/b.Beta"),
+		sym("three", "pkg/d.Top", "pkg/b.Beta"),
+	)
+	s.BuildGraph()
+
+	for _, tc := range []struct {
+		targets, deps, repos []string
+	}{
+		{[]string{"pkg/a.Alpha"}, []string{"pkg/b.Beta", "pkg/c.UsesBeta", "pkg/d.Top"}, []string{"three", "two"}},
+		{[]string{"pkg/b.Beta"}, []string{"pkg/c.UsesBeta", "pkg/d.Top"}, []string{"one", "three"}},
+		{[]string{"pkg/a.Alpha", "pkg/b.Beta"}, []string{"pkg/b.Beta", "pkg/c.UsesBeta", "pkg/d.Top"}, []string{"one", "three", "two"}},
+		{[]string{"pkg/b.Beta", "pkg/a.Alpha"}, []string{"pkg/b.Beta", "pkg/c.UsesBeta", "pkg/d.Top"}, []string{"one", "three", "two"}},
+	} {
+		report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: tc.targets})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dependentNames(report); !slices.Equal(got, tc.deps) || report.TotalDependents != len(tc.deps) {
+			t.Errorf("%v: dependents = %v (total %d), want %v", tc.targets, got, report.TotalDependents, tc.deps)
+		}
+		if !slices.Equal(report.CrossRepoImpact, tc.repos) {
+			t.Errorf("%v: cross-repo impact = %v, want %v", tc.targets, report.CrossRepoImpact, tc.repos)
+		}
+	}
+}
+
+func TestAnalyze_MaxNodesCapsTheUnion(t *testing.T) {
+	r := resolve.Resolver{Store: overlapStore()}
+	// The cap counts the targets. Each target alone fits in 4, so only a cap on the
+	// union truncates.
+	const maxNodes = 4
+	for _, target := range []string{"pkg/a.Alpha", "pkg/b.Beta"} {
+		report, err := Analyze(r, Request{Target: target, MaxNodes: maxNodes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Stats.Truncated {
+			t.Fatalf("%s alone is truncated at %d nodes", target, maxNodes)
+		}
+	}
+
+	report, err := Analyze(r, Request{Targets: []string{"pkg/a.Alpha", "pkg/b.Beta"}, MaxNodes: maxNodes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dependentNames(report); len(got) != 2 || !report.Stats.Truncated {
+		t.Errorf("listed %v, truncated %v; want 2 dependents beside the 2 targets, truncated", got, report.Stats.Truncated)
+	}
+	if report.TotalDependents != 4 {
+		t.Errorf("total = %d, want an exact 4 under the cap", report.TotalDependents)
+	}
+}
+
+// A target that depends on another is a dependent, so the cap drops it like any other.
+func TestAnalyze_MaxNodesCapsDependentTargets(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg.A", File: "pkg/a.go", Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg.B"}}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg.B", File: "pkg/b.go", Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg.A"}}},
+	)
+	s.BuildGraph()
+	for maxNodes, truncated := range map[int]bool{1: true, 2: false} {
+		report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg.A", "pkg.B"}, MaxNodes: maxNodes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dependentNames(report); len(got) != maxNodes || report.Stats.Truncated != truncated || report.TotalDependents != 2 {
+			t.Errorf("cap %d: listed %v, truncated %v, total %d", maxNodes, got, report.Stats.Truncated, report.TotalDependents)
+		}
+	}
+}
+
+// A Python file's walk crosses no interface, beside another target as alone; that other
+// target's walk still does, at its own depth: flush_any is 3 from other.run, by Disk.flush.
+func TestAnalyze_PythonFileStaysDirectInAUnion(t *testing.T) {
+	sym := func(name, file, kind string, rels ...facts.Relation) facts.Fact {
+		return facts.Fact{Kind: facts.KindSymbol, Name: name, File: file, Props: map[string]any{"symbol_kind": kind}, Relations: rels}
+	}
+	implements := facts.Relation{Kind: facts.RelImplements, Target: "app/store.Store"}
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindFileRef, Name: "app/disk.py", File: "app/disk.py", Props: map[string]any{"language": "python"}},
+		sym("app/store.Store", "app/store.py", facts.SymbolInterface),
+		sym("app/store.Store.flush", "app/store.py", facts.SymbolMethod),
+		sym("app/disk.Disk", "app/disk.py", facts.SymbolClass, implements),
+		sym("app/disk.Disk.flush", "app/disk.py", facts.SymbolMethod, facts.Relation{Kind: facts.RelCalls, Target: "app/other.run"}),
+		sym("app/mem.Mem", "app/mem.py", facts.SymbolClass, implements),
+		sym("app/mem.Mem.flush", "app/mem.py", facts.SymbolMethod),
+		sym("app/other.run", "app/other.py", facts.SymbolFunc),
+		sym("app/main.flush_any", "app/main.py", facts.SymbolFunc, facts.Relation{Kind: facts.RelCalls, Target: "app/store.Store.flush"}),
+	)
+	s.BuildGraph()
+	for _, tc := range []struct {
+		targets  []string
+		maxDepth int
+		want     bool
+	}{
+		{[]string{"app/disk.py"}, 3, false},
+		{[]string{"app/disk.py", "app/other.run"}, 2, false},
+		{[]string{"app/disk.py", "app/other.run"}, 3, true},
+		{[]string{"app/disk.py", "app/mem.Mem.flush"}, 2, true},
+	} {
+		report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: tc.targets, MaxDepth: tc.maxDepth})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := dependentNames(report)
+		if slices.Contains(got, "app/main.flush_any") != tc.want || report.TotalDependents != len(got) {
+			t.Errorf("%v at depth %d: dependents = %v (total %d), caller through the interface listed should be %v", tc.targets, tc.maxDepth, got, report.TotalDependents, tc.want)
+		}
+	}
+}
+
+func TestAnalyze_OneTargetIsReportedAsBefore(t *testing.T) {
+	s := overlapStore()
+	r := resolve.Resolver{Store: s}
+	const target = "pkg/a.Alpha"
+	want := s.Graph().ImpactSet(target, 0, 0, true)
+	for name, req := range map[string]Request{
+		"target":              {Target: target},
+		"targets of one":      {Targets: []string{target}},
+		"the same name twice": {Target: target, Targets: []string{target}},
+	} {
+		req.IncludeForward = true
+		report, err := Analyze(r, req)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !reflect.DeepEqual(report.ImpactResult, want) {
+			t.Errorf("%s: result = %+v, want the single-node walk %+v", name, report.ImpactResult, want)
+		}
+		if report.Targets != nil || report.Seeds != nil || report.SeedKind != "" {
+			t.Errorf("%s: targets %v, seeds %v (%s); want none", name, report.Targets, report.Seeds, report.SeedKind)
+		}
+	}
+}
+
 // One endpoint served by two repositories is listed in repository order, however many
 // other endpoints the list holds.
 func TestEndpointsOf_SameEndpointInTwoRepositories(t *testing.T) {
@@ -569,6 +782,119 @@ func TestEndpointsOf_SameEndpointInTwoRepositories(t *testing.T) {
 		}
 		if !slices.Equal(got, []string{"api", "shop"}) {
 			t.Fatalf("/items listed for %v", got)
+		}
+	}
+}
+
+func TestAnalyze_UnionGoverningIntentAndDeduplication(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", Repo: "svc", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/b.Beta", Repo: "svc", File: "pkg/b/b.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", Repo: "svc", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}, {Kind: facts.RelCalls, Target: "pkg/b.Beta"}}},
+		facts.Fact{Kind: facts.KindIntent, Name: "page-a", Repo: "svc", File: "docs/a.md", Props: map[string]any{"intent_kind": "page", "title": "A"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "page-b", Repo: "svc", File: "docs/b.md", Props: map[string]any{"intent_kind": "page", "title": "B"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "anchor-a-1", Repo: "svc", File: "docs/a.md", Props: map[string]any{"intent_kind": "anchor", "intent_owner": "svc", "path": "pkg/a/a.go"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "anchor-a-2", Repo: "svc", File: "docs/a.md", Props: map[string]any{"intent_kind": "anchor", "intent_owner": "svc", "path": "pkg/b/b.go"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "anchor-b-1", Repo: "svc", File: "docs/b.md", Props: map[string]any{"intent_kind": "anchor", "intent_owner": "svc", "path": "pkg/b/b.go"}},
+	)
+	s.BuildGraph()
+	report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg/a.Alpha", "pkg/b.Beta"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.GoverningIntent) != 2 || report.GoverningIntent[0].Page != "docs/a.md" || report.GoverningIntent[1].Page != "docs/b.md" {
+		t.Fatalf("GoverningIntent = %+v, want [docs/a.md docs/b.md]", report.GoverningIntent)
+	}
+	if !strings.Contains(report.Summary, "governed by 2 intent page(s)") {
+		t.Errorf("Summary = %q, want governing page count", report.Summary)
+	}
+	if report.TotalDependents != 1 {
+		t.Errorf("TotalDependents = %d, want 1", report.TotalDependents)
+	}
+}
+
+func TestAnalyze_MultiTargetErrorsAndFileDirSeeds(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "beta.Beta", File: "pkg/b/b.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "beta.Gamma", File: "pkg/b/b2.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}, {Kind: facts.RelCalls, Target: "beta.Beta"}}},
+	)
+	s.BuildGraph()
+	r := resolve.Resolver{Store: s}
+
+	if _, err := Analyze(r, Request{}); err == nil {
+		t.Error("expected error when no target is provided")
+	}
+	if _, err := Analyze(r, Request{Targets: []string{"pkg/a.Alpha", "pkg/missing.Nope"}}); err == nil {
+		t.Error("expected error when one of multiple targets does not resolve")
+	}
+	report, err := Analyze(r, Request{Targets: []string{"pkg/a/a.go", "pkg/b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Targets) != 2 || report.Targets[0].SeedKind != SeedsFile || report.Targets[1].SeedKind != SeedsDirectory {
+		t.Errorf("Targets = %+v, want [file directory]", report.Targets)
+	}
+	if report.TotalDependents != 1 {
+		t.Errorf("TotalDependents = %d, want 1", report.TotalDependents)
+	}
+}
+
+func TestAnalyze_MultiTargetAmbiguousStopsBeforeWalking(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/x1.dup", Repo: "r1", File: "pkg/x1/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app.dup", Repo: "r1", File: "app/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "app.dup", Repo: "r2", File: "app/x.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+	)
+	s.BuildGraph()
+	report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg/a.Alpha", "app.dup"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Resolution == nil || report.Resolution.Matched != "" || !report.Resolution.Ambiguous {
+		t.Fatalf("Resolution = %+v, want ambiguous unmatched resolution", report.Resolution)
+	}
+	if report.TotalDependents != 0 || len(report.ByDepth) != 0 {
+		t.Errorf("expected no walk on ambiguous target, got total=%d byDepth=%v", report.TotalDependents, report.ByDepth)
+	}
+}
+
+func TestReport_TargetLines(t *testing.T) {
+	if got := (Report{}).TargetLines(); len(got) != 0 {
+		t.Fatalf("empty TargetLines = %v, want empty", got)
+	}
+	r := Report{
+		Targets: []TargetOrigin{
+			{Query: "pkg/a.Alpha", Target: "pkg/a.Alpha"},
+			{
+				Query:      "alpha",
+				Target:     "pkg/a.Alpha",
+				Seeds:      []string{"pkg/a.Alpha", "pkg/a.Beta"},
+				SeedKind:   SeedsFile,
+				Resolution: &resolve.NameResolution{Alternatives: []string{"pkg/b.Alpha"}},
+				Declarations: []facts.Declaration{
+					{Repo: "r1", File: "a.go", Line: 1},
+					{Repo: "r2", File: "b.go", Line: 2},
+				},
+			},
+		},
+	}
+	got := r.TargetLines()
+	if len(got) != 2 || got[0] != "pkg/a.Alpha" {
+		t.Fatalf("TargetLines = %q", got)
+	}
+	for _, want := range []string{`"alpha" → pkg/a.Alpha`, "(file, 2 symbols)", "; also matched: pkg/b.Alpha"} {
+		if !strings.Contains(got[1], want) {
+			t.Errorf("TargetLines[1] = %q, want substring %q", got[1], want)
 		}
 	}
 }

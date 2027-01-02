@@ -1062,6 +1062,34 @@ func TestImpactSet_TypeRollup(t *testing.T) {
 	}
 }
 
+// A target with seeds in two repositories: a dependent is in another repository or not by
+// the seed it calls, not by the first one.
+func TestImpactUnion_CrossRepoBySeed(t *testing.T) {
+	sym := func(repo, name string, calls ...string) Fact {
+		f := Fact{Kind: KindSymbol, Name: name, Repo: repo, File: repo + "/f.go"}
+		for _, c := range calls {
+			f.Relations = append(f.Relations, Relation{Kind: RelCalls, Target: c})
+		}
+		return f
+	}
+	base := []Fact{sym("one", "a.First"), sym("two", "b.Second"), sym("one", "z.Other"), sym("two", "b.Local", "b.Second")}
+	for _, tc := range []struct {
+		facts []Fact
+		want  []string
+	}{
+		{base, nil},
+		{append(base[:len(base):len(base)], sym("one", "a.Remote", "b.Second")), []string{"one"}},
+	} {
+		s := NewStore()
+		s.Add(tc.facts...)
+		s.BuildGraph()
+		res := s.Graph().ImpactUnionDispatching("both", [][]string{{"a.First", "b.Second"}, {"z.Other"}}, []bool{false, false}, 0, 0, false, nil)
+		if !reflect.DeepEqual(res.CrossRepoImpact, tc.want) {
+			t.Errorf("CrossRepoImpact = %v, want %v", res.CrossRepoImpact, tc.want)
+		}
+	}
+}
+
 func TestImpactSet_CrossRepoImpactField(t *testing.T) {
 	g, _ := buildCrossRepoTypeStore()
 
