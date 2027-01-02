@@ -128,3 +128,39 @@ func TestAppTargetWithoutIOSMarkers(t *testing.T) {
 		}
 	}
 }
+
+// An asset catalog at the root of the repository marks an app, as one a level or two
+// down does. One deeper than that is not looked for, and without a marker there is no app.
+func TestRootAssetCatalogMarksAnIOSApp(t *testing.T) {
+	const catalog = `{"info":{"author":"xcode","version":1}}`
+	app := strings.Join([]string{
+		"App.OrdersView swiftui_view",
+		"App.OrdersViewModel viewmodel",
+		"App.ShopApp swiftui_app",
+		"route DELETE api/v1/orders/{}",
+		"route GET api/v1/orders",
+	}, "\n")
+	for name, tc := range map[string]struct {
+		extra map[string]string
+		isApp bool
+		want  string
+	}{
+		"root asset catalog":  {map[string]string{"Assets.xcassets/Contents.json": catalog}, true, app},
+		"three levels down":   {map[string]string{"App/Shared/UI/Assets.xcassets/Contents.json": catalog}, false, ""},
+		"no plist or catalog": {nil, false, ""},
+	} {
+		dir := t.TempDir()
+		for rel, src := range appSources {
+			mustWrite(t, dir, rel, src)
+		}
+		for rel, src := range tc.extra {
+			mustWrite(t, dir, rel, src)
+		}
+		if got := detectiOSProject(dir); got != tc.isApp {
+			t.Errorf("%s: detectiOSProject = %v, want %v", name, got, tc.isApp)
+		}
+		if got := appGateOutput(t, tc.extra); got != tc.want {
+			t.Errorf("%s:\n got\n%s\n want\n%s", name, got, tc.want)
+		}
+	}
+}

@@ -794,7 +794,7 @@ func detectiOSProject(repoPath string) bool {
 		return false
 	}
 	for _, entry := range entries {
-		if entry.Name() == "Info.plist" {
+		if entry.Name() == "Info.plist" || entry.Name() == "Assets.xcassets" {
 			return true
 		}
 		if entry.IsDir() {
