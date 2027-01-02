@@ -192,3 +192,53 @@ public final class ApiClient {
 		t.Errorf("routes = %q, want GET products as written", keys)
 	}
 }
+
+// A Java and a Kotlin interface of one simple name are two interfaces, whichever
+// language is extracted: the base URL of the one a builder creates joins neither,
+// as with two Kotlin ones. A comment naming an interface is not a declaration.
+func TestRetrofit_SameNameInBothLanguagesIsNotJoined(t *testing.T) {
+	const builder = `package shop
+import retrofit2.Retrofit
+object Client {
+    val api: Api = Retrofit.Builder()
+        .baseUrl("https://shop.example.com/api/v1/")
+        .build()
+        .create(Api::class.java)
+}
+`
+	const java = `package legacy;
+import retrofit2.Call;
+import retrofit2.http.GET;
+public interface Api {
+    @GET("reports")
+    Call<String> reports();
+}
+`
+	const kotlin = `package shop
+import retrofit2.http.GET
+interface Api {
+    @GET("products")
+    fun products(): Call<String>
+}
+`
+	ff := extractAll(t, map[string]string{
+		"src/main/java/legacy/Api.java":  java,
+		"src/main/kotlin/shop/Api.kt":    kotlin,
+		"src/main/kotlin/shop/Client.kt": builder,
+	})
+	keys, _ := retrofitRoutes(ff)
+	if strings.Join(keys, ",") != "GET reports" {
+		t.Errorf("with a Kotlin Api beside it, routes = %q, want the path as written", keys)
+	}
+
+	// The only Api is still joined, though a Kotlin builder creates it.
+	ff = extractAll(t, map[string]string{
+		"src/main/java/legacy/Api.java":  java,
+		"src/main/kotlin/shop/Client.kt": builder,
+		"src/main/kotlin/shop/Other.kt":  "package shop\n// interface Api { @GET(\"old\") }\ninterface Unrelated\n",
+	})
+	keys, _ = retrofitRoutes(ff)
+	if strings.Join(keys, ",") != "GET /api/v1/reports" {
+		t.Errorf("with one Api, routes = %q, want it joined", keys)
+	}
+}
