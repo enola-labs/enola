@@ -48,12 +48,7 @@ func (w *astWalker) handleLocalValue(n *sitter.Node) {
 	if t == "" {
 		t = w.valueType(n.ChildByFieldName("value"))
 	}
-	scope := w.localTypes[len(w.localTypes)-1]
-	if t != "" {
-		scope[name] = t
-	} else {
-		delete(scope, name) // shadows a typed binding of the same name
-	}
+	w.localTypes[len(w.localTypes)-1][name] = t // "" hides a typed binding of the same name
 }
 
 // valueType is the type of what an expression yields: a class constructed with

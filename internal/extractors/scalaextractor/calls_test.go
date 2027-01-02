@@ -125,6 +125,125 @@ class S(repo: Repo) {
 	}
 }
 
+// TestScalaLocalNameHidesAFieldOfItsName pins #914: the variable of a for, a lambda or
+// a case clause is not the field it is named like, so a call on it is not a call to the
+// field's class.
+func TestScalaLocalNameHidesAFieldOfItsName(t *testing.T) {
+	ff := runPasses(t, map[string]string{
+		"src/Use.scala": `package p
+
+class A {
+  def go(): Unit = ()
+  def only(): Unit = ()
+  def items: List[B] = Nil
+}
+
+class B {
+  def go(): Unit = ()
+  def only(): Unit = ()
+}
+
+class Use(s: A) {
+  def forLoop(xs: List[B]): Unit = for (s <- xs) s.go()
+  def lambda(xs: List[B]): Unit = xs.foreach(s => s.go())
+  def typedLambda(xs: List[B]): Unit = xs.foreach((s: B) => s.go())
+  def onlyOnB(xs: List[B]): Unit = for (s <- xs) s.only()
+  def generator(): Unit = for (s <- s.items) s.go()
+  def guarded(xs: List[B]): Unit = for (s <- xs if s.only()) s.go()
+  def caseName(xs: List[B]): Unit = xs.foreach { case s => s.go() }
+  def caseTuple(xs: List[B]): Unit = xs.zipWithIndex.foreach { case (s, _) => s.go() }
+  def untypedLocal(s: B, xs: List[B]): Unit = xs.foreach { x =>
+    val s = build(x)
+    s.go()
+  }
+
+  def otherName(xs: List[B]): Unit = for (x <- xs) x.go()
+  def param(s: B): Unit = s.go()
+  def local(): Unit = {
+    val s = new B()
+    s.go()
+  }
+  def viaField(): Unit = s.go()
+  def viaThis(xs: List[B]): Unit = for (s <- xs) this.s.go()
+  def afterLambda(xs: List[B]): Unit = {
+    xs.foreach(s => s.only())
+    s.go()
+  }
+  def afterBlock(flag: Boolean): Unit = {
+    if (flag) {
+      val s = build()
+      s.only()
+    }
+    s.go()
+  }
+  def afterIndentedBlock(flag: Boolean): Unit =
+    if flag then
+      val s = build()
+      s.only()
+    s.go()
+  def afterAnonymousClass(): Unit = {
+    val t = new Thing { val s = build() }
+    s.go()
+  }
+  def thisParam(s: B): Unit = this.s.go()
+  def thisLocal(): Unit = {
+    val s = new B()
+    this.s.go()
+  }
+}
+`,
+	}, nil)
+
+	goCalls := []string{"src.A.go", "src.B.go"}
+	onlyCalls := []string{"src.A.only", "src.B.only"}
+	for _, tc := range []struct {
+		method string
+		want   []string
+		not    []string
+	}{
+		{"forLoop", []string{"go"}, goCalls},
+		{"lambda", []string{"go", "List.foreach"}, goCalls},
+		{"typedLambda", []string{"go"}, []string{"src.A.go"}},
+		{"onlyOnB", []string{"only"}, onlyCalls},
+		{"generator", []string{"go", "src.A.items"}, goCalls},
+		{"guarded", []string{"go", "only"}, append(onlyCalls, goCalls...)},
+		{"caseName", []string{"go"}, goCalls},
+		{"caseTuple", []string{"go"}, goCalls},
+		{"untypedLocal", []string{"go"}, goCalls},
+		{"otherName", []string{"go"}, goCalls},
+		{"param", []string{"src.B.go"}, []string{"src.A.go"}},
+		{"local", []string{"src.B.go"}, []string{"src.A.go"}},
+		{"viaField", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"viaThis", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"afterLambda", []string{"only", "src.A.go"}, onlyCalls},
+		{"afterBlock", []string{"only", "src.A.go"}, onlyCalls},
+		{"afterIndentedBlock", []string{"only", "src.A.go"}, onlyCalls},
+		{"afterAnonymousClass", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"thisParam", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"thisLocal", []string{"src.A.go"}, []string{"src.B.go"}},
+	} {
+		f := findFact(t, ff, "src.Use."+tc.method)
+		got := callTargets(f)
+		for _, want := range tc.want {
+			if !containsStr(got, want) {
+				t.Errorf("%s: missing call %q; got %v", tc.method, want, got)
+			}
+		}
+		for _, not := range tc.not {
+			if containsStr(got, not) {
+				t.Errorf("%s: call bound to %q; got %v", tc.method, not, got)
+			}
+		}
+		// The inherited-calls binder would look these up through the field's type.
+		noted := f.PropStrings(facts.PropMemberCalls)
+		for _, c := range []string{"s.go", "s.only"} {
+			if containsStr(noted, c) {
+				t.Errorf("%s: %q listed for the inherited-calls binder: %v", tc.method, c, noted)
+			}
+		}
+	}
+}
+
 // TestUntypedReceiverStaysShort pins the deliberate limit that remains. When the
 // source does NOT write the type down — an inferred local, a chained expression —
 // there is nothing to resolve without a compiler, and Scala's implicit conversions
