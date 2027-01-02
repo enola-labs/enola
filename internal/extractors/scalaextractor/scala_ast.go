@@ -180,7 +180,8 @@ type astWalker struct {
 	localTypes []map[string]string
 
 	// fieldTypes is the localTypes frame of the innermost enclosing type: what
-	// `this.x` reads, whatever locals and parameters are named x.
+	// `this.x` reads, whatever locals and parameters are named x. It is nil in the body
+	// of an anonymous class or a given, whose fields are not tracked.
 	fieldTypes map[string]string
 
 	// inDefBody is set while walking a def's body and cleared inside a type declared
@@ -352,9 +353,16 @@ func (w *astWalker) walk(n *sitter.Node) {
 	switch kindOf(n) {
 	case "lambda_expression", "colon_argument", "case_clause":
 		defer w.pushBoundNames(n)()
-	case "block", "indented_block", "template_body": // a local ends with its block
+	case "block", "indented_block", "template_body", "with_template_body": // a local ends with its block
 		w.localTypes = append(w.localTypes, map[string]string{})
-		defer func() { w.localTypes = w.localTypes[:len(w.localTypes)-1] }()
+		savedFields := w.fieldTypes
+		if isInstanceBody(n) {
+			w.fieldTypes = nil
+		}
+		defer func() {
+			w.localTypes = w.localTypes[:len(w.localTypes)-1]
+			w.fieldTypes = savedFields
+		}()
 	}
 	if name, ok := w.inlineHandlers[keyOf(n)]; ok {
 		w.handleInlineHandler(n, name)
@@ -492,6 +500,19 @@ func (w *astWalker) walk(n *sitter.Node) {
 		return
 	}
 	w.walkChildren(n)
+}
+
+// isInstanceBody reports whether n is the body of an anonymous class or a given, where
+// `this` is the new instance. An alias given's right-hand side is not one.
+func isInstanceBody(n *sitter.Node) bool {
+	switch kindOf(n) {
+	case "with_template_body":
+		return true
+	case "template_body":
+		p := n.Parent()
+		return p != nil && (kindOf(p) == "instance_expression" || kindOf(p) == "given_definition")
+	}
+	return false
 }
 
 // isBooleanOperator reports whether an infix expression's operator is a
@@ -839,7 +860,9 @@ func (w *astWalker) memberTarget(recvNode *sitter.Node, receiver, member string)
 		}
 		// Not declared here, but maybe on a supertype: the inherited-calls binder
 		// looks it up through the type's bases and adds the edge only if one does.
-		w.noteMemberCall(member)
+		if receiver != "this" || w.fieldTypes != nil { // `this` may be an anonymous instance
+			w.noteMemberCall(member)
+		}
 	case isTypeName(receiver):
 		// An object or companion: `Registry.next()`, `WebHook.Create`. Offered
 		// qualified for the merge pass to bind against the declaring type.
@@ -850,7 +873,9 @@ func (w *astWalker) memberTarget(recvNode *sitter.Node, receiver, member string)
 		if typeName := w.fieldTypes[field]; typeName != "" {
 			return w.resolveTypeName(typeName) + "." + member
 		}
-		w.noteMemberCall(field + "." + member)
+		if w.fieldTypes != nil { // else the binder would read the enclosing type's field
+			w.noteMemberCall(field + "." + member)
+		}
 	default:
 		// A binding whose type the source declares — a constructor parameter, a
 		// method parameter, an ascribed val. `repo.find(id)` with `repo: UserRepo`

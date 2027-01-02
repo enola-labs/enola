@@ -190,6 +190,14 @@ class Use(s: A) {
     val s = new B()
     this.s.go()
   }
+  def afterGiven(): Unit = {
+    given t: Thing with { val s = build() }
+    s.go()
+  }
+  def inAnonymous(): Thing = new Thing { def anonRun(): Unit = this.s.go() }
+  given inst: Thing with { def run(): Unit = this.s.go() }
+  def anonymousArg(): Thing = new Thing(this.s.go()) { def other(): Unit = () }
+  given alias: Thing = this.s.go()
 }
 `,
 	}, nil)
@@ -221,6 +229,11 @@ class Use(s: A) {
 		{"afterAnonymousClass", []string{"src.A.go"}, []string{"src.B.go"}},
 		{"thisParam", []string{"src.A.go"}, []string{"src.B.go"}},
 		{"thisLocal", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"afterGiven", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"anonRun", []string{"go"}, goCalls},
+		{"inst.run", []string{"go"}, goCalls},
+		{"anonymousArg", []string{"src.A.go"}, []string{"src.B.go"}},
+		{"alias", []string{"src.A.go"}, []string{"src.B.go"}},
 	} {
 		f := findFact(t, ff, "src.Use."+tc.method)
 		got := callTargets(f)
@@ -240,6 +253,9 @@ class Use(s: A) {
 			if containsStr(noted, c) {
 				t.Errorf("%s: %q listed for the inherited-calls binder: %v", tc.method, c, noted)
 			}
+		}
+		if (tc.method == "anonRun" || tc.method == "inst.run") && containsStr(noted, "s") {
+			t.Errorf("%s: this.s listed for the inherited-calls binder: %v", tc.method, noted)
 		}
 	}
 }
