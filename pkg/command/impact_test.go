@@ -252,6 +252,29 @@ func TestImpact_UsageErrors(t *testing.T) {
 	}
 }
 
+// A config is any file that exists, whatever its extension, as for every other command.
+func TestImpact_LastArgumentIsAConfigWithoutAYAMLExtension(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "enola.conf")
+	if err := os.WriteFile(cfg, []byte("repo: '"+filepath.ToSlash(impactRepo(t))+"'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		targets []string
+		want    int
+	}{
+		{[]string{"pkg/a.Alpha"}, 2},
+		{[]string{"pkg/a.Alpha", "pkg/b.Beta"}, 2},
+	} {
+		stdout, stderr, code := runImpactIn(t, cfg, append([]string{"--json"}, tc.targets...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit = %d, stderr:\n%s", tc.targets, code, stderr)
+		}
+		if doc := decodeImpact(t, stdout); doc.TotalDependents != tc.want {
+			t.Errorf("%v: total_dependents = %d, want %d", tc.targets, doc.TotalDependents, tc.want)
+		}
+	}
+}
+
 // A review starts from a diff, which names files. A file is answered from the
 // symbols it declares, and the report says that is what it did.
 func TestImpact_FilePathReportsItsSymbols(t *testing.T) {

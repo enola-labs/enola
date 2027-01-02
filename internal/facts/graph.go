@@ -889,7 +889,7 @@ func (g *Graph) declaredTypeNamed(name string) string {
 // maxDepth limits traversal depth (0 = use default 5).
 // maxNodes limits total returned nodes (0 = use default 100).
 func (g *Graph) Traverse(start, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int) TraversalResult {
-	return g.traverseFrom([]string{start}, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil, false)
+	return g.traverseFrom([]string{start}, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil, false, nil, nil)
 }
 
 // TraverseFrom performs a BFS traversal seeded at every name in starts (see
@@ -897,7 +897,7 @@ func (g *Graph) Traverse(start, direction string, relKinds, nodeKinds []string, 
 // type also covers its methods and constructor — otherwise callers that reference
 // the type only through its methods are missed (the bug impact_analysis avoids).
 func (g *Graph) TraverseFrom(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int) TraversalResult {
-	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil, false)
+	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, nil, false, nil, nil)
 }
 
 // TraverseDispatching is TraverseFrom that also crosses interfaces. dispatch maps
@@ -909,7 +909,7 @@ func (g *Graph) TraverseFrom(starts []string, direction string, relKinds, nodeKi
 // ThroughInterface. It is taken only when relKinds is empty or admits calls or
 // implements. A forward walk also crosses topics (see topicwalk.go).
 func (g *Graph) TraverseDispatching(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int, dispatch map[string][]string) TraversalResult {
-	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, dispatch, true)
+	return g.traverseFrom(starts, direction, relKinds, nodeKinds, maxDepth, maxNodes, dispatch, true, nil, nil)
 }
 
 // dispatchOf is the dispatch entry of node id: the one under its name, and, when it
@@ -937,8 +937,10 @@ func (g *Graph) RollupSeeds(name string) []string {
 // traverseFrom is the multi-source BFS underlying Traverse. Every name in starts
 // is seeded at depth 0 (deduplicated), so a logical entity spread across several
 // fact nodes — e.g. a type plus its methods and constructor — can be traversed as
-// one origin. Single-source callers pass a one-element slice.
-func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int, dispatch map[string][]string, crossTopics bool) TraversalResult {
+// one origin. Single-source callers pass a one-element slice. A start in reached is
+// walked from like the others and listed at the depth given there. The walk from a start
+// that direct holds true for crosses no interface.
+func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKinds []string, maxDepth, maxNodes int, dispatch map[string][]string, crossTopics bool, reached map[uint32]seedReach, direct map[uint32]bool) TraversalResult {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 
@@ -966,11 +968,14 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 	var result TraversalResult
 	// Keyed by node ID rather than name: same asymptotics, but hashing a uint32
 	// instead of a string, and no key strings retained for the walk's duration.
-	visited := make(map[uint32]struct{})
+	// True while only direct walks have reached the node.
+	visited := make(map[uint32]bool)
 
 	type queueItem struct {
-		id    uint32
-		depth int
+		id     uint32
+		depth  int
+		direct bool
+		again  bool // a direct walk reached it before, and records its edges
 	}
 
 	// Seed every start node at depth 0. A start name with no node at all still
@@ -997,6 +1002,8 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			queue = append(queue, queueItem{id: topic | pastTopic, depth: depth})
 		}
 	}
+	truncated := false
+	maxDepthReached := 0
 	for _, start := range starts {
 		ids := g.lookupAll(start)
 		if len(ids) == 0 {
@@ -1007,17 +1014,22 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			if _, seen := visited[id]; seen {
 				continue
 			}
-			visited[id] = struct{}{}
-			queue = append(queue, queueItem{id: id, depth: 0})
-			result.Nodes = append(result.Nodes, g.nodeForID(id, 0, ""))
+			visited[id] = direct[id]
+			queue = append(queue, queueItem{id: id, depth: 0, direct: direct[id]})
+			at, isDependent := reached[id]
+			maxDepthReached = max(maxDepthReached, at.depth)
+			if isDependent && len(result.Nodes) >= maxNodes {
+				truncated = true
+			} else {
+				node := g.nodeForID(id, at.depth, "")
+				node.ThroughInterface = at.throughInterface
+				result.Nodes = append(result.Nodes, node)
+			}
 			if crosses && len(g.topicSubscribers(id)) > 0 {
 				cross(id, 0)
 			}
 		}
 	}
-
-	truncated := false
-	maxDepthReached := 0
 
 	// subscription records one subscribes edge, which the walk may meet from both ends:
 	// going past the topic, and leaving the subscriber.
@@ -1036,11 +1048,17 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 	// also reaches by an edge is walked on from without being listed twice.
 	ended := make(map[uint32]struct{})
 
+	var item queueItem // the one the walk is going on from
+
 	// visit enqueues a node reached over one edge, unless already seen, and
 	// records it in the result.
 	visit := func(state uint32, newDepth int, relKind string, throughInterface, throughTopic bool) {
 		tid := nodeOf(state)
-		if _, seen := visited[tid]; seen {
+		if onlyDirect, seen := visited[tid]; seen {
+			if onlyDirect && !item.direct {
+				visited[tid] = false
+				queue = append(queue, queueItem{id: tid, depth: newDepth, again: true})
+			}
 			return
 		}
 		_, listed := ended[tid]
@@ -1050,7 +1068,7 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			}
 			ended[tid] = struct{}{}
 		} else {
-			visited[tid] = struct{}{}
+			visited[tid] = item.direct
 			if listed {
 				queue = append(queue, queueItem{id: tid, depth: newDepth})
 				return
@@ -1068,7 +1086,7 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 		if kindSet != nil {
 			if _, ok := kindSet[node.Kind]; !ok {
 				// Still traverse through this node but don't include it in results
-				queue = append(queue, queueItem{id: state, depth: newDepth})
+				queue = append(queue, queueItem{id: state, depth: newDepth, direct: item.direct})
 				return
 			}
 		}
@@ -1083,18 +1101,18 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			// are unaffected, so the returned set stays the BFS-order prefix
 			// of an uncapped traversal.
 			truncated = true
-			queue = append(queue, queueItem{id: state, depth: newDepth})
+			queue = append(queue, queueItem{id: state, depth: newDepth, direct: item.direct})
 			return
 		}
 
 		result.Nodes = append(result.Nodes, node)
-		queue = append(queue, queueItem{id: state, depth: newDepth})
+		queue = append(queue, queueItem{id: state, depth: newDepth, direct: item.direct})
 	}
 
 	// Use an index pointer instead of re-slicing to avoid keeping the full
 	// backing array alive for the duration of traversal.
 	for qi := 0; qi < len(queue); qi++ {
-		item := queue[qi]
+		item = queue[qi]
 
 		if item.depth >= maxDepth {
 			continue
@@ -1126,6 +1144,10 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 				}
 			}
 			relKind := g.relName(relID)
+			if item.again {
+				visit(tid, item.depth+1, relKind, false, false)
+				continue
+			}
 
 			// Record the edge
 			if crosses && relKind == RelSubscribes {
@@ -1154,6 +1176,9 @@ func (g *Graph) traverseFrom(starts []string, direction string, relKinds, nodeKi
 			}
 		}
 
+		if item.direct {
+			continue
+		}
 		for _, other := range g.dispatchOf(dispatch, item.id) {
 			tid, ok := g.lookup(other)
 			if !ok {
@@ -1675,7 +1700,7 @@ func (g *Graph) ImpactSetDispatching(target string, maxDepth, maxNodes int, incl
 	// Reverse traversal: who depends on target? When the target is a type, seed
 	// from its methods (via has_method) and constructor too, so callers that
 	// reference the type through those — not the bare type node — are included.
-	return g.impactFrom(target, g.impactSeeds(target), []string{target}, maxDepth, maxNodes, includeForward, dispatch)
+	return g.impactFrom(target, g.impactSeeds(target), []string{target}, nil, nil, maxDepth, maxNodes, includeForward, dispatch)
 }
 
 // ImpactSetOf is ImpactSet for a target that is several nodes at once and no node
@@ -1689,6 +1714,28 @@ func (g *Graph) ImpactSetOf(target string, names []string, maxDepth, maxNodes in
 // ImpactSetOfDispatching is ImpactSetOf that also crosses interfaces, as
 // ImpactSetDispatching does.
 func (g *Graph) ImpactSetOfDispatching(target string, names []string, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
+	seeds := g.impactSeedsOf(names)
+	if len(seeds) == 0 {
+		seeds = []string{target}
+	}
+	return g.impactFrom(target, seeds, seeds, nil, nil, maxDepth, maxNodes, includeForward, dispatch)
+}
+
+// ImpactUnionDispatching is the union of what ImpactSetOfDispatching finds for each
+// group of names, a dependent of several counted once. A name of one group that
+// depends on another group is a dependent of that one, so it is counted too. direct says,
+// per group, that its walk crosses no interface.
+func (g *Graph) ImpactUnionDispatching(target string, groups [][]string, direct []bool, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
+	seedGroups := make([][]string, len(groups))
+	for i, names := range groups {
+		seedGroups[i] = g.impactSeedsOf(names)
+	}
+	seeds := g.impactSeedsOf(slices.Concat(groups...))
+	return g.impactFrom(target, seeds, seeds, seedGroups, direct, maxDepth, maxNodes, includeForward, dispatch)
+}
+
+// impactSeedsOf is the impactSeeds of every name, each seed once.
+func (g *Graph) impactSeedsOf(names []string) []string {
 	seen := make(map[string]struct{}, len(names))
 	var seeds []string
 	for _, name := range names {
@@ -1699,14 +1746,107 @@ func (g *Graph) ImpactSetOfDispatching(target string, names []string, maxDepth, 
 			}
 		}
 	}
-	if len(seeds) == 0 {
-		seeds = []string{target}
-	}
-	return g.impactFrom(target, seeds, seeds, maxDepth, maxNodes, includeForward, dispatch)
+	return seeds
 }
 
-// impactFrom walks back from seeds, and forward from forwardFrom when asked to.
-func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
+// seedReach is how another group's walk reached a seed.
+type seedReach struct {
+	depth            int
+	throughInterface bool
+}
+
+// reachAcross walks back from each group of seeds alone. reached holds the seeds of one
+// group that depend on another, at the least depth they do; repos the repositories with
+// a dependent of a seed in another repository; directSeeds every seed, true for one that
+// only direct groups have.
+func (g *Graph) reachAcross(groups [][]string, direct []bool, maxDepth int, dispatch map[string][]string) (reached map[uint32]seedReach, repos map[string]bool, directSeeds map[uint32]bool) {
+	homes := make([]string, len(groups))
+	for i, group := range groups {
+		homes[i] = g.repoOf(group[0])
+	}
+
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	reached, repos, directSeeds = map[uint32]seedReach{}, map[string]bool{}, map[uint32]bool{}
+	for i, group := range groups {
+		for _, seed := range group {
+			for _, id := range g.lookupAll(seed) {
+				onlyDirect, seen := directSeeds[id]
+				directSeeds[id] = direct[i] && (onlyDirect || !seen)
+			}
+		}
+	}
+
+	for i, group := range groups {
+		hops := dispatch
+		if direct[i] {
+			hops = nil
+		}
+		own := map[uint32]bool{}
+		byRepo := map[string][]uint32{}
+		for _, seed := range group {
+			for _, id := range g.lookupAll(seed) {
+				if own[id] {
+					continue
+				}
+				own[id] = true
+				home := homes[i]
+				if idx, ok := g.factIndexForID(id, ""); ok {
+					home = g.facts[idx].Repo
+				}
+				byRepo[home] = append(byRepo[home], id)
+			}
+		}
+		// One walk per repository the group has seeds in: a dependent is in another
+		// repository or not by the seed it depends on.
+		for home, queue := range byRepo {
+			depth := map[uint32]int{}
+			for _, id := range queue {
+				depth[id] = 0
+			}
+			visit := func(id uint32, d int, throughInterface bool) {
+				if _, seen := depth[id]; seen {
+					return
+				}
+				depth[id] = d
+				queue = append(queue, id)
+				if own[id] {
+					return
+				}
+				_, isSeed := directSeeds[id]
+				if prev, ok := reached[id]; isSeed && (!ok || d < prev.depth || d == prev.depth && !throughInterface) {
+					reached[id] = seedReach{depth: d, throughInterface: throughInterface}
+				}
+				if idx, ok := g.factIndexForID(id, ""); ok {
+					if repo := g.facts[idx].Repo; repo != "" && repo != home {
+						repos[repo] = true
+					}
+				}
+			}
+			for qi := 0; qi < len(queue); qi++ {
+				id := queue[qi]
+				d := depth[id] + 1
+				if d > maxDepth {
+					break
+				}
+				tgts, _ := g.adjOf(id, true)
+				for _, tid := range tgts {
+					visit(tid, d, false)
+				}
+				for _, other := range g.dispatchOf(hops, id) {
+					if tid, ok := g.lookup(other); ok {
+						visit(tid, d, true)
+					}
+				}
+			}
+		}
+	}
+	return reached, repos, directSeeds
+}
+
+// impactFrom walks back from seeds, and forward from forwardFrom when asked to. groups
+// splits the seeds by target when there are several, and is nil for one, as direct is.
+func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, groups [][]string, direct []bool, maxDepth, maxNodes int, includeForward bool, dispatch map[string][]string) ImpactResult {
 	if maxDepth <= 0 {
 		maxDepth = 3
 	}
@@ -1720,14 +1860,15 @@ func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth,
 		maxNodes = 500
 	}
 
-	rev := g.traverseFrom(seeds, "reverse", nil, nil, maxDepth, maxNodes, dispatch, false)
+	reached, repoSet, directSeeds := g.reachAcross(groups, direct, maxDepth, dispatch)
+	rev := g.traverseFrom(seeds, "reverse", nil, nil, maxDepth, maxNodes, dispatch, false, reached, directSeeds)
 
 	// max_nodes caps rev.Nodes, so len(rev.Nodes) is not the dependent count.
 	// (The cap bounds the returned set only — the BFS itself walks the full
 	// reachable set, so rev.Stats.NodesVisited/MaxDepthReached do describe the
 	// graph.) Count with a cheap count-only pass that excludes the seeds
 	// themselves, so the summary is accurate even when the display is truncated.
-	totalDependents, tally := g.reachableTally(seeds, maxDepth, dispatch)
+	totalDependents, tally := g.reachableTally(seeds, reached, directSeeds, maxDepth, dispatch)
 
 	result := ImpactResult{
 		Target:          target,
@@ -1743,17 +1884,19 @@ func (g *Graph) impactFrom(target string, seeds, forwardFrom []string, maxDepth,
 
 	// Bucket nodes by depth (skip depth 0, which holds the target entity's own
 	// seed nodes) and roll up which other repos contain a dependent.
-	targetRepo := g.repoOf(seeds[0])
-	repoSet := map[string]bool{}
 	for _, n := range rev.Nodes {
 		if n.Depth > 0 {
 			result.ByDepth[n.Depth] = append(result.ByDepth[n.Depth], n)
 		}
 	}
-	// Every repository with a dependent, not only those among the nodes listed.
-	for repo := range tally.ByRepo {
-		if repo != "" && repo != targetRepo {
-			repoSet[repo] = true
+	// Every repository with a dependent, not only those among the nodes listed. For
+	// several targets reachAcross has them: each target has a repository of its own.
+	if len(groups) == 0 {
+		targetRepo := g.repoOf(seeds[0])
+		for repo := range tally.ByRepo {
+			if repo != "" && repo != targetRepo {
+				repoSet[repo] = true
+			}
 		}
 	}
 	if len(repoSet) > 0 {
@@ -2667,6 +2810,19 @@ func (g *Graph) declarationsOf(id uint32) ([]Declaration, int) {
 	return out, 0
 }
 
+// DeclarationsOf lists the symbols declared under name when more than one is, as
+// ImpactResult.TargetDeclarations does for its target.
+func (g *Graph) DeclarationsOf(name string) []Declaration {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	id, ok := g.lookup(name)
+	if !ok {
+		return nil
+	}
+	out, _ := g.declarationsOf(id)
+	return out
+}
+
 // nodeFor builds the traversal node for name. viaRel is the relation kind that reached
 // it, or "" for a traversal/path origin; it disambiguates which fact the node means
 // when a name is shared.
@@ -2826,8 +2982,9 @@ func (g *Graph) ReverseReach(seeds, relKinds []string, maxDepth, maxNodes int) (
 }
 
 // reachableTally walks back from seeds as reachableCount does and counts each
-// dependent by depth, kind, repository and area.
-func (g *Graph) reachableTally(seeds []string, maxDepth int, dispatch map[string][]string) (int, *ImpactTally) {
+// dependent by depth, kind, repository and area. A seed in reached is a dependent too,
+// and direct is as traverseFrom takes it.
+func (g *Graph) reachableTally(seeds []string, reached map[uint32]seedReach, direct map[uint32]bool, maxDepth int, dispatch map[string][]string) (int, *ImpactTally) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if maxDepth <= 0 {
@@ -2835,21 +2992,52 @@ func (g *Graph) reachableTally(seeds []string, maxDepth int, dispatch map[string
 	}
 	t := &ImpactTally{ByDepth: map[int]int{}, ByDepthKind: map[int]map[string]int{}, ByKind: map[string]int{}, ByRepo: map[string]int{}, ByArea: map[string]int{},
 		ByType: map[string]int{}, ByAreaType: map[string]map[string]int{}, TypeNames: map[string][]string{}}
-	visited := make(map[uint32]struct{})
+	visited := make(map[uint32]bool) // true while only direct walks have reached the node
 	type queueItem struct {
-		id    uint32
-		depth int
+		id     uint32
+		depth  int
+		direct bool
 	}
 	var queue []queueItem
+	total := 0
+	count := func(id uint32, d int) {
+		total++
+		kind, typ, name, repo, file := "unresolved", "unresolved", "", "", ""
+		if idx, ok := g.factIndexForID(id, ""); ok {
+			f := &g.facts[idx]
+			kind, typ, name, repo, file = f.Kind, impactType(f), f.Name, f.Repo, f.File
+		}
+		t.ByType[typ]++
+		if name != "" && len(t.TypeNames[typ]) < typeNamesKept {
+			t.TypeNames[typ] = append(t.TypeNames[typ], name)
+		}
+		t.ByDepth[d]++
+		if t.ByDepthKind[d] == nil {
+			t.ByDepthKind[d] = map[string]int{}
+		}
+		t.ByDepthKind[d][kind]++
+		t.ByKind[kind]++
+		if repo != "" {
+			t.ByRepo[repo]++
+			area := areaOf(repo, file)
+			t.ByArea[area]++
+			if t.ByAreaType[area] == nil {
+				t.ByAreaType[area] = map[string]int{}
+			}
+			t.ByAreaType[area][typ]++
+		}
+	}
 	for _, s := range seeds {
 		for _, id := range g.lookupAll(s) {
 			if _, seen := visited[id]; !seen {
-				visited[id] = struct{}{}
-				queue = append(queue, queueItem{id: id})
+				visited[id] = direct[id]
+				queue = append(queue, queueItem{id: id, direct: direct[id]})
+				if at, ok := reached[id]; ok {
+					count(id, at.depth)
+				}
 			}
 		}
 	}
-	total := 0
 	for qi := 0; qi < len(queue); qi++ {
 		item := queue[qi]
 		if item.depth >= maxDepth {
@@ -2858,42 +3046,23 @@ func (g *Graph) reachableTally(seeds []string, maxDepth int, dispatch map[string
 		tgts, _ := g.adjOf(item.id, true)
 		// A call through an interface reaches an implementation from the interface
 		// method, as the walk above crosses it.
-		for _, other := range g.dispatchOf(dispatch, item.id) {
-			if tid, ok := g.lookup(other); ok {
-				tgts = append(tgts[:len(tgts):len(tgts)], tid)
+		if !item.direct {
+			for _, other := range g.dispatchOf(dispatch, item.id) {
+				if tid, ok := g.lookup(other); ok {
+					tgts = append(tgts[:len(tgts):len(tgts)], tid)
+				}
 			}
 		}
 		for _, tid := range tgts {
-			if _, seen := visited[tid]; seen {
+			onlyDirect, seen := visited[tid]
+			if seen && (!onlyDirect || item.direct) {
 				continue
 			}
-			visited[tid] = struct{}{}
+			visited[tid] = item.direct
 			d := item.depth + 1
-			queue = append(queue, queueItem{id: tid, depth: d})
-			total++
-			kind, typ, name, repo, file := "unresolved", "unresolved", "", "", ""
-			if idx, ok := g.factIndexForID(tid, ""); ok {
-				f := &g.facts[idx]
-				kind, typ, name, repo, file = f.Kind, impactType(f), f.Name, f.Repo, f.File
-			}
-			t.ByType[typ]++
-			if name != "" && len(t.TypeNames[typ]) < typeNamesKept {
-				t.TypeNames[typ] = append(t.TypeNames[typ], name)
-			}
-			t.ByDepth[d]++
-			if t.ByDepthKind[d] == nil {
-				t.ByDepthKind[d] = map[string]int{}
-			}
-			t.ByDepthKind[d][kind]++
-			t.ByKind[kind]++
-			if repo != "" {
-				t.ByRepo[repo]++
-				area := areaOf(repo, file)
-				t.ByArea[area]++
-				if t.ByAreaType[area] == nil {
-					t.ByAreaType[area] = map[string]int{}
-				}
-				t.ByAreaType[area][typ]++
+			queue = append(queue, queueItem{id: tid, depth: d, direct: item.direct})
+			if !seen {
+				count(tid, d)
 			}
 		}
 	}

@@ -45,7 +45,7 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 	)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr,
-			"Usage: "+r.name()+" impact [flags] <target> [repo_path|config_path]\n\n"+
+			"Usage: "+r.name()+" impact [flags] <target>... [repo_path|config_path]\n\n"+
 				"Report the blast radius of changing a node: everything that transitively\n"+
 				"depends on it, by hop depth. With no flags it prints a summary - the exact\n"+
 				"dependent count, the breakdown by kind and depth, and the modules holding the\n"+
@@ -56,6 +56,9 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 				"matching too many nodes to choose between is not guessed at: the candidates\n"+
 				"are printed and nothing is traversed. A target matching a few is resolved to\n"+
 				"the best of them, and the report says which.\n\n"+
+				"Several targets are answered as one change: the union of their dependents,\n"+
+				"each counted once. The last argument is the repository or config when it is a\n"+
+				"directory or file that exists; end with '.' to ask about paths.\n\n"+
 				"Use endpoint when what you have is a URL; use this when you have a symbol.\n\n"+
 				"By default it answers against the working tree, taking a snapshot when the one\n"+
 				"on disk is stale. --at answers against a recorded revision ('"+r.name()+" log --backfill'\n"+
@@ -88,22 +91,23 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		say("--max-nodes %d is outside 1-500", *maxNodes)
 		return usageError
 	}
-	// Flag parsing stops at the target, so a later flag or a third word would be misread silently.
-	if len(rest) > 2 {
-		say("expected <target> [repo_path|config_path], got %d arguments; quote a target that contains a space", len(rest))
-		return usageError
-	}
+	// Flag parsing stops at the target, so a later flag would be misread silently.
 	for _, arg := range rest {
 		if strings.HasPrefix(arg, "-") {
 			say("flags go before the target; %q came after it", arg)
 			return usageError
 		}
 	}
-	query := rest[0]
-	repoArg := ""
-	if len(rest) > 1 {
-		repoArg = rest[1]
+	targets, repoArg := splitImpactPositionals(rest)
+	if len(targets) > 1 {
+		for _, target := range targets {
+			if isBareScope(target) {
+				say("%q is a scope with no name after it; quote a target that contains a space", target)
+				return usageError
+			}
+		}
 	}
+	query := strings.Join(targets, ", ")
 	if *at != "" && *factsPath != "" {
 		say("--facts names the snapshot to answer from; it takes no --at")
 		return usageError
@@ -154,7 +158,7 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 		return usageError
 	}
 	report, err := impact.Analyze(resolver, impact.Request{
-		Target:         query,
+		Targets:        targets,
 		MaxDepth:       *maxDepth,
 		MaxNodes:       *maxNodes,
 		IncludeForward: *includeForward,
@@ -193,14 +197,44 @@ func (r *Runner) runImpact(ctx context.Context, args []string, stdout, stderr io
 	res := report.Resolution
 	if !report.Resolved() {
 		say("%q matches too many nodes to pick one, so nothing was traversed; "+
-			"pass an exact name or scope it with repo:, kind: or file:", query)
+			"pass an exact name or scope it with repo:, kind: or file:", report.Target)
 		return usageError
 	}
 	if res != nil && res.Ambiguous {
 		say("%q matched several nodes; this report is about %s. "+
 			"Pass that name, or a scope, to ask without the guess", query, res.Matched)
 	}
+	for _, t := range report.Targets {
+		if t.Resolution != nil && t.Resolution.Ambiguous {
+			say("%q matched several nodes; this report counts it as %s. "+
+				"Pass that name, or a scope, to ask without the guess", t.Query, t.Resolution.Matched)
+		}
+	}
 	return 0
+}
+
+// splitImpactPositionals reads the last of several arguments as the repository or
+// config when it is a directory or file that exists, as resolveTarget tells the two
+// apart; the others are targets.
+func splitImpactPositionals(args []string) (targets []string, repoArg string) {
+	last := len(args) - 1
+	if last > 0 && pathExists(args[last]) {
+		return args[:last], args[last]
+	}
+	return args, ""
+}
+
+// isBareScope reports whether arg is a scope prefix naming nothing to look for, as
+// 'kind:symbol Alpha' leaves when it is not quoted.
+func isBareScope(arg string) bool {
+	if strings.Contains(arg, " ") {
+		return false
+	}
+	// After a slash the prefix carries a name: kind:symbol/Alpha, file:pkg/a//Alpha.
+	if strings.HasPrefix(arg, "file:") {
+		return !strings.Contains(arg, "//")
+	}
+	return (strings.HasPrefix(arg, "repo:") || strings.HasPrefix(arg, "kind:")) && !strings.Contains(arg, "/")
 }
 
 // writeImpactHead reports false when nothing was traversed.
@@ -212,6 +246,12 @@ func writeImpactHead(w *strings.Builder, report impact.Report) bool {
 			fmt.Fprintf(w, "  %s (%s)  %s\n", c.Name, c.Kind, c.File)
 		}
 		return false
+	}
+	if lines := report.TargetLines(); len(lines) > 0 {
+		fmt.Fprintf(w, "the union of %d targets, a dependent of several counted once:\n", len(lines))
+		for _, line := range lines {
+			fmt.Fprintf(w, "  %s\n", line)
+		}
 	}
 	n := len(report.Seeds)
 	switch {

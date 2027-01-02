@@ -462,11 +462,18 @@
         "target": {
           "description": "The node being changed, substring match. Disambiguate with repo:, kind:, file: prefixes.",
           "type": "string"
+        },
+        "targets": {
+          "description": "Several nodes changed together, each matched like target: the union of their dependents, each counted once.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         }
       },
-      "required": [
-        "target"
-      ],
       "type": "object"
     }
   },
