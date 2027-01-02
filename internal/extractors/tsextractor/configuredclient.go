@@ -293,7 +293,7 @@ func objectVerb(kinds *tsutil.KindTable, obj *sitter.Node, src []byte, property 
 		if dot := strings.LastIndexByte(text, '.'); dot >= 0 {
 			text = text[dot+1:]
 		}
-		return mapClientVerb(text)
+		return mapRequestVerb(property, text)
 	}
 	return ""
 }

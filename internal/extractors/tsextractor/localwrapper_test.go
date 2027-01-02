@@ -90,6 +90,29 @@ export function listOrders() {
 	}
 }
 
+// A QUERY sent through a wrapper is the HTTP method, as it is in a direct fetch.
+func TestLocalWrapper_QueryMethod(t *testing.T) {
+	src := `
+const call = (url: string, options?: any) => fetch(url, options);
+
+call('/wrapped', { method: 'QUERY' });
+call('/removed', { method: 'DELETE' });
+call('/action', { type: 'query' });
+fetch('/api/direct', { method: 'QUERY' });
+`
+	got := clientRoutes(extractTS(t, src, "src/client.ts"))
+	for path, want := range map[string]string{
+		"/wrapped":    "QUERY",
+		"/removed":    "DELETE",
+		"/action":     "GET",
+		"/api/direct": "QUERY",
+	} {
+		if got[path] != want {
+			t.Errorf("%s: want %s, got %+v", path, want, got)
+		}
+	}
+}
+
 // What is not a wrapper stays silent. Each would otherwise invent a path: the argument
 // is not at the end, the URL local is reassigned, its declarations disagree, or the
 // wrapper is called from a file that only imports it (a cross-file wrapper is not read).
