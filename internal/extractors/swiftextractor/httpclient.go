@@ -286,7 +286,7 @@ func isSwiftTestFile(relFile string) bool {
 var swiftVarFinders = func() map[string]*regexp.Regexp {
 	m := map[string]*regexp.Regexp{}
 	for _, n := range []string{"urlPathComponent", "path", "urlPrefixComponent", "basePath", "method", "urlString", "baseURL", "baseURLString"} {
-		m[n] = regexp.MustCompile(`var\s+` + n + `\s*:\s*[^{]*\{`)
+		m[n] = regexp.MustCompile(`var\s+` + n + `\s*:\s*[^{=\n]*\{`)
 	}
 	return m
 }()
@@ -966,7 +966,7 @@ func wrapperEndpointDefs(text, relFile, dir, defaultPrefix string) []wrapperDef 
 		out = append(out, wrapperDef{
 			typeName:    name,
 			prefix:      wrapperPrefix(body, defaultPrefix),
-			defaultVerb: wrapperDefaultVerb(text, body),
+			defaultVerb: wrapperDefaultVerb(text, name, body),
 			dir:         dir,
 		})
 	}
@@ -993,15 +993,15 @@ func wrapperPrefix(body, defaultPrefix string) string {
 }
 
 // wrapperDefaultVerb resolves a wrapper type's default verb: a stored
-// method/httpMethod default first, else a single-value computed `method` (e.g. one
-// fixed in the conformance extension), else GET.
-func wrapperDefaultVerb(fileText, body string) string {
+// method/httpMethod default first, else a single-value computed `method` declared
+// on the wrapper type or its extensions, else GET.
+func wrapperDefaultVerb(fileText, typeName, body string) string {
 	if m := swiftStoredVerbDefault.FindStringSubmatch(body); m != nil {
 		if v := mapSwiftMethod(verbOf(m)); v != "" {
 			return v
 		}
 	}
-	if mb, _ := firstPropBody(fileText, []string{"method"}); mb != "" && !containsSwitch(mb) {
+	if mb := wrapperComputedMethodBody(fileText, typeName, body); mb != "" && !containsSwitch(mb) {
 		if cm := swiftVerbValue.FindStringSubmatch(mb); cm != nil {
 			if v := mapSwiftMethod(verbOf(cm)); v != "" {
 				return v
@@ -1009,6 +1009,24 @@ func wrapperDefaultVerb(fileText, body string) string {
 		}
 	}
 	return "GET"
+}
+
+// wrapperComputedMethodBody returns the body of a computed `method` property
+// declared inside body or in an extension of typeName (including qualified names
+// such as `extension API.PutOnly`).
+func wrapperComputedMethodBody(fileText, typeName, body string) string {
+	if mb, _ := firstPropBody(body, []string{"method"}); mb != "" {
+		return mb
+	}
+	re := regexp.MustCompile(`\bextension\s+(?:\w+\.)*` + regexp.QuoteMeta(typeName) + `\b[^{]*\{`)
+	for _, loc := range re.FindAllStringIndex(fileText, -1) {
+		if extBody, ok := braceBody(fileText, loc[1]-1); ok {
+			if mb, _ := firstPropBody(extBody, []string{"method"}); mb != "" {
+				return mb
+			}
+		}
+	}
+	return ""
 }
 
 // parenBody returns the text between the '(' at open and its matching ')', ignoring
