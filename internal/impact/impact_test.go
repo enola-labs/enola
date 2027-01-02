@@ -785,3 +785,61 @@ func TestEndpointsOf_SameEndpointInTwoRepositories(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyze_UnionGoverningIntentAndDeduplication(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", Repo: "svc", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/b.Beta", Repo: "svc", File: "pkg/b/b.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", Repo: "svc", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}, {Kind: facts.RelCalls, Target: "pkg/b.Beta"}}},
+		facts.Fact{Kind: facts.KindIntent, Name: "page-a", Repo: "svc", File: "docs/a.md", Props: map[string]any{"intent_kind": "page", "title": "A"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "page-b", Repo: "svc", File: "docs/b.md", Props: map[string]any{"intent_kind": "page", "title": "B"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "anchor-a-1", Repo: "svc", File: "docs/a.md", Props: map[string]any{"intent_kind": "anchor", "intent_owner": "svc", "path": "pkg/a/a.go"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "anchor-a-2", Repo: "svc", File: "docs/a.md", Props: map[string]any{"intent_kind": "anchor", "intent_owner": "svc", "path": "pkg/b/b.go"}},
+		facts.Fact{Kind: facts.KindIntent, Name: "anchor-b-1", Repo: "svc", File: "docs/b.md", Props: map[string]any{"intent_kind": "anchor", "intent_owner": "svc", "path": "pkg/b/b.go"}},
+	)
+	s.BuildGraph()
+	report, err := Analyze(resolve.Resolver{Store: s}, Request{Targets: []string{"pkg/a.Alpha", "pkg/b.Beta"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.GoverningIntent) != 2 || report.GoverningIntent[0].Page != "docs/a.md" || report.GoverningIntent[1].Page != "docs/b.md" {
+		t.Fatalf("GoverningIntent = %+v, want [docs/a.md docs/b.md]", report.GoverningIntent)
+	}
+	if !strings.Contains(report.Summary, "governed by 2 intent page(s)") {
+		t.Errorf("Summary = %q, want governing page count", report.Summary)
+	}
+	if report.TotalDependents != 1 {
+		t.Errorf("TotalDependents = %d, want 1", report.TotalDependents)
+	}
+}
+
+func TestAnalyze_MultiTargetErrorsAndFileDirSeeds(t *testing.T) {
+	s := facts.NewStore()
+	s.Add(
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/a.Alpha", File: "pkg/a/a.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/b.Beta", File: "pkg/b/b.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc}},
+		facts.Fact{Kind: facts.KindSymbol, Name: "pkg/c.Caller", File: "pkg/c/c.go", Props: map[string]any{"symbol_kind": facts.SymbolFunc},
+			Relations: []facts.Relation{{Kind: facts.RelCalls, Target: "pkg/a.Alpha"}, {Kind: facts.RelCalls, Target: "pkg/b.Beta"}}},
+	)
+	s.BuildGraph()
+	r := resolve.Resolver{Store: s}
+
+	if _, err := Analyze(r, Request{}); err == nil {
+		t.Error("expected error when no target is provided")
+	}
+	if _, err := Analyze(r, Request{Targets: []string{"pkg/a.Alpha", "pkg/missing.Nope"}}); err == nil {
+		t.Error("expected error when one of multiple targets does not resolve")
+	}
+	report, err := Analyze(r, Request{Targets: []string{"pkg/a/a.go", "pkg/b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Targets) != 2 || report.Targets[0].SeedKind != SeedsFile || report.Targets[1].SeedKind != SeedsDirectory {
+		t.Errorf("Targets = %+v, want [file directory]", report.Targets)
+	}
+	if report.TotalDependents != 1 {
+		t.Errorf("TotalDependents = %d, want 1", report.TotalDependents)
+	}
+}
