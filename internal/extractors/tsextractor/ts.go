@@ -331,8 +331,9 @@ func (e *TSExtractor) extractFile(src []byte, relFile string, rc *repoCtx, alias
 		res.emitters = exportedEmitters(kinds, root, src, ctx.dir)
 	}
 	// What this file's code uses, for the repo-wide pass that marks which client calls
-	// the application can run. Read only where that pass gives a verdict; see reach.go.
-	if reachApplies(rc.tsFrameworks) && !facts.IsTestPath(relFile) {
+	// the application can run, and what it exports, for the handler of a route that
+	// re-exports it: a SvelteKit app's may be in any package. See reach.go.
+	if (reachApplies(rc.tsFrameworks) || rc.isSvelteKit || len(rc.svelteKitDirs) > 0) && !facts.IsTestPath(relFile) {
 		res.reach = collectReach(kinds, root, src, relFile, res.facts, func(spec string) (string, bool) { return importedFile(spec, ctx) })
 	}
 	if !facts.IsTestPath(relFile) && !strings.Contains(relFile, ".stories.") {

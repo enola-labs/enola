@@ -1599,6 +1599,8 @@ func (x *exportIndex) exported(g *fileReach, name string) []string {
 // resolveExport returns the symbols a file exports under name: one it declares, one it
 // renames on the way out (`export { Page as TagsPage } from`), or one a file it
 // re-exports everything from (`export * from`) exports, through any chain of barrels.
+// A name the file renames, or gives another file's default, is that export or nothing:
+// never what a source happens to export under the same name.
 func (x *exportIndex) resolveExport(file, name string, seen map[string]bool) []string {
 	if seen[file] {
 		return nil
@@ -1608,14 +1610,27 @@ func (x *exportIndex) resolveExport(file, name string, seen map[string]bool) []s
 	if g == nil {
 		return nil
 	}
-	if own := x.exported(g, name); len(own) > 0 {
-		return append([]string(nil), own...)
-	}
 	var out []string
+	if name == "default" {
+		out = append(out, g.defaults...)
+		for _, f := range g.reexports {
+			out = append(out, x.resolveExport(f, name, seen)...)
+		}
+		for _, e := range g.defaultFrom {
+			out = append(out, x.resolveExport(e.file, e.name, seen)...)
+		}
+		return out
+	}
+	if own := x.exported(g, name); len(own) > 0 {
+		return append(out, own...)
+	}
 	for _, e := range g.renamed[name] {
 		out = append(out, x.resolveExport(e.file, e.name, seen)...)
 	}
-	if len(out) > 0 {
+	for _, f := range g.reexportAliases[name] {
+		out = append(out, x.resolveExport(f, "default", seen)...)
+	}
+	if len(g.renamed[name])+len(g.reexportAliases[name]) > 0 {
 		return out
 	}
 	for _, f := range g.exportsFrom {
