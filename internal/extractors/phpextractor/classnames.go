@@ -44,6 +44,11 @@ func (w *phpWalker) namedClasses(node *sitter.Node, skipTypes bool, seen map[str
 	switch kindOf(node) {
 	case "method_declaration", "function_definition":
 		return out
+	case "namespace_definition":
+		defer w.enterNamespace(node)()
+	case "namespace_use_declaration":
+		w.importUses(node)
+		return out
 	case "class_declaration", "interface_declaration", "trait_declaration", "enum_declaration", "anonymous_class":
 		if skipTypes {
 			return out
@@ -85,6 +90,8 @@ func (w *phpWalker) nameClassesInBody(classIdx int, nodes ...*sitter.Node) {
 // method of that name.
 func (w *phpWalker) emitFileScopeNames(root *sitter.Node) {
 	seen := map[string]bool{}
+	// Each pass collects the imports anew: a use statement names nothing before it.
+	w.importMap = map[string]string{}
 	classes := w.namedClasses(root, true, map[string]bool{}, nil)
 	rels := make([]facts.Relation, 0, len(classes))
 	for _, class := range classes {
@@ -100,9 +107,14 @@ func (w *phpWalker) emitFileScopeNames(root *sitter.Node) {
 	})
 	idx := len(w.out) - 1
 	w.fileScope = true
+	w.importMap = map[string]string{}
+	w.paramTypes, w.localTypes = map[string]string{}, w.callableLocalTypes(root, nil)
+	w.importMap = map[string]string{}
 	w.walkForCalls(root, idx, seen)
+	w.paramTypes, w.localTypes = nil, nil
 	w.fileScope = false
-	if len(w.out[idx].Relations) == 0 && w.out[idx].Props[propFileScopeCalls] == nil {
+	props := w.out[idx].Props
+	if len(w.out[idx].Relations) == 0 && props[propFileScopeCalls] == nil && props[propReceiverCalls] == nil {
 		w.out = w.out[:idx]
 	}
 }
@@ -127,8 +139,8 @@ func (w *phpWalker) noteFileScopeCall(ownerIdx int, target string) {
 // bindFileScopeCalls turns the function calls file-scope code makes into calls
 // edges, for the functions the repository declares only. A framework helper
 // (`config()`, `app()`) has no declaration here, and its bare name would bind to
-// a directory module of that name. A file reference left with no relation is
-// dropped.
+// a directory module of that name. A file reference left with no relation, here or
+// by bindReceiverCalls, is dropped.
 func bindFileScopeCalls(allFacts []facts.Fact) []facts.Fact {
 	declared := map[string]bool{}
 	pending := false
@@ -137,7 +149,7 @@ func bindFileScopeCalls(allFacts []facts.Fact) []facts.Fact {
 		switch {
 		case f.Kind == facts.KindSymbol && f.PropString("symbol_kind") == facts.SymbolFunc:
 			declared[f.Name] = true
-		case f.Kind == facts.KindFileRef && f.Props[propFileScopeCalls] != nil:
+		case f.Kind == facts.KindFileRef && (f.Props[propFileScopeCalls] != nil || len(f.Relations) == 0):
 			pending = true
 		}
 	}
@@ -147,7 +159,7 @@ func bindFileScopeCalls(allFacts []facts.Fact) []facts.Fact {
 	out := allFacts[:0]
 	for i := range allFacts {
 		f := &allFacts[i]
-		if f.Kind == facts.KindFileRef && f.Props != nil && f.Props[propFileScopeCalls] != nil {
+		if f.Kind == facts.KindFileRef {
 			calls, _ := f.Props[propFileScopeCalls].([]string)
 			delete(f.Props, propFileScopeCalls)
 			for _, c := range calls {

@@ -1,6 +1,7 @@
 package phpextractor
 
 import (
+	"context"
 	"sort"
 	"testing"
 
@@ -212,6 +213,140 @@ function helper() { return new Unseen(); }
 	wantTargets(t, "calls", fileRefTargets(ff, "extend.php", facts.RelCalls),
 		`Acme\Audit\Formatter::format`, `Acme\Audit\Search\Gambits::register`)
 	wantTargets(t, "names", fileRefTargets(ff, "extend.php", facts.RelNames), `Acme\Audit\Posted`)
+}
+
+// TestFileScopeMethodCallBindsByTheVariablesType: top-level code calls the methods
+// of what its variables hold. A function, a method and a closure keep their own
+// variables, a variable of unknown type names nothing, and a file left with no
+// relation has no fact.
+func TestFileScopeMethodCallBindsByTheVariablesType(t *testing.T) {
+	dir := writeRepo(t, map[string]string{
+		"Report.php": `<?php
+namespace App;
+class Report {
+  public static function make(): Report { return new Report(); }
+  public function totals(): int { return 1; }
+  public function days(): int { return 7; }
+  public function chained(): int { return 2; }
+  public function inner(): int { return 3; }
+  public function leaked(): int { return 4; }
+}
+`,
+		"page.php": `<?php
+$report = App\Report::make();
+$report->totals();
+$built = new App\Report();
+$built->days();
+(new App\Report())->chained();
+
+function render() {
+  $local = new App\Report();
+  $local->inner();
+  $report->leaked();
+}
+trait Prints {
+  public function show() { $printed = new App\Report(); }
+}
+$show = function ($built) { $held = new App\Report(); $built->leaked(); $report->leaked(); };
+
+$local->leaked();
+$printed->leaked();
+$held->leaked();
+$unknown->leaked();
+`,
+		"unknown.php": "<?php\n$n = 1;\n$unknown->totals();\n",
+		"vendor.php":  "<?php\n$name = function (Vendor\\Row $row) { return $row->name(); };\n",
+	})
+	ff, err := New().Extract(context.Background(), dir, []string{"Report.php", "page.php", "unknown.php", "vendor.php"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTargets(t, "file calls", fileRefTargets(ff, "page.php", facts.RelCalls),
+		`App\Report::make`, `App\Report::totals`, `App\Report::days`, `App\Report::chained`)
+	wantTargets(t, "render calls", relationsOf(t, ff, "render", facts.RelCalls),
+		"inner", "leaked", `App\Report::inner`)
+	for _, f := range ff {
+		if f.Kind != facts.KindFileRef {
+			continue
+		}
+		if f.Name != "page.php" {
+			t.Errorf("unexpected file reference: %+v", f)
+		}
+		if _, left := f.Props[propReceiverCalls]; left {
+			t.Errorf("%s keeps the pending receiver calls prop", f.Name)
+		}
+	}
+}
+
+// TestFileScopeLoopVariableIgnoresClosureParameters: a closure's parameter type is
+// not that of a top-level loop variable sharing its name.
+func TestFileScopeLoopVariableIgnoresClosureParameters(t *testing.T) {
+	for _, closure := range []string{"fn(Report $x) => 1", "function (Report $x) { return 1; }"} {
+		ff := extractFileAST([]byte("<?php\nclass Report { public function totals() {} }\n$f = "+closure+
+			";\nforeach ($unknown as $x) { $x->totals(); }\n"), "page.php")
+		bindReceiverCalls(ff, bindRelationReads(ff))
+		wantTargets(t, closure, fileRefTargets(ff, "page.php", facts.RelCalls))
+	}
+}
+
+// TestFileScopeCodeResolvesInItsBracketedNamespace: top-level code names classes in
+// the namespace block it is written in, and a variable outlives that block.
+func TestFileScopeCodeResolvesInItsBracketedNamespace(t *testing.T) {
+	ff := extractFileAST([]byte(`<?php
+namespace App {
+  class Report { public function totals() {} public function days() {} }
+  $x = new Report();
+  $x->totals();
+  $name = Report::class;
+}
+namespace {
+  class Report { public function totals() {} public function days() {} public function plain() {} }
+  $x->days();
+  (new Report())->plain();
+}
+`), "page.php")
+	bindReceiverCalls(ff, bindRelationReads(ff))
+	wantTargets(t, "calls", fileRefTargets(ff, "page.php", facts.RelCalls),
+		`App\Report::totals`, `App\Report::days`, `Report::plain`)
+	wantTargets(t, "instantiates", fileRefTargets(ff, "page.php", facts.RelInstantiates), `App\Report`, `Report`)
+	wantTargets(t, "names", fileRefTargets(ff, "page.php", facts.RelNames), `App\Report`)
+}
+
+// TestFileScopeImportsStayInTheirNamespace: a use statement names a class for the
+// namespace it is written in, bracketed or not, from there on, and for no other.
+func TestFileScopeImportsStayInTheirNamespace(t *testing.T) {
+	for _, src := range []string{
+		`<?php
+namespace A { use Lib\First as Report; $x = new Report(); $x->totals(); }
+namespace B { use Lib\Second as Report; $y = new Report(); $y->days(); }
+namespace C { $z = new Report(); $z->plain(); }
+namespace D { $early = new Report(); use Lib\First as Report; $early->late(); }
+`,
+		`<?php
+namespace A; use Lib\First as Report; $x = new Report(); $x->totals();
+namespace B; use Lib\Second as Report; $y = new Report(); $y->days();
+namespace C; $z = new Report(); $z->plain();
+namespace D; $early = new Report(); use Lib\First as Report; $early->late();
+`,
+	} {
+		ff := append(extractFileAST([]byte(src), "page.php"), extractFileAST([]byte(`<?php
+namespace Lib { class First { function totals() {} function late() {} } class Second { function days() {} } }
+namespace C { class Report { function plain() {} } }
+`), "lib.php")...)
+		bindReceiverCalls(ff, bindRelationReads(ff))
+		wantTargets(t, "calls", fileRefTargets(ff, "page.php", facts.RelCalls),
+			`Lib\First::totals`, `Lib\Second::days`, `C\Report::plain`)
+		wantTargets(t, "instantiates", fileRefTargets(ff, "page.php", facts.RelInstantiates),
+			`Lib\First`, `Lib\Second`, `C\Report`, `D\Report`)
+	}
+	ff := extractFileAST([]byte(`<?php
+$n = Report::class; $early = new Report(); use Lib\First as Report; $early->late();
+`), "page.php")
+	ff = append(ff, extractFileAST([]byte(`<?php namespace Lib; class First { function late() {} }`), "lib.php")...)
+	bindReceiverCalls(ff, bindRelationReads(ff))
+	wantTargets(t, "names", fileRefTargets(ff, "page.php", facts.RelNames), `Report`)
+	wantTargets(t, "calls", fileRefTargets(ff, "page.php", facts.RelCalls))
+	wantTargets(t, "instantiates", fileRefTargets(ff, "page.php", facts.RelInstantiates), `Report`)
 }
 
 // TestFileScopeFunctionCallBindsOnlyToADeclaredFunction: a helper the repository
