@@ -74,7 +74,7 @@ func mcpTools(fset *token.FileSet, body *ast.BlockStmt, ctx resolveCtx, relFile,
 			}
 			out = append(out, f)
 		default:
-			if key := resolveChain(flattenSelector(h), ctx); key != "" {
+			if key := resolveChain(flattenSelector(h), rootIsLocal(h, ctx), ctx); key != "" {
 				named = append(named, name+"\x00"+key)
 			}
 		}

@@ -255,7 +255,7 @@ func extractGRPCClientFacts(fset *token.FileSet, f *ast.File, relFile, pkgDir st
 			// `recv.M()` on the method receiver.
 			if chain := flattenSelector(call.Fun); len(chain) >= 2 {
 				method := chain[len(chain)-1]
-				resolved := resolveChain(chain, ctx)
+				resolved := resolveChain(chain, rootIsLocal(call.Fun, ctx), ctx)
 				iface := afterLastDot(strings.TrimSuffix(resolved, "."+method))
 				if stub := idx.byClient[iface]; stub != nil && stub.methods[method] != "" {
 					emit(iface, method, call.Pos())

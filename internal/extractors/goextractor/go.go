@@ -620,8 +620,8 @@ func (e *GoExtractor) extractFunc(fset *token.FileSet, fn *ast.FuncDecl, relFile
 	if fn.Body != nil {
 		ctx := bodyCtx(pkgDir, mods, fileImports, fieldTypes, callTypes, pkgFuncs, pkgScope, pkgConsts, pkgNames)
 		ctx.recvVar, ctx.recvType = recvVar, receiver
-		typeParams := typeParamNames(fn.Recv, fn.Type)
-		ctx.localTypes = collectLocalTypesFrom(fn.Body, ctx, signatureTypes(fn.Type, ctx, typeParams), typeParams)
+		ctx.typeParams = typeParamNames(fn.Recv, fn.Type)
+		ctx.localTypes = collectLocalTypesFrom(fn.Body, ctx, signatureTypes(fn.Type, ctx, ctx.typeParams))
 		if dispatches := stringDispatches(fn.Body, ctx); len(dispatches) > 0 {
 			symbolFact.SetProp(dispatchProp, dispatches)
 		}
@@ -706,7 +706,7 @@ func (e *GoExtractor) extractFunc(fset *token.FileSet, fn *ast.FuncDecl, relFile
 				Relations: append([]facts.Relation{{Kind: facts.RelDeclares, Target: pkgDir}}, initializerRelations(lit, ctx, name)...),
 			})
 		}
-		for _, t := range typeUses(fn.Type, fn.Body, ctx, typeParams) {
+		for _, t := range typeUses(fn.Type, fn.Body, ctx, ctx.typeParams) {
 			if !slices.Contains(m.instantiates, t) {
 				symbolFact.Relations = append(symbolFact.Relations, facts.Relation{
 					Kind:   facts.RelInstantiates,
@@ -825,7 +825,7 @@ func initializerRelations(value ast.Expr, ctx resolveCtx, selfName string) []fac
 	}
 	// A closure inside a function also sees that function's parameters and locals,
 	// which ctx carries; a package-level initializer has none.
-	ctx.localTypes = collectLocalTypesFrom(value, ctx, ctx.localTypes, nil)
+	ctx.localTypes = collectLocalTypesFrom(value, ctx, ctx.localTypes)
 	m := analyzeBody(value, ctx, selfName, nil)
 	var rels []facts.Relation
 	seen := map[string]bool{}
@@ -1099,7 +1099,11 @@ type resolveCtx struct {
 	recvVar    string            // receiver variable name, e.g. "h"
 	recvType   string            // receiver type (star stripped), e.g. "AuthHandler"
 	fieldTypes map[string]string // "pkgDir.TypeName.fieldName" → pre-qualified typeString
-	localTypes map[string]string // local variable name → qualified type, e.g. "svc" → "internal/auth.Service"
+	// local variable name → qualified type, e.g. "svc" → "internal/auth.Service", and
+	// elemKey(name) → the type of its elements.
+	localTypes map[string]string
+	// The type parameters in scope of the body, which name no type of the package.
+	typeParams map[string]bool
 	// "pkgDir.Func" / "pkgDir.Type.Method" → declared result types, module-wide. See calltypes.go.
 	returnTypes map[string][]string
 	// "pkgDir.Alias" → the type `type Alias = T` names, module-wide. See calltypes.go.
@@ -1828,17 +1832,32 @@ func embeddedFieldName(typeStr string) string {
 //   - 3+ elements: resolve root to a qualified "pkg.Type", walk intermediate fields via fieldTypes, produce qualifiedType.method
 //
 // Falls back to the raw joined string when resolution is not possible, so no call is dropped.
+// The exception is a local named like an import: its raw join would read as that package's.
+// local is rootIsLocal of the expression the chain was flattened from.
 //
 // Known limitation: calls through an interface value (e.g. iface.Method()) cannot be
 // statically bound to a concrete implementation without type-flow analysis. The
 // resolved target names the interface method, which interfaceMethodSymbols backs with
 // a declared symbol fact — the edge grounds on the declaration, never on a guessed
 // implementation.
-func resolveChain(chain []string, ctx resolveCtx) string {
-	switch len(chain) {
-	case 0:
+func resolveChain(chain []string, local bool, ctx resolveCtx) string {
+	if len(chain) == 0 {
 		return ""
+	}
+	root, raw := chain[0], strings.Join(chain, ".")
+	importPath, imported := ctx.imports[root]
+	if local && imported {
+		imported, raw = false, ""
+	}
+	// Collected locals hold the receiver too, until the body declares its name again.
+	_, collected := ctx.localTypes[elemKey(root)]
+	isRecv := !collected && root == ctx.recvVar && ctx.recvType != ""
+
+	switch len(chain) {
 	case 1:
+		if local {
+			return ""
+		}
 		// Builtins and predeclared type conversions (len, make, string(...), etc.)
 		// are not symbols — emitting them produces dangling phantom nodes.
 		//
@@ -1861,48 +1880,68 @@ func resolveChain(chain []string, ctx resolveCtx) string {
 		}
 		return ctx.pkgDir + "." + chain[0]
 	case 2:
-		root, sel := chain[0], chain[1]
-		if importPath, ok := ctx.imports[root]; ok {
+		sel := chain[1]
+		if imported {
 			return importPath + "." + sel
 		}
-		if root == ctx.recvVar && ctx.recvType != "" {
+		if isRecv {
 			return ctx.pkgDir + "." + ctx.recvType + "." + sel
 		}
 		if qualType, ok := ctx.localTypes[root]; ok && qualType != "" {
 			// root is a local variable of a known type; sel is a method on it.
 			return qualType + "." + sel
 		}
-		return root + "." + sel
+		return raw
 	default:
 		// 3+ elements: attempt field-chain resolution.
-		root := chain[0]
 		var qualType string // "pkgDir.TypeName" or "importedPkg.TypeName"
 		var fieldStart int  // index of the first intermediate field in chain
 
-		if root == ctx.recvVar && ctx.recvType != "" {
+		if isRecv {
 			qualType = ctx.pkgDir + "." + ctx.recvType
 			fieldStart = 1
 		} else if lt, ok := ctx.localTypes[root]; ok && lt != "" {
 			// root is a local variable; its type is already fully qualified.
 			qualType = lt
 			fieldStart = 1
-		} else if importPath, ok := ctx.imports[root]; ok {
+		} else if imported {
 			// root is an import alias; chain[1] is a type in that package.
 			qualType = importPath + "." + chain[1]
 			fieldStart = 2
 		} else {
-			return strings.Join(chain, ".")
+			return raw
 		}
 
 		for _, fieldName := range chain[fieldStart : len(chain)-1] {
 			nextType, ok := fieldType(qualType, fieldName, ctx)
 			if !ok {
-				return strings.Join(chain, ".")
+				return raw
 			}
 			qualType = nextType
 		}
 
 		return qualType + "." + chain[len(chain)-1]
+	}
+}
+
+// rootIsLocal reports whether the name fun's selector chain starts with is, where fun
+// stands, a parameter or variable of the body. The parser's own scoping tells the two
+// names of `cfg := cfg.Load()` apart, which localTypes, one map per function, cannot.
+func rootIsLocal(fun ast.Expr, ctx resolveCtx) bool {
+	for {
+		switch e := fun.(type) {
+		case *ast.SelectorExpr:
+			fun = e.X
+		case *ast.IndexExpr:
+			fun = e.X
+		case *ast.IndexListExpr:
+			fun = e.X
+		case *ast.Ident:
+			_, collected := ctx.localTypes[elemKey(e.Name)]
+			return collected && e.Obj != nil && e.Obj.Kind == ast.Var
+		default:
+			return false
+		}
 	}
 }
 
@@ -1917,7 +1956,7 @@ func resolveChain(chain []string, ctx resolveCtx) string {
 // Variable names are recorded so that calls like `svc.Do()` resolve to the
 // canonical method fact name instead of dangling on a raw join.
 func collectLocalTypes(body ast.Node, ctx resolveCtx) map[string]string {
-	return collectLocalTypesFrom(body, ctx, nil, nil)
+	return collectLocalTypesFrom(body, ctx, nil)
 }
 
 // collectLocalTypesFrom is collectLocalTypes for a body whose enclosing signature is
@@ -1927,8 +1966,9 @@ func collectLocalTypes(body ast.Node, ctx resolveCtx) map[string]string {
 // good as its being used for one thing. A declared name that the body declares
 // AGAIN, as another type or as one that cannot be read off the source, is dropped
 // for the whole function: `func f(r Resolver) { for _, r := range rows { r.Scan() } }`
-// must not send Scan to Resolver. The same holds for a closure's own parameters.
-func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]string, typeParams map[string]bool) map[string]string {
+// must not send Scan to Resolver. The same holds for a closure's own parameters, and
+// for the element type of any name, which every declaration of it must agree on.
+func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]string) map[string]string {
 	locals := make(map[string]string, len(declared))
 	fromSignature := make(map[string]bool, len(declared))
 	dropped := make(map[string]bool)
@@ -1936,30 +1976,57 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 		locals[name] = t
 		fromSignature[name] = true
 	}
+	// The receiver is declared as a parameter is. The locals an enclosing function hands
+	// a closure already hold it, or that its name was declared again.
+	if _, seen := declared[elemKey(ctx.recvVar)]; !seen && ctx.recvVar != "" && ctx.recvType != "" {
+		t := ctx.pkgDir + "." + ctx.recvType
+		locals[ctx.recvVar], locals[elemKey(ctx.recvVar)] = t, ctx.elemTypes.byType[t]
+		fromSignature[ctx.recvVar] = true
+	}
 	// A later declaration resolves against the earlier ones: `r := eng.Resolver()`
 	// needs eng.
 	ctx.localTypes = locals
 
+	// setElem records an element type under its elemKey. "" stays once recorded.
+	setElem := func(key, elem string) {
+		if have, seen := locals[key]; seen && have != elem {
+			elem = ""
+		}
+		locals[key] = elem
+	}
 	// set records a declaration of name in the body. qual is "" when its type is
-	// not knowable.
-	set := func(name, qual string) {
-		if name == "_" || dropped[name] {
+	// not knowable, and elem when that of its elements is not.
+	set := func(name, qual, elem string) {
+		if name == "_" {
 			return
 		}
-		if fromSignature[name] {
-			if qual != locals[name] {
-				delete(locals, name)
-				dropped[name] = true
-			}
+		setElem(elemKey(name), elem)
+		if dropped[name] {
 			return
 		}
-		if qual != "" {
-			locals[name] = qual
+		// Unknown once is unknown for good: a later known type is not that of earlier calls.
+		if qual == "" || fromSignature[name] && qual != locals[name] {
+			delete(locals, name)
+			dropped[name] = true
+			return
 		}
+		locals[name] = qual
+	}
+	// setResult is set for a type as resultTypes gives it, which says what its elements are.
+	setResult := func(name, result string) {
+		qual, elem := splitResult(result)
+		if elem == "" {
+			elem = ctx.elemTypes.byType[qual]
+		}
+		set(name, qual, elem)
 	}
 	// declare is set for a parameter list met inside the body, a closure's.
 	declare := func(ft *ast.FuncType) {
-		for name, t := range signatureTypes(ft, ctx, typeParams) {
+		for name, t := range signatureTypes(ft, ctx, ctx.typeParams) {
+			if strings.HasSuffix(name, elemKey("")) {
+				setElem(name, t)
+				continue
+			}
 			if dropped[name] {
 				continue
 			}
@@ -1974,16 +2041,35 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 		// A closure parameter of no nameable type still redeclares the name.
 		if ft != nil && ft.Params != nil {
 			for _, field := range ft.Params.List {
-				if declaredType(field.Type, ctx, typeParams) != "" {
+				if declaredType(field.Type, ctx, ctx.typeParams) != "" {
 					if _, variadic := field.Type.(*ast.Ellipsis); !variadic {
 						continue
 					}
 				}
 				for _, n := range field.Names {
-					set(n.Name, "")
+					set(n.Name, "", collectionElem(field.Type, ctx, ctx.typeParams))
 				}
 			}
 		}
+	}
+	// results are the types of the n values rhs yields, as resultTypes gives them, each
+	// "" when it is not knowable.
+	results := func(rhs []ast.Expr, n int) []string {
+		if len(rhs) == 1 {
+			switch e := rhs[0].(type) {
+			case *ast.CallExpr:
+				// `x, err := f()`: one call, its declared results in order.
+				if rt := callResultTypes(e, ctx); len(rt) == n {
+					return rt
+				}
+			case *ast.TypeAssertExpr, *ast.IndexExpr:
+				// `v, ok := x.(*T)` and `v, ok := m[k]`: the value, then a bool.
+				if n == 2 {
+					return []string{exprType(e, ctx), ""}
+				}
+			}
+		}
+		return make([]string, n)
 	}
 
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -1995,10 +2081,10 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 			// collection whose element type is declared, and unknown otherwise.
 			if stmt.Tok == token.DEFINE {
 				if id, ok := stmt.Key.(*ast.Ident); ok {
-					set(id.Name, "")
+					set(id.Name, "", "")
 				}
 				if id, ok := stmt.Value.(*ast.Ident); ok {
-					set(id.Name, elemOf(stmt.X, ctx))
+					setResult(id.Name, elemOf(stmt.X, ctx))
 				}
 			}
 		case *ast.DeclStmt:
@@ -2015,11 +2101,12 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 					if typeStr := typeExprToString(vs.Type); typeStr != "" {
 						qual := resolveTypeName(typeStr, ctx)
 						for _, name := range vs.Names {
-							set(name.Name, qual)
+							setResult(name.Name, qual)
 						}
 					} else {
+						elem := collectionElem(vs.Type, ctx, ctx.typeParams)
 						for _, name := range vs.Names {
-							set(name.Name, "")
+							set(name.Name, "", elem)
 						}
 					}
 					continue
@@ -2027,8 +2114,12 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 				// `var x = <rhs>` — infer from the initializer.
 				if len(vs.Names) == len(vs.Values) {
 					for i, name := range vs.Names {
-						set(name.Name, inferRHSType(vs.Values[i], ctx))
+						set(name.Name, inferRHSType(vs.Values[i], ctx), indexType(vs.Values[i], ctx))
 					}
+					continue
+				}
+				for i, result := range results(vs.Values, len(vs.Names)) {
+					setResult(vs.Names[i].Name, result)
 				}
 			}
 		case *ast.AssignStmt:
@@ -2036,29 +2127,9 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 				return true
 			}
 			if len(stmt.Lhs) != len(stmt.Rhs) {
-				// `x, err := f()`: one call, its declared results in order.
-				var results []string
-				if call, ok := stmt.Rhs[0].(*ast.CallExpr); ok && len(stmt.Rhs) == 1 {
-					if rt := callResultTypes(call, ctx); len(rt) == len(stmt.Lhs) {
-						results = rt
-					}
-				}
-				// `v, ok := x.(*T)` and `v, ok := m[k]`: the value, then a bool.
-				if results == nil && len(stmt.Rhs) == 1 && len(stmt.Lhs) == 2 {
-					switch stmt.Rhs[0].(type) {
-					case *ast.TypeAssertExpr, *ast.IndexExpr:
-						if t := exprType(stmt.Rhs[0], ctx); t != "" {
-							results = []string{t, ""}
-						}
-					}
-				}
-				for i, lhs := range stmt.Lhs {
-					if ident, ok := lhs.(*ast.Ident); ok {
-						qual := ""
-						if results != nil {
-							qual = results[i]
-						}
-						set(ident.Name, qual)
+				for i, result := range results(stmt.Rhs, len(stmt.Lhs)) {
+					if ident, ok := stmt.Lhs[i].(*ast.Ident); ok {
+						setResult(ident.Name, result)
 					}
 				}
 				return true
@@ -2068,7 +2139,11 @@ func collectLocalTypesFrom(body ast.Node, ctx resolveCtx, declared map[string]st
 				if !ok {
 					continue
 				}
-				set(ident.Name, inferRHSType(stmt.Rhs[i], ctx))
+				// `x := x` declares the same type again.
+				if rhs, ok := stmt.Rhs[i].(*ast.Ident); ok && rhs.Name == ident.Name {
+					continue
+				}
+				set(ident.Name, inferRHSType(stmt.Rhs[i], ctx), indexType(stmt.Rhs[i], ctx))
 			}
 		}
 		return true
@@ -2151,7 +2226,11 @@ func newConventionType(name string) string {
 // to a fully qualified "relPath.Type" form using the import alias map.
 // Pre-qualified types (e.g. "..AuthService" stored by collectFieldTypes) are
 // passed through unchanged when their alias part is not in the import map.
+// A type parameter in scope names no type of the package: "".
 func resolveTypeName(typeStr string, ctx resolveCtx) string {
+	if ctx.typeParams[typeStr] {
+		return ""
+	}
 	if !strings.Contains(typeStr, ".") {
 		return aliasTarget(ctx.pkgDir+"."+typeStr, ctx.aliases)
 	}
