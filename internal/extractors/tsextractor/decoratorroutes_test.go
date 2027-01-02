@@ -1,6 +1,7 @@
 package tsextractor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -331,6 +332,184 @@ export class OtherController {
 	for _, f := range ff {
 		if f.PropString(propBaseRef) != "" {
 			t.Errorf("%s still carries %s", f.Name, propBaseRef)
+		}
+	}
+}
+
+// @All('path') and @httpAll('/path') are endpoints that serve every verb, so they carry
+// facts.MethodAny, and so does a bare @All(), on the controller's base path. A wildcard,
+// a path the file also serves with a concrete verb, and a path that is not read keep ALL.
+func TestDecoratorRoutes_AllServesAnyMethod(t *testing.T) {
+	ff := extractTSFiles(t, map[string]string{
+		"src/hooks.controller.ts": `import { PATHS } from './paths';
+@Controller('hooks')
+export class HooksController {
+  @All('github')
+  github() {}
+
+  @Post('stripe')
+  stripe() {}
+
+  @All(['gitlab', 'gitea'])
+  forges() {}
+
+  @All('*')
+  rest() {}
+
+  @All('proxy/*')
+  proxy() {}
+
+  @All('account')
+  guard() {}
+
+  @Get('account')
+  account() {}
+
+  @All(PATHS.hook)
+  unread() {}
+}
+`,
+		"src/status.controller.ts": `import { PATHS } from './paths';
+@Controller('status')
+export class StatusController {
+  @All()
+  any() {}
+
+  @Post(PATHS.report)
+  report() {}
+}
+
+@Controller('session')
+export class SessionController {
+  @All()
+  guard() {}
+
+  @Get()
+  show() {}
+}
+`,
+		"src/enum.ts": `export enum RouteKey {
+  Asset = 'assets',
+  User = 'users',
+}
+`,
+		"src/sync.controller.ts": `import { RouteKey } from './enum';
+@Controller(RouteKey.Asset)
+export class AssetController {
+  @All('sync')
+  sync() {}
+}
+
+@Controller(RouteKey.User)
+export class UserController {
+  @Post('sync')
+  sync() {}
+}
+`,
+		"src/unread.controller.ts": `import { Keys, BASE } from 'somewhere';
+@Controller(Keys.Other)
+export class OtherController {
+  @All('ping')
+  ping() {}
+}
+
+@Controller({ path: BASE })
+export class BaseController {
+  @All('pong')
+  pong() {}
+}
+
+@Controller({ path })
+export class ShorthandController {
+  @All('shorthand')
+  any() {}
+}
+
+@Controller({ ...options, version: '1' })
+export class SpreadController {
+  @All('spread')
+  any() {}
+}
+
+@Controller({ path: 'before', ...options })
+export class PathBeforeSpreadController {
+  @All()
+  any() {}
+}
+
+@Controller({ ...options, path: 'after' })
+export class PathAfterSpreadController {
+  @All()
+  any() {}
+}
+`,
+		"src/empty.controller.ts": `
+@Controller({ version: '1' })
+export class VersionedController {
+  @All('versioned')
+  any() {}
+}
+
+@Controller({ path: '' })
+export class EmptyController {
+  @All('empty')
+  any() {}
+}
+`,
+		"src/api.controller.ts": `
+@controller('/api')
+export class ApiController {
+  @httpAll('/orders')
+  orders() {}
+
+  @httpPost('/users')
+  users() {}
+
+  @httpAll('/files/*')
+  files() {}
+
+  @httpAll()
+  root() {}
+}
+`,
+	})
+	got := map[string][]string{}
+	for _, f := range ff {
+		if _, ok := f.Prop(propPathUnread); ok {
+			t.Errorf("%s still carries %s", f.Name, propPathUnread)
+		}
+		if f.Kind == facts.KindRoute && f.PropString(facts.PropRole) == facts.RoleServer {
+			got[f.Name] = append(got[f.Name], f.PropString("method"))
+		}
+	}
+	for path, want := range map[string][]string{
+		"/hooks/github":  {facts.MethodAny},
+		"/hooks/stripe":  {"POST"},
+		"/hooks/gitlab":  {facts.MethodAny},
+		"/hooks/gitea":   {facts.MethodAny},
+		"/hooks/*":       {"ALL"},
+		"/hooks/proxy/*": {"ALL"},
+		"/hooks/account": {"ALL", "GET"},
+		"/hooks":         {"ALL"},
+		"/status":        {facts.MethodAny, "POST"},
+		"/session":       {"ALL", "GET"},
+		"/assets/sync":   {facts.MethodAny},
+		"/users/sync":    {"POST"},
+		"/ping":          {"ALL"},
+		"/pong":          {"ALL"},
+		"/shorthand":     {"ALL"},
+		"/spread":        {"ALL"},
+		"/before":        {"ALL"},
+		"/after":         {facts.MethodAny},
+		"/versioned":     {facts.MethodAny},
+		"/empty":         {facts.MethodAny},
+		"/api/orders":    {facts.MethodAny},
+		"/api/users":     {"POST"},
+		"/api/files/*":   {"ALL"},
+		"/api":           {facts.MethodAny},
+	} {
+		if methods := slices.Sorted(slices.Values(got[path])); !slices.Equal(methods, want) {
+			t.Errorf("%s: methods %v, want %v (all: %v)", path, methods, want, got)
 		}
 	}
 }

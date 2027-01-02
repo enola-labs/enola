@@ -340,7 +340,6 @@ func (a *tsAssembly) compose(repoPath string, rc *repoCtx, templates map[string]
 	// are visible and the true runtime path can be composed. See routermount.go.
 	a.addWithModules(composeRouterMounts(a.routerFiles, stringConstReader(repoPath)))
 	bindServerRouteHandlers(a.facts, a.routerFiles)
-	markEveryMethodEndpoints(a.facts)
 	a.facts = fileRouteVerbs(a.facts, a.reach)
 	bindFileRouteHandlers(a.facts, a.reach)
 	for i := range a.facts {
@@ -349,6 +348,7 @@ func (a *tsAssembly) compose(repoPath string, rc *repoCtx, templates map[string]
 	a.facts = append(a.facts, svelteKitActionRoutes(a.facts)...)
 
 	resolveControllerBaseRefs(a.facts, a.eventConsts)
+	markEveryMethodEndpoints(a.facts)
 	if prefix := applyNestGlobalPrefix(a.facts, a.globalPrefixes); prefix != "" {
 		log.Printf("[ts-extractor] NestJS routes served under global prefix /%s", prefix)
 	}
