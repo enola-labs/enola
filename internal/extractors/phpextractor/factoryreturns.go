@@ -37,8 +37,9 @@ const (
 	maxMarkDepth = 12
 )
 
-// callableLocalTypes maps the locals a callable body assigns to the type of what
-// they are assigned. held are those it starts with, a closure's captured variables.
+// callableLocalTypes maps the locals a callable body, or a file's top-level code,
+// assigns to the type of what they are assigned. held are those it starts with, a
+// closure's captured variables.
 func (w *phpWalker) callableLocalTypes(body *sitter.Node, held map[string]string) map[string]string {
 	out := map[string]string{}
 	if body == nil {
@@ -82,10 +83,18 @@ func (w *phpWalker) callableLocalTypes(body *sitter.Node, held map[string]string
 	var walk func(n *sitter.Node)
 	walk = func(n *sitter.Node) {
 		switch kindOf(n) {
-		case "function_definition", "class_declaration":
+		case "function_definition", "method_declaration", "class_declaration":
 			return // another scope
+		case "namespace_definition":
+			defer w.enterNamespace(n)()
+		case "namespace_use_declaration":
+			w.importUses(n)
+			return
 		case "anonymous_function", "arrow_function":
 			// Another scope (closurescope.go).
+			if w.fileScope {
+				return // a file's closures say nothing of its unrelated loops
+			}
 			for name, t := range w.parameterTypes(n.ChildByFieldName("parameters"), nil) {
 				written.set(name, t)
 				view(name)

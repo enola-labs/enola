@@ -83,7 +83,8 @@ type phpWalker struct {
 	// paramTypes of each parameter of the enclosing callable (receivers.go).
 	propTypes  map[string]string
 	paramTypes map[string]string
-	// localTypes of the enclosing callable's locals (factoryreturns.go).
+	// localTypes of the enclosing callable's locals, or of the file's top-level
+	// variables while fileScope is set (factoryreturns.go).
 	localTypes map[string]string
 	// closureElement is the type of the element a collection callback's parameter is
 	// given, by where the callback starts (closurescope.go).
@@ -167,26 +168,44 @@ func (w *phpWalker) walkNode(node *sitter.Node) {
 }
 
 func (w *phpWalker) handleNamespace(node *sitter.Node) {
-	name := phpText(node.ChildByFieldName("name"), w.src)
-	body := node.ChildByFieldName("body")
-	if body == nil {
-		// `namespace Foo;` form: applies to the rest of the file.
-		w.namespace = name
-		return
+	defer w.enterNamespace(node)()
+	w.walkProgram(node.ChildByFieldName("body"))
+}
+
+// enterNamespace makes a namespace definition's the current one, with no imports
+// until the walk reaches its use statements, and returns what ends it:
+// `namespace Foo { ... }` ends with its body, `namespace Foo;` applies up to the
+// next one.
+func (w *phpWalker) enterNamespace(node *sitter.Node) (leave func()) {
+	prev, prevImports := w.namespace, w.importMap
+	w.namespace, w.importMap = phpText(node.ChildByFieldName("name"), w.src), map[string]string{}
+	if node.ChildByFieldName("body") == nil {
+		return func() {}
 	}
-	// `namespace Foo { ... }` form: scoped to the braced body.
-	prev := w.namespace
-	w.namespace = name
-	w.walkProgram(body)
-	w.namespace = prev
+	return func() { w.namespace, w.importMap = prev, prevImports }
 }
 
 // --- use imports ---
 
 // handleUse records `use Foo\Bar;` / `use Foo\Bar as Baz;` statements: it populates
-// importMap (short/alias name -> FQN) and emits a dependency fact with an imports
-// relation so resolve.go can classify it internal/external.
+// importMap and emits a dependency fact with an imports relation so resolve.go can
+// classify it internal/external.
 func (w *phpWalker) handleUse(node *sitter.Node) {
+	for _, fqn := range w.importUses(node) {
+		w.out = append(w.out, facts.Fact{
+			Kind:      facts.KindDependency,
+			Name:      w.dir + " -> " + fqn,
+			File:      w.relFile,
+			Line:      line(node),
+			Props:     map[string]any{"language": "php"},
+			Relations: []facts.Relation{{Kind: facts.RelImports, Target: fqn}},
+		})
+	}
+}
+
+// importUses adds what a use statement imports to importMap (short/alias name ->
+// FQN) and returns the FQNs.
+func (w *phpWalker) importUses(node *sitter.Node) (fqns []string) {
 	for i := uint(0); i < node.ChildCount(); i++ {
 		clause := node.Child(i)
 		if kindOf(clause) != "namespace_use_clause" && kindOf(clause) != "namespace_use_group_clause" {
@@ -214,16 +233,9 @@ func (w *phpWalker) handleUse(node *sitter.Node) {
 			short = lastNsSegment(fqn)
 		}
 		w.importMap[short] = fqn
-
-		w.out = append(w.out, facts.Fact{
-			Kind:      facts.KindDependency,
-			Name:      w.dir + " -> " + fqn,
-			File:      w.relFile,
-			Line:      line(node),
-			Props:     map[string]any{"language": "php"},
-			Relations: []facts.Relation{{Kind: facts.RelImports, Target: fqn}},
-		})
+		fqns = append(fqns, fqn)
 	}
+	return fqns
 }
 
 // --- classes / interfaces / traits / enums ---
@@ -505,15 +517,20 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 	case "function_definition", "method_declaration", "class_declaration",
 		"interface_declaration", "trait_declaration", "enum_declaration":
 		return
+	case "namespace_definition":
+		defer w.enterNamespace(node)()
 	case "anonymous_function", "arrow_function":
-		// File-scope code and a template type no variable.
-		if w.metrics != nil {
+		// A template types no variable.
+		if w.metrics != nil || w.fileScope {
 			params, locals := w.enterClosure(node)
 			defer w.leaveClosure(params, locals)
 		}
-	case "anonymous_class", "namespace_use_declaration":
+	case "namespace_use_declaration":
+		w.importUses(node)
+		return
+	case "anonymous_class":
 		// At file scope an anonymous class is a declaration of its own (its body is
-		// walked onto its symbol), and a use statement names what it imports.
+		// walked onto its symbol).
 		if w.fileScope {
 			return
 		}
@@ -645,10 +662,12 @@ func (w *phpWalker) walkForCalls(node *sitter.Node, ownerIdx int, seen map[strin
 		// extractor's bare-call handling).
 		method := node.ChildByFieldName("name")
 		if w.fileScope {
-			// File scope has no $this and no declared types: the bare name would
-			// stand for every method of that name.
+			// Only a receiver of known type is recorded: the bare name would stand
+			// for every method of that name.
 			if method != nil && kindOf(method) == "name" {
-				w.recordCallSite(node, phpText(method, w.src), "")
+				target := phpText(method, w.src)
+				w.recordReceiverCall(node, ownerIdx, target)
+				w.recordCallSite(node, target, w.chainReceiver(node.ChildByFieldName("object"), w.localTypes))
 			}
 			w.walkChildrenExcept(node, ownerIdx, seen, method)
 			return
