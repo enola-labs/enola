@@ -5059,10 +5059,13 @@ import (
 // v1034: TypeScript: SvelteKit QUERY exports serve routes and explicit QUERY HTTP
 // client methods stay QUERY instead of being mistaken for GET action descriptors.
 // v1035: Kafka topics named by Java, Kotlin, C# and Python client calls (kafkatopics).
+// v1037: Swift computed property finders stop at `=` or newline so a stored `var method = ...`
+// no longer matches the next type's brace, and wrapperDefaultVerb reads the computed `method`
+// from the wrapper type's own body or extensions rather than the first match in the file.
 // v1036: Kafka topics given to a kafka-go client, held by another Go package, named by a Spring
 // property or used in a Kafka Streams topology; a Python class alias survives a bare annotation
 // and a global that is only read. A topic constant that is assigned again names no topic.
-const cacheVersion = "v1036"
+const cacheVersion = "v1037"
 
 // ExtractorVersion is cacheVersion, named for callers outside this package.
 //

@@ -817,6 +817,52 @@ extension API.PutOnly: APIEndpoint { public var method: HTTPMethod { .put } }
 	}
 }
 
+// TestWrapperEndpoint_ComputedMethodIgnoresEarlierStoredProperty ensures a stored
+// `var method: HTTPMethod = .put` on an earlier type in the same file is not read
+// as a computed `method` spanning into the next type, and that each wrapper uses
+// its own computed `method` (on the type or its extension).
+func TestWrapperEndpoint_ComputedMethodIgnoresEarlierStoredProperty(t *testing.T) {
+	dir := t.TempDir()
+	defFile := "App/Requests.swift"
+	mustWrite(t, dir, defFile, `import Foundation
+
+enum HTTPMethod: String { case get, post, put, delete }
+
+struct Upload {
+    var urlPrefixComponent = "api"
+    var urlPathComponent: String
+    var method: HTTPMethod = .put
+}
+
+struct Fetch {
+    var urlPrefixComponent = "api"
+    var urlPathComponent: String
+}
+
+extension Fetch {
+    var method: HTTPMethod { .post }
+}
+`)
+	callFile := "App/OrdersViewModel.swift"
+	mustWrite(t, dir, callFile, `final class OrdersViewModel {
+    func load(id: String) {
+        _ = Upload(urlPathComponent: "files/\(id)")
+        _ = Fetch(urlPathComponent: "orders")
+    }
+}
+`)
+	got := map[string]string{}
+	for _, f := range extractCallSiteEndpointFacts(dir, []string{defFile, callFile}, "", testModuleForFile) {
+		got[f.Name] = f.Props["method"].(string)
+	}
+	if got["api/files/{}"] != "PUT" {
+		t.Errorf("Upload verb: want api/files/{} PUT, got %+v", got)
+	}
+	if got["api/orders"] != "POST" {
+		t.Errorf("Fetch verb: want api/orders POST, got %+v", got)
+	}
+}
+
 // TestWrapperEndpoint_NonLiteralPathSkipped: a wrapper call site whose path is a
 // variable (not a literal) is unresolvable and emits nothing.
 func TestWrapperEndpoint_NonLiteralPathSkipped(t *testing.T) {
