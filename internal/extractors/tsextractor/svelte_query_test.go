@@ -33,7 +33,7 @@ export { read as QUERY };`,
 		"GET /api/local":    "src/routes/api/local.GET",
 		"QUERY /api/local":  "src/routes/api/local.QUERY",
 		"QUERY /api/alias":  "src/routes/api/alias.read",
-		"QUERY /api/shared": "",
+		"QUERY /api/shared": "src/lib.QUERY",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("routes = %v, want %v", got, want)

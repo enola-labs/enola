@@ -459,6 +459,15 @@ export async function fallback() {
 	return new Response();
 }
 `,
+		"src/routes/api/catalog/+server.ts": `export { GET, POST } from '$lib/server/items';
+`,
+		"src/lib/server/items.ts": `export async function GET() {
+	return new Response();
+}
+export async function POST() {
+	return new Response();
+}
+`,
 		"src/routes/blog/+page.server.ts": `export async function load() {
 	return {};
 }
@@ -484,10 +493,71 @@ export async function fallback() {
 		"DELETE /api/legacy": "src/routes/api/legacy.handler",
 		"GET /api/any/[id]":  "src/routes/api/any/[id].GET",
 		"* /api/any/[id]":    "src/routes/api/any/[id].fallback",
-		// Re-exported verbs are routes; their handler is resolved through the
-		// barrel index, which a SvelteKit app does not build, so it has none.
-		"GET /api/shared": "",
-		"* /api/shared":   "",
+		"GET /api/shared":    "src/lib.GET",
+		"* /api/shared":      "src/lib.fallback",
+		"GET /api/catalog":   "src/lib/server.GET",
+		"POST /api/catalog":  "src/lib/server.POST",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("routes = %v, want %v", got, want)
+	}
+}
+
+// A verb a SvelteKit workspace member re-exports from a sibling package, which is no
+// SvelteKit app itself, is handled by the function that package declares.
+func TestFileRoutes_SvelteKitVerbReexportedFromWorkspacePackage(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"package.json":                        `{"name":"root","private":true,"workspaces":["app","packages/*"]}`,
+		"app/package.json":                    `{"name":"app","devDependencies":{"@sveltejs/kit":"^2.0.0"}}`,
+		"app/src/routes/api/items/+server.ts": `export { GET } from '@acme/api';`,
+		"packages/api/package.json":           `{"name":"@acme/api","main":"src/index.ts"}`,
+		"packages/api/src/index.ts":           `export { GET } from './items';`,
+		"packages/api/src/items.ts":           `export async function GET() { return new Response(); }`,
+	}, false)
+	for _, f := range ff {
+		if f.Kind == facts.KindRoute && f.Name == "/api/items" && f.PropString("method") == "GET" {
+			if !hasRelation(f, facts.RelHandledBy, "packages/api/src.GET") {
+				t.Errorf("GET /api/items is not handled by the sibling package's GET; relations: %+v", f.Relations)
+			}
+			return
+		}
+	}
+	t.Errorf("no route GET /api/items; got %v", factNames(ff))
+}
+
+// A barrel that publishes a module's default, or another of its names, as a verb hands
+// on that export: never the function the module happens to export under the verb's name.
+func TestFileRoutes_SvelteKitVerbReexportedUnderAlias(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"package.json":                         `{"name":"app","devDependencies":{"@sveltejs/kit":"^2.0.0"}}`,
+		"src/routes/api/default/+server.ts":    `export { GET } from '../../../lib/a/barrel';`,
+		"src/lib/a/barrel.ts":                  `export { default as GET } from './nested';`,
+		"src/lib/a/nested.ts":                  `export { default, GET } from './handlers';`,
+		"src/lib/a/handlers.ts":                "export function GET() {}\nexport default function handle() {}\n",
+		"src/routes/api/unmarked/+server.ts":   `export { GET } from '../../../lib/b/barrel';`,
+		"src/lib/b/barrel.ts":                  `export { default as GET } from './handlers';`,
+		"src/lib/b/handlers.ts":                "import { make } from 'elsewhere';\nexport function GET() {}\nexport default make;\n",
+		"src/routes/api/undeclared/+server.ts": `export { GET } from '../../../lib/c/barrel';`,
+		"src/lib/c/barrel.ts":                  `export { read as GET } from './handlers';`,
+		"src/lib/c/handlers.ts":                "export { read } from 'elsewhere';\nexport function GET() {}\n",
+	}, false)
+	got := map[string]string{}
+	for _, f := range ff {
+		if f.Kind != facts.KindRoute {
+			continue
+		}
+		handler := ""
+		for _, r := range f.Relations {
+			if r.Kind == facts.RelHandledBy {
+				handler = r.Target
+			}
+		}
+		got[f.PropString("method")+" "+f.Name] = handler
+	}
+	want := map[string]string{
+		"GET /api/default":    "src/lib/a.handle",
+		"GET /api/unmarked":   "",
+		"GET /api/undeclared": "",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("routes = %v, want %v", got, want)

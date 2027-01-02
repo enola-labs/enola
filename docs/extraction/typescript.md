@@ -552,9 +552,9 @@ by `handler`). One that exports none stays a single route with method `ALL`. A S
 in the same forms, and its `fallback` export, which SvelteKit calls for every method the
 file has no handler for, is a route with method `*` handled by `fallback`. A `+server`
 file that exports no verb and no `fallback` is no route. A verb a `+server` file
-re-exports from another module (`export { GET } from '$lib/handlers'`) is a route with
-no `handled_by`: the barrel index that resolves it is built for Next.js and React
-applications only. A Pages Router API file (`pages/api/`) is an endpoint, not a
+re-exports from another module (`export { GET } from '$lib/handlers'`) is a route
+handled by the function that module declares, through any chain of barrels and in any
+package of the workspace. A Pages Router API file (`pages/api/`) is an endpoint, not a
 page: one route with method `*` (it serves every verb, so a call with any verb matches
 it), handled by its default export.
 
