@@ -122,7 +122,7 @@ func methodValueRef(sel *ast.SelectorExpr, ctx resolveCtx) (string, bool) {
 	if len(chain) < 2 {
 		return "", false
 	}
-	q := resolveChain(chain, ctx)
+	q := resolveChain(chain, rootIsLocal(sel, ctx), ctx)
 	return q, q != "" && ctx.moduleMethods[q]
 }
 

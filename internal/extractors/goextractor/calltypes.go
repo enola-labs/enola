@@ -73,7 +73,7 @@ func collectElemTypes(files []*ast.File, pkgDir string, mods goModules, pkgNames
 				if !ok || ts.TypeParams != nil {
 					continue
 				}
-				if elem := collectionElem(ts.Type, ctx); elem != "" {
+				if elem := collectionElem(ts.Type, ctx, nil); elem != "" {
 					into.byType[pkgDir+"."+ts.Name.Name] = elem
 					continue
 				}
@@ -82,7 +82,7 @@ func collectElemTypes(files []*ast.File, pkgDir string, mods goModules, pkgNames
 					continue
 				}
 				for _, field := range st.Fields.List {
-					elem := collectionElem(field.Type, ctx)
+					elem := collectionElem(field.Type, ctx, nil)
 					if elem == "" {
 						continue
 					}
@@ -96,20 +96,67 @@ func collectElemTypes(files []*ast.File, pkgDir string, mods goModules, pkgNames
 }
 
 // collectionElem is the named element type of a slice, array or map type
-// expression, or "".
-func collectionElem(expr ast.Expr, ctx resolveCtx) string {
+// expression, or "". A variadic parameter is a slice.
+func collectionElem(expr ast.Expr, ctx resolveCtx, typeParams map[string]bool) string {
 	switch t := expr.(type) {
 	case *ast.ArrayType:
-		return declaredType(t.Elt, ctx, nil)
+		return declaredType(t.Elt, ctx, typeParams)
 	case *ast.MapType:
-		return declaredType(t.Value, ctx, nil)
+		return declaredType(t.Value, ctx, typeParams)
+	case *ast.Ellipsis:
+		return declaredType(t.Elt, ctx, typeParams)
 	}
 	return ""
 }
 
-// indexType is the type of x[i]. See elemOf.
-func indexType(e *ast.IndexExpr, ctx resolveCtx) string {
-	return elemOf(e.X, ctx)
+// elemKey is the key resolveCtx.localTypes holds a local's element type under, beside
+// the local's own type: "xs[]" for xs, which no identifier can be. Every parameter and
+// variable of the body has one, "" when its elements have no one known type.
+func elemKey(name string) string { return name + "[]" }
+
+// collectionResult marks a declared result of an unnamed collection type: "[]app.Item"
+// for a []Item, [4]Item or map[string]Item.
+const collectionResult = "[]"
+
+// splitResult splits a declared result into the type it names and, for an unnamed
+// collection, the type of its elements. At most one is not "".
+func splitResult(result string) (named, elem string) {
+	if elem, ok := strings.CutPrefix(result, collectionResult); ok {
+		return "", elem
+	}
+	return result, ""
+}
+
+// indexType is the type of x[i]: for a local, the element its declarations agree on, and
+// for another value of an unnamed collection type, the element its literal or the
+// function returning it states. Else see elemOf.
+func indexType(x ast.Expr, ctx resolveCtx) string {
+	elem := ""
+	switch e := ast.Unparen(x).(type) {
+	case *ast.StarExpr:
+		return indexType(e.X, ctx)
+	case *ast.UnaryExpr:
+		if e.Op == token.AND {
+			return indexType(e.X, ctx)
+		}
+	case *ast.Ident:
+		// "" is an answer too: elemOf would read the type one of several declarations gives.
+		if declared, ok := ctx.localTypes[elemKey(e.Name)]; ok {
+			return declared
+		}
+	case *ast.CompositeLit:
+		elem = collectionElem(e.Type, ctx, ctx.typeParams)
+	case *ast.CallExpr:
+		if fn, ok := e.Fun.(*ast.Ident); ok && fn.Name == "make" && len(e.Args) > 0 {
+			elem = collectionElem(e.Args[0], ctx, ctx.typeParams)
+		} else if rt := callResultTypes(e, ctx); len(rt) == 1 {
+			_, elem = splitResult(rt[0])
+		}
+	}
+	if elem != "" {
+		return elem
+	}
+	return elemOf(x, ctx)
 }
 
 // elemOf is the element type of the collection x: of x's declared collection type,
@@ -262,7 +309,7 @@ func typeParamNames(recv *ast.FieldList, ft *ast.FuncType) map[string]bool {
 
 // resultTypes returns one entry per result of ft, "" where the result has no
 // nameable type. The count is exact, so a caller can tell `x := f()` from
-// `x, err := f()`.
+// `x, err := f()`. An entry for an unnamed collection is read with splitResult.
 func resultTypes(ft *ast.FuncType, ctx resolveCtx, typeParams map[string]bool) []string {
 	if ft == nil || ft.Results == nil {
 		return nil
@@ -270,6 +317,9 @@ func resultTypes(ft *ast.FuncType, ctx resolveCtx, typeParams map[string]bool) [
 	var out []string
 	for _, field := range ft.Results.List {
 		t := declaredType(field.Type, ctx, typeParams)
+		if elem := collectionElem(field.Type, ctx, typeParams); elem != "" {
+			t = collectionResult + elem
+		}
 		n := len(field.Names)
 		if n == 0 {
 			n = 1
@@ -345,7 +395,8 @@ func collectReturnTypes(files []*ast.File, pkgDir string, mods goModules, pkgNam
 
 // signatureTypes returns the declared types of a function's parameters and named
 // results, by name. These are the surest types in a body: `func Analyze(r
-// resolve.Resolver)` says outright what `r.NodeName(...)` is called on.
+// resolve.Resolver)` says outright what `r.NodeName(...)` is called on. Each name's
+// element type is beside it under elemKey, "" when it is no collection of a named type.
 func signatureTypes(ft *ast.FuncType, ctx resolveCtx, typeParams map[string]bool) map[string]string {
 	if ft == nil {
 		return nil
@@ -356,13 +407,11 @@ func signatureTypes(ft *ast.FuncType, ctx resolveCtx, typeParams map[string]bool
 			continue
 		}
 		for _, field := range list.List {
-			// A variadic parameter is a slice of its element type, not a value of it.
-			if _, variadic := field.Type.(*ast.Ellipsis); variadic {
-				continue
-			}
+			// "" for a variadic parameter, a slice of its element type and not a value of it.
 			t := declaredType(field.Type, ctx, typeParams)
-			if t == "" {
-				continue
+			elem := collectionElem(field.Type, ctx, typeParams)
+			if elem == "" {
+				elem = ctx.elemTypes.byType[t]
 			}
 			for _, n := range field.Names {
 				if n.Name == "_" {
@@ -371,7 +420,10 @@ func signatureTypes(ft *ast.FuncType, ctx resolveCtx, typeParams map[string]bool
 				if out == nil {
 					out = make(map[string]string)
 				}
-				out[n.Name] = t
+				out[elemKey(n.Name)] = elem
+				if t != "" {
+					out[n.Name] = t
+				}
 			}
 		}
 	}
@@ -400,9 +452,10 @@ func exprType(expr ast.Expr, ctx resolveCtx) string {
 	case *ast.CallExpr:
 		return callResultType(e, ctx)
 	case *ast.IndexExpr:
-		return indexType(e, ctx)
+		return indexType(e.X, ctx)
 	case *ast.Ident:
-		if e.Name == ctx.recvVar && ctx.recvType != "" {
+		// Collected locals hold the receiver too, until the body declares its name again.
+		if _, collected := ctx.localTypes[elemKey(e.Name)]; !collected && e.Name == ctx.recvVar && ctx.recvType != "" {
 			return ctx.pkgDir + "." + ctx.recvType
 		}
 		return ctx.localTypes[e.Name]
@@ -492,17 +545,15 @@ func fieldType(owner, name string, ctx resolveCtx) (string, bool) {
 // a chain that passes over a call or an assertion: `s.resolver(store).NodeName(x)`
 // is NodeName on whatever resolver is declared to return.
 func callTarget(fun ast.Expr, ctx resolveCtx) string {
-	// `r.byName[k].Resolve()`: flattenSelector drops the index, so the element's
-	// declared type is read first.
-	if sel, ok := fun.(*ast.SelectorExpr); ok {
-		if ix, ok := sel.X.(*ast.IndexExpr); ok {
-			if owner := indexType(ix, ctx); owner != "" {
-				return owner + "." + sel.Sel.Name
-			}
+	// `r.byName[k].Resolve()`, `r.byName[k].field.Resolve()`: flattenSelector drops the
+	// index, so the element's declared type is read first.
+	if sel, ok := fun.(*ast.SelectorExpr); ok && selectsFromIndex(sel.X) {
+		if owner := exprType(sel.X, ctx); owner != "" {
+			return owner + "." + sel.Sel.Name
 		}
 	}
 	if chain := flattenSelector(fun); chain != nil {
-		return resolveChain(chain, ctx)
+		return resolveChain(chain, rootIsLocal(fun, ctx), ctx)
 	}
 	sel, ok := fun.(*ast.SelectorExpr)
 	if !ok {
@@ -514,9 +565,36 @@ func callTarget(fun ast.Expr, ctx resolveCtx) string {
 	return ""
 }
 
-// callResultTypes returns the declared result types of the function call calls,
-// nil when that function is not one this module declares.
+// selectsFromIndex reports whether x is an index expression or a field chain over one:
+// `xs[i]`, `xs[i].in`.
+func selectsFromIndex(x ast.Expr) bool {
+	for {
+		switch e := x.(type) {
+		case *ast.IndexExpr:
+			return true
+		case *ast.SelectorExpr:
+			x = e.X
+		default:
+			return false
+		}
+	}
+}
+
+// callResultTypes returns the declared result types of the function call calls, as
+// resultTypes gives them, nil when that function is not one this module declares. They
+// are empty, not nil, for a call of a parameter or variable, or of a method on one named
+// like an import: it is no function of the package, whatever its name, and what it
+// returns is not known.
 func callResultTypes(call *ast.CallExpr, ctx resolveCtx) []string {
+	callee := ast.Unparen(call.Fun)
+	if sel, ok := callee.(*ast.SelectorExpr); ok {
+		if x, ok := sel.X.(*ast.Ident); ok && ctx.imports[x.Name] != "" {
+			callee = x
+		}
+	}
+	if fn, ok := callee.(*ast.Ident); ok && rootIsLocal(fn, ctx) {
+		return []string{}
+	}
 	target := callTarget(call.Fun, ctx)
 	if target == "" {
 		return nil
@@ -536,7 +614,8 @@ func callResultTypes(call *ast.CallExpr, ctx resolveCtx) []string {
 func callResultType(call *ast.CallExpr, ctx resolveCtx) string {
 	if rt := callResultTypes(call, ctx); rt != nil {
 		if len(rt) == 1 {
-			return rt[0]
+			named, _ := splitResult(rt[0])
+			return named
 		}
 		return ""
 	}

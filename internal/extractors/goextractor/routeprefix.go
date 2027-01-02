@@ -305,7 +305,7 @@ func resolveCalleeKey(call *ast.CallExpr, ctx resolveCtx) string {
 	if chain == nil {
 		return ""
 	}
-	return resolveChain(chain, ctx)
+	return resolveChain(chain, rootIsLocal(call.Fun, ctx), ctx)
 }
 
 // routerArgPrefix returns the prefix a router argument carries and whether the
