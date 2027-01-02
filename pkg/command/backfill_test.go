@@ -124,11 +124,64 @@ func TestSummarizeAgainst_ReportsTheDelta(t *testing.T) {
 	}
 }
 
-// A backfilled revision counts an altered finding as the live recorder does.
+// A backfilled revision counts an altered finding as the live recorder does: when its
+// title or printed confidence differs, not when only its description or evidence moved.
 func TestSummarizeAgainst_CountsChangedFindings(t *testing.T) {
-	prev := &facts.Snapshot{Insights: []facts.Insight{{Source: "layers", Title: "x", Description: "before"}}}
-	cur := &facts.Snapshot{Insights: []facts.Insight{{Source: "layers", Title: "x", Description: "after"}}}
-	s := summarizeAgainst(prev, cur)
+	before := facts.Insight{
+		Source: "layers", Title: "x: 3 modules", Confidence: 0.8,
+		Description: "before", Evidence: []facts.Evidence{{Fact: "a"}},
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*facts.Insight)
+		want int
+	}{
+		{"title", func(in *facts.Insight) { in.Title = "x: 4 modules" }, 1},
+		{"confidence", func(in *facts.Insight) { in.Confidence = 0.9 }, 1},
+		{"description", func(in *facts.Insight) { in.Description = "after" }, 0},
+		{"evidence", func(in *facts.Insight) { in.Evidence = []facts.Evidence{{Fact: "b"}} }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			after := before
+			tc.edit(&after)
+			s := summarizeAgainst(
+				&facts.Snapshot{Insights: []facts.Insight{before}},
+				&facts.Snapshot{Insights: []facts.Insight{after}},
+			)
+			if s.FindingsNew != 0 || s.FindingsResolved != 0 || s.FindingsChanged != tc.want {
+				t.Errorf("new = %d, resolved = %d, changed = %d, want 0, 0 and %d",
+					s.FindingsNew, s.FindingsResolved, s.FindingsChanged, tc.want)
+			}
+		})
+	}
+}
+
+// A cycle that only lost a member is a changed finding even when both sides read the same.
+func TestSummarizeAgainst_CountsAShrunkCycle(t *testing.T) {
+	module := func(name string, imports ...string) facts.Fact {
+		f := facts.Fact{Kind: facts.KindModule, Name: name, File: name + "/x.go"}
+		for _, target := range imports {
+			f.Relations = append(f.Relations, facts.Relation{Kind: facts.RelImports, Target: target})
+		}
+		return f
+	}
+	cycle := func(members ...string) []facts.Insight {
+		in := facts.Insight{Source: "cycles", Title: "Cyclic dependency detected"}
+		for _, m := range members {
+			in.Evidence = append(in.Evidence, facts.Evidence{Fact: m})
+		}
+		return []facts.Insight{in}
+	}
+	s := summarizeAgainst(
+		&facts.Snapshot{
+			Facts:    []facts.Fact{module("a", "b"), module("b", "c"), module("c", "a", "d"), module("d", "a")},
+			Insights: cycle("a", "b", "c", "d"),
+		},
+		&facts.Snapshot{
+			Facts:    []facts.Fact{module("a", "b"), module("b", "c"), module("c", "a")},
+			Insights: cycle("a", "b", "c"),
+		},
+	)
 	if s.FindingsNew != 0 || s.FindingsResolved != 0 || s.FindingsChanged != 1 {
 		t.Errorf("new = %d, resolved = %d, changed = %d, want 0, 0 and 1", s.FindingsNew, s.FindingsResolved, s.FindingsChanged)
 	}

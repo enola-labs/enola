@@ -175,9 +175,9 @@ type Summary struct {
 	// change that caused nothing.
 	FindingsNew      int `json:"findings_new,omitempty"`
 	FindingsResolved int `json:"findings_resolved,omitempty"`
-	// FindingsChanged is findings present on both sides whose content differs, a cycle
-	// that only lost members among them (diff.FindingsChanged). Revisions recorded before
-	// it existed do not carry it.
+	// FindingsChanged is findings present on both sides whose title or printed confidence
+	// differs, and cycles that only lost members (diff.CountDisplayedChanges). Revisions
+	// recorded before it existed do not carry it.
 	FindingsChanged int `json:"findings_changed,omitempty"`
 
 	// ByKind is the NET fact delta per kind (added minus removed), for `--stat`.

@@ -486,6 +486,9 @@ type FindingCounts struct {
 // lost members is altered. It is separated out so the history summary can reuse it
 // without materialising the fact delta that Compute derives those inputs from;
 // CountFacts produces them directly.
+//
+// Changed is narrower than Compute's FindingsChanged: a finding whose display reads the
+// same on both sides is left out. CountDisplayedChanges takes the same count from a diff.
 func ClassifyFindings(baseline, current []facts.Insight, curFacts []facts.Fact, counts *Counts) FindingCounts {
 	var fc FindingCounts
 	var appeared, cleared []facts.Insight
@@ -504,7 +507,7 @@ func ClassifyFindings(baseline, current []facts.Insight, curFacts []facts.Fact, 
 				}
 				continue
 			}
-			if insightChanged(baseGroup[p.curToBase[i]], in) {
+			if (InsightChange{Before: baseGroup[p.curToBase[i]], After: in}).DisplayDiffers() {
 				fc.Changed++
 			}
 		}

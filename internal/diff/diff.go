@@ -1260,6 +1260,30 @@ func insightChanged(a, b facts.Insight) bool {
 	return evidenceJSON(a.Evidence) != evidenceJSON(b.Evidence)
 }
 
+// DisplayDiffers reports whether the change is visible at the precision findings are
+// printed with: the title on one line, the confidence to two decimals. A confidence that
+// moved in the third decimal, or evidence that re-ranked, is a change the diff is right to
+// record and a summary has nothing useful to say about.
+func (c InsightChange) DisplayDiffers() bool {
+	title := func(in facts.Insight) string { return strings.Join(strings.Fields(in.Title), " ") }
+	conf := func(in facts.Insight) string { return fmt.Sprintf("%.2f", in.Confidence) }
+	return title(c.Before) != title(c.After) || conf(c.Before) != conf(c.After)
+}
+
+// CountDisplayedChanges counts the altered findings a history summary reports, as
+// ClassifyFindings does: those whose display differs, and every cycle that only lost
+// members. Such a cycle is the one altered finding whose identity differs between its
+// sides, and it counts even when both sides read the same.
+func CountDisplayedChanges(changes []InsightChange) int {
+	n := 0
+	for _, c := range changes {
+		if c.DisplayDiffers() || findingKey(c.Before) != findingKey(c.After) {
+			n++
+		}
+	}
+	return n
+}
+
 // evidenceJSON renders a finding's evidence order-stably for content comparison.
 func evidenceJSON(ev []facts.Evidence) string {
 	if len(ev) == 0 {

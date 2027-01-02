@@ -418,7 +418,7 @@ func summarizeAgainst(prev, cur *facts.Snapshot) history.Summary {
 	d := diff.Compute(prev, cur)
 	s.FactsAdded, s.FactsRemoved, s.FactsChanged = len(d.FactsAdded), len(d.FactsRemoved), len(d.FactsChanged)
 	s.EdgesAdded, s.EdgesRemoved = len(d.EdgesAdded), len(d.EdgesRemoved)
-	s.FindingsNew, s.FindingsResolved, s.FindingsChanged = len(d.FindingsNew), len(d.FindingsResolved), len(d.FindingsChanged)
+	s.FindingsNew, s.FindingsResolved, s.FindingsChanged = len(d.FindingsNew), len(d.FindingsResolved), diff.CountDisplayedChanges(d.FindingsChanged)
 	// Not simply !Comparable: elapsed time between two revisions is the normal shape of a
 	// timeline, and flagging it would mark most of a release-sampled history as suspect.
 	s.Incomparable = d.Comparability.InvalidatesDelta()

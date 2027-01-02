@@ -401,7 +401,7 @@ func (v Verdict) writeAlteredFindings(sb *strings.Builder) {
 	var shown []diff.InsightChange
 	evidenceOnly := 0
 	for _, ch := range v.FindingsChanged {
-		if displayDiffers(ch) {
+		if ch.DisplayDiffers() {
 			shown = append(shown, ch)
 		} else {
 			evidenceOnly++
@@ -432,14 +432,6 @@ func (v Verdict) writeAlteredFindings(sb *strings.Builder) {
 		fmt.Fprintf(sb, "\n%s changed only in supporting evidence (same title and confidence) —\ntypically a fan-in or top-N list gaining a member. Use --detail to see them.\n",
 			plural(evidenceOnly, "finding", "findings"))
 	}
-}
-
-// displayDiffers reports whether a finding's change is visible at the precision this
-// report prints. A confidence that moved in the third decimal is a change the diff is
-// right to record and this report has nothing useful to say about.
-func displayDiffers(ch diff.InsightChange) bool {
-	return oneLine(ch.Before.Title) != oneLine(ch.After.Title) ||
-		conf(ch.Before.Confidence) != conf(ch.After.Confidence)
 }
 
 func conf(f float64) string { return fmt.Sprintf("%.2f", f) }
