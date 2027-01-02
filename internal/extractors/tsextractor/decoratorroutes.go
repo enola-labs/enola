@@ -65,7 +65,7 @@ var verbDecorators = map[string]map[string]string{
 //     linker matches on >=2-segment path SUFFIXES, so "/v2/slots/available" still
 //     resolves a client's "/api/v2/slots/available" without it.
 func decoratorRouteFacts(kinds *tsutil.KindTable, classNode, classBody *sitter.Node, src []byte, relFile, dir, className string) []facts.Fact {
-	base, baseRef, framework, ok := controllerBase(kinds, classNode, src)
+	base, baseRef, framework, baseUnread, ok := controllerBase(kinds, classNode, src)
 	if !ok || classBody == nil {
 		return nil
 	}
@@ -104,9 +104,11 @@ func decoratorRouteFacts(kinds *tsutil.KindTable, classNode, classBody *sitter.N
 			pending = pending[:0]
 		}
 	}
-	if baseRef != "" {
-		for i := range out {
+	for i := range out {
+		if baseRef != "" {
 			out[i].SetProp(propBaseRef, baseRef)
+		} else if baseUnread {
+			out[i].SetProp(propPathUnread, true)
 		}
 	}
 	return out
@@ -139,7 +141,8 @@ func methodRouteFacts(kinds *tsutil.KindTable, decorators []*sitter.Node, method
 			continue
 		}
 		// @Get(["/:id/events", "/:id/event"]) serves one handler on each path.
-		for _, sub := range decoratorPathArgs(kinds, args, src) {
+		subs, unread := decoratorPathArgs(kinds, args, src)
+		for _, sub := range subs {
 			props := map[string]any{
 				// Stated explicitly rather than left to the linker's unset=>server
 				// default, so a reader of the fact does not have to know that rule.
@@ -151,6 +154,9 @@ func methodRouteFacts(kinds *tsutil.KindTable, decorators []*sitter.Node, method
 			}
 			if len(versions) > 0 {
 				props[facts.PropAPIVersions] = versions
+			}
+			if unread {
+				props[propPathUnread] = true
 			}
 			out = append(out, facts.Fact{
 				Kind:  facts.KindRoute,
@@ -171,24 +177,56 @@ func methodRouteFacts(kinds *tsutil.KindTable, decorators []*sitter.Node, method
 // decoratorPathArgs is decoratorPathArg for a verb decorator, which may also name
 // several paths in an array: @Get(["/:calendar/events/:id", "/:calendar/event/:id"]).
 // An array holding anything but string literals names paths this cannot read, and
-// reads as the class base alone, as an unreadable single path does.
-func decoratorPathArgs(kinds *tsutil.KindTable, args *sitter.Node, src []byte) []string {
+// reads as the class base alone, as an unreadable single path does; unread reports
+// both.
+func decoratorPathArgs(kinds *tsutil.KindTable, args *sitter.Node, src []byte) (paths []string, unread bool) {
 	if args != nil && args.NamedChildCount() > 0 {
 		if arr := args.NamedChild(0); kindOf(kinds, arr) == "array" {
-			var paths []string
 			for j := range arr.NamedChildCount() {
 				el := arr.NamedChild(j)
 				if kindOf(kinds, el) != "string" {
-					return []string{""}
+					return []string{""}, true
 				}
 				paths = append(paths, strings.Trim(nodeText(el, src), "\"'`"))
 			}
 			if len(paths) > 0 {
-				return paths
+				return paths, false
 			}
 		}
 	}
-	return []string{decoratorPathArg(kinds, args, src)}
+	path := decoratorPathArg(kinds, args, src)
+	return []string{path}, pathArgUnread(kinds, args, src, path)
+}
+
+// pathArgUnread reports whether path, as decoratorPathArg read it from args, is not
+// the path served because the argument could not be read (@All(PATHS.hook)) or may be
+// overridden (@Controller({path: "api", ...options})). A decorator that names no path
+// (@All(), @All(""), @Controller({version: "1"})) is read.
+func pathArgUnread(kinds *tsutil.KindTable, args *sitter.Node, src []byte, path string) bool {
+	if args == nil || args.NamedChildCount() == 0 {
+		return false
+	}
+	arg := args.NamedChild(0)
+	if kindOf(kinds, arg) != "object" {
+		return path == "" && kindOf(kinds, arg) != "string"
+	}
+	// As in JavaScript, the last property to set the path decides it.
+	unread := false
+	for i := range arg.NamedChildCount() {
+		prop := arg.NamedChild(i)
+		switch kindOf(kinds, prop) {
+		case "spread_element":
+			unread = true
+		case "shorthand_property_identifier":
+			unread = unread || nodeText(prop, src) == "path"
+		case "pair":
+			k, v := prop.ChildByFieldName("key"), prop.ChildByFieldName("value")
+			if k != nil && v != nil && strings.Trim(nodeText(k, src), `"'`) == "path" {
+				unread = kindOf(kinds, v) != "string" && kindOf(kinds, v) != "template_string"
+			}
+		}
+	}
+	return unread
 }
 
 // controllerBase returns the class-level base path and the framework it was declared
@@ -199,8 +237,8 @@ func decoratorPathArgs(kinds *tsutil.KindTable, args *sitter.Node, src []byte) [
 // A base written as a constant's member, `@Controller(RouteKey.Asset)`, is returned
 // as ref ("RouteKey.Asset") with an empty base: the enum or object holding it is
 // usually in another file, and resolveControllerBaseRefs composes it once every
-// file's constants are read.
-func controllerBase(kinds *tsutil.KindTable, classNode *sitter.Node, src []byte) (base, ref, framework string, ok bool) {
+// file's constants are read. Any other base this cannot read is empty and unread.
+func controllerBase(kinds *tsutil.KindTable, classNode *sitter.Node, src []byte) (base, ref, framework string, unread, ok bool) {
 	for name, fw := range controllerDecorators {
 		args, found := classDecoratorArgs(kinds, classNode, src, name)
 		if !found {
@@ -210,14 +248,18 @@ func controllerBase(kinds *tsutil.KindTable, classNode *sitter.Node, src []byte)
 		if base == "" && args != nil && args.NamedChildCount() > 0 {
 			ref = constMemberRef(kinds, args.NamedChild(0), src)
 		}
-		return base, ref, fw, true
+		return base, ref, fw, pathArgUnread(kinds, args, src, base), true
 	}
-	return "", "", "", false
+	return "", "", "", false, false
 }
 
 // propBaseRef holds a controller base written as a constant's member until
 // resolveControllerBaseRefs reads it. It never leaves the extractor.
 const propBaseRef = "_controller_base_ref"
+
+// propPathUnread marks a route whose decorators name a path this cannot read, so its
+// Name is only part of the path served. markEveryMethodEndpoints reads and removes it.
+const propPathUnread = "_path_unread"
 
 // constMemberRef returns "Holder.Member" for an argument written that way, "" for
 // anything else.
@@ -250,6 +292,8 @@ func resolveControllerBaseRefs(all []facts.Fact, consts map[string]string) {
 		f.DelProp(propBaseRef)
 		if base, ok := consts[ref]; ok && base != "" {
 			f.Name = facts.JoinRoutePath(base, f.Name)
+		} else {
+			f.SetProp(propPathUnread, true)
 		}
 	}
 }

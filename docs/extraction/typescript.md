@@ -245,6 +245,11 @@ The class-level prefix is folded onto each method decorator, so the stored path 
 one a client actually calls. InversifyJS `@controller` prefixes are handled the same way
 (`/api/orders`, `/api/orders/:id/cancel` in the same fixture).
 
+NestJS `@All('github')` and InversifyJS `@httpAll('/orders')` serve every verb, so their
+method is `*`, with the same exceptions as an Express `.all` (below). A bare `@All()` is
+such an endpoint on the controller's base path. One whose path is not read, such as
+`@All(PATHS.hook)`, keeps method `ALL`.
+
 **The global prefix.** A NestJS application usually serves every controller under one
 prefix, set once at start-up:
 
@@ -275,8 +280,8 @@ route  /admin/users/:id/ban server/index.js:20  props: framework=express, method
 or Koa) is an endpoint that serves every verb, so its method is `*` and a call with any
 verb matches it. Two `.all` forms keep method `ALL`, which the cross-repo linker does not
 index: a path with a wildcard or pattern (`/api/*`, `/files/*splat`, `/{*path}`,
-`/:path+`), which is a proxy or catch-all, and an `.all` on a path the same file also
-registers with a concrete verb (`app.all('/account', requireAuth)` before
+`/:path+`), which is a proxy or catch-all, and an `.all` on a path the same framework
+registers in that file with a concrete verb (`app.all('/account', requireAuth)` before
 `app.get('/account', show)`), which is middleware in front of that handler.
 
 `unmatched_by_clients=true` is what the `unused-routes` explainer reports: an endpoint

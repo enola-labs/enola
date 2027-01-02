@@ -299,38 +299,51 @@ func serverFileRegistrar(src []byte) func(string) bool {
 	}
 }
 
-// callRouteFrameworks are the frameworks whose routes this pass and routermount.go
-// register by call.
-var callRouteFrameworks = map[string]bool{"express": true, "fastify": true, "hono": true, "koa": true}
+// everyMethodFrameworks are the frameworks with an every-verb registration: by call
+// (this pass and routermount.go) or by decorator (decoratorroutes.go).
+var everyMethodFrameworks = map[string]bool{
+	"express": true, "fastify": true, "hono": true, "koa": true,
+	"nestjs": true, "inversify": true,
+}
 
-// markEveryMethodEndpoints gives a call-registered `.all('/literal/path', h)` route
-// facts.MethodAny: it is an endpoint the handler serves whatever the verb, which a
-// call of any verb matches. The others keep ALL, which the linker does not index: a
+// markEveryMethodEndpoints gives an `.all('/literal/path', h)`, `@All('path')` or
+// `@httpAll('/path')` route facts.MethodAny: it is an endpoint the handler serves
+// whatever the verb, which a call of any verb matches. A bare `@All()` is one too, on
+// its controller's base path. The others keep ALL, which the linker does not index: a
 // path with a wildcard or pattern (`/api/*`, `/files/*splat`, `/{*path}`, `/(.*)`)
-// is a proxy or catch-all, and an `.all` on a path the same file also registers
-// with a concrete verb is middleware running before that handler
-// (`app.all('/account', requireAuth); app.get('/account', show)`).
+// is a proxy or catch-all, and an `.all` on a path the same framework also registers
+// in the file with a concrete verb is middleware running before that handler
+// (`app.all('/account', requireAuth); app.get('/account', show)`). A route whose path
+// was not read (propPathUnread) keeps ALL as well, and says nothing of other routes.
 func markEveryMethodEndpoints(ff []facts.Fact) {
-	isCallRoute := func(f *facts.Fact) bool {
+	isReadRoute := func(f *facts.Fact) bool {
 		return f.Kind == facts.KindRoute && f.PropString(facts.PropRole) == facts.RoleServer &&
-			callRouteFrameworks[f.PropString("framework")]
+			everyMethodFrameworks[f.PropString("framework")] && !f.PropBool(propPathUnread)
 	}
-	var concrete map[string]bool // file + path served with a concrete verb
+	// By framework too: another framework's routes in the file are not behind this
+	// one's middleware, and a NestJS path may still lack its global prefix here.
+	key := func(f *facts.Fact) string {
+		return f.File + "\x00" + f.PropString("framework") + "\x00" + f.Name
+	}
+	var concrete map[string]bool // keys of the routes served with a concrete verb
 	for i := range ff {
 		f := &ff[i]
-		if !isCallRoute(f) || f.PropString("method") != "ALL" || strings.ContainsAny(f.Name, "*()+") {
+		if !isReadRoute(f) || f.PropString("method") != "ALL" || strings.ContainsAny(f.Name, "*()+") {
 			continue
 		}
 		if concrete == nil {
 			concrete = map[string]bool{}
 			for j := range ff {
-				if g := &ff[j]; isCallRoute(g) && g.PropString("method") != "ALL" {
-					concrete[g.File+"\x00"+g.Name] = true
+				if g := &ff[j]; isReadRoute(g) && g.PropString("method") != "ALL" {
+					concrete[key(g)] = true
 				}
 			}
 		}
-		if !concrete[f.File+"\x00"+f.Name] {
+		if !concrete[key(f)] {
 			f.SetProp("method", facts.MethodAny)
 		}
+	}
+	for i := range ff {
+		ff[i].DelProp(propPathUnread)
 	}
 }

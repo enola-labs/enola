@@ -373,3 +373,33 @@ module.exports = miscRouter;
 		t.Errorf("/account: methods %v, want [ALL GET]", account)
 	}
 }
+
+// A concrete verb of one framework does not make another framework's `.all` in the same
+// file middleware: the global prefix serves the NestJS route on another path.
+func TestServerRoutes_AllIgnoresOtherFrameworksVerbs(t *testing.T) {
+	ff := extractAll(t, map[string]string{
+		"src/main.ts": `
+const app = express();
+app.all('/status', anyStatus);
+
+@Controller('status')
+export class StatusController {
+  @Get()
+  show() {}
+}
+
+nest.setGlobalPrefix('v1');
+`,
+	}, false)
+	var got []string
+	for _, f := range ff {
+		if f.Kind == facts.KindRoute && f.PropString(facts.PropRole) == facts.RoleServer {
+			got = append(got, f.PropString("method")+" "+f.Name)
+		}
+	}
+	slices.Sort(got)
+	want := []string{facts.MethodAny + " /status", "GET /v1/status"}
+	if !slices.Equal(got, want) {
+		t.Errorf("routes = %v, want %v", got, want)
+	}
+}
